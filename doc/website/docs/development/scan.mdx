@@ -131,7 +131,10 @@ Neither a render completion nor a missed deadline establishes what was displayed
 
 Each optional `presented` or `measured` observation carries a clock `domain`, timestamp
 `ns` and optional `uncertainty_ns`. Use the same ID only for a common time base. Give a new ID after
-a clock reset. An observed swap and a photodiode onset belong in separate fields. A negative
+a clock reset. In frame order, the timestamp and sample counter for one kind of observation in
+one domain must never move backward. Missing readings leave the previous counters in force.
+Reused values are valid at coarse resolution. Report an observed swap and a photodiode onset
+in separate fields. A negative
 `measurement_minus_trigger_ns` means the trigger came after the measurement. Each distribution
 counts only nonblank frames with both endpoints on the same clock. A zero count omits the nearest-rank
 p50, p99 and p999 (99.9th percentile). Replay cannot establish physical latency without measured inputs.

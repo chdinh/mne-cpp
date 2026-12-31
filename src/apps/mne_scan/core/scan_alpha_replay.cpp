@@ -26,6 +26,7 @@
 #include <expected>
 #include <format>
 #include <limits>
+#include <map>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -297,6 +298,15 @@ CommandOutcome replay_alpha(const JSONObject& params)
     std::vector<std::int64_t> sampleToDecision, sampleToMeasurement, blockSpan, blockToUpdate, queryAge;
     std::vector<std::int64_t> renderQueue, rendering, renderToPresentation;
     int renderMisses = 0;
+    // Arrival order is irrelevant here: the input slots are in logged frame order.
+    // Keep counters separate even when two kinds use the same clock. A device
+    // trigger may correctly be later than the corresponding optical observation.
+    struct Position
+    {
+        std::int64_t ns = -1;
+        std::int64_t sample = -1;
+    };
+    std::map<std::pair<std::string_view, std::string>, Position> observations;
     std::optional<std::int64_t> previousEstimate;
     std::string device, stream;
     std::int64_t committed = 0;
@@ -457,6 +467,19 @@ CommandOutcome replay_alpha(const JSONObject& params)
                 if (stamp.to_object().contains("label") && stamp["label"].to_string().empty()) {
                     return error("the marker label must be nonempty.");
                 }
+                auto& last = observations[{key, stamp["domain"].to_std_string()}];
+                if (fields.contains("ns")) {
+                    if (stamp["ns"].to_integer() < last.ns) {
+                        return invalid(std::format("slots[{}] {} time moved backward. Check event IDs or change the clock domain after a reset.", frames.size(), key));
+                    }
+                    last.ns = stamp["ns"].to_integer();
+                }
+                if (fields.contains("stream_sample")) {
+                    if (stamp["stream_sample"].to_integer() < last.sample) {
+                        return invalid(std::format("slots[{}] {} sample moved backward. Check event IDs or change the stream domain after a reset.", frames.size(), key));
+                    }
+                    last.sample = stamp["stream_sample"].to_integer();
+                }
                 row.insert(key, stamp);
             }
         }
@@ -464,6 +487,17 @@ CommandOutcome replay_alpha(const JSONObject& params)
         const auto& measured = slot["measured"];
         const auto& trigger = slot["trigger"];
         const auto& marker = slot["marker"];
+        // A blank is also a submitted frame. Validate its evidence even though
+        // it does not contribute to any feedback latency distribution.
+        if (presented["domain"].to_string() == domain && presented["ns"].to_integer() < submitted) {
+            return error("presentation precedes submission on the same host clock.");
+        }
+        if (measured["domain"].to_string() == domain && measured["ns"].to_integer() < submitted) {
+            return error("measured onset precedes submission on the same host clock.");
+        }
+        if (measured.is_object() && presented["domain"] == measured["domain"] && measured["ns"].to_integer() < presented["ns"].to_integer()) {
+            return error("measured onset precedes presentation on the same clock.");
+        }
         // Host rendering starts after handoff. Its completion is distinct from any
         // observed presentation and never supplies a missing presentation timestamp.
         const auto& render = slot["render"];
@@ -511,23 +545,14 @@ CommandOutcome replay_alpha(const JSONObject& params)
             }
         }
         if (gauge && presented["domain"].to_string() == domain) {
-            if (presented["ns"].to_integer() < submitted) {
-                return error("presentation precedes submission on the same host clock.");
-            }
             presentation.push_back(presented["ns"].to_integer() - submitted);
         }
         if (gauge && measured.is_object()) {
-            if (measured["domain"].to_string() == domain && measured["ns"].to_integer() < submitted) {
-                return error("measured onset precedes submission on the same host clock.");
-            }
             if (record->response && measured["domain"].to_string() == domain) {
                 // Capture before the photodiode edge remains a negative offset, never a reaction time.
                 responses.push_back(record->response->captured.time_since_epoch().count() - measured["ns"].to_integer());
             }
             if (presented["domain"] == measured["domain"]) {
-                if (measured["ns"].to_integer() < presented["ns"].to_integer()) {
-                    return error("measured onset precedes presentation on the same clock.");
-                }
                 display.push_back(measured["ns"].to_integer() - presented["ns"].to_integer());
             }
             if (trigger["ns"].is_integer() && trigger["domain"] == measured["domain"]) {

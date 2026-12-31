@@ -43,6 +43,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <string_view>
 #include <string>
 #include <variant>
 
@@ -1184,6 +1185,69 @@ public:
         MNE_VERIFY(!large.contains("trigger") && large["stream_sample"].is_null());
     }
 
+    void observationResets()
+    {
+        CommandRegistry registry;
+        auto command = scan_alpha_replay_command();
+        MNE_VERIFY(registry.add(command));
+        auto params = command.examples.front();
+        const auto make = [&](int i) {
+            auto slot = command.examples.front()["slots"][0].to_object();
+            auto alpha = slot["alpha"].to_object();
+            slot["event"] = 9 + i;
+            slot["sample"] = 274 + 25 * i;
+            alpha["sample"] = 274 + 25 * i;
+            alpha["version"] = 8 + i;
+            slot["alpha"] = alpha;
+            slot["processing_start_ns"] = 4'000'000 + 250'000'000 * i;
+            slot["decided_ns"] = 5'000'000 + 250'000'000 * i;
+            slot["submitted_ns"] = 10'000'000 + 250'000'000 * i;
+            return slot;
+        };
+        constexpr std::int64_t edge = 9'007'199'254'740'993LL;
+        for (const auto* key : {"trigger", "marker", "measured", "presented"}) {
+            const bool marker = std::string_view(key) == "marker";
+            const bool pulse = marker || std::string_view(key) == "trigger";
+            auto one = make(0);
+            auto three = make(2);
+            JSONObject observation{{"domain", "probe"}, {"ns", edge}};
+            if (marker) {
+                observation["label"] = "flash";
+            }
+            if (pulse) {
+                observation["stream_sample"] = edge;
+            }
+            one[key] = observation;
+            const auto run = [&] {
+                three[key] = observation;
+                params["slots"] = JSONArray{one, make(1), three};
+                return registry.invoke(command.id, params);
+            };
+            MNE_VERIFY(run()); // A coarse clock may give two edges the same time.
+            observation["ns"] = edge - 1;
+            MNE_VERIFY(!run()); // No evidence on slot 2 must not mask a reset.
+            observation["ns"] = edge + 1;
+            MNE_VERIFY(run());
+            if (pulse) {
+                observation["stream_sample"] = edge - 1;
+                MNE_VERIFY(!run());
+            }
+            observation["domain"] = "probe-after-reset";
+            observation["ns"] = 0;
+            MNE_VERIFY(run());
+        }
+        auto blank = make(0);
+        blank["alpha"] = JSONObject{};
+        blank["presented"] = JSONObject{{"domain", "swap"}, {"ns", 9}};
+        blank["measured"] = JSONObject{{"domain", "swap"}, {"ns", 8}};
+        params["slots"] = JSONArray{blank};
+        MNE_VERIFY(!registry.invoke(command.id, params));
+        blank["measured"] = JSONObject{{"domain", "swap"}, {"ns", 10}};
+        params["slots"] = JSONArray{blank};
+        const auto lost = registry.invoke(command.id, params);
+        MNE_VERIFY(lost && (*lost)["presentation_to_measurement_ns"]["count"].to_integer(-1) == 0);
+    }
+
     void operatorAndStop()
     {
         Schedule schedule;
@@ -1205,4 +1269,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(chronology), MNE_TEST(triggerEvidence), MNE_TEST(operatorAndStop))
+MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(chronology), MNE_TEST(triggerEvidence), MNE_TEST(observationResets), MNE_TEST(operatorAndStop))
