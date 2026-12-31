@@ -120,6 +120,34 @@ shifted group with `drift_selection`, leaving test selections on both sides.
   confirmations leave the model unchanged. All four decisions use the reported `model_version`
   before any update. `update_ns` times the offline model update, excluding acquisition and display.
 
+#### Use recorded triggers
+
+Stop acquisition and open your recording with `device.open`, for example
+`{"name":"oddball","uri":"fiff:///data/oddball_raw.fif"}`. If it is already open, use the
+name shown by `device.list`. Then invoke `scan.p300.replay_fif` with the actual flash order
+from your stimulus log. This example expects eight pulses in two selections.
+
+```json
+{
+  "device": "oddball",
+  "channel": "Pz",
+  "stim": "STI 014",
+  "calibration_selections": 1,
+  "selections": [
+    {"symbols": [1, 2, 3, 0]},
+    {"symbols": [3, 0, 2, 1]}
+  ]
+}
+```
+
+The command reads the entire file once from its original first sample, regardless of the
+device's seek, speed or loop settings. It leaves the open device in place. The stimulus
+channel must start at zero and return to zero between pulses. Each onset supplies an
+absolute sample and code 1 or 2. A held pulse counts once. The same confirmation and
+drift options apply. Use a single clean run with no data skips, BAD or EDGE annotations
+or bad channels among the two selected. Check the reported samples and condition codes
+against the stimulus log before interpreting the scores.
+
 ### Replay a frozen UBM probe
 
 `scan.ubm.replay` takes `probe` and `report` JSON objects. Use the exported probe and held-out

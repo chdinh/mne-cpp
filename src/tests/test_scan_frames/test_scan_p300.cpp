@@ -16,6 +16,12 @@
 
 #include "../common/mne_test.h"
 #include "scan_p300_replay.h"
+#include "scan_session.h"
+#include <mne/acq/device_registry.h>
+#include <mne/acq/fiff/fiff_recorder.h>
+#include <mne/acq/sample_stream.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/engine/command_registry.h>
 #include <mne/engine/command_schema.h>
 
@@ -26,13 +32,59 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
 //=============================================================================================================
 
 using namespace mne;
+
+namespace
+{
+// Two scaled channels. Each pulse stays high for 42 samples, including across
+// file buffers and replay commits. Each rising edge is one flash.
+bool write_recording(const std::string& path, const JSONObject& example, bool markBad, bool malformed)
+{
+    StreamInfo info;
+    info.name = "p300";
+    info.sfreq = 100;
+    info.format = SampleFormat::Float64;
+    info.replayFirstSample = 1000;
+    info.channels = {{.name = "STI 014", .kind = StreamChannelKind::Stim, .unit = StreamUnit::None},
+                     {.name = "Pz", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt, .scale = 0.125}};
+    auto writer = StreamWriter::create(info);
+    if (!writer) {
+        return false;
+    }
+    auto recorder = FIFFRecorder::start(writer->stream(), path, {.bufferSamples = 83, .directIo = false});
+    if (!recorder || (markBad && !recorder->annotate(300, 10, "BAD_ACQ_SKIP").ok())) {
+        return false;
+    }
+    const auto& eeg = example["eeg_v"].to_array();
+    auto view = writer->beginWrite(eeg.size());
+    if (!view) {
+        return false;
+    }
+    std::size_t i = 0;
+    for (std::size_t p = 0; p < view->partCount(); ++p) {
+        const auto& part = view->part(p);
+        for (std::size_t j = 0; j < part.samples; ++j, ++i) {
+            const auto code = example["selections"][i / 260]["flashes"][(i / 65) % 4]["code"].to_int();
+            const auto t = i % 65;
+            const double pulse = malformed && i == 280 ? 1.5 : (t >= 20 && t < 62 ? code : 0);
+            const double sample = eeg[i].to_double() * 8;
+            std::memcpy(part.at(0, j), &pulse, sizeof(double));
+            std::memcpy(part.at(1, j), &sample, sizeof(double));
+        }
+    }
+    writer->commit(eeg.size());
+    writer->finish();
+    return recorder->stop().ok() && recorder->stats().samples == eeg.size() && recorder->stats().lost == 0;
+}
+} // namespace
 
 class TestScanP300
 {
@@ -131,6 +183,70 @@ public:
         MNE_VERIFY(std::abs((*fixed)["frozen"]["held_out"]["selection_accuracy"].to_double() - 2.0 / 3) < 1e-14);
     }
 
+    void recorded()
+    {
+        TemporaryDirectory directory;
+        MNE_VERIFY(directory.is_valid());
+        const auto raw = scan_p300_replay_command();
+        std::string path = utf8_from_path(directory.file_path("task 100%_raw.fif"));
+        MNE_VERIFY(write_recording(path, raw.examples.front(), false, false));
+        ScanSession session(ScanSession::Options{});
+        auto& registry = session.registry();
+        const auto command = registry.find("scan.p300.replay_fif");
+        MNE_VERIFY(command && command->effects == EffectObserve && !command->examples.empty());
+        const auto open = [&](const std::string& name) {
+            const DeviceURI uri{"fiff", path, {{"events", "0"}, {"loop", "1"}}};
+            return registry.invoke("device.open", {{"name", name}, {"uri", uri.toString()}});
+        };
+        MNE_VERIFY(open("oddball"));
+        auto params = command->examples.front();
+        const auto initial = session.devices();
+        auto groups = params["selections"].to_array();
+        for (int i = 0; i < 4; ++i) {
+            auto group = groups[i].to_object();
+            group["confirmed_sample"] = 1259 + 260 * i;
+            groups[i] = group;
+        }
+        params["selections"] = groups;
+        params["drift_selection"] = 2;
+        params["forgetting"] = 0.01;
+        const auto result = registry.invoke(command->id, params);
+        MNE_VERIFY2(result, result.error().message);
+        MNE_VERIFY(session.devices() == initial);
+        MNE_VERIFY(check_json_schema(*result, command->result).empty());
+        MNE_COMPARE((*result)["device"].to_string(), "oddball");
+        MNE_COMPARE((*result)["stim"].to_string(), "STI 014");
+        MNE_COMPARE((*result)["first_sample"].to_integer(), 1000);
+        const auto expected = raw.handler(raw.examples.front());
+        MNE_VERIFY(expected && (*result)["frozen"] == (*expected)["frozen"] && (*result)["adaptive"] == (*expected)["adaptive"]);
+        for (int i = 0; i < 3; ++i) {
+            auto row = (*result)["decisions"][i].to_object();
+            auto reference = (*expected)["decisions"][i].to_object();
+            row.remove("update_ns");
+            reference.remove("update_ns");
+            MNE_VERIFY(row == reference);
+        }
+        auto bad = params;
+        bad["device"] = path; // No caller-supplied path, URI or physical device.
+        MNE_VERIFY(!registry.invoke(command->id, bad));
+        bad = params;
+        bad["stim"] = "Pz";
+        MNE_VERIFY(!registry.invoke(command->id, bad));
+        bad = params;
+        bad["selections"] = JSONArray{groups[0], groups[1], groups[2]};
+        MNE_VERIFY(!registry.invoke(command->id, bad));
+        path = utf8_from_path(directory.file_path("skip_raw.fif"));
+        MNE_VERIFY(write_recording(path, raw.examples.front(), true, false));
+        MNE_VERIFY(open("skip"));
+        params["device"] = "skip";
+        MNE_VERIFY(!registry.invoke(command->id, params));
+        path = utf8_from_path(directory.file_path("malformed_raw.fif"));
+        MNE_VERIFY(write_recording(path, raw.examples.front(), false, true));
+        MNE_VERIFY(open("malformed"));
+        params["device"] = "malformed";
+        MNE_VERIFY(!registry.invoke(command->id, params));
+    }
+
     void rejected()
     {
         CommandRegistry registry;
@@ -173,4 +289,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanP300, MNE_TEST(epochs), MNE_TEST(supervision), MNE_TEST(rejected))
+MNE_TEST_MAIN(TestScanP300, MNE_TEST(epochs), MNE_TEST(supervision), MNE_TEST(recorded), MNE_TEST(rejected))

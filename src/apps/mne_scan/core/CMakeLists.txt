@@ -16,6 +16,7 @@ set(SOURCES
     scan_event_log.cpp
     scan_frame_correlation.cpp
     scan_frame_schedule.cpp
+    scan_p300_fif.cpp
     scan_p300_replay.cpp
     scan_preset.cpp
     scan_result_summary.cpp

@@ -19,10 +19,25 @@
 
 #include <mne/engine/engine.h>
 
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <functional>
+#include <string>
+#include <string_view>
+
 namespace mne
 {
 /** @return Offline P300 calibration, selection and supervised replay. No participant output. @since 3.0.0 */
 [[nodiscard]] CommandEntry scan_p300_replay_command();
+
+/**
+ * @param[in] replay_file Resolve an open FIFF replay device by name, or return an empty path.
+ * @return P300 replay on the device's recording, without touching its stream position.
+ * @since 3.0.0
+ */
+[[nodiscard]] CommandEntry scan_p300_fif_command(std::function<std::string(std::string_view)> replay_file);
 } // namespace mne
 
 #endif // MNE_SCAN_P300_REPLAY_H

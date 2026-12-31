@@ -610,6 +610,18 @@ void ScanSession::register_commands()
 
     add(scan_alpha_replay_command());
     add(scan_p300_replay_command());
+    auto p300 = scan_p300_fif_command([this](std::string_view name) -> std::string {
+        std::lock_guard lock(m_mutex);
+        const auto it = m_devices.find(name);
+        if (m_state.load() == kRunning || it == m_devices.end() || !it->second.uri.starts_with("fiff://") || it->second.device->streams().empty()) {
+            return {};
+        }
+        const auto info = it->second.device->stream().info();
+        return info && info->replayFirstSample ? info->sourceId : std::string();
+    });
+    p300.when = "idle|ready|stopped";
+    p300.enabled = state_is({kIdle, kReady, kStopped});
+    add(std::move(p300));
     add(scan_ubm_replay_command());
     add({.id = "scan.status",
          .label = "Status",
