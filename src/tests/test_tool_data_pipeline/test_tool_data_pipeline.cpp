@@ -2115,13 +2115,14 @@ public:
     {
         if (!toolExists("mne_volume_data2mri"))
             MNE_SKIP("mne_volume_data2mri not found");
-        const std::string sourceFile =
-            m_sResourcePath + "subjects/sample/bem/sample-oct-6-src.fif";
-        if (!std::filesystem::exists(mne::path_from_utf8(sourceFile)))
-            MNE_SKIP("Source-space data not available");
-
+        // A two-hemisphere cortical mesh is not a volume. Vertex IDs in a volume include
+        // inactive grid points: the first four active IDs here are 79, 80, 81 and 86 (MNE-Python).
+        const std::string sourceFile = TOOL_DATA_DIR "/../../test_fwd_source_space_ops_python/data/sample-vol25-src.fif";
+        const std::string surfaceFile = m_sResourcePath + "subjects/sample/bem/sample-oct-6-src.fif";
+        MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(sourceFile)));
+        MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(surfaceFile)));
         Eigen::VectorXi vertices(4);
-        vertices << 0, 1, 2, 3;
+        vertices << 79, 80, 81, 86;
         Eigen::MatrixXd data(4, 2);
         data << 1.0, 5.0,
             2.0, 6.0,
@@ -2132,6 +2133,8 @@ public:
         MNE_VERIFY(stc.write(stcPath));
 
         const std::string outFile = mne::utf8_from_path(m_tempDir.file_path("volume-overlay.txt"));
+        MNE_COMPARE(runToolExitCode("mne_volume_data2mri", {"--src", surfaceFile, "--stc", stcPath, "--tpoint", "1", "--out", outFile}), 1);
+        MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(outFile)));
         const std::string output = runTool("mne_volume_data2mri", {"--src", sourceFile, "--stc", stcPath, "--tpoint", "1", "--out", outFile});
         MNE_VERIFY2(m_lastProcessFinished, output);
         MNE_VERIFY(m_lastExitNormal); // QProcess::NormalExit
@@ -2145,7 +2148,7 @@ public:
         MNE_VERIFY2(text.contains("# Non-zero: 4"), text);
         for (int vertex = 0; vertex < 4; ++vertex) {
             // ^...$ at line ends (QRegularExpression::MultilineOption)
-            const std::regex row(std::format("(^|\\n){}[ \\t]+[^\\n]*[ \\t]+{}(\\n|$)", vertex, vertex + 5));
+            const std::regex row(std::format("(^|\\n){}[ \\t]+[^\\n]*[ \\t]+{}(\\n|$)", vertices(vertex), vertex + 5));
             MNE_VERIFY2(std::regex_search(text, row), text);
         }
     }
