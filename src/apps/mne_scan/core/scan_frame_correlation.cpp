@@ -102,6 +102,30 @@ ScanTriggerTiming mne::scan_trigger_timing(const StreamEvent& event, bool same_s
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
+void ScanTriggerStats::receive(const ScanTriggerTiming& timing) noexcept
+{
+    ++received;
+    unmapped += timing.sample < 0;
+}
+
+//=============================================================================================================
+
+bool ScanTriggerStats::update(const StreamReaderStats& current) noexcept
+{
+    const bool lost = current.eventsLost > reader.eventsLost || current.lost > reader.lost || current.overruns > reader.overruns;
+    reader = current;
+    return lost;
+}
+
+//=============================================================================================================
+
+JSONObject ScanTriggerStats::report(const std::string& source, const std::string& stream) const
+{
+    return JSONObject{{"source", source}, {"stream", stream}, {"reader", "trigger"}, {"next_sample", reader.position}, {"events_received", received}, {"events_unmapped", unmapped}, {"events_lost", reader.eventsLost}, {"samples_lost", reader.lost}, {"overruns", reader.overruns}};
+}
+
+//=============================================================================================================
+
 std::optional<ScanFrameSchedule::Time> ScanFrameCorrelation::Record::estimatedSampleTime() const noexcept
 {
     using Status = ScanFrameSchedule::Status;

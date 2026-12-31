@@ -53,6 +53,27 @@ struct ScanTriggerTiming
                                                     const StreamTimebase& from, const StreamTimebase& to,
                                                     const ClockModel& source, const ClockModel& reference) noexcept;
 
+/**
+ * Counts for one lossless, non-gating trigger reader. A received event without a
+ * reference sample remains in the log and counts as unmapped, never lost.
+ * @since 3.0.0
+ */
+struct ScanTriggerStats
+{
+    StreamReaderStats reader{};
+    std::uint64_t received = 0;
+    std::uint64_t unmapped = 0;
+
+    /** Count a validated event once after releasing the input view. @since 3.0.0 */
+    void receive(const ScanTriggerTiming& timing) noexcept;
+
+    /** Snapshot the reader after a polling pass. Return true only on fresh losses. @since 3.0.0 */
+    [[nodiscard]] bool update(const StreamReaderStats& current) noexcept;
+
+    /** Cumulative per-source reader statistics, independent of graph or recording losses. @since 3.0.0 */
+    [[nodiscard]] JSONObject report(const std::string& source, const std::string& stream) const;
+};
+
 //=============================================================================================================
 /**
  * @brief Single-owner replay window for one ScanEventLog, one scheduled slot per event sequence.

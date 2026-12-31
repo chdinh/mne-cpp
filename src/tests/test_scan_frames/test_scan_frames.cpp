@@ -880,6 +880,72 @@ public:
         MNE_VERIFY(!run());
     }
 
+    void readerLoss()
+    {
+        StreamInfo info;
+        info.name = "eeg";
+        info.sfreq = 100;
+        info.channels = {{.name = "Oz", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt}};
+        SampleStreamOptions options;
+        options.eventCapacity = 4;
+        auto writer = StreamWriter::create(info, options);
+        MNE_VERIFY(writer);
+        auto reader = writer->stream().reader(StreamReader::ReadMode::Lossless);
+        MNE_VERIFY(reader);
+        ScanTriggerStats stats;
+        MNE_VERIFY(!stats.update(reader->stats()));
+        const auto publish = [&](std::uint64_t begin, std::size_t count) {
+            if (!writer->beginWrite(count)) {
+                return false;
+            }
+            for (std::size_t i = 0; i < count; ++i) {
+                if (!writer->pushEvent({begin + i, 1, 5}).ok()) {
+                    return false;
+                }
+            }
+            writer->commit(count);
+            return true;
+        };
+        // Losing six of ten trigger records does not require losing a single sample.
+        MNE_VERIFY(publish(0, 10));
+        auto view = reader->acquire(0, 0ns);
+        MNE_VERIFY(view && view->events().size() == 4);
+        MNE_COMPARE(view->events()[0].sample, std::uint64_t{6});
+        MNE_VERIFY(reader->release(*view).ok());
+        for (int i = 6; i < 10; ++i) {
+            stats.receive({i, 1, "reference"});
+        }
+        MNE_VERIFY(stats.update(reader->stats()));
+        MNE_VERIFY(!stats.update(reader->stats()));
+        const auto firstReport = stats.report("source", "eeg");
+        MNE_COMPARE(firstReport["events_lost"].to_integer(-1), 6);
+        MNE_COMPARE(firstReport["samples_lost"].to_integer(-1), 0);
+        MNE_COMPARE(firstReport["events_received"].to_integer(-1), 4);
+        MNE_COMPARE(firstReport["next_sample"].to_integer(-1), 10);
+
+        // Wrap the event ring while a view is held. None of its events can be trusted.
+        MNE_VERIFY(publish(10, 4));
+        auto held = reader->acquire(0, 0ns);
+        MNE_VERIFY(held && held->events().size() == 4);
+        MNE_VERIFY(publish(14, 4));
+        MNE_VERIFY(reader->release(*held).code() == StreamErrorCode::Overrun);
+        MNE_VERIFY(stats.update(reader->stats()));
+        auto last = reader->acquire(0, 0ns);
+        MNE_VERIFY(last && last->events().size() == 4);
+        MNE_VERIFY(reader->release(*last).ok());
+        for (int i = 0; i < 4; ++i) {
+            stats.receive({}); // received on the source but no usable reference clock
+        }
+        MNE_VERIFY(!stats.update(reader->stats()));
+        const auto finalReport = stats.report("source", "eeg");
+        MNE_COMPARE(finalReport["events_received"].to_integer(-1), 8);
+        MNE_COMPARE(finalReport["events_lost"].to_integer(-1), 10);
+        MNE_COMPARE(finalReport["events_unmapped"].to_integer(-1), 4);
+        MNE_COMPARE(finalReport["samples_lost"].to_integer(-1), 4);
+        MNE_COMPARE(finalReport["overruns"].to_integer(-1), 1);
+        MNE_COMPARE(stats.received + stats.reader.eventsLost, writer->stream().stats().events);
+    }
+
     void operatorAndStop()
     {
         Schedule schedule;
@@ -901,4 +967,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(operatorAndStop))
+MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(operatorAndStop))

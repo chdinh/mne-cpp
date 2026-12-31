@@ -312,6 +312,7 @@ struct ScanSession::SourceEvents
     double sfreq = 0.0;              /**< Of the stream. */
     bool isReference = false;
     SampleStream reference;
+    ScanTriggerStats stats;
     std::vector<StreamEvent> pending; /**< Validate the read before logging or annotating. */
     StreamReader reader;              /**< Reads everything, without gating: a lagging reader loses its own events only. */
 };
@@ -581,8 +582,7 @@ void ScanSession::read_source_events_locked()
             const auto timebase = view->timebase();
             const auto clock = view->clock();
             if (!source->reader.release(*view).ok()) {
-                log("session", "medium", std::format("Discarded overwritten trigger data from '{}'.", source->source));
-                continue;
+                continue; // release counted the invalidated view and its events in the reader totals
             }
             if (source->pending.empty()) {
                 if (samples == 0) {
@@ -597,6 +597,7 @@ void ScanSession::read_source_events_locked()
                     ? source->labels[static_cast<std::size_t>(event.code)]
                     : std::format("event {}", event.code);
                 const auto timing = scan_trigger_timing(event, source->isReference, timebase, referenceTimebase, clock, referenceClock);
+                source->stats.receive(timing);
                 const double seconds = static_cast<double>(event.duration) / source->sfreq;
                 std::string text = label;
                 text.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(text.front())));
@@ -615,6 +616,11 @@ void ScanSession::read_source_events_locked()
                                {"stream_sample", event.sample <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ? JSONValue(event.sample) : JSONValue(nullptr)}},
                     timing.sample);
             }
+        }
+        if (source->stats.update(source->reader.stats())) {
+            const auto& stats = source->stats.reader;
+            log("session", "medium", std::format("Trigger reader '{}' lost data ({} events, {} samples since start). Check acquisition load.", source->source, stats.eventsLost, stats.lost),
+                source->stats.report(source->source, source->stream));
         }
     }
 }
@@ -1796,6 +1802,11 @@ void ScanSession::finish_run_locked(const std::string& why)
         m_runThread.join();
     }
     read_source_events_locked();
+    for (const auto& source : m_sourceEvents) {
+        auto summary = source->stats.report(source->source, source->stream);
+        summary.insert("final", true);
+        log("session", "info", std::format("Trigger reader '{}' received {} events, lost {} and could not align {}.", source->source, source->stats.received, source->stats.reader.eventsLost, source->stats.unmapped), std::move(summary));
+    }
     if (const std::shared_ptr<RecordingOutput> active = recorder(); active && active->status().state != RecordingOutputState::Idle) {
         auto finished = active->stop();
         log("recording", finished ? "info" : "high",
@@ -2345,6 +2356,11 @@ JSONObject ScanSession::status_locked() const
     json["setup"] = m_loaded ? m_setup.name : std::string();
     json["project"] = m_projectFile.string();
     json["devices"] = devices_locked();
+    JSONArray readers;
+    for (const auto& source : m_sourceEvents) {
+        readers.append(source->stats.report(source->source, source->stream));
+    }
+    json["trigger_readers"] = std::move(readers);
     json["result_files"] = JSONArray::from_string_list(m_resultFiles);
     if (m_executor) {
         const RunStats stats = m_executor->stats();

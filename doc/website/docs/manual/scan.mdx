@@ -130,6 +130,22 @@ or marker followed the measured onset. Keep `uncertainty_ns` with the timestamp
 it describes. The slot also accepts `requested_uncertainty_ns`,
 `decided_uncertainty_ns` and `submitted_uncertainty_ns`. Omit unknown values.
 
+#### Check for missing triggers
+
+For inputs without a stimulus channel, check `observe.status.trigger_readers` during
+acquisition. Each source reports cumulative counts through `next_sample` (exclusive).
+
+- `events_received` includes `events_unmapped`, which lack a usable reference sample.
+- `events_lost` counts trigger records the reader missed. A burst can overwrite trigger
+  records even when all samples arrived.
+- `samples_lost` and `overruns` refer to this trigger reader. Check the graph and
+  recording separately before drawing conclusions about saved data.
+
+Scan logs a warning on new losses. Reduce acquisition load and check the next run
+before using these events for timing. After stopping, find the reader totals in
+`observe.events` with kind `session`, `data.reader` set to `trigger` and `data.final`
+set to `true`.
+
 #### Check event placement across streams
 
 In `observe.events`, triggers from streams without stimulus channels retain their

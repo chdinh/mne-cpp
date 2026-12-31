@@ -733,8 +733,22 @@ void TestScanSession::logsTheTaskBlocksOfStreamsWithoutAStimulusChannel()
         MNE_VERIFY(session.start_recording("blocks_raw.fif"));
         // Two task blocks: at 2 s and 6 s of the stream, in under 3 s
         MNE_TRY_VERIFY2_WITH_TIMEOUT(session.events().since(0, 0, "trigger").size() >= 2, dump(session).c_str(), 20000);
+        const auto readers = session.status()["trigger_readers"].to_array();
+        MNE_COMPARE(readers.size(), std::size_t{1});
+        MNE_COMPARE(readers[0]["source"].to_std_string(), c.setup == "scan_fnirs.mna" ? std::string("fnirs") : std::string("fus"));
+        MNE_VERIFY(readers[0]["events_received"].to_integer() >= 2);
+        MNE_COMPARE(readers[0]["events_lost"].to_integer(-1), 0);
+        MNE_COMPARE(readers[0]["events_unmapped"].to_integer(-1), 0);
         MNE_VERIFY(session.stop());
+        MNE_VERIFY(session.status()["trigger_readers"].to_array().empty());
         const std::vector<ScanEvent> triggers = session.events().since(0, 0, "trigger");
+        const auto events = session.events().since(0, 0, "session");
+        const auto summary = std::ranges::find_if(events, [](const ScanEvent& event) {
+            return event.data["reader"].to_string() == "trigger" && event.data["final"].to_bool();
+        });
+        MNE_VERIFY(summary != events.end());
+        MNE_COMPARE(summary->data["events_received"].to_integer(), static_cast<std::int64_t>(triggers.size()));
+        MNE_COMPARE(summary->data["samples_lost"].to_integer(-1), 0);
         for (std::size_t i = 0; i < 2; ++i) {
             const ScanEvent& task = triggers[i];
             MNE_COMPARE(task.data["code"].to_integer(), std::int64_t{3});
