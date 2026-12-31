@@ -128,12 +128,19 @@ public:
         double features[]{1, 0, -1, 0, 0, 1, 0, -1, 2, 0, 0, 3, -1, 0};
         mne::detail::ImageTrial trials[]{{10, 0, false}, {13, 1, false}, {16, 2, false}, {19, 3, false}, {22, 4, true}, {25, 4, true}, {28, 5, true}};
         double eeg[]{1, 0, 0.1, -1, 0, 0.1, 0, 1, 0.1, 0, -1, 0.1, 3, 4, 1e6, -1, 0, -2e6, 0, 2, 3e6};
+        mne::detail::EEGImageScores retained;
         const auto evaluate = [&](bool strict = true, double ridge = 1.0) {
-            return mne::detail::retrieve_eeg_images(images, mne::MatrixView<const double>(features, 2, 7), trials, mne::MatrixView<const double>(eeg, 3, 7), 3, strict, ridge, 2);
+            return mne::detail::retrieve_eeg_images(images, mne::MatrixView<const double>(features, 2, 7), trials, mne::MatrixView<const double>(eeg, 3, 7), 3, strict, ridge, 2, &retained);
         };
         const auto result = evaluate();
         MNE_VERIFY(result);
         MNE_COMPARE(result->sharedConcepts, 0u);
+        MNE_COMPARE(retained.single.extent(0), 3u);
+        MNE_COMPARE(retained.single.extent(1), 3u);
+        MNE_COMPARE(retained.averaged.extent(1), 2u);
+        MNE_VERIFY(std::abs(retained.single[1, 0] - 0.8) < 1e-12);
+        // Average raw vectors (3, 4) and (-1, 0) first. Normalizing each first flips the x sign.
+        MNE_VERIFY(std::abs(retained.averaged[0, 0] - 1.0 / std::sqrt(5.0)) < 1e-12);
         MNE_VERIFY(std::abs(result->targetCosines[0] - 0.6) < 1e-12);
         MNE_VERIFY(std::abs(result->targetCosines[1] + 1.0) < 1e-12);
         MNE_COMPARE(result->single.ranks, (std::vector<std::size_t>{2, 3, 1}));

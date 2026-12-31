@@ -12,3 +12,10 @@ if(NOT BUILD_SHARED_LIBS)
 endif()
 
 mne_add_test(${PROJECT_NAME} LABELS unit TIMEOUT 60)
+
+# Local benchmark driven by scripts/ml/benchmark_eeg_retrieval.py. No datasets in the build.
+add_executable(bench_eeg_retrieval EXCLUDE_FROM_ALL bench_eeg_retrieval.cpp)
+target_link_libraries(bench_eeg_retrieval PRIVATE mne_base mne_math)
+if(NOT BUILD_SHARED_LIBS)
+    target_compile_definitions(bench_eeg_retrieval PRIVATE STATICBUILD)
+endif()

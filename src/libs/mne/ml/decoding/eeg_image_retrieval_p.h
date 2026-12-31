@@ -68,6 +68,13 @@ struct EEGImageRetrieval
     ImageRetrievalResult averaged;
 };
 
+/** Optional candidate-by-query cosines for independent benchmarking and permutation controls. @since 3.0.0 */
+struct EEGImageScores
+{
+    Matrix<double> single;
+    Matrix<double> averaged;
+};
+
 /**
  * Fit a single-participant backward ridge model. Each column of eeg is one channel-by-time
  * epoch flattened in identical order. Each column of features is one fixed image descriptor.
@@ -79,7 +86,7 @@ struct EEGImageRetrieval
  */
 [[nodiscard]] inline Expected<EEGImageRetrieval> retrieve_eeg_images(std::span<const ImageIdentity> images, MatrixView<const double> features,
                                                                      std::span<const ImageTrial> trials, MatrixView<const double> eeg, std::size_t samples,
-                                                                     bool conceptDisjoint, double ridge, std::size_t k)
+                                                                     bool conceptDisjoint, double ridge, std::size_t k, EEGImageScores* retained = nullptr)
 {
     if (!samples || !std::in_range<std::int64_t>(samples) || !eeg.extent(0) || eeg.extent(0) % samples || trials.size() != eeg.extent(1) ||
         features.extent(0) < 2 || images.size() != features.extent(1) || !(ridge > 0.0 && std::isfinite(ridge))) {
@@ -217,7 +224,6 @@ struct EEGImageRetrieval
     }
     auto predictions = z * (vt.T() * projected);
     Matrix<double> averages(groups.size(), dimensions);
-    std::fill_n(averages.data_handle(), groups.size() * dimensions, 0.0);
     for (std::size_t i = 0; i < test.size(); ++i) {
         const auto group = groups.at(result.test[i]);
         for (std::size_t j = 0; j < dimensions; ++j) {
@@ -232,6 +238,7 @@ struct EEGImageRetrieval
             gallery[c, j] = normalized[j, col];
         }
     }
+    EEGImageScores output;
     const auto evaluate = [&](Matrix<double>& queries, std::span<const std::uint32_t> ids, bool single) -> Expected<ImageRetrievalResult> {
         for (std::size_t i = 0; i < ids.size(); ++i) {
             double norm = 0;
@@ -245,13 +252,17 @@ struct EEGImageRetrieval
                 queries[i, j] /= norm;
             }
         }
-        const auto scores = gallery * queries.T();
+        auto scores = gallery * queries.T();
         if (single) {
             for (std::size_t i = 0; i < ids.size(); ++i) {
                 result.targetCosines.push_back(std::clamp(scores[rows.at(ids[i]), i], -1.0, 1.0));
             }
         }
-        return evaluate_image_retrieval(result.training, ids, result.candidates, scores.view(), k);
+        auto metrics = evaluate_image_retrieval(result.training, ids, result.candidates, scores.view(), k);
+        if (retained) {
+            (single ? output.single : output.averaged) = std::move(scores);
+        }
+        return metrics;
     };
     auto single = evaluate(predictions, result.test, true);
     if (!single) {
@@ -260,6 +271,9 @@ struct EEGImageRetrieval
     auto averaged = evaluate(averages, result.averagedImages, false);
     if (!averaged) {
         return std::unexpected(averaged.error());
+    }
+    if (retained) {
+        *retained = std::move(output);
     }
     result.single = std::move(*single);
     result.averaged = std::move(*averaged);

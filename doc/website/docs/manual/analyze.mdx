@@ -1222,6 +1222,73 @@ The local JSON limit is 16 MiB. Use up to 128 channels, 1,024 channel-time coord
 2–1,024 descriptor entries per image and up to 8,192 images and 8,192 trials. The product of
 image and trial counts may not exceed 16,777,216.
 
+#### Benchmark a local cohort
+
+The local benchmark uses the same native ridge decoder and checks its results against an independent
+NumPy solve. It reads one participant per file. Use the same candidate IDs, concept IDs, fixed gallery
+descriptors, channel order, sampling rate, epoch timing and penalty across participants. Use only
+data you have permission to process. No recordings or models are downloaded.
+
+From a release build with tests enabled, build the benchmark target explicitly. This example uses
+the synthetic image-split file above. On Windows, use `out/Release/bin/bench_eeg_retrieval.exe` as
+the worker path.
+
+```bash
+cmake --build build/developer-dynamic --target bench_eeg_retrieval
+python scripts/ml/benchmark_eeg_retrieval.py --worker out/Release/tests/bench_eeg_retrieval --out build/image-benchmark.json src/tests/workflows/mne-analyze/eeg-retrieval-image.json
+```
+
+For your own data, replace the final argument with one or more local image-split files and choose
+a new output path. Use the Analyze JSON format above or write a pickle-free NumPy archive. In this
+example `eeg_v` has shape trials × channels × samples. The epoch starts and image IDs refer to the
+original recording and stimulus manifest.
+
+```python
+import numpy as np
+
+np.savez(
+    "participant-01.npz",
+    participant=1, unit="V", sfreq=sample_rate_hz, first_lag=first_lag_samples,
+    channels=np.asarray(channel_names, dtype=str), ridge=ridge,
+    image_ids=image_ids, concept_ids=concept_ids, features=image_descriptors,
+    begin=epoch_first_samples, trial_ids=presented_image_ids,
+    held_out=is_test_trial, eeg=eeg_v,
+)
+```
+
+Use one row per image in the fixed feature matrix, with matching `image_ids` and `concept_ids`.
+Use one integer `begin`, one integer `trial_ids` entry and one Boolean `held_out` per epoch.
+Keep every presentation of an image in a single split. Include at least five gallery images.
+The benchmark derives the concept split by removing every training image whose concept occurs
+in the gallery, including distractors. At least two training images must remain. The gallery and
+held-out EEG stay fixed. Removing training examples also changes training size, so the difference
+between fits cannot isolate a concept effect.
+
+The worker supports up to 200,000 epochs, 100,000 images, 4,096 EEG values per epoch and 4,096
+descriptor entries per image. Keep the EEG, feature and trial-by-feature matrices at or below 134,217,728
+values each and the held-out trial-by-gallery matrix at or below 33,554,432 values. Use a private local
+temporary directory with enough disk space for float64 arrays. The report retains participant and
+stimulus IDs, input hashes, ranks and metrics. Keep it with the study data.
+
+For each participant and split, the driver checks every single-trial and averaged cosine to an
+absolute tolerance of 1e-8 and requires exact target ranks. `native_seconds` covers the fit,
+prediction and ranking in a fresh worker, excluding file I/O, process startup and evaluation in
+Python. It is a single timing observation.
+
+- Participant intervals resample held-out image identities, keeping all their repetitions together.
+  The cohort gives each participant equal weight and resamples participants in pairs across splits.
+  The cohort median-rank statistic is the mean of participant medians. A single participant has
+  no population interval. A single target image has no image-bootstrap interval.
+- The default `--draws 2000 --seed 20261231` gives 95% percentile bootstrap intervals. They
+  condition on the fitted models and gallery. Label permutations use one shared gallery permutation
+  per draw across participants, splits and repetitions. The one-sided Monte Carlo tail includes
+  ties and adds one to the numerator and denominator. These unadjusted values require exchangeable
+  labels. They are unsuitable for confirmatory inference when stimulus ordering or category
+  structure breaks that assumption.
+
+The benchmark records `reviewed: false`. Qualifying a dataset still requires a prespecified
+protocol, verified stimulus alignment, actual held-out recordings and independent review.
+
 #### Rank supplied scores
 
 The `mne-analyze/image-retrieval-1` format evaluates **supplied scores only**. It does not train
