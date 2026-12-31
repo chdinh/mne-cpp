@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <iomanip>
@@ -31,6 +32,8 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -49,7 +52,72 @@ T require_value(Expected<T> value)
     return std::move(*value);
 }
 
-void replay(const char* model, std::istream& fixture)
+void continuous_replay(const StreamInfo& info, std::span<const double> samples, std::size_t trainingEnd,
+                       Stream::Calibration calibration, Stream::Encoder encoder, bool paced)
+{
+    using Clock = std::chrono::steady_clock;
+    using namespace std::chrono_literals;
+    SampleStreamOptions options;
+    options.capacitySamples = 2048;
+    options.mirror = false;
+    options.lockMemory = false;
+    auto writer = StreamWriter::create(info, options);
+    if (!writer) {
+        throw std::runtime_error("Cannot open the native replay stream.");
+    }
+    auto worker = require_value(Stream::attach(writer->stream(), std::move(calibration.channels), 200, calibration.probeJson, std::move(encoder)));
+    const auto rows = info.channels.size();
+    const auto count = samples.size() / rows;
+    auto next = trainingEnd + 1600;
+    std::size_t decisions = 0;
+    // Leave the training boundary inside a block. Feed every sample through the acquisition reader.
+    Clock::time_point start{};
+    for (std::size_t offset = 0; offset < count; offset += 73) {
+        const auto length = std::min<std::size_t>(73, count - offset);
+        const auto end = offset + length;
+        auto view = writer->beginWrite(length);
+        if (!view || !encode(StridedMatrixRef<const double>::columnMajor(samples.data() + offset * rows, rows, length), *view)) {
+            throw std::runtime_error("Cannot encode native SI samples.");
+        }
+        if (paced && end > trainingEnd) {
+            if (offset <= trainingEnd) {
+                start = Clock::now();
+            }
+            std::this_thread::sleep_until(start + 5ms * static_cast<std::int64_t>(end - trainingEnd));
+        }
+        const auto ready = Clock::now();
+        writer->commit(length);
+        std::size_t read = 0;
+        while (read < length) {
+            const auto part = worker->poll();
+            if (!part || !*part || *part > length - read) {
+                throw std::runtime_error("Missing or invalid native replay block.");
+            }
+            read += *part;
+        }
+        if (end < next) {
+            continue;
+        }
+        worker->drain();
+        const auto report = worker->report();
+        const auto published = Clock::now();
+        if (!report.latest || report.stale || report.issue != Stream::Report::Issue::None || report.failed ||
+            report.dropped || report.reportedLostSamples || report.discontinuities || report.fromReady.count != ++decisions ||
+            report.latest->window.end != static_cast<std::int64_t>(next) || report.latest->blockEnd != static_cast<std::int64_t>(end)) {
+            throw std::runtime_error("Missing, late or stale sliding-window decision.");
+        }
+        const auto& d = *report.latest;
+        const auto delay = std::chrono::duration<double, std::milli>(published - ready).count();
+        std::cout << "window " << d.window.sample << ' ' << d.blockEnd << ' ' << d.predicted << ' ' << std::setprecision(17) << delay;
+        for (const auto score : d.scores) {
+            std::cout << ' ' << score;
+        }
+        std::cout << '\n';
+        next += 200;
+    }
+}
+
+void replay(const char* model, std::istream& fixture, std::string_view mode)
 {
     std::size_t rows{}, count{}, width{};
     fixture >> rows >> count >> width;
@@ -94,6 +162,10 @@ void replay(const char* model, std::istream& fixture)
     auto encoder = require_value(Stream::bind(require_value(UniversalBrainEncoder::load(std::span(&variant, 1), {}, InferencePlacement{.threads = 2, .spinning = false}))));
     constexpr std::array ids{1, 2, 3, 4};
     auto calibration = require_value(Stream::fitProbe(info, features, samples, ids, std::span(events).first(12), encoder));
+    if (!mode.empty()) {
+        continuous_replay(info, samples, static_cast<std::size_t>(events[11].sample + 1200), std::move(calibration), std::move(encoder), mode == "--paced");
+        return;
+    }
     auto worker = require_value(Stream::prepare(info, std::move(calibration.channels), 200, calibration.probeJson, std::move(encoder)));
     for (const auto& event : std::span(events).last(4)) {
         // Preserve the 200 Hz clock across deliberately omitted inter-event intervals.
@@ -121,13 +193,13 @@ void replay(const char* model, std::istream& fixture)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3) {
+    if (argc != 3 && !(argc == 4 && (std::string_view(argv[3]) == "--continuous" || std::string_view(argv[3]) == "--paced"))) {
         std::cerr << "Use scripts/ml/check_ubm_native.py to prepare the local sample fixture.\n";
         return 2;
     }
     try {
         std::ifstream fixture(argv[2], std::ios::binary);
-        replay(argv[1], fixture);
+        replay(argv[1], fixture, argc == 4 ? argv[3] : "");
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

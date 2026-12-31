@@ -127,6 +127,31 @@ def reference(model, x, positions, events):
     return scores - scores[:, :1]
 
 
+def check_windows(args, command, model, x, positions, events, device):
+    first = events[11][0] + 1200
+    anchors = np.arange(first + 400, x.shape[1] - 1200 + 1, 200)
+    if not len(anchors):
+        raise ValueError("No complete held-out windows.")
+    scores = reference(model, x, positions, events[:12] + [(anchor, None) for anchor in anchors])
+    mode = "--paced" if args.paced else "--continuous"
+    lines = subprocess.check_output([*command, mode], text=True, timeout=600)
+    results = np.array([list(map(float, s.split()[1:])) for s in lines.splitlines() if s.startswith("window ")])
+    if results.shape != (len(anchors), 8) or not np.isfinite(results).all() or np.any(results[:, 3] < 0):
+        raise ValueError("Expected one finite decision and elapsed time per held-out window.")
+    ends = anchors + 1200
+    block_ends = np.minimum(((ends + 72) // 73) * 73, x.shape[1])
+    np.testing.assert_array_equal(results[:, 0], anchors)
+    np.testing.assert_array_equal(results[:, 1], block_ends)
+    np.testing.assert_array_equal(results[:, 2], 1 + scores.argmax(axis=1))
+    np.testing.assert_allclose(results[:, 4:], scores, atol=.01, rtol=5e-4)
+    elapsed = results[:, 3]
+    total = 6000 + (block_ends - ends) * 5 + elapsed
+    print(f"{device} {mode[2:]}, {len(anchors)} windows, all anchors, blocks and predictions agree, "
+          f"max score difference {np.max(abs(results[:, 4:] - scores)):.6g}, "
+          f"commit to report p50/p99/max {np.median(elapsed):.2f}/{np.percentile(elapsed, 99):.2f}/"
+          f"{elapsed.max():.2f} ms, max model lookahead + block wait + processing {total.max():.2f} ms")
+
+
 def verify(args, device):
     model = args.models / f"universal-brain-{args.size}-{device}-fp32-seed33.onnx"
     oracle_dir = TESTS / "test_ml_ubm_encoder_python/data"
@@ -147,7 +172,10 @@ def verify(args, device):
             for sample, label in events:
                 file.write(f"{sample} {label}\n".encode())
             x.T.astype("=f8").tofile(file)
-        lines = subprocess.check_output([args.runner.resolve(), model.resolve(), fixture], text=True, timeout=180)
+        command = [args.runner.resolve(), model.resolve(), fixture]
+        lines = subprocess.check_output(command, text=True, timeout=180)
+        if args.continuous or args.paced:
+            check_windows(args, command, model, x, positions, events, device)
     results = np.array([list(map(float, s.split()[1:])) for s in lines.splitlines() if s.startswith("decision ")])
     if results.shape != (4, 6) or not np.isfinite(results).all():
         raise ValueError("Expected four finite replay decisions.")
@@ -161,6 +189,9 @@ def verify(args, device):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runner", type=Path, help="scan_ubm_native_reference executable")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--continuous", action="store_true", help="Also compare every one-second stride via SampleStream")
+    modes.add_argument("--paced", action="store_true", help="Also pace continuous held-out blocks at 200 Hz")
     parser.add_argument("--models", type=Path, required=True, help="Local seed-33 UBM parity cache")
     parser.add_argument("--raw", type=Path, required=True, help="Full sample_audvis_raw.fif")
     parser.add_argument("--size", choices=("xtiny", "tiny", "small", "base"), default="xtiny")
