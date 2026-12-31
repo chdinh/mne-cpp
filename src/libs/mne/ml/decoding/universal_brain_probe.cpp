@@ -23,6 +23,7 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <utility>
 
@@ -38,18 +39,44 @@ bool valid_text(std::string_view text)
     return text.size() <= 4096 && text.find_first_not_of(" \t\r\n") != std::string_view::npos && !text.contains('\0') && is_utf8(text);
 }
 
+template<typename T>
+bool valid_seed(std::string_view seed)
+{
+    T value = 0;
+    const auto parsed = std::from_chars(seed.data(), seed.data() + seed.size(), value);
+    return parsed.ec == std::errc{} && parsed.ptr == seed.data() + seed.size() && std::to_string(value) == seed;
+}
+
 bool valid_features(const UniversalBrainProbe::Features& features)
 {
     if (features.dimensions == 0 || features.dimensions > 768 || (features.modality != "eeg" && features.modality != "meg") ||
         !valid_text(features.modelId) || !valid_text(features.featureId) || !valid_text(features.weights) || !valid_text(features.weightsLicence)) {
         return false;
     }
-    if (features.modelId.starts_with("universal-brain-") && !features.modelId.ends_with("-" + features.modality)) {
-        return false;
-    }
     const auto& hash = features.weightsSha256;
     if (!hash.empty() && (hash.size() != 64 || hash.find_first_not_of("0123456789abcdef") != std::string::npos)) {
         return false;
+    }
+    // The exported model, modality and weight source describe one encoder.
+    // A matching JSON round trip alone would also accept contradictory claims.
+    constexpr std::string_view prefix = "universal-brain-";
+    if (features.modelId.starts_with(prefix)) {
+        const auto suffix = "-" + features.modality;
+        if (!features.modelId.ends_with(suffix) || features.modelId.size() <= prefix.size() + suffix.size()) {
+            return false;
+        }
+        const auto model = features.modelId.substr(0, features.modelId.size() - suffix.size());
+        constexpr std::string_view random = "random initialisation, seed ";
+        if (features.weights.starts_with(random)) {
+            const auto seed = std::string_view(features.weights).substr(random.size());
+            const bool seeded = seed.starts_with('-') ? valid_seed<std::int64_t>(seed) : valid_seed<std::uint64_t>(seed);
+            return seeded &&
+                features.weightsLicence == "none (random initialisation)" && hash.empty() &&
+                (features.attribution.empty() || valid_text(features.attribution));
+        }
+        if (features.weights != "release facebook/" + model) {
+            return false;
+        }
     }
     if (features.weights.starts_with("release ") || features.weightsLicence == "CC-BY-NC-4.0") {
         return features.weightsLicence == "CC-BY-NC-4.0" && !hash.empty() && valid_text(features.attribution);

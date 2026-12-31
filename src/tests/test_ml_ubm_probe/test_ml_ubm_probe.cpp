@@ -223,6 +223,26 @@ public:
         MNE_VERIFY(Probe::fromJson(bytes, meta));
         meta.weightsSha256[0] = 'b';
         MNE_VERIFY(!Probe::fromJson(bytes, meta));
+
+        meta.modelId = "universal-brain-small-meg";
+        meta.weights = "release facebook/universal-brain-small";
+        const auto released = Probe::fit(meta, ids, events(training));
+        MNE_VERIFY(released && Probe::fromJson(released->toJson(), meta));
+        meta.weights = "release facebook/universal-brain-tiny";
+        MNE_VERIFY(!Probe::fit(meta, ids, events(training)));
+        meta.weights = "random initialisation, seed 33";
+        MNE_VERIFY(!Probe::fit(meta, ids, events(training)));
+        meta.weightsLicence = "none (random initialisation)";
+        MNE_VERIFY(!Probe::fit(meta, ids, events(training)));
+        meta.weightsSha256.clear();
+        for (const char* seed : {"33", "0", "-1", "18446744073709551615"}) {
+            meta.weights = std::string("random initialisation, seed ") + seed;
+            MNE_VERIFY(Probe::fit(meta, ids, events(training)));
+        }
+        for (const char* seed : {"", "33x", " 33", "00", "18446744073709551616"}) {
+            meta.weights = std::string("random initialisation, seed ") + seed;
+            MNE_VERIFY(!Probe::fit(meta, ids, events(training)));
+        }
     }
 
     void invalidTraining()
