@@ -28,7 +28,7 @@
 #include "../../detail/shared_library.h"
 #include "../../detail/device_uri_params.h"
 
-#include "../../detail/windows_block_timer.h"
+#include <mne/acq/detail/windows_block_timer.h>
 
 #if defined(_WIN32)
 #include <timeapi.h>

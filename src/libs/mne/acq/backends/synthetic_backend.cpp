@@ -48,7 +48,7 @@
 #include "../detail/synthetic_backend.h"
 #include "../detail/device_uri_params.h"
 
-#include "../detail/windows_block_timer.h"
+#include <mne/acq/detail/windows_block_timer.h>
 
 //=============================================================================================================
 // STL INCLUDES
