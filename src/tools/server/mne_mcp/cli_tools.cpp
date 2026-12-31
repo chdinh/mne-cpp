@@ -46,6 +46,8 @@ namespace
 
 constexpr std::string_view kDescriptionSchema = "mne-cpp.tool-description/1";
 constexpr std::string_view kToolPrefix = "mne_tool_";
+constexpr std::string_view kBatchName = "mne_batch";
+constexpr int kMaxItems = 16;
 
 /** Effects agents may use through a tool: reading, and writing files within the write roots. */
 constexpr std::array<std::string_view, 2> kAllowedEffects{"observe", "write_file"};
@@ -229,6 +231,32 @@ std::string argument_text(const JSONValue& value)
         return value.to_bool() ? "true" : "false";
     }
     return json_text(value);
+}
+
+/** Expose the installed names only. The argument schema remains that of each individual tool. */
+JSONObject batch_tool(const JSONArray& names, bool canWrite)
+{
+    const JSONObject call{
+        {"type", "object"},
+        {"properties", JSONObject{{"name", JSONObject{{"type", "string"}, {"enum", names}}}, {"arguments", JSONObject{{"type", "object"}, {"description", "Arguments matching the selected tool's inputSchema."}}}}},
+        {"required", JSONArray{"name", "arguments"}},
+        {"additionalProperties", false}};
+    const JSONObject items{{"type", "array"}, {"items", call}, {"minItems", 1}, {"maxItems", kMaxItems}};
+    const JSONObject input{{"type", "object"}, {"properties", JSONObject{{"items", items}}}, {"required", JSONArray{"items"}}, {"additionalProperties", false}};
+    const JSONObject itemResult{{"type", "object"}, {"required", JSONArray{"tool", "exit_code"}}, {"description", "The selected tool's structuredContent, in request order."}};
+    const JSONObject result{
+        {"type", "object"},
+        {"properties", JSONObject{{"total", JSONObject{{"type", "integer"}}}, {"completed", JSONObject{{"type", "integer"}}}, {"items", JSONObject{{"type", "array"}, {"items", itemResult}}}}},
+        {"required", JSONArray{"total", "completed", "items"}}};
+    const JSONObject output{
+        {"type", "object"},
+        {"properties", JSONObject{{"result", result}, {"error", JSONObject{{"type", "object"}, {"description", "The failing index (zero based), phase, code, message and hint."}}}}},
+        {"required", JSONArray{"result"}}};
+    return JSONObject{{"name", kBatchName}, {"title", "Run a sequence of command-line tools"}, {"description", "Checks every item's arguments and access to files before starting. Runs in order with the same permissions as individual calls. "
+                                                                                                               "Stops at the first failure or cancellation. Files already written remain. Use explicit input and output paths."},
+                      {"inputSchema", input},
+                      {"outputSchema", output},
+                      {"annotations", JSONObject{{"readOnlyHint", !canWrite}, {"destructiveHint", canWrite}, {"idempotentHint", !canWrite}, {"openWorldHint", false}}}};
 }
 
 /** @brief A structured error of a call, before it becomes a CallToolResult. */
@@ -421,7 +449,7 @@ std::vector<std::string> MCPToolDirectory::skipped() const
 bool MCPToolDirectory::has(std::string_view name) const
 {
     const std::lock_guard lock(m_mutex);
-    return m_tools.contains(name);
+    return name == kBatchName ? !m_tools.empty() : m_tools.contains(name);
 }
 
 //=============================================================================================================
@@ -430,6 +458,15 @@ JSONArray MCPToolDirectory::tools() const
 {
     const std::lock_guard lock(m_mutex);
     JSONArray list;
+    if (!m_tools.empty()) {
+        JSONArray names;
+        bool writes = false;
+        for (const auto& [name, tool] : m_tools) {
+            names.append(name);
+            writes |= tool.description["writes_files"].to_bool(!read_only(tool.description));
+        }
+        list.append(batch_tool(names, writes && !m_options.write_roots.empty()));
+    }
     for (const auto& [name, tool] : m_tools) {
         const JSONObject& description = tool.description;
         const bool readOnly = read_only(description);
@@ -473,6 +510,91 @@ JSONArray MCPToolDirectory::tools() const
 //=============================================================================================================
 
 JSONObject MCPToolDirectory::call(std::string_view name, const JSONObject& arguments, const MCPCallContext& context) const
+{
+    return name == kBatchName ? runBatch(arguments, context) : runOne(name, arguments, context, Phase::Execute);
+}
+
+//=============================================================================================================
+
+JSONObject MCPToolDirectory::runBatch(const JSONObject& arguments, const MCPCallContext& context) const
+{
+    const auto& items = arguments["items"].to_array();
+    const auto total = static_cast<std::int64_t>(items.size());
+    JSONArray results;
+    std::int64_t completed = 0;
+    const auto finish = [&](JSONObject error = {}) {
+        std::string text = std::format("Completed {} of {} tools.", completed, total);
+        JSONObject summary{{"result", JSONObject{{"total", total}, {"completed", completed}, {"items", results}}}};
+        if (!error.empty()) {
+            text += std::format(" {}", error["message"].to_string());
+            if (!error["hint"].to_string().empty()) {
+                text += " " + error["hint"].to_std_string();
+            }
+            summary.insert("error", error);
+        }
+        return JSONObject{{"content", JSONArray{JSONObject{{"type", "text"}, {"text", text}}}}, {"structuredContent", summary}, {"isError", !error.empty()}};
+    };
+    if (arguments.size() != 1 || items.empty() || total > kMaxItems) {
+        return finish(JSONObject{{"code", "invalid_params"}, {"phase", "validate"}, {"message", std::format("Provide only items, an array of 1 to {} command-line calls.", kMaxItems)}});
+    }
+    // Check *all* permissions before the first side effect. Recheck each path at execution:
+    // a previous tool, or a concurrent change, may have altered the filesystem.
+    for (const Phase phase : {Phase::Validate, Phase::Execute}) {
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            const auto& item = items[i].to_object();
+            const auto name = item["name"].to_string();
+            const auto index = static_cast<std::int64_t>(i);
+            const auto failItem = [&](JSONObject error) {
+                error.insert("index", index);
+                error.insert("phase", phase == Phase::Validate ? "validate" : "execute");
+                error.insert("message", std::format("Item {} ({}): {}", i + 1, name, error["message"].to_string()));
+                return finish(error);
+            };
+            if (context.is_cancelled()) {
+                return failItem(JSONObject{{"code", "cancelled"}, {"message", "The client cancelled the batch."}});
+            }
+            if (item.size() != 2 || name.empty() || !item["arguments"].is_object()) {
+                return failItem(JSONObject{{"code", "invalid_params"}, {"message", "Each item needs a tool name and an arguments object."}});
+            }
+            const auto label = std::format("Item {} of {} ({})", i + 1, total, name);
+            MCPCallContext child = context;
+            double previous = static_cast<double>(i);
+            child.progress = [&](double done, double count, std::string_view message) {
+                // Reserve the next integer for a validated result. A subprocess can
+                // report 100% and still fail to produce the result it promised.
+                if (done > 0 && done < count) {
+                    const double progress = static_cast<double>(i) + done / count;
+                    if (progress > previous && progress < static_cast<double>(i + 1)) {
+                        previous = progress;
+                        context.report(progress, static_cast<double>(total), std::format("{}: {}", label, message));
+                    }
+                }
+            };
+            if (phase == Phase::Execute) {
+                context.report(static_cast<double>(i), static_cast<double>(total), label);
+            }
+            // runOne only looks in the registry of CLI executables. No application, control,
+            // recursive batch, shell or agent-supplied executable path is accepted here.
+            const auto called = runOne(name, item["arguments"].to_object(), child, phase);
+            const auto& result = called["structuredContent"].to_object();
+            if (phase == Phase::Execute) {
+                results.append(result);
+            }
+            if (called["isError"].to_bool(false)) {
+                return failItem(result["error"].to_object());
+            }
+            if (phase == Phase::Execute) {
+                ++completed;
+            }
+        }
+    }
+    context.report(static_cast<double>(total), static_cast<double>(total), "All tools completed");
+    return finish();
+}
+
+//=============================================================================================================
+
+JSONObject MCPToolDirectory::runOne(std::string_view name, const JSONObject& arguments, const MCPCallContext& context, Phase phase) const
 {
     Tool tool;
     {
@@ -633,6 +755,9 @@ JSONObject MCPToolDirectory::call(std::string_view name, const JSONObject& argum
         }
     }
 
+    if (phase == Phase::Validate) {
+        return {};
+    }
     std::string out;
     std::string err;
     std::string pending;

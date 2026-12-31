@@ -145,6 +145,14 @@ private:
         mne::JSONObject description; /**< Its --describe-json. */
     };
 
+    /** Run only an individually registered executable. Validation never starts it. */
+    enum class Phase
+    {
+        Validate,
+        Execute
+    };
+    [[nodiscard]] mne::JSONObject runOne(std::string_view name, const mne::JSONObject& arguments, const MCPCallContext& context, Phase phase) const;
+    [[nodiscard]] mne::JSONObject runBatch(const mne::JSONObject& arguments, const MCPCallContext& context) const;
     [[nodiscard]] std::vector<std::filesystem::path> candidates() const;
     [[nodiscard]] mne::JSONObject describe(const std::filesystem::path& path, std::string& why) const;
 

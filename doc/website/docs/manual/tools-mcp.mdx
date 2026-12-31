@@ -477,11 +477,11 @@ carries `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/c
 `notifications/resources/list_changed` and `notifications/resources/updated`; `notifications/cancelled` cancels a call
 or a stream. For today's clients it also answers `initialize` (revisions 2025-11-25, 2025-06-18, 2025-03-26 and
 2024-11-05) and then serves that revision for the rest of the process, with `resources/subscribe` and unsolicited list
-notifications. Not used: prompts, logging, sampling, roots, multi round-trip input requests and the Events extension.
+notifications. The gateway supports the Events extension for Scan replay. It does not request prompts, logging, sampling, roots or multi-round-trip input.
 
 **Long jobs.** A 2026-07-28 client that declares the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview)
 (`io.modelcontextprotocol/tasks` in the `extensions` of its per-request capabilities; the gateway advertises it in
-`server/discover`) gets a task when it runs a command-line tool or an `mne_app_*` command marked as a job.
+`server/discover`) gets a task for a command-line tool, a batch or an `mne_app_*` command marked as a job.
 `tools/call` returns `resultType: "task"` and a `taskId` immediately. Poll `tasks/get` for the latest progress in
 `statusMessage` while the task is `working`. For a `completed` task, check the returned tool result’s `isError` before
 using `structuredContent.result`. A successful application task gives the job’s final result directly.
@@ -491,6 +491,35 @@ that specific application job. Work already completed may remain on disk.
 Without Tasks, a command-line tool returns when it finishes. An application job returns a job ID to check with
 `app.job` in the same instance. Other application commands return directly in both modes. Supply a
 `progressToken` in `_meta` to receive `notifications/progress` during the call.
+
+### Run command-line tools in sequence
+
+Use `mne_batch` to run 1–16 installed command-line tools as one job. Each item takes
+the same arguments as a separate call to its `mne_tool_*` entry. For example, to check
+the projectors and evoked responses together, set the sample MEG directory as a read
+root and pass these arguments. Replace the paths with those on your computer.
+
+```json
+{
+  "items": [
+    {"name": "mne_tool_list_proj", "arguments": {"meas": "/data/MEG/sample/sample_audvis_trunc_raw.fif"}},
+    {"name": "mne_tool_evoked_data_summary", "arguments": {"meas": "/data/MEG/sample/sample_audvis-ave.fif"}}
+  ]
+}
+```
+
+The gateway checks all arguments and permissions before the first tool runs. It
+checks again before each item, so a tool can safely read a previous item's output
+inside the configured roots. A batch cannot grant write access, accept a licence,
+start an application or nest another batch. Progress counts completed items and
+shows the current tool. With Tasks enabled, one task ID covers the sequence.
+
+`structuredContent.result.items` holds each attempted tool's structured output
+in order. `completed` counts successful items. On failure, check
+`structuredContent.error.index` (zero based) and `phase` (`validate` or `execute`).
+Validation failures leave the whole sequence unstarted. Execution stops at the
+first failure or cancellation. Check existing files before retrying because the
+gateway keeps files that earlier tools wrote.
 
 ## Tests
 

@@ -578,6 +578,7 @@ public:
     void describesItselfAndOffersTheTools();
     void refusesToolsWithoutConsent();
     void reportsProgressAndServesTasks();
+    void runsBatchesWithIndividualPermissions();
     void startsApplicationsOnDemand();
     void leavesTheUsersInstanceAlone();
     void reportsBrokenToolsAndApplications();
@@ -1968,6 +1969,94 @@ void TestMneMcp::refusesToolsWithoutConsent()
 
 //=============================================================================================================
 
+void TestMneMcp::runsBatchesWithIndividualPermissions()
+{
+    if (!std::filesystem::exists(fake_tool())) {
+        MNE_SKIP("mne_mcp_fake_tool is not built");
+    }
+    const TemporaryDirectory writable;
+    const TemporaryDirectory other;
+    MNE_VERIFY(writable.is_valid() && other.is_valid());
+    const auto first = writable.file_path("first.txt");
+    const auto last = writable.file_path("last.txt");
+    const auto item = [](const JSONObject& arguments) {
+        return JSONObject{{"name", "mne_tool_mcp_fake_tool"}, {"arguments", arguments}};
+    };
+    const auto write = item(JSONObject{{"steps", 2}, {"delay", 10}, {"out", utf8_from_path(first)}});
+    const auto read = item(JSONObject{{"steps", 1}, {"delay", 10}, {"in", utf8_from_path(first)}});
+    const auto skipped = item(JSONObject{{"steps", 1}, {"delay", 0}, {"out", utf8_from_path(last)}});
+    Gateway observer;
+    MNE_VERIFY(observer.start({"--no-apps", "--no-tools", "--tool", fake_tool().string()}, true));
+    MNE_COMPARE(error_code(observer.call("mne_batch", JSONObject{{"items", JSONArray{write}}})), std::string("forbidden"));
+    MNE_COMPARE(observer.finish(), 0);
+
+    Gateway gateway;
+    MNE_VERIFY(gateway.start({"--no-apps", "--no-tools", "--tool", fake_tool().string(), "--write-root", utf8_from_path(writable.path())}, true));
+    const auto description = tool_named(gateway.request("tools/list")["result"]["tools"].to_array(), "mne_batch");
+    MNE_VERIFY(description["annotations"]["destructiveHint"].to_bool(false));
+    const auto run = [&](const JSONArray& items) {
+        return gateway.call("mne_batch", JSONObject{{"items", items}});
+    };
+    MNE_COMPARE(error_code(run(JSONArray{})), std::string("invalid_params"));
+    MNE_COMPARE(error_code(run(JSONArray{write, JSONObject{{"name", "mne_batch"}, {"arguments", JSONObject{}}}})), std::string("unknown_tool"));
+    MNE_COMPARE(error_code(run(JSONArray{write, item(JSONObject{{"accept-license", "tribe-v2"}})})), std::string("forbidden"));
+    MNE_COMPARE(error_code(run(JSONArray{write, item(JSONObject{{"delay", "slow"}})})), std::string("invalid_params"));
+    const auto denied = run(JSONArray{write, item(JSONObject{{"out", utf8_from_path(other.file_path("outside.txt"))}})});
+    MNE_COMPARE(error_code(denied), std::string("forbidden"));
+    MNE_COMPARE(denied["structuredContent"]["error"]["phase"].to_std_string(), std::string("validate"));
+    MNE_COMPARE(denied["structuredContent"]["error"]["index"].to_integer(), std::int64_t{1});
+    MNE_VERIFY(!std::filesystem::exists(first) && !std::filesystem::exists(other.file_path("outside.txt")));
+
+    // A runtime error leaves a useful receipt for the successful prefix, then stops.
+    const auto failed = run(JSONArray{write, item(JSONObject{{"mode", "incomplete"}}), skipped});
+    MNE_COMPARE(error_code(failed), std::string("invalid_result"));
+    MNE_COMPARE(failed["structuredContent"]["error"]["phase"].to_std_string(), std::string("execute"));
+    MNE_COMPARE(failed["structuredContent"]["result"]["completed"].to_integer(), std::int64_t{1});
+    MNE_COMPARE(failed["structuredContent"]["result"]["items"][0]["result"]["steps"].to_integer(), std::int64_t{2});
+    MNE_VERIFY(std::filesystem::exists(first) && !std::filesystem::exists(last));
+    std::filesystem::remove(first);
+
+    JSONObject tasksMeta = modern_meta();
+    tasksMeta.insert("io.modelcontextprotocol/clientCapabilities", JSONObject{{"extensions", JSONObject{{"io.modelcontextprotocol/tasks", JSONObject()}}}});
+    const auto start = [&](const JSONArray& items) {
+        return gateway.request("tools/call", JSONObject{{"name", "mne_batch"}, {"arguments", JSONObject{{"items", items}}}, {"_meta", tasksMeta}})["result"]["taskId"].to_std_string();
+    };
+    const auto id = start(JSONArray{write, read});
+    MNE_VERIFY(!id.empty());
+    JSONObject state;
+    MNE_VERIFY(eventually([&] {
+        state = gateway.request("tasks/get", JSONObject{{"taskId", id}})["result"].to_object();
+        return state["status"].to_string() != "working";
+    },
+                          30s));
+    MNE_COMPARE(state["status"].to_std_string(), std::string("completed"));
+    const auto& result = state["result"]["structuredContent"]["result"];
+    MNE_COMPARE(result["total"].to_integer(), std::int64_t{2});
+    MNE_COMPARE(result["completed"].to_integer(), std::int64_t{2});
+    MNE_COMPARE(result["items"][1]["result"]["input_bytes"].to_integer(), static_cast<std::int64_t>(std::filesystem::file_size(first)));
+
+    const auto waited = gateway.send("tools/call", JSONObject{{"name", "mne_batch"}, {"arguments", JSONObject{{"items", JSONArray{write, read}}}}, {"_meta", JSONObject{{"progressToken", "batch"}}}});
+    MNE_VERIFY(!gateway.response(waited)["result"]["isError"].to_bool(true));
+    double previous = -1;
+    for (JSONObject note = gateway.notification("notifications/progress", 1s); !note.empty(); note = gateway.notification("notifications/progress", 1s)) {
+        MNE_COMPARE(note["params"]["progressToken"].to_std_string(), std::string("batch"));
+        MNE_COMPARE(note["params"]["total"].to_double(), 2.0);
+        const double progress = note["params"]["progress"].to_double();
+        MNE_VERIFY(progress > previous);
+        previous = progress;
+    }
+    MNE_COMPARE(previous, 2.0);
+
+    const auto cancel = start(JSONArray{read, item(JSONObject{{"steps", 1000}, {"delay", 100}}), skipped});
+    MNE_VERIFY(eventually([&] { return gateway.request("tasks/get", JSONObject{{"taskId", cancel}})["result"]["statusMessage"].to_string().contains("Item 2 of 3"); }, 10s));
+    MNE_VERIFY(gateway.request("tasks/cancel", JSONObject{{"taskId", cancel}}).contains("result"));
+    MNE_COMPARE(gateway.request("tasks/get", JSONObject{{"taskId", cancel}})["result"]["status"].to_std_string(), std::string("cancelled"));
+    MNE_COMPARE(gateway.finish(), 0);
+    MNE_VERIFY(!std::filesystem::exists(last));
+}
+
+//=============================================================================================================
+
 void TestMneMcp::reportsProgressAndServesTasks()
 {
     if (!std::filesystem::exists(fake_tool())) {
@@ -2248,4 +2337,4 @@ void TestMneMcp::reportsBrokenToolsAndApplications()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(discoversAnalysisSkills), MNE_TEST(negotiatesBrowserApps), MNE_TEST(pollsScanEvents), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))
+MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(discoversAnalysisSkills), MNE_TEST(negotiatesBrowserApps), MNE_TEST(pollsScanEvents), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(runsBatchesWithIndividualPermissions), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))
