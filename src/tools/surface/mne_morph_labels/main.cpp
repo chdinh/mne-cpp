@@ -29,10 +29,13 @@
 //=============================================================================================================
 
 #include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <fstream>
+#include <optional>
 #include <set>
 #include <string>
+#include <system_error>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -116,28 +119,60 @@ int main(int argc, char* argv[])
     const std::string dstSpherePath = std::format("{}/{}/surf/{}.sphere.reg", subjectsDir, toSubject, hemi);
     const std::string dstWhitePath = std::format("{}/{}/surf/{}.white", subjectsDir, toSubject, hemi);
 
-    FreeSurferSurface srcSphere, dstSphere, dstWhite;
-    if (!FreeSurferSurface::read(path_from_utf8(srcSpherePath), srcSphere)) {
+    // A vertex index is local to one hemisphere. Bare filenames remain valid when --hemi
+    // supplies the side, but an explicitly lateralized file must agree in both directions.
+    const std::string other = hemi == "lh" ? "rh" : "lh";
+    for (const auto& file : {labelFile, outFile}) {
+        const auto name = utf8_from_path(path_from_utf8(file).filename());
+        if (name.starts_with(other + ".") || name.ends_with("-" + other + ".label")) {
+            return parser.fail("usage", std::format("{} conflicts with --hemi {}.", name, hemi), "Use the same hemisphere for the source label, registration and output.");
+        }
+    }
+    const auto output = path_from_utf8(outFile);
+    for (const auto& source : {labelFile, srcSpherePath, dstSpherePath, dstWhitePath}) {
+        std::error_code error;
+        if (std::filesystem::equivalent(output, path_from_utf8(source), error)) {
+            return parser.fail("usage", "The output would overwrite the label or an anatomical surface.", "Choose a separate file for --out.");
+        }
+    }
+
+    // Label mapping needs only geometry. Normals and optional curvature cannot change correspondence.
+    const auto srcSphere = FreeSurferSurface::read_geometry(path_from_utf8(srcSpherePath));
+    if (!srcSphere) {
         return parser.fail("format", std::format("Cannot read source sphere: {}", srcSpherePath));
     }
-    if (!FreeSurferSurface::read(path_from_utf8(dstSpherePath), dstSphere)) {
+    const auto dstSphere = FreeSurferSurface::read_geometry(path_from_utf8(dstSpherePath));
+    if (!dstSphere) {
         return parser.fail("format", std::format("Cannot read dest sphere: {}", dstSpherePath));
     }
-    if (!FreeSurferSurface::read(path_from_utf8(dstWhitePath), dstWhite)) {
+    const auto dstWhite = FreeSurferSurface::read_geometry(path_from_utf8(dstWhitePath));
+    if (!dstWhite) {
         return parser.fail("format", std::format("Cannot read dest white surface: {}", dstWhitePath));
     }
 
-    if (srcSphere.rr().rows() == 0 || dstSphere.rr().rows() == 0 || dstSphere.rr().rows() != dstWhite.rr().rows() || !srcSphere.rr().allFinite() || !dstSphere.rr().allFinite() || !dstWhite.rr().allFinite()) {
+    if (srcSphere->rr.rows() == 0 || dstSphere->rr.rows() == 0 || dstSphere->rr.rows() != dstWhite->rr.rows() || !srcSphere->rr.allFinite() || !dstSphere->rr.allFinite() || !dstWhite->rr.allFinite()) {
         return parser.fail("format", "Check sphere and white surface coordinates and matching destination vertex counts.");
     }
-    Log::info("Source sphere: {} vertices", static_cast<int>(srcSphere.rr().rows()));
-    Log::info("Dest sphere:   {} vertices", static_cast<int>(dstSphere.rr().rows()));
+    Log::info("Source sphere: {} vertices", static_cast<int>(srcSphere->rr.rows()));
+    Log::info("Dest sphere:   {} vertices", static_cast<int>(dstSphere->rr.rows()));
 
     // Read input label
     Label label;
-    if (!Label::read(path_from_utf8(labelFile), label)) {
-        return parser.fail("format", std::format("Cannot read label: {}", labelFile));
+    std::optional<LogCapture> diagnostics;
+    if (parser.json_output()) {
+        diagnostics.emplace();
+        Log::set_level(Log::Level::Warning);
     }
+    if (!Label::read(path_from_utf8(labelFile), label)) {
+        auto message = std::format("Cannot read label: {}", labelFile);
+        if (diagnostics) {
+            for (const auto& entry : diagnostics->entries()) {
+                message += std::format(" {}", trimmed(entry.message));
+            }
+        }
+        return parser.fail("format", message, "Check the path, declared vertex count and each row of vertex ID, x, y, z in mm and value.");
+    }
+    diagnostics.reset();
     Log::info("Input label: {} vertices", static_cast<int>(label.vertices.size()));
 
     if (label.vertices.size() == 0) {
@@ -148,14 +183,14 @@ int main(int argc, char* argv[])
     std::set<int> morphedSet;
     for (int i = 0; i < label.vertices.size(); ++i) {
         const int vertex = label.vertices(i);
-        if (vertex < 0 || vertex >= srcSphere.rr().rows()) {
+        if (vertex < 0 || vertex >= srcSphere->rr.rows()) {
             return parser.fail("format", std::format("Label vertex {} is outside the source sphere.", vertex));
         }
-        morphedSet.insert(nearest_label_vertex(srcSphere.rr(), vertex, dstSphere.rr()));
+        morphedSet.insert(nearest_label_vertex(srcSphere->rr, vertex, dstSphere->rr));
     }
 
     // Write morphed label
-    std::ofstream out(path_from_utf8(outFile));
+    std::ofstream out(output);
     if (!out) {
         return parser.fail("io", std::format("Cannot write: {}", outFile));
     }
@@ -163,7 +198,7 @@ int main(int argc, char* argv[])
     out << morphedSet.size() << "\n";
     // Label files hold the positions in millimetres; FreeSurferSurface holds them in meters
     for (int v : morphedSet) {
-        const Vector3f posMm = 1000.0f * dstWhite.rr().row(v).transpose();
+        const Vector3f posMm = 1000.0f * dstWhite->rr.row(v).transpose();
         out << std::format("{}  {:8.4f}  {:8.4f}  {:8.4f}  {:10.6f}\n",
                            v,
                            mne::tie_away_from_zero(posMm(0), 4), mne::tie_away_from_zero(posMm(1), 4), mne::tie_away_from_zero(posMm(2), 4),

@@ -84,6 +84,7 @@ public:
     void testLabelSelectTrisMatrix();
     void testLabelSelectTrisEmptyVertices();
     void testLabelReadFromFile();
+    void testLabelRows();
     void testLabelReadNonLabelFile();
     void testLabelReadNonExistentFile();
 
@@ -492,6 +493,37 @@ void TestFS::testLabelReadFromFile()
 
 //=============================================================================================================
 
+void TestFS::testLabelRows()
+{
+    const mne::TemporaryDirectory dir("test_fs");
+    MNE_VERIFY(dir.is_valid());
+    const auto path = dir.file_path("rh.zero.label");
+    // MNE-Python read_label: vertex zero is valid, millimetres on disk become metres.
+    const std::string valid = "#!ascii label\n2\n0 12.5 -20 0 .25\n7 -1.25 30 55 -.5\n";
+    Label label;
+    for (const auto& malformed : {"-1\n", "invalid\n", "2147483647\n", "2\n7 0 0 0 1\n", "1\n0 0 0 0\n", "1\nbad 0 0 0 1\n",
+                                  "1\n1.5 0 0 0 1\n", "1\n-1 0 0 0 1\n", "1\n2147483648 0 0 0 1\n", "1\n7 nan 0 0 1\n", "1\n7 0 0 1e90 1\n",
+                                  "1\n7 0 0 0 inf\n", "1\n7 0 0 0 1\n8 0 0 0 1\n"}) {
+        std::ofstream(path) << valid;
+        MNE_VERIFY(Label::read(path, label));
+        MNE_VERIFY(label.hemi == 1 && label.vertices.size() == 2 && label.vertices(0) == 0 && label.vertices(1) == 7);
+        MNE_VERIFY(std::abs(label.pos(0, 0) - 0.0125) < 1e-8 && std::abs(label.pos(0, 1) + 0.02) < 1e-8 && std::abs(label.pos(1, 2) - 0.055) < 1e-8);
+        MNE_VERIFY(label.values(0) == 0.25 && label.values(1) == -0.5);
+        std::ofstream(path) << "#!ascii label\n"
+                            << malformed;
+        MNE_VERIFY2(!Label::read(path, label), malformed);
+        MNE_VERIFY(label.empty() && label.pos.rows() == 0 && label.values.size() == 0 && label.hemi == -1);
+    }
+    // Preserve integral decimal IDs, scientific notation, whitespace, comments and no terminal newline.
+    std::ofstream(path) << "# comment\n  1 \n\n 0.000  +1.25e1 -2e1 0  .25  # vertex";
+    MNE_VERIFY(Label::read(path, label));
+    MNE_VERIFY(label.vertices(0) == 0 && std::abs(label.pos(0, 0) - 0.0125) < 1e-8);
+    std::ofstream(path) << "# empty\n0\n";
+    MNE_VERIFY(Label::read(path, label) && label.vertices.size() == 0 && label.hemi == 1);
+}
+
+//=============================================================================================================
+
 void TestFS::testLabelReadNonLabelFile()
 {
     // Trying to read a file that doesn't end with .label should fail
@@ -643,4 +675,4 @@ void TestFS::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestFS, MNE_TEST(testSurfaceDefaultCtor), MNE_TEST(testSurfaceClear), MNE_TEST(testComputeNormalsTetrahedron), MNE_TEST(testComputeNormalsPlane), MNE_TEST(testComputeNormalsOrthogonality), MNE_TEST(testSurfaceReadNonExistent), MNE_TEST(testSurfaceSetDefaultCtor), MNE_TEST(testSurfaceSetInsert), MNE_TEST(testSurfaceSetSize), MNE_TEST(testLabelDefaultCtor), MNE_TEST(testLabelFullCtor), MNE_TEST(testLabelClear), MNE_TEST(testLabelSelectTrisMatrix), MNE_TEST(testLabelSelectTrisEmptyVertices), MNE_TEST(testLabelReadFromFile), MNE_TEST(testLabelReadNonLabelFile), MNE_TEST(testLabelReadNonExistentFile), MNE_TEST(testColortableDefaultCtor), MNE_TEST(testColortableClear), MNE_TEST(testColortableAccessors), MNE_TEST(testAnnotationDefaultCtor), MNE_TEST(testAnnotationReadNonExistent), MNE_TEST(testAnnotationSetDefaultCtor), MNE_TEST(testAnnotationSetInsert))
+MNE_TEST_MAIN(TestFS, MNE_TEST(testSurfaceDefaultCtor), MNE_TEST(testSurfaceClear), MNE_TEST(testComputeNormalsTetrahedron), MNE_TEST(testComputeNormalsPlane), MNE_TEST(testComputeNormalsOrthogonality), MNE_TEST(testSurfaceReadNonExistent), MNE_TEST(testSurfaceSetDefaultCtor), MNE_TEST(testSurfaceSetInsert), MNE_TEST(testSurfaceSetSize), MNE_TEST(testLabelDefaultCtor), MNE_TEST(testLabelFullCtor), MNE_TEST(testLabelClear), MNE_TEST(testLabelSelectTrisMatrix), MNE_TEST(testLabelSelectTrisEmptyVertices), MNE_TEST(testLabelReadFromFile), MNE_TEST(testLabelRows), MNE_TEST(testLabelReadNonLabelFile), MNE_TEST(testLabelReadNonExistentFile), MNE_TEST(testColortableDefaultCtor), MNE_TEST(testColortableClear), MNE_TEST(testColortableAccessors), MNE_TEST(testAnnotationDefaultCtor), MNE_TEST(testAnnotationReadNonExistent), MNE_TEST(testAnnotationSetDefaultCtor), MNE_TEST(testAnnotationSetInsert))

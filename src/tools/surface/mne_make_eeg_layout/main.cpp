@@ -35,7 +35,9 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -87,7 +89,7 @@ int main(int argc, char* argv[])
                              {"required", JSONArray{"index", "name", "x", "y"}}};
     parser.add_json_option(JSONObject{
         {"type", "object"},
-        {"properties", JSONObject{{"file", JSONObject{{"type", "string"}}}, {"output", JSONObject{{"type", "string"}}}, {"unit", JSONObject{{"type", "string"}, {"enum", JSONArray{"layout"}}}}, {"width", number}, {"height", number}, {"channels", JSONObject{{"type", "array"}, {"items", channel}, {"minItems", 1}}}}},
+        {"properties", JSONObject{{"file", JSONObject{{"type", "string"}}}, {"output", JSONObject{{"type", "string"}}}, {"unit", JSONObject{{"type", "string"}, {"enum", JSONArray{"layout"}}}}, {"width", number}, {"height", number}, {"warnings", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}}}, {"channels", JSONObject{{"type", "array"}, {"items", channel}, {"minItems", 1}}}}},
         {"required", JSONArray{"file", "output", "unit", "width", "height", "channels"}}});
     parser.set_effects({"observe", "write_file"});
     parser.process(argc, argv, "mne_make_eeg_layout", PROGRAM_VERSION);
@@ -108,9 +110,24 @@ int main(int argc, char* argv[])
     if (std::filesystem::equivalent(input, output, error)) {
         return parser.fail("usage", "The output would overwrite the FIFF recording.", "Choose a separate layout file for --out.");
     }
+    // A missing line frequency, for example, is unrelated to the montage. Preserve FIFF
+    // diagnostics without prefixing the structured error on stderr with unparseable text.
+    std::optional<LogCapture> diagnostics;
+    if (parser.json_output()) {
+        diagnostics.emplace();
+        Log::set_level(Log::Level::Warning);
+    }
+    const auto reject = [&](std::string_view code, std::string message, std::string_view hint = {}) {
+        if (diagnostics) {
+            for (const auto& entry : diagnostics->entries()) {
+                message += std::format(" {}", trimmed(entry.message));
+            }
+        }
+        return parser.fail(code, message, hint);
+    };
     auto rawRead = read_raw_fif(input);
     if (!rawRead || rawRead->info.empty()) {
-        return parser.fail("io", "Cannot read FIFF file: " + fifName);
+        return reject("io", "Cannot read FIFF file: " + fifName);
     }
     Raw& raw = *rawRead;
 
@@ -130,15 +147,24 @@ int main(int argc, char* argv[])
                               raw.info.chs[i].chpos.r0(1),
                               raw.info.chs[i].chpos.r0(2));
             if (!ch.pos.allFinite() || ch.pos.norm() < 1e-10f) {
-                return parser.fail("invalid_position", "Undefined electrode position for " + ch.name + ".",
-                                   "Check the montage with mne_check_eeg_locations before generating a layout.");
+                return reject("invalid_position", "Undefined electrode position for " + ch.name + ".",
+                              "Check the montage with mne_check_eeg_locations before generating a layout.");
+            }
+            // Coincident electrodes elsewhere on the sphere need not lie at the centroid.
+            // At a head radius of 0.1 m this is below the resolution of FIFF float positions.
+            const auto matching = std::ranges::find_if(eegChannels, [&](const EegCh& other) {
+                return (other.pos - ch.pos).squaredNorm() < 1e-20f;
+            });
+            if (matching != eegChannels.end()) {
+                return reject("invalid_position", std::format("{} and {} have coincident electrode positions.", matching->name, ch.name),
+                              "Check the montage for duplicated positions before generating a layout.");
             }
             eegChannels.push_back(std::move(ch));
         }
     }
 
     if (eegChannels.empty()) {
-        return parser.fail("not_found", "No EEG channels found in " + fifName);
+        return reject("not_found", "No EEG channels found in " + fifName);
     }
     const auto eegChannelCount = static_cast<long long>(eegChannels.size());
 
@@ -166,8 +192,8 @@ int main(int argc, char* argv[])
     std::vector<float> xs, ys;
     for (const EegCh& ch : eegChannels) {
         if (!std::isfinite(radius) || (ch.pos - center).norm() < 1e-10f) {
-            return parser.fail("invalid_position", "Cannot determine a projection direction for " + ch.name + ".",
-                               "Check the montage for missing or coincident electrodes.");
+            return reject("invalid_position", "Cannot determine a projection direction for " + ch.name + ".",
+                          "Check the montage for missing or coincident electrodes.");
         }
         float x, y;
         azimuthalProjection(ch.pos, center, radius, x, y);
@@ -188,7 +214,7 @@ int main(int argc, char* argv[])
 
     std::ofstream out(output);
     if (!out) {
-        return parser.fail("io", "Cannot open output file: " + outName);
+        return reject("io", "Cannot open output file: " + outName);
     }
     JSONArray channels;
     for (std::size_t i = 0; i < eegChannels.size(); ++i) {
@@ -202,12 +228,16 @@ int main(int argc, char* argv[])
     }
     out.close();
     if (!out) {
-        return parser.fail("io", "Cannot write layout file: " + outName);
+        return reject("io", "Cannot write layout file: " + outName);
     }
     if (!parser.json_output()) {
         Log::info("Layout written to {} ({} channels)", outName, eegChannelCount);
         return 0;
     }
-    parser.print_result(JSONObject{{"file", fifName}, {"output", outName}, {"unit", "layout"}, {"width", width}, {"height", height}, {"channels", std::move(channels)}});
+    JSONArray warnings;
+    for (const auto& entry : diagnostics->entries()) {
+        warnings.append(trimmed(entry.message));
+    }
+    parser.print_result(JSONObject{{"warnings", std::move(warnings)}, {"file", fifName}, {"output", outName}, {"unit", "layout"}, {"width", width}, {"height", height}, {"channels", std::move(channels)}});
     return 0;
 }

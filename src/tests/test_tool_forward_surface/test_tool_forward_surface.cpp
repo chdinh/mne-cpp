@@ -33,7 +33,10 @@
 #include <mne/base/process.h>
 #include "../common/test_files.h"
 #include <mne/base/string_utils.h>
+#include <mne/core/transform.h>
 #include <mne/io/fiff/fiff_constants.h>
+#include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/io/fiff/fiff_trans_io.h>
 #include <mne/fwd/bem/conductor_model.h>
 #include <mne/fs/label.h>
 #include <mne/fs/freesurfer_surface.h>
@@ -149,6 +152,10 @@ public:
     void testVolumeSourceSpace();
     void testVolumeWriteFailures();
     void testEegLayout();
+    void testMorphPlacement();
+    void testVolumeBoundaries();
+    void testHpiTransform();
+    void testEegPositions();
     void testAnnotationLabels();
     void testSurfaceSpacing();
     void testSphereArguments();
@@ -163,6 +170,7 @@ public:
 
 private:
     std::string tool(const std::string& name) const;
+    void verifyWriteFailure(const std::string& name, mne::StringList args);
     int run(const std::string& name, const mne::StringList& args, const ToolEnvironment& env = {});
     void compareForward(const std::string& made, const std::string& reference, bool fixed);
 
@@ -205,6 +213,21 @@ int TestToolForwardSurface::run(const std::string& name, const mne::StringList& 
     m_sLastOutput = proc.std_out + proc.std_err;
     m_sLastStdOut = proc.std_out;
     return proc.started && !proc.crashed ? proc.exit_code : -1;
+}
+
+//=============================================================================================================
+
+// Opening an output can succeed while the final flush fails. Linux /dev/full supplies a real
+// ENOSPC for the text writers without filling the filesystem or modifying a recording.
+void TestToolForwardSurface::verifyWriteFailure(const std::string& name, mne::StringList args)
+{
+    std::error_code error;
+    if (std::filesystem::is_character_file("/dev/full", error)) {
+        args.back() = "/dev/full";
+        MNE_COMPARE(run(name, args), 1);
+        const auto report = mne::JSONDocument::from_json(m_sLastOutput).object();
+        MNE_VERIFY2(m_sLastStdOut.empty() && report["code"].to_string() == "io" && report["message"].to_string().contains("Cannot write"), m_sLastOutput);
+    }
 }
 
 //=============================================================================================================
@@ -491,6 +514,241 @@ void TestToolForwardSurface::testEegLayout()
 
 //=============================================================================================================
 
+void TestToolForwardSurface::testMorphPlacement()
+{
+    const std::string root = mne::utf8_from_path(m_tempDir.file_path("morph-placement"));
+    MNE_VERIFY(copyTree(dataFile("subjects"), root));
+    // Mirror the synthetic white mesh in surface RAS and preserve triangle winding.
+    const std::string dest = root + "/to/surf/rh.white";
+    auto white = mne::FreeSurferSurface::read_geometry(fsPath(root + "/to/surf/lh.white"));
+    MNE_VERIFY(white);
+    white->rr_mm.col(0) *= -1;
+    white->tris.col(1).swap(white->tris.col(2));
+    MNE_VERIFY(writeSurface(dest, white->rr_mm.cast<float>(), white->tris));
+    const auto input = root + "/rh.zero.label";
+    const auto out = root + "/mapped-rh.label";
+    const std::string valid = "#!ascii label\n2\n0 12.5 -20 0 .25\n7 -1.25 30 55 -.5\n";
+    MNE_VERIFY(mne::test::write_file(input, valid));
+    const mne::StringList args = {"--json", "--from", "from", "--to", "to", "--subjects_dir", root, "--hemi", "rh", "--label", input, "--out", out};
+    MNE_COMPARE(run("mne_morph_labels", args), 0);
+    const auto result = mne::JSONDocument::from_json(m_sLastStdOut).object();
+    verifyWriteFailure("mne_morph_labels", args);
+    MNE_VERIFY(result["hemisphere"].to_string() == "rh" && result["output_vertices"].to_int() == 2);
+    // MNE-Python read_surface and SciPy cKDTree on the *right* registration: 0 -> 800,
+    // 7 -> 1204. The left hemisphere would give 290 and 2192. Positions come from white.
+    mne::Label mapped;
+    MNE_VERIFY(mne::Label::read(fsPath(out), mapped));
+    MNE_VERIFY(mapped.hemi == 1 && mapped.vertices.size() == 2 && mapped.vertices(0) == 800 && mapped.vertices(1) == 1204);
+    constexpr double mm[2][3] = {{38.198, -53.518, 50.6045}, {40.133, 45.434, 35.4035}};
+    for (int row = 0; row < 2; ++row) {
+        for (int axis = 0; axis < 3; ++axis) {
+            MNE_VERIFY(std::abs(mapped.pos(row, axis) - mm[row][axis] * 1e-3) < 1e-7);
+        }
+    }
+
+    const auto saved = mne::test::read_file(out);
+    MNE_VERIFY(saved);
+    const auto reject = [&](mne::StringList options, std::string_view code, std::string_view message) {
+        MNE_COMPARE(run("mne_morph_labels", options), 1);
+        MNE_VERIFY(m_sLastStdOut.empty());
+        const auto error = mne::JSONDocument::from_json(m_sLastOutput).object();
+        MNE_VERIFY2(error["code"].to_string() == code && m_sLastOutput.contains(message), m_sLastOutput);
+        MNE_COMPARE(mne::test::read_file(out), saved);
+    };
+    auto changed = args;
+    changed[8] = "both";
+    reject(changed, "usage", "--hemi must be");
+    changed[8] = "lh";
+    reject(changed, "usage", "conflicts");
+    changed = args;
+    changed.back() = root + "/lh.mapped.label";
+    reject(changed, "usage", "conflicts");
+    changed.back() = input;
+    reject(changed, "usage", "overwrite");
+    MNE_COMPARE(mne::test::read_file(input), valid);
+    changed.back() = dest;
+    const auto originalMesh = mne::test::read_file(dest);
+    reject(changed, "usage", "overwrite");
+    MNE_COMPARE(mne::test::read_file(dest), originalMesh);
+    changed = args;
+    changed[10] = root + "/rh.missing.label";
+    reject(changed, "format", "Cannot read label");
+    MNE_VERIFY(mne::test::write_file(input, "#empty\n0\n"));
+    reject(args, "format", "empty");
+    MNE_VERIFY(mne::test::write_file(input, "#truncated\n2\n7 0 0 0 1\n"));
+    reject(args, "format", "Cannot read label");
+    MNE_VERIFY(mne::test::write_file(input, valid));
+    const auto small = mne::FreeSurferSurface::read_geometry(fsPath(root + "/from/surf/rh.sphere.reg"));
+    MNE_VERIFY(small && writeSurface(dest, small->rr_mm.cast<float>(), small->tris));
+    reject(args, "format", "matching destination vertex counts");
+}
+
+//=============================================================================================================
+
+void TestToolForwardSurface::testVolumeBoundaries()
+{
+    const auto path = m_tempDir.file_path("boundary-bem.fif");
+    const auto file = mne::utf8_from_path(path);
+    const auto out = mne::utf8_from_path(m_tempDir.file_path("boundary-src.fif"));
+    const auto bem = mne::BEMSurfaceSet::read(fsPath(dataFile("vol_bem.fif")));
+    MNE_VERIFY(bem && bem->size() == 2);
+    // MNE-Python read_bem_surfaces: outer skin (4) precedes brain (1), both in MRI (5).
+    MNE_VERIFY((*bem)[0].id == 4 && (*bem)[1].id == 1 && (*bem)[1].coord_frame == FIFFV_COORD_MRI);
+    const mne::StringList args = {"--json", "--bem", file, "--grid", "20", "--out", out};
+    MNE_VERIFY(mne::test::write_file(out, "previous"));
+    const auto reject = [&](const mne::StringList& options, std::string_view code, std::string_view message) {
+        MNE_COMPARE(run("mne_volume_source_space", options), 1);
+        MNE_VERIFY(m_sLastStdOut.empty());
+        const auto error = mne::JSONDocument::from_json(m_sLastOutput).object();
+        MNE_VERIFY2(error["code"].to_string() == code && m_sLastOutput.contains(message), m_sLastOutput);
+        MNE_COMPARE(mne::test::read_file(out), std::string("previous"));
+    };
+    mne::BEMSurfaceSet single;
+    single.push_back((*bem)[0]);
+    MNE_VERIFY(single.write(path));
+    reject(args, "format", "No inner skull surface");
+    single[0] = (*bem)[1];
+    single[0].coord_frame = FIFFV_COORD_HEAD;
+    MNE_VERIFY(single.write(path));
+    reject(args, "format", "MRI coordinates");
+    single[0].coord_frame = FIFFV_COORD_MRI;
+    MNE_VERIFY(single.write(path));
+    auto collision = args;
+    collision.back() = file;
+    const auto original = mne::test::read_file(file);
+    reject(collision, "usage", "overwrite");
+    MNE_COMPARE(mne::test::read_file(file), original);
+    // Exclusion of a full metre leaves no cortical or subcortical sources in this head.
+    reject(args + mne::StringList{"--exclude", "1000"}, "computation", "No active source points");
+    MNE_COMPARE(run("mne_volume_source_space", args + mne::StringList{"--mindist", "5", "--exclude", "11"}), 0);
+    const auto result = mne::JSONDocument::from_json(m_sLastStdOut).object();
+    const auto reference = mne::SourceSpaces::read(fsPath(dataFile("vol-src-reference.fif")), false);
+    MNE_VERIFY(reference);
+    MNE_VERIFY(result["fiff_coord_frame"].to_int() == 5 && result["boundary_id"].to_int() == 1);
+    MNE_COMPARE(result["active_points"].to_int(), (*reference)[0].nuse);
+    const auto restored = mne::SourceSpaces::read(fsPath(out), false);
+    MNE_VERIFY(restored && (*restored)[0].vertno == (*reference)[0].vertno);
+}
+
+//=============================================================================================================
+
+void TestToolForwardSurface::testHpiTransform()
+{
+    if (tool("mne_transform_points").empty())
+        MNE_SKIP("mne_transform_points not built");
+    const auto path = m_tempDir.file_path("hpi-trans.fif");
+    auto matrix = mne::Transform::identity(FIFFV_COORD_HPI, FIFFV_COORD_HEAD).trans;
+    matrix(0, 0) = matrix(1, 1) = 0.6f;
+    matrix(0, 1) = -0.8f;
+    matrix(1, 0) = 0.8f;
+    matrix(0, 3) = 0.001f;
+    matrix(1, 3) = -0.002f;
+    matrix(2, 3) = 0.003f;
+    MNE_VERIFY(mne::write_trans(path, mne::Transform(FIFFV_COORD_HPI, FIFFV_COORD_HEAD, matrix)));
+    const auto input = mne::utf8_from_path(m_tempDir.file_path("hpi.txt"));
+    const auto out = mne::utf8_from_path(m_tempDir.file_path("head.txt"));
+    const mne::StringList args = {"--json", "--trans", mne::utf8_from_path(path), "--from", "HPI", "--to", "head", "--in", input, "--out", out};
+    MNE_COMPARE(run("mne_transform_points", args), 1);
+    MNE_VERIFY(m_sLastStdOut.empty() && m_sLastOutput.contains("Cannot open input file"));
+    MNE_VERIFY(!std::filesystem::exists(fsPath(out)));
+    MNE_VERIFY(mne::test::write_file(input, "0.01 -0.02 0.03\n-0.04 0.05 -0.06\n0 0 0\n"));
+    MNE_COMPARE(run("mne_transform_points", args), 0);
+    const auto result = mne::JSONDocument::from_json(m_sLastStdOut).object();
+    verifyWriteFailure("mne_transform_points", args);
+    MNE_VERIFY(result["from_id"].to_int() == 3 && result["to_id"].to_int() == 4 && result["unit"].to_string() == "m");
+    MNE_COMPARE(result["points"].to_int(), 3);
+    const auto values = mne::test::read_file(out);
+    MNE_VERIFY(values);
+    // MNE-Python apply_trans with a 3:4:5 rotation and (1,-2,3) mm translation.
+    std::istringstream read(*values);
+    for (double expected : {0.023, -0.006, 0.033, -0.063, -0.004, -0.057, 0.001, -0.002, 0.003}) {
+        double got;
+        MNE_VERIFY(read >> got);
+        MNE_VERIFY(std::abs(got - expected) < 2e-8);
+    }
+    MNE_VERIFY((read >> std::ws).eof());
+    // Each input coordinate fits in a float, but the rotated y coordinate does not.
+    MNE_VERIFY(mne::test::write_file(input, "3e38 3e38 0\n"));
+    MNE_COMPARE(run("mne_transform_points", args), 1);
+    MNE_VERIFY(m_sLastStdOut.empty() && m_sLastOutput.contains("non-finite coordinates"));
+    MNE_COMPARE(mne::test::read_file(out), values);
+}
+
+//=============================================================================================================
+
+void TestToolForwardSurface::testEegPositions()
+{
+    if (tool("mne_make_eeg_layout").empty())
+        MNE_SKIP("mne_make_eeg_layout not built");
+    auto raw = mne::read_raw_fif(fsPath(dataFile("fwd_meas.fif")));
+    MNE_VERIFY(raw);
+    const auto path = m_tempDir.file_path("montage-raw.fif");
+    const auto file = mne::utf8_from_path(path);
+    const auto out = mne::utf8_from_path(m_tempDir.file_path("montage.lout"));
+    const mne::StringList args = {"--json", "--fif", file, "--out", out};
+    MNE_VERIFY(mne::test::write_file(out, "previous"));
+    auto& channels = raw->info.chs;
+    std::vector<std::size_t> eeg;
+    for (std::size_t i = 0; i < channels.size(); ++i) {
+        if (channels[i].kind == FIFFV_EEG_CH) {
+            eeg.push_back(i);
+        }
+    }
+    MNE_COMPARE(eeg.size(), 6);
+    auto& first = channels[eeg.front()].chpos.r0;
+    const auto original = first;
+    const auto reject = [&](std::string_view message) {
+        MNE_VERIFY(mne::write_raw_fif(path, *raw));
+        MNE_COMPARE(run("mne_make_eeg_layout", args), 1);
+        const auto error = mne::JSONDocument::from_json(m_sLastOutput).object();
+        MNE_VERIFY2(m_sLastStdOut.empty() && error["code"].to_string() == "invalid_position" && m_sLastOutput.contains(message), m_sLastOutput);
+        MNE_COMPARE(mne::test::read_file(out), std::string("previous"));
+    };
+    first.setZero();
+    reject("Undefined electrode position");
+    first = channels[eeg[1]].chpos.r0;
+    reject("coincident");
+    first = original;
+    // Exact binary fractions. The first distinct electrode lies at the centroid of the montage.
+    constexpr int offsets[]{0, -3, -2, -1, 2, 4};
+    for (std::size_t i = 0; i < eeg.size(); ++i) {
+        auto& pos = channels[eeg[i]].chpos.r0;
+        pos(0) = static_cast<float>(offsets[i]) / 128.0f;
+        pos(1) = 0.0f;
+        pos(2) = 0.0625f;
+    }
+    reject("Cannot determine a projection direction");
+    // A flat axis is valid if directions are defined. A symmetric x-z arc maps its y to 50.
+    constexpr int x[]{-3, -2, -1, 1, 2, 3};
+    constexpr int z[]{8, 9, 10, 10, 9, 8};
+    for (std::size_t i = 0; i < eeg.size(); ++i) {
+        auto& pos = channels[eeg[i]].chpos.r0;
+        pos(0) = static_cast<float>(x[i]) / 128.0f;
+        pos(2) = static_cast<float>(z[i]) / 128.0f;
+    }
+    MNE_VERIFY(mne::write_raw_fif(path, *raw));
+    auto collision = args;
+    collision.back() = file;
+    const auto saved = mne::test::read_file(file);
+    MNE_COMPARE(run("mne_make_eeg_layout", collision), 1);
+    MNE_VERIFY(m_sLastStdOut.empty() && m_sLastOutput.contains("overwrite"));
+    MNE_COMPARE(mne::test::read_file(file), saved);
+    MNE_COMPARE(run("mne_make_eeg_layout", args), 0);
+    const auto result = mne::JSONDocument::from_json(m_sLastStdOut).object();
+    verifyWriteFailure("mne_make_eeg_layout", args);
+    MNE_VERIFY(result["warnings"].is_array());
+    const auto rows = result["channels"].to_array();
+    MNE_COMPARE(rows.size(), 6);
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        MNE_COMPARE(rows[i]["y"].to_double(), 50.0);
+        const auto angle = std::atan2(std::abs(x[i]), z[i] - 9);
+        const auto expected = 50.0 + std::copysign(45.0 * angle / std::atan2(3.0, -1.0), x[i]);
+        MNE_VERIFY(std::abs(rows[i]["x"].to_double() - expected) < 1e-5);
+    }
+}
+
+//=============================================================================================================
+
 void TestToolForwardSurface::testAnnotationLabels()
 {
     if (tool("mne_annot2labels").empty())
@@ -506,11 +764,13 @@ void TestToolForwardSurface::testAnnotationLabels()
     const ToolEnvironment env = {{{"SUBJECTS_DIR", subjects}}, {}};
     MNE_COMPARE(run("mne_annot2labels", args, env), 1);
     MNE_VERIFY2(m_sLastOutput.contains("Cannot read annotation") && m_sLastOutput.contains("lh.aparc.annot"), m_sLastOutput);
-    MNE_VERIFY(std::filesystem::is_empty(fsPath(labels)));
+    // Invalid annotations must fail before creating an output directory.
+    MNE_VERIFY(!std::filesystem::exists(fsPath(labels)));
+    MNE_VERIFY(std::filesystem::create_directories(fsPath(labels)));
     MNE_VERIFY(mne::test::copy_file(tiny + "/label/lh.aparc.annot", labels + "/lh.aparc.annot"));
     const std::string blocked = labels + "/lh.aparc.annot";
     MNE_COMPARE(run("mne_annot2labels", args + mne::StringList{"--outdir", blocked}, env), 1);
-    MNE_VERIFY2(m_sLastOutput.contains("Cannot write label file"), m_sLastOutput);
+    MNE_VERIFY2(m_sLastOutput.contains("Cannot create output directory") && m_sLastOutput.contains(blocked), m_sLastOutput);
     MNE_COMPARE(run("mne_annot2labels", args, env), 0);
     // MNE-Python's four y/z quadrants partition the 642 vertices of the left ico-3.
     const auto surface = mne::FreeSurferSurface::read_geometry(fsPath(tiny + "/surf/lh.white"));
@@ -839,7 +1099,10 @@ void TestToolForwardSurface::testFlashTriangulation()
     // The built-in converter must reject each malformed first shell before publishing any surface.
     const std::pair<std::string, std::string> cases[] = {
         {"0\n", "Invalid vertex count"},
-        {"3\n0 0 0\n", "Cannot understand the vertex lines"},
+        // A physically impossible count is rejected before reserve. A longer truncated body
+        // passes that size guard and must still fail before any vertex can be published.
+        {"3\n0 0 0\n", "Invalid vertex count"},
+        {"3\n0 0 0\n0 0 1\n", "Cannot understand the vertex lines"},
         {"3\n0 0 0\n1 bad 0\n0 1 0\n", "Error reading vertex 1"},
         {"3\n0 0 0\n1 0 0\n0 1 0\n0\n", "Invalid triangle count"},
         {"3\n1 0 0 0\n2 1 0 0\n3 0 1 0\n1\n1 1 2 4\n", "Error reading triangle 0"},
@@ -1015,4 +1278,4 @@ void TestToolForwardSurface::testAverageForward()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestToolForwardSurface, MNE_TEST(testFitSphere), MNE_TEST(testFitSphereErrors), MNE_TEST(testMakeMorphMaps), MNE_TEST(testMorphLabels), MNE_TEST(testVolumeSourceSpace), MNE_TEST(testVolumeWriteFailures), MNE_TEST(testEegLayout), MNE_TEST(testAnnotationLabels), MNE_TEST(testSurfaceSpacing), MNE_TEST(testSphereArguments), MNE_TEST(testConstantCollocation), MNE_TEST(testFreeSurferLayers), MNE_TEST(testMriDestinations), MNE_TEST(testWatershedDestinations), MNE_TEST(testFlashTriangulation), MNE_TEST(testForwardSolution), MNE_TEST(testForwardSolutionOptions), MNE_TEST(testAverageForward))
+MNE_TEST_MAIN(TestToolForwardSurface, MNE_TEST(testFitSphere), MNE_TEST(testFitSphereErrors), MNE_TEST(testMakeMorphMaps), MNE_TEST(testMorphLabels), MNE_TEST(testVolumeSourceSpace), MNE_TEST(testVolumeWriteFailures), MNE_TEST(testEegLayout), MNE_TEST(testMorphPlacement), MNE_TEST(testVolumeBoundaries), MNE_TEST(testHpiTransform), MNE_TEST(testEegPositions), MNE_TEST(testAnnotationLabels), MNE_TEST(testSurfaceSpacing), MNE_TEST(testSphereArguments), MNE_TEST(testConstantCollocation), MNE_TEST(testFreeSurferLayers), MNE_TEST(testMriDestinations), MNE_TEST(testWatershedDestinations), MNE_TEST(testFlashTriangulation), MNE_TEST(testForwardSolution), MNE_TEST(testForwardSolutionOptions), MNE_TEST(testAverageForward))

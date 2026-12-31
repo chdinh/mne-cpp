@@ -159,9 +159,10 @@ public:
      * SUBJECTS_DIR environment variable is not consulted for the standard location
      *
      * @param[in] p_sFileName    label file name.
-     * @param[in] p_Label        read label.
+     * @param[out] p_Label       Label in file order with positions in metres, cleared on failure.
      *
-     * @return true if successful, false otherwise.
+     * @return True for a complete label, including an explicit count of zero. Rejects invalid
+     * vertex indices, nonfinite positions or values and missing or surplus rows.
      */
     static bool read(const std::filesystem::path& p_sFileName, Label& p_Label);
 

@@ -129,6 +129,11 @@ int main(int argc, char* argv[])
     float exclude = excludeMm / 1000.0f;
     float mindist = mindistMm / 1000.0f;
 
+    std::error_code error;
+    if (std::filesystem::equivalent(path_from_utf8(bemFile), path_from_utf8(outFile), error)) {
+        return parser.fail("usage", "The output would overwrite the BEM surface file.", "Choose a separate source-space FIFF file for --out.");
+    }
+
     // Read BEM file - find innermost surface
     auto bemRead = BEMSurfaceSet::read(path_from_utf8(bemFile));
     if (!bemRead || bemRead->size() == 0) {

@@ -27,9 +27,11 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <array>
+#include <cmath>
 #include <format>
 #include <fstream>
-#include <sstream>
+#include <limits>
 #include <unordered_set>
 #include <vector>
 
@@ -143,24 +145,68 @@ bool Label::read(const std::filesystem::path& p_sFileName, Label& p_Label)
 
     std::string comment;
     std::string line;
-    std::getline(file, comment);
-    std::getline(file, line);
-    const int nv = mne::to_int(line).value_or(0);
+    if (!std::getline(file, comment) || !std::getline(file, line)) {
+        return false;
+    }
+    const auto count = mne::to_int(line);
+    if (!count || *count < 0) {
+        return false;
+    }
 
-    // One row per vertex: vertex number, x, y, z (mm) and value
-    MatrixXd data = MatrixXd::Zero(nv, 5);
-    for (std::int32_t i = 0; i < nv && std::getline(file, line); ++i) {
-        std::istringstream fields(line);
-        for (std::int32_t j = 0; j < 5 && fields >> data(i, j); ++j) {
+    // Never allocate from the declared size before reading the records. A short or invalid record
+    // must not silently add vertex zero, which is itself a valid point on the cortical surface.
+    struct Vertex
+    {
+        int index;
+        std::array<float, 3> metres;
+        double value;
+    };
+    std::vector<Vertex> records;
+    while (std::getline(file, line)) {
+        if (const auto hash = line.find('#'); hash != std::string::npos) {
+            line.resize(hash);
         }
+        const auto fields = mne::split_whitespace(line);
+        if (fields.empty()) {
+            continue;
+        }
+        if (std::ssize(records) >= *count || fields.size() != 5) {
+            return false;
+        }
+        // Some ASCII writers print whole vertex numbers as decimals.
+        const auto index = mne::to_double(fields[0]);
+        const auto value = mne::to_double(fields[4]);
+        if (!index || !std::isfinite(*index) || *index < 0 || *index > std::numeric_limits<int>::max() || std::trunc(*index) != *index || !value || !std::isfinite(*value)) {
+            return false;
+        }
+        Vertex vertex{static_cast<int>(*index), {}, *value};
+        for (std::size_t j = 0; j < 3; ++j) {
+            const auto mm = mne::to_double(fields[j + 1]);
+            if (!mm || !std::isfinite(*mm) || std::abs(*mm * 1e-3) > std::numeric_limits<float>::max()) {
+                return false;
+            }
+            vertex.metres[j] = static_cast<float>(*mm * 1e-3);
+        }
+        records.push_back(vertex);
+    }
+    if (file.bad() || std::ssize(records) != *count) {
+        return false;
     }
 
     p_Label.comment = comment.empty() ? comment : comment.substr(1);
     // As mne.read_label
     p_Label.hemi = fileName.ends_with("lh.label") || fileName.starts_with("lh.") ? 0 : 1;
-    p_Label.vertices = data.col(0).cast<int>();
-    p_Label.pos = data.middleCols(1, 3).cast<float>().array() * 1e-3f;
-    p_Label.values = data.col(4);
+    p_Label.vertices.resize(*count);
+    p_Label.pos.resize(*count, 3);
+    p_Label.values.resize(*count);
+    for (int i = 0; i < *count; ++i) {
+        const auto& vertex = records[static_cast<std::size_t>(i)];
+        p_Label.vertices(i) = vertex.index;
+        for (std::size_t j = 0; j < 3; ++j) {
+            p_Label.pos(i, static_cast<int>(j)) = vertex.metres[j];
+        }
+        p_Label.values(i) = vertex.value;
+    }
 
     // <name>-lh.label or lh.<name>.label
     if (const std::size_t at = fileName.find("-lh.label"); at != std::string::npos)

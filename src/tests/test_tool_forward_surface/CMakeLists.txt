@@ -37,7 +37,7 @@ endforeach()
 
 # Disabling one of these tools must not disable the original parity cases.
 foreach(tool IN ITEMS
-        mne_annot2labels mne_make_eeg_layout mne_make_source_space
+        mne_annot2labels mne_make_eeg_layout mne_make_source_space mne_transform_points
         mne_make_sphere_bem mne_prepare_bem_model mne_setup_forward_model
         mne_setup_mri mne_flash_bem mne_watershed_bem)
     if(TARGET ${tool})
