@@ -186,6 +186,9 @@
       "conversion/mne_brain_vision2fiff": {
         "qt_free": true
       },
+      "conversion/mne_brainflow2fiff": {
+        "qt_free": true
+      },
       "conversion/mne_convert_ctf_markers": {
         "qt_free": true
       },
@@ -515,6 +518,9 @@
         "qt_free": true
       },
       "test_acq_blochsim": {
+        "qt_free": true
+      },
+      "test_acq_board_shim": {
         "qt_free": true
       },
       "test_acq_devices": {
