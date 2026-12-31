@@ -71,6 +71,30 @@ public:
         bool operator==(const Update&) const = default;
     };
 
+    /** Population moments of the eligible reference windows at a decision. @since 3.0.0 */
+    struct Reference
+    {
+        std::uint64_t version = 0; /**< Increments when the eligible population changes, restarted after a gap. */
+        std::int64_t sample = -1;  /**< First decision using this population. */
+        double mean = 0.0;
+        double deviation = 0.0;
+    };
+
+    /**
+     * Copy the latest complete reference and the inclusive window end samples, oldest first.
+     * Call from the update sink with storage for exactly history samples. Version zero means
+     * no complete reference since reset or an incorrect destination length.
+     * @since 3.0.0
+     */
+    [[nodiscard]] Reference reference(std::span<std::int64_t> ends) const noexcept MNE_NONBLOCKING
+    {
+        if (!m_reference.version || ends.size() != m_vEnds.size()) {
+            return {};
+        }
+        std::copy(m_vEnds.begin(), m_vEnds.end(), ends.begin());
+        return m_reference;
+    }
+
     /**
      * Prepare off the real-time thread. Window and hop are in samples. Reject magnitudes above the positive
      * limit in input units. Use the first (Frozen) or last (Sliding) history eligible clean powers, ddof=0.
@@ -91,6 +115,7 @@ public:
         if (m_iFirstBin > m_iLastBin) {
             throw std::invalid_argument("No alpha bin in this window");
         }
+        m_vEnds.resize(history);
         m_vSignal.resize(window);
         m_vRoots.resize(window);
         for (int k = 0; k < window; ++k) {
@@ -106,6 +131,7 @@ public:
     /** Forget the sample clock, signal history and calibration. @since 3.0.0 */
     void reset() noexcept MNE_NONBLOCKING
     {
+        m_reference = {};
         m_iLast = -1;
         m_iRemaining = m_vSignal.size();
         m_iWrite = m_iClean = m_iNext = m_iCount = 0;
@@ -214,6 +240,7 @@ private:
         double mean = 0.0;
         double scatter = 0.0;
         int count = 0;
+        const auto newest = m_reference.version ? m_vEnds.back() : -1;
         auto index = m_iNext;
         for (std::size_t i = 0; i < m_iCount && count < m_iHistory; ++i) {
             index = index == 0 ? m_vPowers.size() - 1 : index - 1;
@@ -221,6 +248,7 @@ private:
             if (m_iLast - prior.sample < static_cast<std::int64_t>(m_vSignal.size())) {
                 continue;
             }
+            m_vEnds[static_cast<std::size_t>(m_iHistory - count - 1)] = prior.sample;
             const double delta = prior.value - mean;
             mean += delta / ++count;
             scatter += delta * (prior.value - mean);
@@ -228,6 +256,11 @@ private:
         if (count == m_iHistory) {
             result.status = Status::ZeroVariance;
             const double sd = std::sqrt(scatter / count);
+            // Power samples arrive in strict order. The newest eligible end changes
+            // exactly when the population changes, even after a run of rejections.
+            if (newest != m_vEnds.back()) {
+                m_reference = {m_reference.version + 1, m_iLast, mean, sd};
+            }
             // Repeated equal-power tones can differ by roundoff. The floor is relative, not tied to volts.
             if (std::isfinite(sd) && sd > 1e-12 * mean) {
                 const double score = (power - mean) / sd;
@@ -255,6 +288,8 @@ private:
     std::vector<double> m_vSignal;
     std::vector<Root> m_vRoots;
     std::vector<Power> m_vPowers;
+    std::vector<std::int64_t> m_vEnds;
+    Reference m_reference;
     std::int64_t m_iLast;
     std::size_t m_iRemaining, m_iWrite, m_iClean, m_iNext, m_iCount;
 };

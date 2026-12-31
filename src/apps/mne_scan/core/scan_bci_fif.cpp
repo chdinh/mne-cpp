@@ -349,7 +349,12 @@ CommandEntry mne::scan_alpha_fif_command(std::function<std::string(std::string_v
     const JSONObject baseline{{"type", "string"}, {"enum", JSONArray{"frozen", "sliding"}}};
     entry.params = complete({{"device", text}, {"channel", text}, {"baseline", baseline}});
     entry.params["required"] = JSONArray{"device", "channel"};
-    const auto update = complete({{"version", positive}, {"sample", natural}, {"stream_sample", natural}, {"time_s", nonnegative}, {"status", JSONObject{{"type", "string"}, {"enum", JSONArray{"gap", "rejected", "zero_variance", "calibrating", "feedback"}}}}, {"power_v2", JSONObject{{"type", JSONArray{"number", "null"}}, {"minimum", 0}}}, {"z_score", nullable}, {"level", JSONObject{{"type", JSONArray{"number", "null"}}, {"minimum", 0}, {"maximum", 1}}}});
+    const JSONObject fields({{"version", positive}, {"sample", natural}, {"stream_sample", natural}, {"time_s", nonnegative}, {"status", JSONObject{{"type", "string"}, {"enum", JSONArray{"gap", "rejected", "zero_variance", "calibrating", "feedback"}}}}, {"power_v2", JSONObject{{"type", JSONArray{"number", "null"}}, {"minimum", 0}}}, {"z_score", nullable}, {"level", JSONObject{{"type", JSONArray{"number", "null"}}, {"minimum", 0}, {"maximum", 1}}}});
+    const auto model = complete({{"version", positive}, {"sample", natural}, {"reason", JSONObject{{"type", "string"}, {"enum", JSONArray{"calibration", "sliding"}}}}, {"window_ends", JSONObject{{"type", "array"}, {"items", natural}, {"minItems", 4}, {"maxItems", 4}}}, {"mean_v2", nonnegative}, {"sd_v2", nonnegative}});
+    auto properties = fields;
+    properties.insert("baseline_model", model);
+    auto update = complete(properties);
+    update["required"] = JSONArray::from_string_list(fields.keys());
     entry.result = complete({{"offline", JSONObject{{"type", "boolean"}}}, {"device", text}, {"channel", text}, {"baseline", baseline}, {"first_sample", natural}, {"sfreq", nonnegative}, {"window", positive}, {"hop", positive}, {"window_span_ns", natural}, {"updates", JSONObject{{"type", "array"}, {"minItems", 1}, {"maxItems", 4096}, {"items", update}}}});
     entry.examples = {JSONObject{{"device", "imagery"}, {"channel", "C3"}}};
     entry.handler = [find = std::move(replay_file)](const JSONObject& params) -> CommandOutcome {

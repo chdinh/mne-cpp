@@ -25,6 +25,7 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <iterator>
@@ -54,13 +55,39 @@ std::optional<Alpha::Baseline> parse_baseline(std::string_view name)
     return std::nullopt;
 }
 
+constexpr int history = 4;
+
 Alpha make_meter(double rate, int window, Alpha::Baseline baseline)
 {
-    return Alpha(rate, window, window / 4, 4, 100e-6, baseline);
+    return Alpha(rate, window, window / 4, history, 100e-6, baseline);
 }
 
-void describe_update(JSONObject& result, const Alpha::Update& update)
+struct MeterUpdate
 {
+    Alpha::Update update{-1, Alpha::Status::Gap};
+    std::array<std::int64_t, history> ends{};
+    Alpha::Reference reference{};
+};
+
+MeterUpdate snapshot(const Alpha& meter, const Alpha::Update& update) noexcept MNE_NONBLOCKING
+{
+    MeterUpdate current{update};
+    if (update.status == Alpha::Status::Feedback || update.status == Alpha::Status::ZeroVariance) {
+        current.reference = meter.reference(current.ends);
+    }
+    return current;
+}
+
+void describe_update(JSONObject& result, const MeterUpdate& current)
+{
+    const auto& update = current.update;
+    if (const auto& model = current.reference; model.version) {
+        JSONArray ends;
+        for (auto sample : current.ends) {
+            ends.append(sample);
+        }
+        result.insert("baseline_model", JSONObject{{"version", model.version}, {"sample", model.sample}, {"reason", model.version == 1 ? "calibration" : "sliding"}, {"window_ends", std::move(ends)}, {"mean_v2", model.mean}, {"sd_v2", model.deviation}});
+    }
     if (update.status == Alpha::Status::Gap) {
         result.insert("status", "gap");
     } else if (update.status == Alpha::Status::Rejected) {
@@ -144,7 +171,7 @@ public:
         }
         m_kernel->process(static_cast<std::int64_t>(block.first_sample()), std::span(m_samples.data(), static_cast<std::size_t>(block.samples())),
                           [this, started, last](Alpha::Update update) noexcept {
-                              m_latest.back() = {update, started, last - update.sample};
+                              m_latest.back() = {snapshot(*m_kernel, update), started, last - update.sample};
                               m_latest.publish(m_ticks());
                           });
         return {};
@@ -174,7 +201,7 @@ public:
         Publication publication;
         std::uint64_t written = 0;
         const auto version = m_latest.read(publication, &written);
-        const auto& update = publication.update;
+        const auto& update = publication.current.update;
         JSONObject result{{"name", "alpha"}, {"kind", "other"}, {"version", version}, {"sample", update.sample}, {"channel", m_channel}, {"sfreq", m_dRate}, {"window", m_iWindow}, {"hop", m_iWindow / 4}, {"status", "waiting"}, {"power_v2", nullptr}, {"z_score", nullptr}};
         result.insert("baseline", m_baseline == Alpha::Baseline::Frozen ? "frozen" : "sliding");
         if (update.sample < 0) {
@@ -195,7 +222,7 @@ public:
         } else if (written < publication.started || age >= std::chrono::seconds(1)) {
             result.insert("status", "stale");
         } else {
-            describe_update(result, update);
+            describe_update(result, publication.current);
         }
         return result;
     }
@@ -213,7 +240,7 @@ private:
     std::optional<Alpha> m_kernel;
     struct Publication
     {
-        Alpha::Update update{-1, Alpha::Status::Gap};
+        MeterUpdate current;
         std::uint64_t started = 0;
         std::int64_t tail = 0;
     };
@@ -255,11 +282,11 @@ std::expected<JSONObject, std::string> mne::scan_alpha_series(std::span<const do
     auto meter = make_meter(rate, window, *mode);
     // Keep allocation and JSON construction outside the nonblocking sink.
     constexpr std::size_t limit = 4096;
-    std::vector<Alpha::Update> updates(std::min(limit, volts.size()));
+    std::vector<MeterUpdate> updates(std::min(limit, volts.size()));
     std::size_t count = 0;
     meter.process(first, volts, [&](const Alpha::Update& update) noexcept MNE_NONBLOCKING {
         if (count < updates.size()) {
-            updates[count] = update;
+            updates[count] = snapshot(meter, update);
         }
         ++count;
     });
@@ -268,10 +295,10 @@ std::expected<JSONObject, std::string> mne::scan_alpha_series(std::span<const do
     }
     JSONArray rows;
     for (std::size_t i = 0; i < count; ++i) {
-        const auto& update = updates[i];
+        const auto& update = updates[i].update;
         const auto offset = update.sample - first;
         JSONObject row{{"version", i + 1}, {"sample", update.sample}, {"stream_sample", offset}, {"time_s", static_cast<double>(offset) / rate}, {"power_v2", nullptr}, {"z_score", nullptr}, {"level", update.zScore ? JSONValue(scan_alpha_level(*update.zScore)) : JSONValue(nullptr)}};
-        describe_update(row, update);
+        describe_update(row, updates[i]);
         rows.append(std::move(row));
     }
     return JSONObject{{"offline", true}, {"baseline", std::string(baseline)}, {"first_sample", first}, {"sfreq", rate}, {"window", window}, {"hop", window / 4}, {"window_span_ns", static_cast<std::int64_t>(std::llround((window - 1) * 1e9 / rate))}, {"updates", std::move(rows)}};

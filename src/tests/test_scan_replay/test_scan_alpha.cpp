@@ -130,9 +130,18 @@ void TestScanAlpha::replaysEveryHop()
         MNE_COMPARE(updates[i]["stream_sample"].to_integer(), offset);
         MNE_COMPARE(updates[i]["time_s"].to_double(), static_cast<double>(offset) / 100);
         MNE_VERIFY(std::abs(updates[i]["power_v2"].to_double() / power[i] - 1.0) < 1e-10);
+        const auto& model = updates[i]["baseline_model"];
         if (i < 7) {
+            MNE_VERIFY(model.is_undefined());
             MNE_VERIFY(updates[i]["level"].is_null() && updates[i]["z_score"].is_null());
         } else {
+            MNE_COMPARE(model["version"].to_integer(), 1);
+            MNE_COMPARE(model["sample"].to_integer(), origin + 274);
+            MNE_COMPARE(model["reason"].to_string(), "calibration");
+            const JSONArray ends{origin + 99, origin + 124, origin + 149, origin + 174};
+            MNE_VERIFY(model["window_ends"].to_array() == ends);
+            const double rebuilt = (power[i] - model["mean_v2"].to_double()) / model["sd_v2"].to_double();
+            MNE_VERIFY(std::abs(rebuilt - scores[i - 7]) < 1e-10);
             MNE_VERIFY(std::abs(updates[i]["z_score"].to_double() - scores[i - 7]) < 1e-10);
         }
     }
@@ -147,6 +156,7 @@ void TestScanAlpha::replaysEveryHop()
     for (std::size_t i = 8; i < 13; ++i) {
         MNE_VERIFY(invalid[i]["level"].is_null() && invalid[i]["power_v2"].is_null());
         MNE_COMPARE(invalid[i]["status"].to_string(), "rejected");
+        MNE_VERIFY(invalid[i]["baseline_model"].is_undefined());
     }
     MNE_COMPARE(invalid[13]["level"].to_double(-1), 0.0);
     MNE_VERIFY(!scan_alpha_series(samples, std::numeric_limits<std::int64_t>::max() - 398, 100));
@@ -238,6 +248,15 @@ void TestScanAlpha::slidingHistory()
             MNE_COMPARE(result["sample"].to_integer(), i + 24);
             MNE_VERIFY(std::abs(result["z_score"].to_double() - expected) < 1e-10);
             MNE_VERIFY(row["z_score"] == result["z_score"]);
+            const auto& model = row["baseline_model"];
+            MNE_VERIFY(model == result["baseline_model"]);
+            MNE_COMPARE(model["version"].to_integer(), 1 + (i - 250) / 25);
+            MNE_COMPARE(model["sample"].to_integer(), i + 24);
+            MNE_COMPARE(model["reason"].to_string(), i == 250 ? "calibration" : "sliding");
+            const JSONArray ends{i - 151, i - 126, i - 101, i - 76};
+            MNE_VERIFY(model["window_ends"].to_array() == ends);
+            const double rebuilt = (row["power_v2"].to_double() - model["mean_v2"].to_double()) / model["sd_v2"].to_double();
+            MNE_VERIFY(std::abs(rebuilt - expected) < 1e-10);
         }
     }
     // A spike at 280 rejects the candidate ending at 299. At sample 399 use
@@ -247,6 +266,10 @@ void TestScanAlpha::slidingHistory()
     MNE_VERIFY(artifact);
     const auto& last = (*artifact)["updates"][13];
     MNE_COMPARE(last["sample"].to_integer(), 399);
+    const JSONArray clean{199, 224, 249, 274};
+    MNE_VERIFY(last["baseline_model"]["window_ends"].to_array() == clean);
+    MNE_COMPARE(last["baseline_model"]["version"].to_integer(), 2);
+    MNE_COMPARE(last["baseline_model"]["sample"].to_integer(), 399);
     MNE_VERIFY(std::abs(last["z_score"].to_double() + 2.462385397727054) < 1e-10);
     MNE_VERIFY(!scan_alpha_series(samples, 0, 100, "moving"));
     (*sink)->reset();
@@ -342,6 +365,8 @@ void TestScanAlpha::blanksAndRecalibrates()
         MNE_VERIFY(feed(100 * i, 100));
     }
     MNE_COMPARE(summary()["status"].to_string(), "zero_variance");
+    MNE_COMPARE(summary()["baseline_model"]["version"].to_integer(), 1);
+    MNE_VERIFY(summary()["baseline_model"]["sd_v2"].to_double(-1) >= 0.0);
     MNE_VERIFY(summary()["z_score"].is_null());
 }
 

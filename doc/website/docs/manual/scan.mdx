@@ -120,6 +120,21 @@ Use at least one full second, 50â€“4000 Hz, at most 262144 samples and up to 409
 updates including blanks per replay. These are sample times. To study display
 timing, use the separate logged decisions and observations below.
 
+#### Check the baseline behind a score
+
+A `feedback` or `zero_variance` update includes `baseline_model`. Live
+`observe.result` reports the same fields. Its four `window_ends` identify
+the clean reference windows in chronological order. Each end is inclusive,
+on the same sample clock as the update. The reference windows can overlap
+one another. None overlaps the window being scored.
+
+For `feedback`, recompute `z_score` as `(power_v2 - mean_v2) / sd_v2` with
+the mean and population standard deviation from this model. Both are in V².
+Keep the gauge blank for `zero_variance`. The model's `sample` marks its
+first use. Its `version` starts at 1 for `calibration` and advances only when
+the eligible population changes in `sliding` mode. A gap restarts calibration.
+The separate update version counts publications, including rejections.
+
 ### Trace a feedback decision back to the input sample
 
 Try a single simulated decision from a terminal. The commands open no window and
