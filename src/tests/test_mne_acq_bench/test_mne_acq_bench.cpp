@@ -20,6 +20,8 @@
 //=============================================================================================================
 
 #include "../common/mne_test.h"
+#include "../../tools/acquisition/mne_acq_bench/acq_backend_timing.h"
+#include "../../tools/acquisition/mne_acq_bench/acq_allocations.h"
 #include "../../tools/acquisition/mne_acq_bench/acq_pattern.h"
 #include "../../tools/acquisition/mne_acq_bench/acq_cpu.h"
 #include <mne/base/string_utils.h>
@@ -113,6 +115,8 @@ public:
     void verifiesEveryPayloadByte();
     void measuresProcessCpuTime();
     void reportsStructuredMeasurements();
+    void verifiesBackendTiming();
+    void countsBackendAllocations();
     void refusesBadArguments();
 
 private:
@@ -324,6 +328,46 @@ void TestMneAcqBench::reportsStructuredMeasurements()
 
 //=============================================================================================================
 
+void TestMneAcqBench::verifiesBackendTiming()
+{
+    struct Clock
+    {
+        std::int64_t physicalNs(std::uint64_t sample) const
+        {
+            return 5000000000 + static_cast<std::int64_t>(sample - 9007199254740993ULL) * 4000000;
+        }
+    };
+    // Sample 0 at 5 s plus one 3-sample block at 250 Hz gives a 5.012 s deadline.
+    MNE_COMPARE(acqbench::schedule_delay_ns(Clock{}, 9007199254740993ULL, 3, 5012123456), std::int64_t{123456});
+    MNE_COMPARE(acqbench::schedule_delay_ns(Clock{}, 9007199254740993ULL, 3, 5011999999), std::int64_t{-1});
+    std::array<std::int64_t, 1000> ns;
+    for (std::size_t i = 0; i < ns.size(); ++i)
+        ns[i] = static_cast<std::int64_t>(i + 1) * 1000 + 500;
+    MNE_COMPARE(acqbench::percentile_us(ns, 500), 500.5);
+    MNE_COMPARE(acqbench::percentile_us(ns, 990), 990.5);
+    MNE_COMPARE(acqbench::percentile_us(ns, 999), 999.5);
+    MNE_COMPARE(acqbench::percentile_us(std::span(ns).first(7), 500), 4.5);
+    MNE_COMPARE(acqbench::percentile_us(std::span(ns).first(7), 999), 7.5);
+}
+
+//=============================================================================================================
+
+void TestMneAcqBench::countsBackendAllocations()
+{
+    acqbench::AllocationScope scope;
+    ::operator delete(::operator new(1));
+    ::operator delete[](::operator new[](17));
+    ::operator delete(::operator new(0, std::align_val_t{64}), std::align_val_t{64});
+    ::operator delete[](::operator new[](79, std::align_val_t{64}), std::align_val_t{64});
+    const auto observed = scope.stop();
+    MNE_COMPARE(observed, std::uint64_t{4});
+    acqbench::AllocationScope idle;
+    const auto none = idle.stop();
+    MNE_COMPARE(none, std::uint64_t{0});
+}
+
+//=============================================================================================================
+
 void TestMneAcqBench::refusesBadArguments()
 {
     const std::string unwritable = mne::utf8_from_path(m_dir.file_path("no_such_dir/report.json"));
@@ -346,4 +390,4 @@ void TestMneAcqBench::refusesBadArguments()
     }
 }
 
-MNE_TEST_MAIN(TestMneAcqBench, MNE_TEST(reportsTheConfiguredRates), MNE_TEST(measuresTheSelectedRows), MNE_TEST(sizesPacedRingsByTime), MNE_TEST(verifiesEveryPayloadByte), MNE_TEST(measuresProcessCpuTime), MNE_TEST(reportsStructuredMeasurements), MNE_TEST(refusesBadArguments))
+MNE_TEST_MAIN(TestMneAcqBench, MNE_TEST(reportsTheConfiguredRates), MNE_TEST(measuresTheSelectedRows), MNE_TEST(sizesPacedRingsByTime), MNE_TEST(verifiesEveryPayloadByte), MNE_TEST(measuresProcessCpuTime), MNE_TEST(reportsStructuredMeasurements), MNE_TEST(verifiesBackendTiming), MNE_TEST(countsBackendAllocations), MNE_TEST(refusesBadArguments))

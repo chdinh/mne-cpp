@@ -939,17 +939,23 @@ JSONObject result_schema()
     const JSONObject metric{{"type", "object"},
                             {"properties", JSONObject{{"name", text}, {"unit", text}, {"value", number}, {"better", JSONObject{{"enum", JSONArray{"higher", "lower"}}}}, {"target", number}, {"met_target", flag}, {"cpu_seconds", seconds}, {"processed_bytes", count}, {"trials", count}, {"committed", count}, {"overruns", count}, {"capacity_samples", count}, {"block_samples", count}, {"late_blocks", count}, {"max_commit_delay_us", micros}, {"samples", count}, {"blocks", count}, {"lost", count}}},
                             {"required", JSONArray{"name", "unit", "value", "better", "target"}}};
+    const JSONObject wake{{"type", "object"},
+                          {"properties", JSONObject{{"count", count}, {"min_us", micros}, {"p50_us", micros}, {"p99_us", micros}, {"p999_us", micros}, {"max_us", micros}}},
+                          {"required", JSONArray{"count", "min_us", "p50_us", "p99_us", "p999_us", "max_us"}}};
+    const JSONObject backend{{"type", "object"},
+                             {"properties", JSONObject{{"seconds", seconds}, {"block_samples", count}, {"blocks", count}, {"samples", count}, {"committed", count}, {"warmup_samples", count}, {"drained_samples", count}, {"lost", count}, {"overruns", count}, {"rate", hz}, {"frame_bytes", count}, {"processed_bytes", count}, {"bytes_per_second", JSONObject{{"type", "number"}, {"x-unit", "B/s"}}}, {"allocation_scope", text}, {"allocations", count}, {"allocations_per_block", number}, {"schedule_to_wake", wake}, {"cpu_seconds", seconds}, {"cpu_seconds_per_gb", JSONObject{{"type", "number"}, {"x-unit", "s/GB"}}}}},
+                             {"required", JSONArray{"seconds", "block_samples", "blocks", "samples", "committed", "warmup_samples", "drained_samples", "lost", "overruns", "rate", "frame_bytes", "processed_bytes", "bytes_per_second", "allocation_scope", "allocations", "allocations_per_block", "schedule_to_wake"}}};
     const JSONObject run{{"type", "object"},
-                         {"properties", JSONObject{{"source", text}, {"uri", text}, {"gap_run", flag}, {"channels", count}, {"nominal_rate", hz}, {"rate", hz}, {"seconds", seconds}, {"committed", count}, {"samples", count}, {"blocks", count}, {"lost", count}, {"reported", count}, {"unreported", count}, {"upstream", count}, {"gaps", count}, {"index_skipped", count}, {"requested_gap", count}, {"injected", count}, {"mismatched", count}, {"overruns", count}, {"passed", flag}, {"violations", violations}}},
+                         {"properties", JSONObject{{"source", text}, {"uri", text}, {"backend", backend}, {"warnings", violations}, {"gap_run", flag}, {"channels", count}, {"nominal_rate", hz}, {"rate", hz}, {"seconds", seconds}, {"committed", count}, {"samples", count}, {"blocks", count}, {"lost", count}, {"reported", count}, {"unreported", count}, {"upstream", count}, {"gaps", count}, {"index_skipped", count}, {"requested_gap", count}, {"injected", count}, {"mismatched", count}, {"overruns", count}, {"passed", flag}, {"violations", violations}}},
                          {"required", JSONArray{"source", "uri", "gap_run", "channels", "nominal_rate", "rate", "seconds", "committed", "samples", "blocks", "lost", "reported", "unreported", "upstream", "gaps", "index_skipped", "requested_gap", "injected", "mismatched", "overruns", "passed", "violations"}}};
     const JSONObject timing{{"type", "object"},
                             {"properties", JSONObject{{"count", count}, {"min_us", micros}, {"p50_us", micros}, {"p99_us", micros}, {"p999_us", micros}, {"max_us", micros}, {"mean_us", micros}, {"calls", count}, {"overruns", count}, {"budget_us", micros}}},
                             {"required", JSONArray{"count", "min_us", "p50_us", "p99_us", "p999_us", "max_us", "mean_us"}}};
-    const JSONObject properties{{"tool", JSONObject{{"const", "mne_acq_bench"}}}, {"version", text}, {"build", text}, {"threads", count}, {"mode", JSONObject{{"enum", JSONArray{"benchmark", "soak", "latency"}}}}, {"report", text}, {"quick", flag}, {"repeats", count}, {"paced_seconds", seconds}, {"integrity_passed", flag}, {"targets_met", flag}, {"metrics", JSONObject{{"type", "array"}, {"items", metric}, {"minItems", 1}}}, {"seconds", seconds}, {"gap", count}, {"min_rate", number}, {"passed", flag}, {"runs", JSONObject{{"type", "array"}, {"items", run}, {"minItems", 1}}}, {"source", text}, {"uri", text}, {"sfreq", hz}, {"block", count}, {"block_us", micros}, {"triggers", count}, {"pulses", count}, {"matched", count}, {"missed", count}, {"spurious", count}, {"missed_percent", number}, {"spurious_percent", number}, {"late_writes", count}, {"late_commits", count}, {"blocks", count}, {"overloads", count}, {"block_budget_us", micros}, {"lost_samples", count}, {"lost_timings", count}, {"cycle_counter", flag}, {"end_to_end", timing}, {"graph", timing}, {"nodes", JSONObject{{"type", "object"}, {"additionalProperties", timing}}}, {"violations", violations}};
+    const JSONObject properties{{"tool", JSONObject{{"const", "mne_acq_bench"}}}, {"version", text}, {"build", text}, {"threads", count}, {"mode", JSONObject{{"enum", JSONArray{"benchmark", "soak", "backend", "latency"}}}}, {"machine_id", text}, {"run_id", text}, {"report", text}, {"quick", flag}, {"repeats", count}, {"paced_seconds", seconds}, {"integrity_passed", flag}, {"targets_met", flag}, {"metrics", JSONObject{{"type", "array"}, {"items", metric}, {"minItems", 1}}}, {"seconds", seconds}, {"gap", count}, {"min_rate", number}, {"passed", flag}, {"runs", JSONObject{{"type", "array"}, {"items", run}, {"minItems", 1}}}, {"source", text}, {"uri", text}, {"sfreq", hz}, {"block", count}, {"block_us", micros}, {"triggers", count}, {"pulses", count}, {"matched", count}, {"missed", count}, {"spurious", count}, {"missed_percent", number}, {"spurious_percent", number}, {"late_writes", count}, {"late_commits", count}, {"blocks", count}, {"overloads", count}, {"block_budget_us", micros}, {"lost_samples", count}, {"lost_timings", count}, {"cycle_counter", flag}, {"end_to_end", timing}, {"graph", timing}, {"nodes", JSONObject{{"type", "object"}, {"additionalProperties", timing}}}, {"violations", violations}};
     const auto mode = [](const char* name, const JSONArray& required) {
         return JSONObject{{"properties", JSONObject{{"mode", JSONObject{{"const", name}}}}}, {"required", required}};
     };
-    return JSONObject{{"type", "object"}, {"properties", properties}, {"required", JSONArray{"tool", "version", "build", "threads", "mode"}}, {"oneOf", JSONArray{mode("benchmark", {"quick", "repeats", "paced_seconds", "metrics", "integrity_passed", "targets_met"}), mode("soak", {"seconds", "gap", "min_rate", "passed", "runs"}), mode("latency", {"source", "uri", "seconds", "sfreq", "block", "block_us", "triggers", "pulses", "matched", "missed", "spurious", "missed_percent", "spurious_percent", "late_writes", "late_commits", "blocks", "overloads", "block_budget_us", "lost_samples", "lost_timings", "cycle_counter", "end_to_end", "graph", "nodes", "passed", "violations"})}}};
+    return JSONObject{{"type", "object"}, {"properties", properties}, {"required", JSONArray{"tool", "version", "build", "threads", "mode"}}, {"oneOf", JSONArray{mode("benchmark", {"quick", "repeats", "paced_seconds", "metrics", "integrity_passed", "targets_met"}), mode("backend", {"machine_id", "run_id", "seconds", "min_rate", "passed", "runs"}), mode("soak", {"seconds", "gap", "min_rate", "passed", "runs"}), mode("latency", {"source", "uri", "seconds", "sfreq", "block", "block_us", "triggers", "pulses", "matched", "missed", "spurious", "missed_percent", "spurious_percent", "late_writes", "late_commits", "blocks", "overloads", "block_budget_us", "lost_samples", "lost_timings", "cycle_counter", "end_to_end", "graph", "nodes", "passed", "violations"})}}};
 }
 
 //=============================================================================================================
@@ -1018,7 +1024,8 @@ int latency_mode(const acqbench::LatencySettings& latency, const CommandLinePars
 int soak_mode(const acqbench::SoakSettings& soak, const CommandLineParser& parser)
 {
     if (!parser.json_output()) {
-        std::println("mne_acq_bench {} (mne_acq {}) soak, {} s per run{}", MNE_CPP_VERSION, acq_build_hash(), soak.seconds,
+        std::println("mne_acq_bench {} (mne_acq {}) {}, {} s per pass{}", MNE_CPP_VERSION, acq_build_hash(),
+                     soak.profile ? "backend verification and measurement" : "soak", soak.seconds,
                      soak.gap > 0 ? std::format(", dropping {} samples on purpose", soak.gap) : std::string());
         std::fflush(stdout);
     }
@@ -1032,6 +1039,18 @@ int soak_mode(const acqbench::SoakSettings& soak, const CommandLineParser& parse
                          r.source, r.channels, r.nominalRate, r.seconds, r.samples, r.blocks, r.lost, r.reported, r.unreported(),
                          r.gaps, r.gapRun ? std::format("  injected {:>6}", r.injected) : std::string(),
                          r.violations.empty() ? "passed" : "FAILED");
+            if (!r.backend.empty()) {
+                const auto timing = r.backend.value("schedule_to_wake").to_object();
+                std::println("    {:.1f} samples/s per channel | {:.3f} MB/s | {:.3f} CPU s/GB | {:.4f} allocations/block ({})",
+                             r.backend.value("rate").to_double(), r.backend.value("bytes_per_second").to_double() / 1e6,
+                             r.backend.value("cpu_seconds_per_gb").to_double(), r.backend.value("allocations_per_block").to_double(),
+                             r.backend.value("allocation_scope").to_std_string());
+                std::println("    nominal block end to reader wake, {} blocks | p50 {:.2f} us | p99 {:.2f} us | p99.9 {:.2f} us",
+                             timing.value("count").to_integer(), timing.value("p50_us").to_double(), timing.value("p99_us").to_double(),
+                             timing.value("p999_us").to_double());
+            }
+            for (const auto& warning : r.warnings)
+                std::println("    Warning: {}", warning);
             for (const std::string& violation : r.violations) {
                 std::println("    {}", violation);
             }
@@ -1040,7 +1059,13 @@ int soak_mode(const acqbench::SoakSettings& soak, const CommandLineParser& parse
         runs.append(acqbench::soakJson(r));
     }
     std::fflush(stdout);
-    const JSONObject report{{"mode", "soak"}, {"seconds", soak.seconds}, {"gap", soak.gap}, {"min_rate", soak.minRate}, {"passed", passed}, {"runs", runs}};
+    JSONObject report{{"mode", soak.profile ? "backend" : "soak"}, {"seconds", soak.seconds}, {"gap", soak.gap}, {"min_rate", soak.minRate}, {"passed", passed}, {"runs", runs}};
+    if (soak.profile) {
+        const auto now = std::chrono::system_clock::now().time_since_epoch();
+        report.insert("run_id", std::format("{}-{:08x}", std::chrono::duration_cast<std::chrono::microseconds>(now).count(), std::random_device{}()));
+        report.insert("machine_id", parser.value("machine-id"));
+        return publish_report(parser, report, passed ? "" : "Backend verification or measurement failed. See runs[].violations.");
+    }
     return publish_report(parser, report, passed ? "" : "A soak run lost samples without reporting them, delivered wrong data or missed its rate");
 }
 
@@ -1120,6 +1145,14 @@ int main(int argc, char* argv[])
                        "The JSON report gives the samples, blocks and lost samples of single stream runs.",
                        "prefixes",
                        {}});
+    parser.add_option({{"backend"},
+                       "Verify samples against a reference, then reopen each paced device for a separate --paced-seconds "
+                       "run. Sources: synthetic, fiff or synthetic,fiff. Reports payload throughput, CPU, linked C++ "
+                       "allocations and nominal block end to reader wake delays (includes producer scheduling). "
+                       "Use --machine-id for comparable reports. Each pass takes the requested duration.",
+                       "sources",
+                       {}});
+    parser.add_option({{"machine-id"}, "Public machine label for --backend reports. Avoid hostnames or personal information.", "label", "unlabelled"});
     parser.add_option({{"soak"},
                        "Soak test instead of the rows: runs each source (synthetic, fiff, lsl, comma-separated, or all) "
                        "by URI at its nominal rate for --paced-seconds through a lossless reader and checks that sample "
@@ -1139,7 +1172,7 @@ int main(int argc, char* argv[])
                        "fraction",
                        "0.98",
                        CommandLineValueInfo::number(0, 1)});
-    parser.add_option({{"fiff"}, "Raw FIFF file that the fiff:// soak replays in a loop.", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"fiff"}, "Raw FIFF file replayed by --soak fiff or --backend fiff.", "file", {}, CommandLineValueInfo::input_file()});
     parser.add_option({{"latency"},
                        "Engine latency instead of the rows: runs the graph replay -> filter -> trigger on the source "
                        "(synthetic, whose trigger output is recorded back) for --paced-seconds and reports the "
@@ -1189,7 +1222,18 @@ int main(int argc, char* argv[])
         }
     }
 
-    if (!parser.is_set("soak") && (parser.is_set("soak-gap") || parser.is_set("soak-min-rate") || parser.is_set("fiff")))
+    const bool profile = parser.is_set("backend");
+    if (profile) {
+        if (parser.is_set("soak") || parser.is_set("rows") || parser.is_set("latency"))
+            return parser.fail("usage", "--backend excludes --soak, --rows and --latency");
+        if (settings.pacedSeconds < 0.01 || settings.pacedSeconds > 86400)
+            return parser.fail("usage", "--backend needs --paced-seconds between 0.01 and 86400 for the timing buffer");
+        if (parser.is_set("soak-gap") || parser.is_set("soak-min-rate"))
+            return parser.fail("usage", "--backend verifies the nominal rate without injected gaps. Remove --soak-gap and --soak-min-rate.");
+    } else if (parser.is_set("machine-id")) {
+        return parser.fail("usage", "--machine-id needs --backend");
+    }
+    if (!parser.is_set("soak") && (parser.is_set("soak-gap") || parser.is_set("soak-min-rate") || (!profile && parser.is_set("fiff"))))
         return parser.fail("usage", "--soak-gap, --soak-min-rate and --fiff need --soak");
     if (parser.is_set("latency")) {
         if (parser.is_set("rows") || parser.is_set("soak")) {
@@ -1210,13 +1254,18 @@ int main(int argc, char* argv[])
         return parser.fail("usage", "--latency needs a build with mne_engine");
 #endif
     }
-    if (parser.is_set("soak")) {
+    if (parser.is_set("soak") || profile) {
         if (parser.is_set("rows")) {
             return parser.fail("usage", "--soak and --rows exclude each other");
         }
         acqbench::SoakSettings soak;
         soak.seconds = settings.pacedSeconds;
-        soak.sources = splitList(parser.value("soak"));
+        soak.profile = profile;
+        soak.sources = splitList(parser.value(profile ? "backend" : "soak"));
+        if (profile && (soak.sources.empty() || !std::ranges::all_of(soak.sources, [](const auto& source) {
+                            return source == "synthetic" || source == "fiff";
+                        })))
+            return parser.fail("usage", "--backend needs synthetic, fiff or synthetic,fiff");
         if (soak.sources == std::vector<std::string>{"all"}) {
             soak.sources = {"synthetic", "fiff", "lsl"};
         }
@@ -1225,7 +1274,7 @@ int main(int argc, char* argv[])
         }
         for (const std::string& source : soak.sources) {
             if (const std::string why = acqbench::soakUnavailable(source); !why.empty()) {
-                return parser.fail("usage", std::format("--soak: {}", why));
+                return parser.fail("usage", std::format("--{}: {}", profile ? "backend" : "soak", why));
             }
         }
         if (parser.is_set("soak-gap")) {
@@ -1246,7 +1295,7 @@ int main(int argc, char* argv[])
             soak.fiffPath = parser.value("fiff");
             std::error_code error;
             if (soak.fiffPath.empty() || !std::filesystem::is_regular_file(path_from_utf8(soak.fiffPath), error)) {
-                return parser.fail("usage", std::format("--soak fiff needs --fiff with a raw FIFF file, got '{}'", soak.fiffPath));
+                return parser.fail("usage", std::format("--{} fiff needs --fiff with a raw FIFF file, got '{}'", profile ? "backend" : "soak", soak.fiffPath));
             }
         }
         return soak_mode(soak, parser);

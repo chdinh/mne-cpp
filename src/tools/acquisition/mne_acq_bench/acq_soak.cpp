@@ -23,6 +23,9 @@
 //=============================================================================================================
 
 #include "acq_soak.h"
+#include "acq_allocations.h"
+#include "acq_backend_timing.h"
+#include "acq_cpu.h"
 
 #include <mne/acq/acq.h>
 #if defined(MNE_ACQ_BENCH_RECORDING) // the FIFF bridge brings fiff://
@@ -867,6 +870,145 @@ std::string fiffUri(const std::string& path, const std::string& query)
     return "fiff://" + path + "?" + query;
 }
 
+/**
+ * Profile a new device without the oracle thread or its I/O. Use one blocking acquisition per producer
+ * block, even in a backlog. Warm up a block before measuring, then drain separately after stop.
+ */
+void profile_backend(SoakResult& result, const SoakSettings& settings)
+{
+    auto& errors = result.violations;
+    auto device = AcquisitionDevice::open(result.uri);
+    if (!device) {
+        errors.push_back("cannot reopen backend: " + device.error().text());
+        return;
+    }
+    const SampleStream stream = device->stream();
+    const auto info = stream.info();
+    if (!(info->sfreq > 0) || info->sfreq != result.nominalRate || info->channelCount() != result.channels) {
+        errors.emplace_back("stream metadata changed after verification");
+        return;
+    }
+    auto reader = stream.reader(StreamReader::ReadMode::Lossless);
+    if (!reader) {
+        errors.push_back("cannot attach benchmark reader: " + reader.error().text());
+        return;
+    }
+    // Both producers use a 10 ms block rounded to whole samples at the native rate.
+    const auto block = static_cast<std::size_t>(std::max(1.0, std::round(info->sfreq / 100.0)));
+    const std::size_t frameBytes = info->frameBytes();
+    const auto sampleBytes = bytes_per_sample(info->format);
+    const double period = static_cast<double>(block) / info->sfreq;
+    if (period > settings.seconds) {
+        errors.emplace_back("increase --paced-seconds to cover at least one device block");
+        return;
+    }
+    const auto patience = std::chrono::ceil<std::chrono::nanoseconds>(std::chrono::duration<double>(std::max(2.0, period * 2.0)));
+    std::vector<std::byte> frames(block * frameBytes);
+    std::vector<std::int64_t> delays(static_cast<std::size_t>(std::ceil(settings.seconds / period)) + 32);
+    if (const auto started = device->start(); !started.ok()) {
+        errors.push_back("cannot start benchmark: " + started.text());
+        return;
+    }
+    std::uint64_t next = 0;
+    std::size_t blocks = 0;
+    const auto read = [&](std::chrono::nanoseconds timeout, bool timed) {
+        auto view = reader->acquire(block, timeout, block);
+        const auto wake = Clock::now();
+        if (!view) {
+            errors.push_back("benchmark acquire: " + view.error().text());
+            return false;
+        }
+        const bool contiguous = view->firstSample() == next && view->sampleCount() == block;
+        if (timed) {
+            const auto wakeNs = std::chrono::duration_cast<std::chrono::nanoseconds>(wake.time_since_epoch()).count();
+            delays[blocks] = schedule_delay_ns(view->clock(), view->firstSample(), view->sampleCount(), wakeNs);
+        }
+        gather(*view, sampleBytes, frames.data());
+        const auto released = reader->release(*view);
+        if (!released.ok() || !contiguous) {
+            errors.emplace_back("lost or overwritten block in the measured backend");
+            return false;
+        }
+        if (timed && delays[blocks] < 0) {
+            errors.emplace_back("block delivered before its nominal end on the stream clock");
+            return false;
+        }
+        next += block;
+        return true;
+    };
+    if (!read(patience, false)) {
+        static_cast<void>(device->stop());
+        return;
+    }
+    const auto cpuStart = process_cpu_seconds();
+    const auto start = Clock::now();
+    AllocationScope scope;
+    do {
+        if (blocks == delays.size()) {
+            errors.emplace_back("backend exceeded the nominal block count and timing buffer");
+            break;
+        }
+        if (!read(patience, true))
+            break;
+        ++blocks;
+    } while (secondsSince(start) < settings.seconds);
+    const auto allocationCount = scope.stop();
+    const double seconds = secondsSince(start);
+    const auto cpuEnd = process_cpu_seconds();
+    const auto stopped = device->stop();
+    if (!stopped.ok())
+        errors.push_back("benchmark stop: " + stopped.text());
+    if (const auto last = device->lastError(); !last.ok())
+        errors.push_back("backend failed during measurement: " + last.text());
+    const auto stats = stream.stats();
+    const auto beforeDrain = next;
+    while (errors.empty() && next < stats.committed && read(0ns, false)) {
+    }
+    const auto received = reader->stats();
+    device->close();
+    if (received.overruns || received.lost || next != stats.committed || stats.commits * block != stats.committed)
+        errors.emplace_back("benchmark reader and device commit counts disagree or samples were lost");
+    if (blocks == 0 || seconds <= 0.0) {
+        errors.emplace_back("no timed backend blocks");
+        return;
+    }
+    const std::uint64_t samples = static_cast<std::uint64_t>(blocks) * block;
+    const std::uint64_t bytes = samples * frameBytes;
+    if (static_cast<double>(samples) < settings.minRate * info->sfreq * seconds - 2.0 * static_cast<double>(block))
+        errors.emplace_back("measured backend missed the minimum sample rate");
+    delays.resize(blocks);
+    std::ranges::sort(delays);
+#if defined(STATICBUILD)
+    constexpr auto allocationScope = "linked C++ new, including static backends";
+#else
+    constexpr auto allocationScope = "linked C++ new, shared-library coverage not guaranteed";
+#endif
+    result.backend = JSONObject{{"seconds", seconds},
+                                {"block_samples", block},
+                                {"blocks", blocks},
+                                {"samples", samples},
+                                {"committed", stats.committed},
+                                {"warmup_samples", block},
+                                {"drained_samples", next - beforeDrain},
+                                {"lost", received.lost},
+                                {"overruns", received.overruns},
+                                {"rate", static_cast<double>(samples) / seconds},
+                                {"frame_bytes", frameBytes},
+                                {"processed_bytes", bytes},
+                                {"bytes_per_second", static_cast<double>(bytes) / seconds},
+                                {"allocation_scope", allocationScope},
+                                {"allocations", allocationCount},
+                                {"allocations_per_block", static_cast<double>(allocationCount) / static_cast<double>(blocks)},
+                                {"schedule_to_wake", JSONObject{{"count", blocks}, {"min_us", static_cast<double>(delays.front()) / 1000.0}, {"p50_us", percentile_us(delays, 500)}, {"p99_us", percentile_us(delays, 990)}, {"p999_us", percentile_us(delays, 999)}, {"max_us", static_cast<double>(delays.back()) / 1000.0}}}};
+    if (!cpuStart || !cpuEnd || *cpuEnd < *cpuStart) {
+        errors.emplace_back("process CPU clock unavailable or went backwards");
+    } else {
+        const double cpu = *cpuEnd - *cpuStart;
+        result.backend.insert("cpu_seconds", cpu);
+        result.backend.insert("cpu_seconds_per_gb", cpu * 1e9 / static_cast<double>(bytes));
+    }
+}
+
 SoakResult runSource(const std::string& source, const SoakSettings& settings)
 {
     SoakResult result;
@@ -976,7 +1118,34 @@ std::vector<SoakResult> runSoak(const SoakSettings& settings)
     std::vector<SoakResult> results;
     results.reserve(settings.sources.size());
     for (const std::string& source : settings.sources) {
-        results.push_back(runSource(source, settings));
+        std::optional<LogCapture> diagnostics;
+        if (settings.profile && source == "fiff") {
+            diagnostics.emplace();
+            Log::set_level(Log::Level::Warning);
+        }
+        auto& result = results.emplace_back(runSource(source, settings));
+        if (settings.profile && result.violations.empty())
+            profile_backend(result, settings);
+        if (diagnostics) {
+            // Diagnostics may name the recording even when replay fails before publishing a single sample.
+            result.uri = "fiff://<input>?loop=1";
+            for (const auto& entry : diagnostics->entries()) {
+                auto& messages = entry.level == Log::Level::Critical ? result.violations : result.warnings;
+                if (std::ranges::find(messages, entry.message) == messages.end())
+                    messages.push_back(entry.message);
+            }
+            const auto redact = [&](std::string& message) {
+                if (settings.fiffPath.empty())
+                    return;
+                std::size_t offset = 0;
+                while ((offset = message.find(settings.fiffPath, offset)) != std::string::npos) {
+                    message.replace(offset, settings.fiffPath.size(), "<input>");
+                    offset += std::string_view("<input>").size();
+                }
+            };
+            std::ranges::for_each(result.warnings, redact);
+            std::ranges::for_each(result.violations, redact);
+        }
     }
     return results;
 }
@@ -989,28 +1158,37 @@ JSONObject soakJson(const SoakResult& result)
     for (const std::string& violation : result.violations) {
         violations.append(violation);
     }
-    return JSONObject{{"source", result.source},
-                      {"uri", result.uri},
-                      {"gap_run", result.gapRun},
-                      {"channels", result.channels},
-                      {"nominal_rate", result.nominalRate},
-                      {"rate", result.rate},
-                      {"seconds", result.seconds},
-                      {"committed", result.committed},
-                      {"samples", result.samples},
-                      {"blocks", result.blocks},
-                      {"lost", result.lost},
-                      {"reported", result.reported},
-                      {"unreported", result.unreported()},
-                      {"upstream", result.upstream},
-                      {"gaps", result.gaps},
-                      {"index_skipped", result.skippedByIndex},
-                      {"requested_gap", result.requestedGap},
-                      {"injected", result.injected},
-                      {"mismatched", result.mismatched},
-                      {"overruns", result.overruns},
-                      {"passed", result.violations.empty()},
-                      {"violations", violations}};
+    JSONObject run{{"source", result.source},
+                   {"uri", result.uri},
+                   {"gap_run", result.gapRun},
+                   {"channels", result.channels},
+                   {"nominal_rate", result.nominalRate},
+                   {"rate", result.rate},
+                   {"seconds", result.seconds},
+                   {"committed", result.committed},
+                   {"samples", result.samples},
+                   {"blocks", result.blocks},
+                   {"lost", result.lost},
+                   {"reported", result.reported},
+                   {"unreported", result.unreported()},
+                   {"upstream", result.upstream},
+                   {"gaps", result.gaps},
+                   {"index_skipped", result.skippedByIndex},
+                   {"requested_gap", result.requestedGap},
+                   {"injected", result.injected},
+                   {"mismatched", result.mismatched},
+                   {"overruns", result.overruns},
+                   {"passed", result.violations.empty()},
+                   {"violations", violations}};
+    if (!result.backend.empty())
+        run.insert("backend", result.backend);
+    if (!result.warnings.empty()) {
+        JSONArray warnings;
+        for (const auto& message : result.warnings)
+            warnings.append(message);
+        run.insert("warnings", warnings);
+    }
+    return run;
 }
 
 } // namespace acqbench

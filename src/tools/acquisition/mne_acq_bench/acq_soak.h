@@ -54,6 +54,7 @@ struct SoakSettings
     double seconds = 10.0;            /**< Duration of each run. */
     std::uint64_t gap = 0;            /**< Samples to drop on purpose in each run (gap runs); 0 = none. */
     double minRate = 0.98;            /**< Soak runs: least committed samples per second, as a fraction of the nominal rate; 0 = not checked. */
+    bool profile = false;             /**< After a clean soak, profile the paced backend alone. */
     std::string fiffPath;             /**< Raw FIFF file of the fiff:// runs, replayed in a loop. */
 };
 
@@ -84,6 +85,8 @@ struct SoakResult
     std::uint64_t injected = 0;          /**< Samples the gap run dropped, as the held producer overwrote them (synthetic, fiff: the request in whole blocks). */
     std::uint64_t mismatched = 0;        /**< Delivered samples whose data differ from the reference. */
     std::uint64_t overruns = 0;          /**< Views overwritten while they were held. */
+    std::vector<std::string> warnings;   /**< Nonfatal device diagnostics, without the input path. */
+    mne::JSONObject backend;             /**< Optional measured second pass without the oracle. */
     std::vector<std::string> violations; /**< Every failed check, empty if the run passed. */
 
     /** @return Samples missing from the sequence that the reader did not report (negative: over-reported). */

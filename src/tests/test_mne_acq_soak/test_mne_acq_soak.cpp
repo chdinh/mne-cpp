@@ -31,6 +31,7 @@
 //=============================================================================================================
 
 #include <array>
+#include <cmath>
 #include <utility>
 #include <string>
 #include <filesystem>
@@ -122,6 +123,9 @@ public:
     void deliversEverySample();
     void reportsAnInjectedGap_data();
     void reportsAnInjectedGap();
+    void profilesBackend_data();
+    void profilesBackend();
+    void rejectsInvalidReplay();
     void refusesBadArguments();
 
 private:
@@ -209,9 +213,102 @@ void TestMneAcqSoak::reportsAnInjectedGap()
 
 //=============================================================================================================
 
+void TestMneAcqSoak::profilesBackend_data()
+{
+    mne::test::add_column<std::string>("source");
+    mne::test::new_row("synthetic") << std::string("synthetic");
+    mne::test::new_row("fiff") << std::string("fiff");
+}
+
+void TestMneAcqSoak::profilesBackend()
+{
+    MNE_FETCH(std::string, source);
+    const bool replay = source == "fiff";
+    if (replay && !std::filesystem::exists(mne::path_from_utf8(fixture())))
+        MNE_SKIP("MNE-CPP test data not found");
+    mne::StringList arguments{"--json", "--backend", source, "--machine-id", "test-bench", "--paced-seconds", "0.5"};
+    if (replay)
+        arguments.insert(arguments.end(), {"--fiff", fixture()});
+    const BenchRun bench = runBench(arguments);
+    MNE_VERIFY2(bench.exitCode == 0, bench.out + bench.err);
+    MNE_VERIFY(!bench.out.contains("sample_audvis"));
+    const auto report = mne::JSONDocument::from_json(bench.out).object();
+    MNE_COMPARE(report.value("mode").to_std_string(), std::string("backend"));
+    MNE_COMPARE(report.value("machine_id").to_std_string(), std::string("test-bench"));
+    MNE_VERIFY(!report.value("run_id").to_std_string().empty());
+    MNE_VERIFY(report.value("passed").to_bool());
+    MNE_COMPARE(report.value("min_rate").to_double(), 0.98);
+    const auto run = report.value("runs").to_array().first().to_object();
+    MNE_COMPARE(run.value("source").to_std_string(), source);
+    MNE_COMPARE(count(run, "mismatched"), std::int64_t{0});
+    MNE_COMPARE(count(run, "committed"), count(run, "samples"));
+    // read_raw_fif reports 376 float32 channels at this fractional rate. Synthetic adds one stimulus row.
+    const std::int64_t channels = replay ? 376 : 65;
+    const std::int64_t block = replay ? 3 : 10;
+    MNE_COMPARE(count(run, "channels"), channels);
+    MNE_COMPARE(run.value("nominal_rate").to_double(), replay ? 300.3074951171875 : 1000.0);
+    const auto measured = run.value("backend").to_object();
+    const auto blocks = count(measured, "blocks");
+    const auto samples = blocks * block;
+    const auto bytes = samples * channels * 4;
+    MNE_VERIFY(blocks > 0);
+    MNE_COMPARE(count(measured, "block_samples"), block);
+    MNE_COMPARE(count(measured, "warmup_samples"), block);
+    MNE_COMPARE(count(measured, "samples"), samples);
+    MNE_COMPARE(count(measured, "committed"), block + samples + count(measured, "drained_samples"));
+    MNE_COMPARE(count(measured, "frame_bytes"), channels * 4);
+    MNE_COMPARE(count(measured, "processed_bytes"), bytes);
+    MNE_COMPARE(count(measured, "lost"), std::int64_t{0});
+    MNE_COMPARE(count(measured, "overruns"), std::int64_t{0});
+    const auto seconds = measured.value("seconds").to_double();
+    MNE_VERIFY(seconds >= 0.5);
+    MNE_VERIFY(std::abs(measured.value("rate").to_double() * seconds - samples) < 1e-8);
+    MNE_VERIFY(std::abs(measured.value("bytes_per_second").to_double() * seconds - bytes) < 1e-6);
+    const auto cpu = measured.value("cpu_seconds").to_double(-1);
+    MNE_VERIFY(cpu >= 0);
+    MNE_VERIFY(std::abs(measured.value("cpu_seconds_per_gb").to_double(-1) * bytes / 1e9 - cpu) < 1e-12);
+    MNE_VERIFY(!measured.value("allocation_scope").to_std_string().empty());
+    MNE_VERIFY(count(measured, "allocations") >= 0);
+    MNE_VERIFY(std::abs(measured.value("allocations_per_block").to_double(-1) * blocks - count(measured, "allocations")) < 1e-9);
+    const auto wake = measured.value("schedule_to_wake").to_object();
+    MNE_COMPARE(count(wake, "count"), blocks);
+    double previous = 0;
+    for (const char* key : {"min_us", "p50_us", "p99_us", "p999_us", "max_us"}) {
+        const auto us = wake.value(key).to_double(-1);
+        MNE_VERIFY2(std::isfinite(us) && us >= previous, key);
+        previous = us;
+    }
+    MNE_VERIFY(previous > 0);
+}
+
+//=============================================================================================================
+
+void TestMneAcqSoak::rejectsInvalidReplay()
+{
+    const auto invalid = m_dir.file_path("private input_raw.fif");
+    MNE_VERIFY(mne::write_text_file(invalid, "This recording is invalid").has_value());
+    const auto run = runBench({"--json", "--backend", "fiff", "--fiff", mne::utf8_from_path(invalid)});
+    MNE_COMPARE(run.exitCode, 1);
+    MNE_VERIFY(!run.out.contains("private input") && !run.err.contains("private input"));
+    MNE_COMPARE(mne::JSONDocument::from_json(run.err).object().value("code").to_std_string(), std::string("computation"));
+    const auto report = mne::JSONDocument::from_json(run.out).object();
+    MNE_VERIFY(!report.value("passed").to_bool(true));
+    const auto replay = report.value("runs").to_array().first().to_object();
+    MNE_VERIFY(!replay.value("violations").to_array().empty());
+    MNE_VERIFY(!replay.contains("backend"));
+}
+
+//=============================================================================================================
+
 void TestMneAcqSoak::refusesBadArguments()
 {
-    const std::array<std::pair<mne::StringList, std::string>, 10> cases{{
+    const std::array<std::pair<mne::StringList, std::string>, 16> cases{{
+        {{"--backend", "lsl"}, "--backend needs synthetic, fiff or synthetic,fiff"},
+        {{"--backend", "synthetic", "--soak", "synthetic"}, "--backend excludes"},
+        {{"--backend", "fiff"}, "--backend fiff needs --fiff"},
+        {{"--backend", "synthetic", "--paced-seconds", "86401"}, "--backend needs --paced-seconds"},
+        {{"--backend", "synthetic", "--paced-seconds", "0.001"}, "--backend needs --paced-seconds"},
+        {{"--machine-id", "test-bench"}, "--machine-id needs --backend"},
         {{"--soak", "nothing"}, "unknown source 'nothing'"},
         {{"--soak", ","}, "--soak needs at least one source"},
         {{"--soak", "fiff"}, "--soak fiff needs --fiff"},
@@ -230,4 +327,4 @@ void TestMneAcqSoak::refusesBadArguments()
     }
 }
 
-MNE_TEST_MAIN(TestMneAcqSoak, MNE_TEST_DATA(deliversEverySample), MNE_TEST_DATA(reportsAnInjectedGap), MNE_TEST(refusesBadArguments))
+MNE_TEST_MAIN(TestMneAcqSoak, MNE_TEST_DATA(deliversEverySample), MNE_TEST_DATA(reportsAnInjectedGap), MNE_TEST_DATA(profilesBackend), MNE_TEST(rejectsInvalidReplay), MNE_TEST(refusesBadArguments))
