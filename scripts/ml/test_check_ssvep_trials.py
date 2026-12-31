@@ -13,9 +13,9 @@ import mne
 import numpy as np
 
 if __package__:
-    from .check_ssvep_trials import example, from_raw, reference, score, verify
+    from .check_ssvep_trials import example, extract_trials, from_raw, reference, score, unique_keys, verify
 else:
-    from check_ssvep_trials import example, from_raw, reference, score, verify
+    from check_ssvep_trials import example, extract_trials, from_raw, reference, score, unique_keys, verify
 
 
 FIXTURES = Path(__file__).resolve().parents[2] / "src/tests/workflows/mne-analyze"
@@ -47,6 +47,68 @@ class TestSSVEPTrials(unittest.TestCase):
             rank, values = score(np.array([data, -2 * data, np.ones(128)]), 128, [13, 10], 2)
             self.assertEqual(rank, 1)
             np.testing.assert_allclose(values, [0, 0.6], rtol=0, atol=1e-12)
+
+    @staticmethod
+    def triggered():
+        source = example()
+        values = np.zeros((2, 901))
+        for index, row in enumerate(source["trials"]):
+            start = index * 100 + 1
+            values[0, start:start + 72] = row["data"][0]
+            values[1, start:start + 1 + index % 3] = {8: 11, 12: 22, None: 90}[row["frequency_hz"]]
+            row["id"] = index
+        raw = mne.io.RawArray(values, mne.create_info(["Oz", "STI 014"], 64, ["eeg", "stim"]),
+                              first_samp=25799, verbose=False)
+        labels = dict(channels=["Oz"], latency_samples=8, durations=[32, 64],
+                      events=dict(stim_channel="STI 014", codes={"11": 8, "22": 12, "90": None},
+                                  holdout_begin=26100))
+        return raw, labels, source
+
+    def test_onsets_on_original_clock(self):
+        raw, labels, expected = self.triggered()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "triggered_raw.fif"
+            raw.save(path, fmt="double", verbose=False)
+            self.assertEqual(from_raw(path, labels), expected)
+        # A cropped recording with a high first sample cannot establish an onset.
+        with self.assertRaisesRegex(ValueError, "high trigger"):
+            extract_trials(raw.copy().crop(tmin=1 / 64), labels)
+        with self.assertRaisesRegex(ValueError, "Unmapped trigger 90"):
+            extract_trials(raw, dict(labels, events=dict(labels["events"], codes={"11": 8, "22": 12})))
+        with self.assertRaisesRegex(ValueError, "exact original sample"):
+            extract_trials(raw, dict(labels, events=dict(labels["events"], holdout_begin=26101)))
+        with self.assertRaisesRegex(ValueError, "Both partitions"):
+            extract_trials(raw, dict(labels, events=dict(labels["events"], holdout_begin=26000)))
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            extract_trials(raw, dict(labels, trials=expected["trials"]))
+        raw.info["bads"] = ["STI 014"]
+        with self.assertRaisesRegex(ValueError, "stimulus channel"):
+            extract_trials(raw, labels)
+
+    def test_discontinuous_onsets(self):
+        raw, labels, expected = self.triggered()
+        for kind in ("BAD boundary", "EDGE boundary"):
+            # A cut at the first included or first excluded sample is harmless.
+            raw.set_annotations(mne.Annotations([1 / 64, 73 / 64], [0, 0], [kind, kind]))
+            self.assertEqual(extract_trials(raw, labels), expected)
+            # Zero-duration annotations inside support include latency and the last sample.
+            for sample in (2, 9, 72):
+                raw.set_annotations(mne.Annotations([sample / 64], [0], [kind]))
+                with self.assertRaisesRegex(ValueError, "BAD or EDGE"):
+                    extract_trials(raw, labels)
+
+    def test_malformed_trigger_and_window(self):
+        raw, labels, _ = self.triggered()
+        for patch in ({"latency_samples": True}, {"durations": [32, 32]}, {"durations": [64, 32]},
+                      {"latency_samples": -1}, {"durations": [16384]}):
+            with self.assertRaisesRegex(ValueError, "durations"):
+                extract_trials(raw, dict(labels, **patch))
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            json.loads('{"codes":{"11":8,"11":12}}', object_pairs_hook=unique_keys)
+        for code in (-1, 1.01, np.inf, np.nan):
+            raw._data[1, 0] = code
+            with self.assertRaisesRegex(ValueError, "nonnegative integer codes"):
+                extract_trials(raw, labels)
 
     def test_raw_clock_and_bad_spans(self):
         data = example()

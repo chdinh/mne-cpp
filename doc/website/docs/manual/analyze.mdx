@@ -1106,6 +1106,33 @@ Select good EEG channels and avoid BAD spans. Specify your own `--frequencies`,
 `--filter-bank`, `--harmonics` and `--threshold`. The checker reads the recording locally
 and sends only the aligned trials to Analyze through a temporary file.
 
+If the recording has a stimulus channel, replace `trials` with `events` in
+`labels.json` to derive trial onsets from the recorded codes. For example,
+the following labels describe a 64 Hz recording. Codes 11 and 22 mark the
+8 Hz and 12 Hz targets. Code 90 marks a recorded no-control trial.
+
+```json
+{
+  "channels": ["Oz"],
+  "latency_samples": 8,
+  "durations": [32, 64],
+  "events": {
+    "stim_channel": "STI 014",
+    "codes": {"11": 8, "22": 12, "90": null},
+    "holdout_begin": 26100
+  }
+}
+```
+
+Choose `holdout_begin` before reviewing performance. It must match the
+absolute sample of the first held-out trigger. All earlier triggers form
+the calibration set. List every nonzero code and include a baseline
+sample before the first onset. A high level spanning several samples
+produces one onset. The checker rejects overlapping trials, unknown
+codes and windows crossing a BAD or EDGE boundary, including cuts of
+zero duration. Both partitions need every target and a no-control trial.
+Use your recording's actual codes, sampling rate and onset times.
+
 ### Reconstruct an envelope and compare two candidate streams
 
 Choose **Envelope**. Save these aligned synthetic blocks as `speech-envelope.json`:
