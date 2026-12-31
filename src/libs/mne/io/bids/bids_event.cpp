@@ -65,10 +65,10 @@ Expected<std::vector<BIDSEvent>> mne::detail::read_bids_events(const std::filesy
         BIDSEvent ev;
 
         const auto onset = hasOnset ? mne::to_double(BIDSTSVFile::value(row, "onset")) : std::nullopt;
-        ev.onset = static_cast<float>(onset.value_or(0.0));
+        ev.onset = onset.value_or(0.0);
 
         if (hasDuration)
-            ev.duration = static_cast<float>(mne::to_double(BIDSTSVFile::value(row, "duration", "0")).value_or(0.0));
+            ev.duration = mne::to_double(BIDSTSVFile::value(row, "duration", "0")).value_or(0.0);
 
         const auto sample = hasSample ? BIDSTSVFile::value(row, "sample") : std::string_view{};
         if (!sample.empty() && sample != "n/a") {
@@ -112,8 +112,8 @@ bool BIDSEvent::write_tsv(const std::filesystem::path& path,
     rows.reserve(events.size());
 
     for (const BIDSEvent& ev : events) {
-        rows.push_back({{"onset", std::format("{:.6f}", static_cast<double>(ev.onset))},
-                        {"duration", std::format("{:.6f}", static_cast<double>(ev.duration))},
+        rows.push_back({{"onset", std::format("{}", ev.onset)},
+                        {"duration", std::format("{}", ev.duration)},
                         {"trial_type", ev.trialType.empty() ? std::string("n/a") : ev.trialType},
                         {"value", std::to_string(ev.value)},
                         {"sample", std::to_string(ev.sample)}});

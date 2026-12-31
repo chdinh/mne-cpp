@@ -17,6 +17,11 @@ find_package(MNE-CPP 3.0 REQUIRED COMPONENTS io dsp)
 target_link_libraries(my_app PRIVATE MNE-CPP::io MNE-CPP::dsp)
 ```
 
+**Upgrading BIDS code to 3.0.** Rebuild your application and its libraries against the same SDK.
+`BIDSEvent::onset` and `BIDSEvent::duration` now store seconds as `double`. This changes the binary
+layout of event records, including the elements of `BIDSRawData::events`. Keep both fields in double
+precision to preserve adjacent samples in long recordings at high sampling rates.
+
 A component brings the libraries it links. Only `viz_qt`, the Qt backend of `viz`, uses Qt; every other component is
 found and linked without Qt.
 

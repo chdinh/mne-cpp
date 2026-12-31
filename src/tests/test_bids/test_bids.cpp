@@ -437,6 +437,11 @@ void TestBids::testEventsWriteRoundTrip()
 {
     BIDSPath path(bidsRoot(), "01", "01", "rest", "ieeg", "ieeg", ".vhdr");
     std::vector<BIDSEvent> original = BIDSEvent::read_tsv(path.events_tsv_path().file_path());
+    // At 20 kHz the adjacent samples below collapse to the same float after 512 s.
+    // The sub-microsecond duration also detects fixed six-place decimal output.
+    constexpr double rate = 20000.0;
+    original.push_back({512.00010, 0.000000125, 10240002, 7, "pulse"});
+    original.push_back({512.00015, 512.00040, 10240003, 8, "window"});
 
     mne::TemporaryDirectory tmpDir;
     MNE_VERIFY(tmpDir.is_valid());
@@ -447,11 +452,18 @@ void TestBids::testEventsWriteRoundTrip()
     MNE_COMPARE(roundTripped.size(), original.size());
 
     for (std::size_t i = 0; i < original.size(); ++i) {
-        MNE_VERIFY(std::abs(roundTripped[i].onset - original[i].onset) < 0.001f);
+        MNE_VERIFY(roundTripped[i].onset == original[i].onset);
+        MNE_VERIFY(roundTripped[i].duration == original[i].duration);
         MNE_COMPARE(roundTripped[i].sample, original[i].sample);
         MNE_COMPARE(roundTripped[i].value, original[i].value);
         MNE_COMPARE(roundTripped[i].trialType, original[i].trialType);
     }
+    const auto& pulse = roundTripped[roundTripped.size() - 2];
+    const auto& window = roundTripped.back();
+    MNE_COMPARE(std::llround(pulse.onset * rate), 10240002LL);
+    MNE_COMPARE(std::llround(window.onset * rate), 10240003LL);
+    MNE_COMPARE(std::llround(window.duration * rate), 10240008LL);
+    MNE_VERIFY(pulse.duration == 0.000000125);
 }
 
 //=============================================================================================================

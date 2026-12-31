@@ -742,8 +742,8 @@ struct StreamRecorder::Impl
         for (const RecorderEvent& e : recorded) {
             BIDSEvent event;
             event.sample = static_cast<int>(std::max(e.sample, firstSample) - firstSample);
-            event.onset = static_cast<float>(static_cast<double>(event.sample) / sfreq);
-            event.duration = static_cast<float>(static_cast<double>(e.duration) / sfreq);
+            event.onset = static_cast<double>(event.sample) / sfreq;
+            event.duration = static_cast<double>(e.duration) / sfreq;
             if (e.text) {
                 event.trialType = e.description;
             } else {
@@ -757,8 +757,8 @@ struct StreamRecorder::Impl
             for (const Skip& skip : localSkips) {
                 BIDSEvent event;
                 event.sample = static_cast<int>(skip.first - firstSample);
-                event.onset = static_cast<float>(static_cast<double>(event.sample) / sfreq);
-                event.duration = static_cast<float>(static_cast<double>(skip.count) / sfreq);
+                event.onset = static_cast<double>(event.sample) / sfreq;
+                event.duration = static_cast<double>(skip.count) / sfreq;
                 event.trialType = kSkipDescription;
                 data.events.push_back(std::move(event));
             }

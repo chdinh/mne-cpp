@@ -200,7 +200,7 @@ int main(int argc, char* argv[])
         for (Eigen::Index e = 0; e < found->events.rows(); ++e) {
             BIDSEvent event;
             event.sample = found->events(e, 0) - data.raw.first_samp;
-            event.onset = static_cast<float>(static_cast<double>(event.sample) / sfreq);
+            event.onset = static_cast<double>(event.sample) / sfreq;
             event.value = found->events(e, 2);
             event.trialType = std::format("event_{}", event.value);
             data.events.push_back(std::move(event));

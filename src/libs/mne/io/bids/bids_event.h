@@ -59,8 +59,8 @@ namespace mne
  */
 struct IOSHARED_EXPORT BIDSEvent
 {
-    float onset{0.0f};     /**< Onset in seconds from the start of the recording. */
-    float duration{0.0f};  /**< Duration of the event in seconds. */
+    double onset{0.0};     /**< Onset in seconds from the start of the recording. */
+    double duration{0.0};  /**< Duration of the event in seconds. */
     int sample{0};         /**< Sample index (0-based) corresponding to onset. */
     int value{0};          /**< Numeric event value / trigger code. */
     std::string trialType; /**< Trial type or condition label (e.g. "stimulus", "response"). */
