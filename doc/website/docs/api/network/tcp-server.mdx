@@ -65,7 +65,7 @@ if (client && connection && !client->write(std::as_bytes(std::span(std::string_v
 
 **Returns:**
 
-- *std::uint16_t* — The local port the server listens on.
+- *std::uint16_t* — The local port the server listens on, or zero for a local socket.
 
 ---
 
@@ -89,14 +89,14 @@ if (client && connection && !client->write(std::as_bytes(std::span(std::string_v
 **Parameters:**
 
 - **address** : *const std::string &*
-  Local IPv4 address to listen on, e.g. 0.0.0.0 for all.
+  Local IPv4 address or `unix:` followed by an absolute UTF-8 socket path. For a local socket pass port 0. The caller owns cleanup of the path.
 
 - **port** : *std::uint16_t*
   Local port; 0 lets the system choose one.
 
 **Returns:**
 
-- *std::expected&lt; TCPServer, std::error_code &gt;* — The listening socket, invalid_argument for an address that is no IPv4 address, or the system's error (e.g. address_in_use).
+- *std::expected&lt; TCPServer, std::error_code &gt;* — The listening socket, invalid_argument for a malformed address, or the system's error (e.g. address_in_use).
 
 ---
 

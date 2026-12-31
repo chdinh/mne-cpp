@@ -86,7 +86,7 @@ Closes every connection and the channel and waits for their threads; idempotent.
 
 **Returns:**
 
-- *std::uint16_t* — The port the server listens on.
+- *std::uint16_t* — The TCP port the server listens on, or zero for a local socket.
 
 ---
 
@@ -213,6 +213,8 @@ Refused by the policy or the consent switch, nothing is remembered.
 ### start(registry, options)
 
 Opens the channel.
+
+MNE_CPP_CONTROL_TRANSPORT=local selects a local filesystem socket for the default address and port. The same token and grants apply to both transports.
 
 **Parameters:**
 

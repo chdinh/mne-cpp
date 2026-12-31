@@ -149,11 +149,11 @@ Reads a [`Label`](/docs/api/fs/label) from a FreeSurfer label file. This is base
   label file name.
 
 - **p_Label** : *[Label](/docs/api/fs/label) &*
-  read label.
+  [`Label`](/docs/api/fs/label) in file order with positions in metres, cleared on failure.
 
 **Returns:**
 
-- *bool* — true if successful, false otherwise.
+- *bool* — True for a complete label, including an explicit count of zero. Rejects invalid vertex indices, nonfinite positions or values and missing or surplus rows.
 
 ---
 

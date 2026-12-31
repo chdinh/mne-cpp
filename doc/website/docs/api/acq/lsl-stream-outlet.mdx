@@ -89,6 +89,26 @@ Push a chunk of multichannel samples into the outlet.
 
 ---
 
+### push_chunk(values, timestamps)
+
+Publish numeric samples with their original acquisition times.
+
+Each timestamp is transmitted explicitly, including on regular streams with clock drift or discontinuities.
+
+**Parameters:**
+
+- **values** : *std::span&lt; const double &gt;*
+  Interleaved channel values, one complete frame per timestamp.
+
+- **timestamps** : *std::span&lt; const double &gt;*
+  Acquisition times in `local_clock()` seconds.
+
+**Returns:**
+
+- *bool* — False without queuing on an empty or malformed chunk, nonfinite time or nonnumeric stream.
+
+---
+
 ### push_chunk_double(chunk)
 
 Push a chunk of double samples; double64 and int32 streams carry them without loss through float.

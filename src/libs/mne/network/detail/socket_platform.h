@@ -25,7 +25,7 @@
 #include <ws2tcpip.h>
 #if __has_include(<afunix.h>)
 #include <afunix.h>
-#define MNE_HAS_LOCAL_SOCKETS 1
+#define MNE_HAS_LOCAL_SOCKETS
 #endif
 #else
 #include <arpa/inet.h>
@@ -38,7 +38,7 @@
 #include <sys/socket.h>
 #if !defined(__EMSCRIPTEN__) && __has_include(<sys/un.h>)
 #include <sys/un.h>
-#define MNE_HAS_LOCAL_SOCKETS 1
+#define MNE_HAS_LOCAL_SOCKETS
 #endif
 #include <unistd.h>
 #endif
@@ -160,10 +160,10 @@ inline std::error_code local_address(std::string_view endpoint, std::uint16_t po
     length = sizeof(local);
     return {};
 #else
-    (void)endpoint;
-    (void)port;
-    (void)address;
-    (void)length;
+    static_cast<void>(endpoint);
+    static_cast<void>(port);
+    static_cast<void>(address);
+    static_cast<void>(length);
     return std::make_error_code(std::errc::not_supported);
 #endif
 }

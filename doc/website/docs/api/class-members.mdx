@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10468 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10470 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -2495,6 +2495,7 @@ Index of 10468 public class members (functions, variables, typedefs, enums) acro
 - **end_to_sample** `[fn]` in [Annotations](/docs/api/core/annotations)
 - **endian** `[var]` in [FIFFDataRef](/docs/api/io/fiff-data-ref) — Are the data in the little or big endian byte order.
 - **endpoint** `[fn]` in [ApplicationFrame](/docs/api/viz/application-frame)
+- **endpoint** `[fn]` in [ApplicationInstance](/docs/api/engine/application-instance)
 - **energy** `[var]` in [OutputLimit](/docs/api/engine/output-limit) — Largest energy over any window, in unit^2 s; 0: no cap.
 - **Engine** `[fn]` in [Engine](/docs/api/engine/engine-class) — An engine on the process-wide operation and node registries.
 - **Engine** `[fn]` in [Engine](/docs/api/engine/engine-class)
@@ -3774,7 +3775,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **home** `[var]` in [AutostartOptions](/docs/api/engine/autostart-options) — The home folder; empty: HOME (USERPROFILE on Windows).
 - **home** `[var]` in [McpClientHome](/docs/api/engine/mcp-client-home) — The home folder (HOME, USERPROFILE).
 - **homepage** `[var]` in [ModelManifest](/docs/api/ml/model-manifest) — Where they are described.
-- **host** `[var]` in [ApplicationInstance](/docs/api/engine/application-instance) — Address of the control channel.
+- **host** `[var]` in [ApplicationInstance](/docs/api/engine/application-instance) — Address of the control channel, or unix: and the absolute path of a local socket.
 - **host_name** `[fn]` in [ApplicationFrame](/docs/api/viz/application-frame)
 - **host_name** `[var]` in [Provenance](/docs/api/mna/provenance) — Machine name (for cluster provenance).
 - **hostAccessible** `[fn]` in [RingMemoryLocation](/docs/api/acq/ring-memory-location)
@@ -6391,7 +6392,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **PolylineObject** `[fn]` in [PolylineObject](/docs/api/viz/polyline-object) — Constructs a [`PolylineObject`](/docs/api/viz/polyline-object) without any points.
 - **pool** `[var]` in [CompileOptions](/docs/api/engine/compile-options) — Runs independent nodes at the same time and partitioned nodes on teams; null: everything on the calling thread.
 - **pop** `[fn]` in [CircularBuffer](/docs/api/base/circular-buffer) — Removes the oldest element.
-- **port** `[var]` in [ApplicationInstance](/docs/api/engine/application-instance) — Port of the control channel.
+- **port** `[var]` in [ApplicationInstance](/docs/api/engine/application-instance) — Port of the control channel, zero for a local socket.
 - **port** `[fn]` in [ControlServer](/docs/api/engine/control-server)
 - **port** `[var]` in [SetupOutput](/docs/api/mna/setup-output) — Output port of the node; empty for its only one.
 - **port** `[fn]` in [TCPServer](/docs/api/network/tcp-server)
@@ -6645,6 +6646,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **push_back** `[fn]` in [JSONArray](/docs/api/base/json-array)
 - **push_checked** `[fn]` in [CommandHistory](/docs/api/viz/command-history) — Records a change whose actions can be refused, e.g.
 - **push_chunk** `[fn]` in [LSLStreamOutlet](/docs/api/acq/lsl-stream-outlet) — Push a chunk of multichannel samples into the outlet.
+- **push_chunk** `[fn]` in [LSLStreamOutlet](/docs/api/acq/lsl-stream-outlet) — Publish numeric samples with their original acquisition times.
 - **push_chunk** `[fn]` in [LSLStreamOutlet](/docs/api/acq/lsl-stream-outlet) — Push a chunk of samples of any numeric type, as liblsl's push_chunk&lt;T&gt;; float takes the overload above.
 - **push_chunk_double** `[fn]` in [LSLStreamOutlet](/docs/api/acq/lsl-stream-outlet) — Push a chunk of double samples; double64 and int32 streams carry them without loss through float.
 - **push_sample** `[fn]` in [LSLStreamOutlet](/docs/api/acq/lsl-stream-outlet) — Push a single multichannel sample into the outlet.
