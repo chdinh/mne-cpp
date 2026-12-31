@@ -31,10 +31,12 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <numbers>
 #include <string>
 #include <thread>
 
@@ -54,6 +56,11 @@ public:
     viz::JobStatus speech(const JSONObject& input)
     {
         return run(input, "analyze.decode.speech_envelope", JSONObject{{"first_lag", 1}, {"last_lag", 1}, {"warmup", 1}, {"ridge", 2e-12}});
+    }
+
+    viz::JobStatus frequencies(const JSONObject& input)
+    {
+        return run(input, "analyze.decode.ssvep", JSONObject{{"frequencies", JSONArray{8, 12}}, {"filter_bank", JSONArray{6, 14, 25}}, {"harmonics", 2}, {"threshold", 0.8}});
     }
 
     viz::JobStatus images(const JSONObject& input)
@@ -363,6 +370,58 @@ public:
         reject(invalid);
     }
 
+    void ssvepPhase()
+    {
+        // Use fractional cycles, a nonzero latency and original sample IDs beyond double integer precision.
+        auto input = read_fixture("ssvep-trials.json");
+        input.insert("latency_samples", 7);
+        input.insert("durations", JSONArray{31, 61});
+        auto trials = input["trials"].to_array();
+        for (std::size_t i = 0; i < trials.size(); ++i) {
+            auto trial = trials[i].to_object();
+            trial.insert("begin", trial["begin"].to_integer() + (std::int64_t{1} << 53));
+            if (i == 0 || i == 1 || i == 3) {
+                JSONArray signal;
+                for (int t = 0; t < 72; ++t) {
+                    const double angle = 2 * std::numbers::pi * t / 64;
+                    double value = 4e-6;
+                    if (i == 0) {
+                        value = -2.3e-6 + 1.8e-6 * std::sin(8 * angle + 0.63) + 1.1e-6 * std::sin(16 * angle - 2.8);
+                    } else if (i == 1) {
+                        value = 1e-6 * std::cos(12 * angle);
+                    }
+                    signal.append(t < 7 ? 1000.0 : value);
+                }
+                trial.insert("data", JSONArray{JSONValue(signal)});
+            }
+            trials.replace(i, trial);
+        }
+        input.insert("trials", trials);
+        Decoder decoder;
+        const auto job = decoder.frequencies(input);
+        MNE_VERIFY2(job.state == viz::JobState::Done, job.error_message);
+        MNE_VERIFY(job.result["phase_reference"]["channel"].to_string() == "Oz");
+        MNE_VERIFY(job.result["durations"].to_array().size() == 2);
+        for (const auto& duration : job.result["durations"].to_array()) {
+            const auto& decisions = duration["decisions"];
+            MNE_VERIFY(decisions[0]["begin"].to_integer() == (std::int64_t{1} << 53) + 25807);
+            const auto& fit = decisions[0]["target_phase"];
+            MNE_VERIFY(std::abs(fit["offset_v"].to_double() + 2.3e-6) < 1e-18);
+            MNE_VERIFY(std::abs(fit["amplitudes_v"][0].to_double() - 1.8e-6) < 1e-18);
+            MNE_VERIFY(std::abs(fit["amplitudes_v"][1].to_double() - 1.1e-6) < 1e-18);
+            MNE_VERIFY(std::abs(fit["phases_rad"][0].to_double() - 0.63) < 1e-12);
+            MNE_VERIFY(std::abs(fit["phases_rad"][1].to_double() + 2.8) < 1e-12);
+            MNE_VERIFY(fit["residual_rms_v"].to_double() < 1e-18);
+
+            // A pure cosine leads the sine reference by pi/2. Absent harmonics and idle trials have no phase.
+            const auto& pure = decisions[1]["target_phase"]["phases_rad"];
+            MNE_VERIFY(std::abs(pure[0].to_double() - std::numbers::pi / 2) < 1e-12 && pure[1].is_null());
+            MNE_VERIFY(decisions[2]["target_phase"].is_null());
+            MNE_VERIFY(decisions[3]["target_phase"]["phases_rad"][0].is_null());
+            MNE_VERIFY(decisions[3]["frequency_hz"].is_null() && decisions[3]["fbcca_frequency_hz"].is_null());
+        }
+    }
+
     void attentionLagSign()
     {
         // One positive PCM frame per sensor sample, with a known one-sample delay in Cz.
@@ -454,4 +513,4 @@ public:
 };
 } // namespace
 
-MNE_TEST_MAIN(TestAnalyzeDecoding, MNE_TEST(eegImages), MNE_TEST(imageScores), MNE_TEST(utterances), MNE_TEST(speechEmbeddings), MNE_TEST(attentionLagSign), MNE_TEST(attentionClock))
+MNE_TEST_MAIN(TestAnalyzeDecoding, MNE_TEST(eegImages), MNE_TEST(imageScores), MNE_TEST(utterances), MNE_TEST(speechEmbeddings), MNE_TEST(ssvepPhase), MNE_TEST(attentionLagSign), MNE_TEST(attentionClock))

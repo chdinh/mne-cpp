@@ -243,6 +243,30 @@ def decision(scores, frequencies, threshold, n):
     return frequencies[scores.argmax()]
 
 
+def target_phase(eeg, latency, rate, target, harmonics):
+    """Fit the first raw sensor directly in trigger-relative time, independently of native rotation."""
+    if target is None:
+        return None
+    samples = eeg.shape[1]
+    # Reduce the initial phase modulo one cycle before adding the sample grid. Evaluating
+    # large angles separately can leak a pure fundamental into absent harmonics by roundoff.
+    cycles_per_sample = target / rate
+    cycles = (latency * cycles_per_sample) % 1 + np.arange(samples) * cycles_per_sample
+    angles = 2 * np.pi * np.outer(cycles, np.arange(1, harmonics + 1))
+    design = np.column_stack((np.ones(samples), np.cos(angles), np.sin(angles)))
+    observed = eeg[0] - eeg[0, 0]
+    tolerance = np.finfo(float).eps * samples
+    fit, _, rank, singular = linalg.lstsq(design, observed, cond=tolerance)
+    if rank != design.shape[1]:
+        return dict(status="rank_deficient")
+    phasors = fit[1+harmonics:] + 1j * fit[1:1+harmonics]
+    floor = np.max(np.abs(observed)) * tolerance * singular[0] / singular[-1]
+    return dict(status="fitted", offset_v=float(fit[0] + eeg[0, 0]),
+                residual_rms_v=float(linalg.norm(design @ fit - observed) / np.sqrt(samples)),
+                amplitudes_v=np.abs(phasors).tolist(),
+                phases_rad=[float(np.angle(value)) if abs(value) > floor else None for value in phasors])
+
+
 def reference(data, params):
     validate_trials(data, params)
     frequencies = params["frequencies"]
@@ -270,6 +294,7 @@ def reference(data, params):
             start = trial["begin"] + latency
             decisions.append(dict(id=trial["id"], target_hz=trial["frequency_hz"], held_out=trial["held_out"],
                                   begin=start, end=start + n, rank=rank, correlations=scores.tolist(),
+                                  target_phase=target_phase(eeg, latency, rate, trial["frequency_hz"], harmonics),
                                   frequency_hz=decision(scores, frequencies, threshold, n), fbcca_scores=rms.tolist(),
                                   fbcca_frequency_hz=decision(rms, frequencies, threshold, n)))
         group = dict(samples=n, seconds=n / rate, decisions=decisions)
@@ -291,6 +316,7 @@ def reference(data, params):
                                            no_control_abstention=matrix[-1, -1] / matrix[-1].sum())
         groups.append(group)
     return dict(channels=data["trials"][0]["channels"], sfreq=rate, latency_samples=latency, threshold=threshold,
+                phase_reference=dict(channel=data["trials"][0]["channels"][0], origin="trial_begin", waveform="sine"),
                 harmonics=harmonics, filter_bank=edges, causal=False, confusion_order_hz=order, durations=groups)
 
 
@@ -303,6 +329,11 @@ def verify(result, expected, path=""):
     elif isinstance(expected, list):
         for i, (actual, value) in enumerate(zip(result, expected, strict=True)):
             verify(actual, value, f"{path}/{i}")
+    elif isinstance(expected, float) and "/phases_rad/" in path:
+        if type(result) not in (int, float) or not -np.pi <= result <= np.pi:
+            raise ValueError(f"{path} requires a phase in radians between -pi and pi")
+        difference = np.angle(np.exp(1j * (result - expected)))
+        np.testing.assert_allclose(difference, 0., atol=1e-9, rtol=0, err_msg=path)
     elif isinstance(expected, float):
         np.testing.assert_allclose(result, expected, atol=1e-14, rtol=0, err_msg=path)
     else:

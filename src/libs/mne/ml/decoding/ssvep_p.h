@@ -120,6 +120,87 @@ struct SSVEPMetrics
     return result;
 }
 
+/** First-channel, unfiltered target harmonics in order, or empty for a rank-deficient design. @since 3.0.0 */
+struct SSVEPPhase
+{
+    double offset = 0;
+    double residualRms = 0;
+    std::vector<double> amplitudes;
+    std::vector<std::optional<double>> phases;
+};
+
+/**
+ * Fit an offset and all sine/cosine pairs together, including for non-integral cycles.
+ * Return amplitudes in volts and sine phases in radians at the stimulus trigger (trial column
+ * zero), even though the fit starts at latency. No score or decision depends on this diagnostic.
+ * @since 3.0.0
+ */
+[[nodiscard]] inline Expected<SSVEPPhase> ssvep_target_phase(MatrixView<const double> trial, std::size_t latency, std::size_t samples,
+                                                             double sfreq, double frequency, std::size_t harmonics)
+{
+    if (!trial.extent(0) || trial.extent(1) > 16384 || latency > trial.extent(1) || samples > trial.extent(1) - latency ||
+        !harmonics || harmonics > 8 || samples <= 2 * harmonics || !std::isfinite(sfreq) ||
+        !(frequency > 0 && frequency * static_cast<double>(harmonics) < sfreq / 2)) {
+        return fail(ErrorCode::InvalidArgument, "Check the SSVEP phase window, latency, frequency and harmonic count");
+    }
+    const auto columns = 1 + 2 * harmonics;
+    Matrix<double> x(samples, columns);
+    Vector<double> y(samples);
+    const double omega = 2 * std::numbers::pi * (frequency / sfreq);
+    const double anchor = trial[0, latency];
+    double peak = 0;
+    for (std::size_t t = 0; t < samples; ++t) {
+        y[t] = trial[0, latency + t] - anchor;
+        if (!std::isfinite(y[t])) {
+            return fail(ErrorCode::InvalidArgument, "Nonfinite EEG excursion in the SSVEP phase window");
+        }
+        peak = std::max(peak, std::abs(y[t]));
+        x[t, 0] = 1;
+        for (std::size_t h = 1; h <= harmonics; ++h) {
+            const double angle = omega * static_cast<double>(t * h);
+            x[t, 2 * h - 1] = std::sin(angle);
+            x[t, 2 * h] = std::cos(angle);
+        }
+    }
+
+    Matrix<double> u(samples, columns), vt(columns, columns);
+    Vector<double> s(columns), projected(columns);
+    if (!linalg::svd(x.view(), u.view(), s.view(), vt.view())) {
+        return fail(ErrorCode::InvalidArgument, "Cannot decompose the SSVEP phase design");
+    }
+    const auto cutoff = std::numeric_limits<double>::epsilon() * static_cast<double>(samples) * s[0];
+    if (s[columns - 1] <= cutoff) {
+        return SSVEPPhase{};
+    }
+    for (std::size_t j = 0; j < columns; ++j) {
+        projected[j] = linalg::dot(VectorView<const double>(&u[0, j], samples), y.view()) / s[j];
+    }
+    const auto coefficients = vt.T() * projected;
+    const auto residual = y - x * coefficients;
+    SSVEPPhase fit;
+    fit.offset = anchor + coefficients[0];
+    for (const double value : residual.view()) {
+        fit.residualRms = std::hypot(fit.residualRms, value);
+    }
+    fit.residualRms /= std::sqrt(static_cast<double>(samples));
+    if (!std::isfinite(fit.offset) || !std::isfinite(fit.residualRms)) {
+        return fail(ErrorCode::InvalidArgument, "Check EEG scale in the SSVEP phase window");
+    }
+    // A roundoff-scale coefficient pair has no meaningful numerical phase. This is not a significance test.
+    const double floor = peak * (cutoff / s[columns - 1]);
+    for (std::size_t h = 1; h <= harmonics; ++h) {
+        const double a = coefficients[2 * h - 1], b = coefficients[2 * h];
+        const auto amplitude = std::hypot(a, b);
+        fit.amplitudes.push_back(amplitude);
+        std::optional<double> phase;
+        if (amplitude > floor) {
+            phase = std::remainder(std::atan2(b, a) - omega * static_cast<double>(h * latency), 2 * std::numbers::pi);
+        }
+        fit.phases.push_back(phase);
+    }
+    return fit;
+}
+
 /** One decision with exact half-open support [begin, end) on the original sample clock. @since 3.0.0 */
 struct SSVEPDecision
 {

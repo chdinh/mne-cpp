@@ -502,9 +502,29 @@ CommandOutcome evaluate_ssvep_trials(const JSONObject& input, const JSONObject& 
             raw.push_back(choices.raw);
             bank.push_back(choices.bank);
             const auto& filtered = (*scored)["filter_bank"];
+            // Inspect the unfiltered first sensor only after both label-blind decisions are final.
+            JSONValue phase(nullptr);
+            if (labels[i].target) {
+                const auto fit = detail::ssvep_target_phase(block.data.view(), static_cast<std::size_t>(latency), duration,
+                                                            rate, frequencies[*labels[i].target], static_cast<std::size_t>(params["harmonics"].to_integer(1)));
+                if (!fit) {
+                    return invalid_data(fit.error().what());
+                }
+                if (fit->amplitudes.empty()) {
+                    phase = JSONObject{{"status", "rank_deficient"}};
+                } else {
+                    JSONArray amplitudes, angles;
+                    for (std::size_t h = 0; h < fit->amplitudes.size(); ++h) {
+                        amplitudes.append(fit->amplitudes[h]);
+                        angles.append(fit->phases[h] ? JSONValue(*fit->phases[h]) : JSONValue(nullptr));
+                    }
+                    phase = JSONObject{{"status", "fitted"}, {"offset_v", fit->offset}, {"residual_rms_v", fit->residualRms}, {"amplitudes_v", std::move(amplitudes)}, {"phases_rad", std::move(angles)}};
+                }
+            }
             decisions.append(JSONObject{{"id", labels[i].id},
                                         {"held_out", labels[i].heldOut},
                                         {"target_hz", trials[i]["frequency_hz"]},
+                                        {"target_phase", std::move(phase)},
                                         {"begin", (*scored)["begin"]},
                                         {"end", (*scored)["end"]},
                                         {"rank", (*scored)["rank"]},
@@ -547,6 +567,7 @@ CommandOutcome evaluate_ssvep_trials(const JSONObject& input, const JSONObject& 
                       {"channels", channels},
                       {"sfreq", rate},
                       {"latency_samples", latency},
+                      {"phase_reference", JSONObject{{"channel", channels[0]}, {"origin", "trial_begin"}, {"waveform", "sine"}}},
                       {"threshold", params["threshold"]},
                       {"harmonics", params["harmonics"].to_integer(1)},
                       {"filter_bank", params["filter_bank"]},

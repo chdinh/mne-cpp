@@ -13,9 +13,9 @@ import mne
 import numpy as np
 
 if __package__:
-    from .check_ssvep_trials import example, extract_trials, from_raw, reference, score, unique_keys, verify
+    from .check_ssvep_trials import example, extract_trials, from_raw, reference, score, target_phase, unique_keys, verify
 else:
-    from check_ssvep_trials import example, extract_trials, from_raw, reference, score, unique_keys, verify
+    from check_ssvep_trials import example, extract_trials, from_raw, reference, score, target_phase, unique_keys, verify
 
 
 FIXTURES = Path(__file__).resolve().parents[2] / "src/tests/workflows/mne-analyze"
@@ -79,6 +79,48 @@ class TestSSVEPTrials(unittest.TestCase):
             rank, values = score(np.array([data, -2 * data, np.ones(128)]), 128, [13, 10], 2)
             self.assertEqual(rank, 1)
             np.testing.assert_allclose(values, [0, 0.6], rtol=0, atol=1e-12)
+
+    def test_trial_origin_and_phase_convention(self):
+        params = dict(frequencies=[8, 12], harmonics=2, threshold=.8, filter_bank=[6, 14, 25])
+        data = example()
+        nominal = reference(data, params)
+        # Reassign only the trigger to the preceding sample. Both classifiers see identical EEG.
+        data["latency_samples"] += 1
+        for row in data["trials"]:
+            row["begin"] -= 1
+            row["data"][0].insert(0, -50.)
+        shifted = reference(data, params)
+        for previous, current in zip(nominal["durations"], shifted["durations"], strict=True):
+            for old, new in zip(previous["decisions"], current["decisions"], strict=True):
+                self.assertEqual(old["begin"], new["begin"])
+                self.assertEqual(old["correlations"], new["correlations"])
+                self.assertEqual(old["fbcca_scores"], new["fbcca_scores"])
+                if old["target_hz"] is None:
+                    self.assertIsNone(new["target_phase"])
+                    continue
+                omega = 2*np.pi*old["target_hz"]/data["sfreq"]
+                delta = np.subtract(new["target_phase"]["phases_rad"], old["target_phase"]["phases_rad"])
+                np.testing.assert_allclose(np.exp(1j*delta), np.exp(-1j*omega*np.arange(1, 3)), atol=1e-12, rtol=0)
+
+    def test_joint_harmonic_phase_fit(self):
+        # Non-integer cycles couple the harmonics and offset in a single-bin DFT.
+        times = np.arange(7, 38)
+        angle = 2 * np.pi * 8 * times / 64
+        signal = -2.3e-6 + 1.8e-6*np.sin(angle + .63) + 1.1e-6*np.sin(2*angle - 2.8)
+        fit = target_phase(np.array([signal, -signal]), 7, 64, 8, 2)
+        np.testing.assert_allclose(fit["amplitudes_v"], [1.8e-6, 1.1e-6], atol=1e-18, rtol=0)
+        np.testing.assert_allclose(fit["phases_rad"], [.63, -2.8], atol=1e-12, rtol=0)
+        self.assertAlmostEqual(fit["offset_v"], -2.3e-6, delta=1e-18)
+        self.assertLess(fit["residual_rms_v"], 1e-18)
+        self.assertEqual(target_phase(np.full((1, 31), 4e-6), 7, 64, 8, 2)["phases_rad"], [None, None])
+        self.assertEqual(target_phase(signal[None], 7, 64, 1e-14, 2), dict(status="rank_deficient"))
+        pure = 1e-6 * np.cos(2 * np.pi * 8 * np.arange(31) / 64)
+        long = target_phase(pure[None], 16000, 64, 8, 2)
+        self.assertAlmostEqual(long["phases_rad"][0], np.pi / 2, delta=1e-12)
+        self.assertIsNone(long["phases_rad"][1])
+        verify(dict(phases_rad=[-np.pi]), dict(phases_rad=[np.pi]))
+        with self.assertRaises(AssertionError):
+            verify(dict(phases_rad=[-.63]), dict(phases_rad=[.63]))
 
     @staticmethod
     def triggered():

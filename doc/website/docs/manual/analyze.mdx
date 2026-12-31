@@ -1177,6 +1177,24 @@ last. Accuracy includes every target trial, counting abstention as a miss. Balan
 averages target recalls equally. `no_control_abstention` is the fraction of idle trials on
 which the decoder declined to select a target.
 
+To check timing, place your prespecified reference sensor first in `channels`.
+After both decisions, `target_phase` fits an offset and all harmonics together to the
+unfiltered window of that sensor at the labelled frequency. It includes trials where
+the decoder abstained or chose the wrong target. A no-control trial has no target
+frequency and returns `null`.
+
+Read `amplitudes_v` and `phases_rad` in harmonic order, starting with the fundamental.
+For harmonic `h`, the model adds `amplitude * sin(2π * h * frequency_hz * t + phase)`
+to the fitted `offset_v`. Time `t` is in seconds from the **trial trigger**. The first
+fitted sample occurs at `latency_samples / sfreq`. A pure cosine leads the sine
+reference by π/2. For the one-second window of synthetic trial 101, the 12 Hz
+fundamental has amplitude about 1 µV and phase −2.772 radians at the trigger.
+
+Check `residual_rms_v` alongside the fitted amplitudes. An unresolved harmonic has
+null phase, and a rank-deficient fit returns `status: rank_deficient`. A fitted phase
+alone cannot verify display timing, phase locking or a neural response. For recorded
+experiments compare triggers with an independent measurement of stimulus onset.
+
 In the example, both methods identify two of four held-out targets at 0.5 s and three at 1 s.
 CCA abstains on one of two idle trials. Filter-bank CCA abstains on both. These synthetic
 counts test the scoring procedure. Performance on human recordings remains unqualified.
