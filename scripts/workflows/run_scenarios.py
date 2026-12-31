@@ -1150,16 +1150,32 @@ def write_reports(reports: List[ScenarioReport], out: Path) -> None:
     (out / "report.md").write_text("\n".join(lines), encoding="utf-8")
 
 
-def find_mcp(bin_dir: Path) -> Path:
-    for candidate in (bin_dir / "mne_mcp", bin_dir / "mne_mcp.exe"):
+def find_mcp(bin_dir: Path, name: str = "mne_mcp") -> Path:
+    for candidate in (bin_dir / name, bin_dir / f"{name}.exe"):
         if candidate.is_file():
             return candidate
-    raise RunnerError(f"no mne_mcp in {bin_dir}")
+    raise RunnerError(f"no {name} in {bin_dir}")
 
 
-def scenario_files(ids: List[str]) -> List[Path]:
+# The tables a profile may extend, by its key: how another MCP gateway serves its applications (e.g. zi_mcp)
+PROFILE_TABLES = {"tools": TOOLS, "consolidated": CONSOLIDATED, "service_options": SERVICE_OPTIONS, "service_quit": SERVICE_QUIT,
+                  "state_commands": STATE_COMMANDS, "user_options": USER_OPTIONS, "data_sets": DATA_SETS}
+
+
+def apply_profile(path: Path) -> None:
+    """Adds the applications of another gateway to the runner's tables, e.g. a product built on MNE-CPP."""
+    profile = json.loads(path.read_text(encoding="utf-8"))
+    for key, entries in profile.items():
+        if key.startswith("$") or key == "about":
+            continue
+        if key not in PROFILE_TABLES or not isinstance(entries, dict):
+            raise RunnerError(f"{path}: {key} is not one of {', '.join(PROFILE_TABLES)}")
+        PROFILE_TABLES[key].update(entries)
+
+
+def scenario_files(ids: List[str], directory: Path = SCENARIO_DIR) -> List[Path]:
     """Use the same set of requested journeys in deterministic and agent runs, or reject the selection."""
-    files = sorted(SCENARIO_DIR.rglob(f"*{SUFFIX}"))
+    files = sorted(directory.rglob(f"*{SUFFIX}"))
     if not ids:
         return files
     available = {f"{path.parent.name}/{path.name[: -len(SUFFIX)]}": path for path in files}
@@ -1176,10 +1192,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--out", type=Path, required=True, help="where the report, screenshots and outputs go")
     parser.add_argument("--scenario", action="append", default=[], help="only this scenario id; may be repeated; unknown ids fail before replay")
     parser.add_argument("--timeout", type=float, default=120, help="seconds mne_mcp waits for a reply of an application")
+    parser.add_argument("--mcp", default="mne_mcp", help="the MCP gateway in --bin, e.g. a product's own (default mne_mcp)")
+    parser.add_argument("--scenarios", type=Path, default=SCENARIO_DIR, help="the folder of the scenarios (default src/tests/workflows)")
+    parser.add_argument("--profile", type=Path, help="JSON that adds the applications of another gateway to the runner's tables")
     arguments = parser.parse_args(argv)
     try:
-        mcp = find_mcp(arguments.bin)
-        files = scenario_files(arguments.scenario)
+        if arguments.profile:
+            apply_profile(arguments.profile)
+        mcp = find_mcp(arguments.bin, arguments.mcp)
+        files = scenario_files(arguments.scenario, arguments.scenarios)
         arguments.out.mkdir(parents=True, exist_ok=True)
         reports = []
         for path in files:
