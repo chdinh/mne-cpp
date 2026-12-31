@@ -546,8 +546,58 @@ first service using both. Agents connect observe-only until an operator grants m
 Use `ControlServer::Options::address = "local"` with port zero to select the local transport.
 The server owns a temporary directory for the socket. Discovery returns a `unix:` path
 in the host field and port zero, and `ControlClient::connect(instance, ...)` uses that path.
-The browser WebSocket endpoint remains open.
 :::
+
+### Observe from a local browser
+
+Enable the control channel on TCP loopback and set `MNE_CPP_CONTROL_BROWSER_ORIGIN`
+for **that application launch only** to the exact origin of a trusted local page,
+for example `http://127.0.0.1:8080`. In C++, use `ControlServer::Options::browser_origin`.
+The origin is the address of the page, including its non-default port, with no trailing
+slash. The application listens on a separate port, listed in its instance file.
+Leave the setting empty to keep WebSocket disabled. Native clients still use the
+same control channel. Local filesystem sockets do not accept WebSocket connections.
+
+The page opens `ws://127.0.0.1:PORT/control` with subprotocol `mne-cpp.control.v1`.
+Send one JSON-RPC object per text message, beginning with `control.hello` within
+five seconds. This example takes the running application's port and token from the
+operator at connection time and requests its registry when observation is allowed.
+
+```js
+function observeRegistry(port, token, onResult, onError) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/control`, "mne-cpp.control.v1");
+  const call = (id, method, params = {}) =>
+    socket.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+  socket.onopen = () => {
+    call(1, "control.hello", { token, client: { kind: "agent", name: "Local viewer" } });
+    token = "";
+  };
+  socket.onmessage = ({ data }) => {
+    const { id, result, error } = JSON.parse(data);
+    if (error) onError(error.message);
+    else if (id === 1 && result.server.grant.refused) onError("Agent observation is disabled.");
+    else if (id === 1) call(2, "control.registry");
+    else if (id === 2) onResult(result);
+    else return;
+    if (error || id === 2 || result?.server?.grant?.refused) socket.close();
+  };
+  socket.onerror = () => onError("Check the application port and the allowed page origin.");
+  return socket;
+}
+```
+
+Only use a page you control and trust with the instance token. Keep it in memory
+and out of URLs, logs and browser storage. The origin check supplements the token.
+The same token can authenticate native clients, so do not give it to third-party pages
+or scripts. The [WebSocket connection](https://www.rfc-editor.org/rfc/rfc6455.html)
+is unencrypted and restricted to IPv4 loopback. Do not proxy or forward this port.
+
+The browser is always an observing agent. Native grants never allow it to act.
+Agent policy, consent and auditing still apply. If the operator disables agents,
+subscriptions stop delivering and requests are refused. Restore consent and start
+a new application session to reconnect. The server limits upgrade headers and
+pre-authentication messages to 8 KiB each, authenticated requests to 1 MiB and
+responses to 16 MiB. This endpoint provides no physical device bridge (D51).
 
 ### Discovery
 

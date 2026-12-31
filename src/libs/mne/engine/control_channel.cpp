@@ -17,6 +17,7 @@
 #include "control_channel.h"
 #include "application_instance.h"
 #include "command_dispatch_p.h"
+#include "control_websocket_p.h"
 #include "mcp_clients.h"
 #include "user_settings.h"
 #include <mne/base/string_utils.h>
@@ -178,7 +179,7 @@ std::string line_of(const JSONObject& message)
 }
 
 /** @return The bytes of a text. */
-std::span<const std::byte> bytes_of(const std::string& text)
+std::span<const std::byte> bytes_of(std::string_view text)
 {
     return std::as_bytes(std::span<const char>(text.data(), text.size()));
 }
@@ -224,10 +225,92 @@ struct Connection
     bool hello = false;                        /**< Guarded by the server's mutex. */
     std::set<std::string, std::less<>> topics; /**< Guarded by the server's mutex. */
 
-    /** Sends one message; a client that does not take it in time is closed. */
+    bool native = false;
+    std::optional<detail::ControlWebSocket> browser; /**< Fixed before hello publishes the client. */
+
+    /** An operator grant to native agents never widens the rights of the browser. */
+    AgentGrant effectiveGrant(AgentGrant grant) const
+    {
+        return browser ? AgentGrant{.refused = grant.refused} : grant;
+    }
+
     bool send(const JSONObject& message, std::chrono::milliseconds timeout)
     {
-        const std::string line = line_of(message);
+        if (!browser) {
+            return write(line_of(message), timeout);
+        }
+        const auto text = JSONDocument(message).to_json(JSONDocument::Compact);
+        if (text.size() > kMaxLine) {
+            closeBrowser("\x03\xf1"); // 1009: message too large
+            return false;
+        }
+        if (!is_utf8(text)) {
+            closeBrowser("\x03\xef"); // 1007: invalid UTF-8
+            return false;
+        }
+        return write(detail::ControlWebSocket::frame(1, text), timeout);
+    }
+
+    void closeBrowser(std::string_view reason)
+    {
+        write(detail::ControlWebSocket::frame(8, reason), kPushTimeout, true);
+    }
+
+    /** Choose the transport once. Never dispatch lines of an HTTP request as native commands. */
+    template<typename Handler>
+    bool receive(std::string& pending, std::string_view origin, std::uint16_t port, Handler handle)
+    {
+        using Socket = detail::ControlWebSocket;
+        if (!browser && !native) {
+            if (pending.empty()) {
+                return true;
+            }
+            if (pending.front() >= 'A' && pending.front() <= 'Z') {
+                const auto end = pending.find("\r\n\r\n");
+                if (!origin.empty() && pending.front() == 'G' && end == std::string::npos && pending.size() <= Socket::kMaxHeaders) {
+                    return true;
+                }
+                const auto response = end == std::string::npos ? std::string{} : Socket::upgrade(std::string_view(pending).substr(0, end + 4), origin, port);
+                if (response.empty()) {
+                    write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", kReplyTimeout);
+                    return false;
+                }
+                if (!write(response, kReplyTimeout)) {
+                    return false;
+                }
+                browser.emplace();
+                pending.erase(0, end + 4);
+            } else {
+                native = true;
+            }
+        }
+        if (native) {
+            return take_lines(pending, handle);
+        }
+        std::size_t offset = 0;
+        while (!closing.load() && offset < pending.size()) {
+            const auto part = browser->receive(std::string_view(pending).substr(offset), hello);
+            if (part.kind == Socket::Kind::Incomplete) {
+                break;
+            }
+            if (part.kind == Socket::Kind::Close) {
+                closeBrowser(part.payload);
+                return false;
+            }
+            if (part.kind == Socket::Kind::Ping) {
+                write(Socket::frame(10, part.payload), kPushTimeout);
+            } else if (part.kind == Socket::Kind::Text) {
+                handle(part.payload);
+            }
+            offset += part.consumed;
+        }
+        pending.erase(0, offset);
+        return true;
+    }
+
+    /** A client that does not take a message in time is closed. */
+    bool write(std::string_view line, std::chrono::milliseconds timeout, bool last = false)
+    {
         const std::lock_guard lock(writeMutex);
         if (closing.load()) {
             return false;
@@ -235,6 +318,9 @@ struct Connection
         if (socket.write(bytes_of(line), timeout)) {
             closing.store(true);
             return false;
+        }
+        if (last) {
+            closing.store(true);
         }
         return true;
     }
@@ -325,7 +411,7 @@ struct ControlServer::Impl
     JSONObject hello(Connection& connection, const JSONValue& id, const JSONObject& params);
     std::optional<JSONObject> dispatch(Connection& connection, const ControlClientInfo& client, const AgentGrant& access,
                                        const JSONValue& id, bool notification, std::string_view method, const JSONObject& params);
-    std::optional<JSONObject> invoke(const AgentGrant& access, const ControlClientInfo& client, const JSONValue& id, bool notification,
+    std::optional<JSONObject> invoke(bool browser, const AgentGrant& access, const ControlClientInfo& client, const JSONValue& id, bool notification,
                                      std::string_view method, const JSONObject& params);
     std::size_t publish(std::string_view topic, const JSONObject& params);
     [[nodiscard]] AgentGrant current_grant() const;
@@ -369,7 +455,12 @@ void ControlServer::Impl::serve(const std::shared_ptr<Connection>& connection)
 {
     std::string pending;
     std::array<std::byte, 65536> buffer{};
+    const std::uint16_t browserPort = options.browser_origin.empty() ? 0 : listener.port();
+    const auto helloDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!stopping.load() && !connection->closing.load()) {
+        if (!connection->native && !connection->hello && (connection->browser || !pending.empty()) && std::chrono::steady_clock::now() > helloDeadline) {
+            break;
+        }
         auto received = connection->socket.read_some(buffer, kPoll);
         if (!received) {
             if (received.error() == std::errc::timed_out) {
@@ -378,7 +469,7 @@ void ControlServer::Impl::serve(const std::shared_ptr<Connection>& connection)
             break;
         }
         pending.append(reinterpret_cast<const char*>(buffer.data()), *received);
-        const bool fits = take_lines(pending, [&](std::string_view line) {
+        const bool fits = connection->receive(pending, options.browser_origin, browserPort, [&](std::string_view line) {
             if (connection->closing.load()) {
                 return;
             }
@@ -393,6 +484,9 @@ void ControlServer::Impl::serve(const std::shared_ptr<Connection>& connection)
                 }
             }
             if (connection->closeAfterReply.load()) {
+                if (connection->browser) {
+                    connection->closeBrowser("\x03\xf0"); // 1008: policy violation
+                }
                 connection->closing.store(true);
             }
         });
@@ -428,6 +522,9 @@ std::optional<JSONObject> ControlServer::Impl::handle(Connection& connection, st
     JSONParseError parseError;
     const JSONDocument document = JSONDocument::from_json(line, &parseError);
     if (!document.is_object()) {
+        if (connection.browser) {
+            return error_message(nullptr, {"parse_error", "Expected a JSON object.", "Send one JSON-RPC 2.0 request per WebSocket text message."});
+        }
         return error_message(nullptr, {"parse_error", "the line is no JSON object", "send one JSON-RPC 2.0 request per line"});
     }
     const JSONObject& request = document.object();
@@ -455,7 +552,7 @@ std::optional<JSONObject> ControlServer::Impl::handle(Connection& connection, st
     if (client.kind == ControlClientKind::Agent) {
         consent_refused();
     }
-    const AgentGrant access = current_grant();
+    const AgentGrant access = connection.effectiveGrant(current_grant());
     client.may_act = client.kind == ControlClientKind::Operator || access.may_act();
     if (client.kind != ControlClientKind::Agent || !options.agent_audit) {
         return dispatch(connection, client, access, id, notification, method, params);
@@ -503,7 +600,7 @@ std::optional<JSONObject> ControlServer::Impl::dispatch(Connection& connection, 
         for (const auto& other : connections) {
             if (other->hello) {
                 ControlClientInfo info = other->info;
-                info.may_act = info.kind == ControlClientKind::Operator || current_grant().may_act();
+                info.may_act = info.kind == ControlClientKind::Operator || other->effectiveGrant(current_grant()).may_act();
                 list.append(info.to_json());
             }
         }
@@ -533,7 +630,7 @@ std::optional<JSONObject> ControlServer::Impl::dispatch(Connection& connection, 
         }
         result = current_grant().to_json();
     } else {
-        return invoke(access, client, id, notification, method, params);
+        return invoke(connection.browser.has_value(), access, client, id, notification, method, params);
     }
     if (notification) {
         return std::nullopt;
@@ -551,6 +648,10 @@ JSONObject ControlServer::Impl::hello(Connection& connection, const JSONValue& i
     }
     consent_refused();
     const JSONObject client = params["client"].to_object(JSONObject());
+    if (connection.browser && client["kind"].to_string() != "agent") {
+        connection.closeAfterReply.store(true);
+        return error_message(id, {"forbidden", "The browser endpoint only accepts observing agents.", "Reconnect with client.kind set to agent."});
+    }
     ControlClientInfo info;
     ClientListener notify;
     {
@@ -561,7 +662,7 @@ JSONObject ControlServer::Impl::hello(Connection& connection, const JSONValue& i
         connection.info.id = nextClient++;
         connection.info.name = client["name"].to_std_string();
         connection.info.kind = client["kind"].to_string() == "operator" ? ControlClientKind::Operator : ControlClientKind::Agent;
-        connection.info.may_act = connection.info.kind == ControlClientKind::Operator || current_grant().may_act();
+        connection.info.may_act = connection.info.kind == ControlClientKind::Operator || connection.effectiveGrant(current_grant()).may_act();
         connection.hello = true;
         info = connection.info;
         notify = clientListener;
@@ -569,14 +670,14 @@ JSONObject ControlServer::Impl::hello(Connection& connection, const JSONValue& i
     if (notify) {
         notify(info, true);
     }
-    const AgentGrant now = current_grant();
+    const AgentGrant now = connection.effectiveGrant(current_grant());
     JSONObject server{{"application", options.application}, {"version", options.version}, {"agents_may_act", now.may_act()}, {"grant", now.to_json()}};
     return result_message(id, JSONObject{{"protocol", kProtocol}, {"client", info.to_json()}, {"server", server}});
 }
 
 //=============================================================================================================
 
-std::optional<JSONObject> ControlServer::Impl::invoke(const AgentGrant& access, const ControlClientInfo& client, const JSONValue& id, bool notification,
+std::optional<JSONObject> ControlServer::Impl::invoke(bool browser, const AgentGrant& access, const ControlClientInfo& client, const JSONValue& id, bool notification,
                                                       std::string_view method, const JSONObject& params)
 {
     const std::optional<CommandEntry> entry = registry.find(method);
@@ -591,6 +692,9 @@ std::optional<JSONObject> ControlServer::Impl::invoke(const AgentGrant& access, 
     const bool reads = entry->kind == CommandKind::Parameter && !params.contains("value");
     const std::uint32_t effects = reads ? std::uint32_t{EffectObserve} : entry->effects;
     const bool changes = (effects & ~std::uint32_t{EffectObserve}) != 0;
+    if (browser && changes) {
+        return notification ? std::nullopt : std::optional<JSONObject>(error_message(id, {"forbidden", "Browser clients may only observe.", "Use the native application to change this session."}));
+    }
     const ControlCaller caller{.client = client, .grant = access, .method = std::string(method), .params = changes ? params : JSONObject{}, .trace_id = changes ? nextTrace.fetch_add(1, std::memory_order_relaxed) : 0};
     // Refused by the policy or the consent switch, an agent does not even observe (D67)
     if ((changes || caller.grant.refused) && client.kind == ControlClientKind::Agent) {
@@ -634,7 +738,18 @@ std::size_t ControlServer::Impl::publish(std::string_view topic, const JSONObjec
     const bool refused = std::ranges::any_of(receivers, [](const auto& connection) { return connection->info.kind == ControlClientKind::Agent; }) && consent_refused();
     const JSONObject message{{"jsonrpc", "2.0"}, {"method", std::string(topic)}, {"params", params}};
     return static_cast<std::size_t>(std::ranges::count_if(receivers, [&](const auto& connection) {
-        return (!refused || connection->info.kind == ControlClientKind::Operator) && connection->send(message, kPushTimeout);
+        if (refused && connection->info.kind != ControlClientKind::Operator) {
+            return false;
+        }
+        // The access event must agree with hello and control.clients even after a native grant.
+        if (connection->browser && topic == "control.access") {
+            auto observer = AgentGrant{}.to_json();
+            if (params.contains("by")) {
+                observer.insert("by", params["by"]);
+            }
+            return connection->send(JSONObject{{"jsonrpc", "2.0"}, {"method", "control.access"}, {"params", observer}}, kPushTimeout);
+        }
+        return connection->send(message, kPushTimeout);
     }));
 }
 
@@ -735,6 +850,14 @@ EngineExpected<std::unique_ptr<ControlServer>> ControlServer::start(CommandRegis
     std::unique_ptr<TemporaryDirectory> directory;
     const char* transport = std::getenv("MNE_CPP_CONTROL_TRANSPORT"); // NOLINT(concurrency-mt-unsafe): read-only
     const bool local = options.address == "local" || (transport && std::string_view(transport) == "local");
+    if (options.browser_origin.empty()) {
+        if (const auto* origin = std::getenv("MNE_CPP_CONTROL_BROWSER_ORIGIN")) { // NOLINT(concurrency-mt-unsafe): read-only
+            options.browser_origin = origin;
+        }
+    }
+    if (!options.browser_origin.empty() && (local || options.address != "127.0.0.1" || !detail::ControlWebSocket::validOrigin(options.browser_origin))) {
+        return engine_error(EngineErrorCode::InvalidParameter, "Browser observation requires a control server on 127.0.0.1 and an exact origin such as http://127.0.0.1:8080. Remove MNE_CPP_CONTROL_BROWSER_ORIGIN to disable it.");
+    }
     if (options.address.starts_with("unix:")) {
         return engine_error(EngineErrorCode::InvalidParameter, "Use address 'local' for a private socket. The server chooses its path.");
     }
@@ -917,7 +1040,7 @@ std::vector<ControlClientInfo> ControlServer::clients() const
     for (const auto& connection : m_impl->connections) {
         if (connection->hello) {
             ControlClientInfo info = connection->info;
-            info.may_act = info.kind == ControlClientKind::Operator || m_impl->current_grant().may_act();
+            info.may_act = info.kind == ControlClientKind::Operator || connection->effectiveGrant(m_impl->current_grant()).may_act();
             list.push_back(std::move(info));
         }
     }

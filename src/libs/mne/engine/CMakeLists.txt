@@ -15,6 +15,7 @@ set(SOURCES
   standalone.cpp
   compiled_graph.cpp
   control_channel.cpp
+  control_websocket.cpp
   engine_api.cpp
   engine_error.cpp
   execution_event.cpp

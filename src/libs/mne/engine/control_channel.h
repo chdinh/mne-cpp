@@ -17,7 +17,9 @@
  * gateway are clients of the same interface.
  *
  * Wire format: JSON-RPC 2.0 messages, one per line (UTF-8 JSON without line breaks, terminated by "\n"), over loopback
- * TCP or a local filesystem socket. The first request of a connection must be
+ * TCP or a local filesystem socket. The optional browser endpoint takes one object per WebSocket text message
+ * on /control (subprotocol mne-cpp.control.v1), with kind "agent" and observation access only.
+ * The first request of a native connection must be
  *
  *     {"jsonrpc":"2.0","id":1,"method":"control.hello",
  *      "params":{"token":"<from the instance file>","client":{"name":"mne_scan window","kind":"operator"}}}
@@ -242,6 +244,7 @@ public:
         bool refused = false;             /**< Whether the administrator's policy or the consent switch refuses agents (read_agent_grant()). @since 3.0.0 */
         bool remembered = false;          /**< Whether the grant of the application is remembered (read_agent_grant()). @since 3.0.0 */
         AgentAudit agent_audit{};         /**< Optional audit sink, installed before accepting clients. */
+        std::string browser_origin{};     /**< Exact http://127.0.0.1:port observer origin. Empty disables WebSocket unless set by environment. @since 3.0.0 */
     };
 
     /** Called after a successful call that changes something; on the client's thread. */
@@ -254,6 +257,8 @@ public:
     /**
      * Opens the channel. MNE_CPP_CONTROL_TRANSPORT=local selects a local filesystem socket
      * for the default address and port. The same token and grants apply to both transports.
+     * With the TCP loopback default, MNE_CPP_CONTROL_BROWSER_ORIGIN or Options::browser_origin
+     * also enables a WebSocket observer. This requires the token and never grants action rights.
      *
      * @param[in] registry   The application's registry; it must outlive the server.
      * @param[in] options    Address, port, token and the name of the application.

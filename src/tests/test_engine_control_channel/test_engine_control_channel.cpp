@@ -41,6 +41,7 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -175,6 +176,89 @@ void fill(CommandRegistry& registry)
     MNE_VERIFY(registry.add(std::move(consent)));
 }
 
+constexpr std::string_view kOrigin = "http://127.0.0.1:8080";
+constexpr std::string_view kHello = R"({"jsonrpc":"2.0","id":1,"method":"control.hello","params":{"token":"secret","client":{"kind":"agent","name":"observer"}}})";
+
+std::string browser_request(std::uint16_t port)
+{
+    return std::format("GET /control HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: {}\r\n"
+                       "Upgrade: websocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+                       "Sec-WebSocket-Protocol: mne-cpp.control.v1\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+                       port, kOrigin);
+}
+
+bool write_bytes(TCPSocket& socket, std::string_view bytes)
+{
+    return !socket.write(std::as_bytes(std::span(bytes)), 2s);
+}
+
+std::string upgrade(TCPSocket& socket, std::string_view request)
+{
+    if (!write_bytes(socket, request)) {
+        return {};
+    }
+    std::string response;
+    std::array<std::byte, 1024> buffer{};
+    while (!response.ends_with("\r\n\r\n") && response.size() < 1024) {
+        const auto count = socket.read_some(buffer, 2s);
+        if (!count || !*count) {
+            return {};
+        }
+        response.append(reinterpret_cast<const char*>(buffer.data()), *count);
+    }
+    return response;
+}
+
+/** Short test messages with a deterministic mask, independent of the server decoder. */
+std::string masked_text(std::string_view payload, unsigned char header = 0x81)
+{
+    std::string frame{static_cast<char>(header)};
+    if (payload.size() < 126) {
+        frame += static_cast<char>(0x80 + payload.size());
+    } else {
+        frame += '\xfe';
+        frame += static_cast<char>(payload.size() >> 8);
+        frame += static_cast<char>(payload.size() & 255);
+    }
+    constexpr std::string_view key = "test";
+    frame += key;
+    for (std::size_t i = 0; i < payload.size(); ++i) {
+        frame += static_cast<char>(payload[i] ^ key[i % 4]);
+    }
+    return frame;
+}
+
+std::string browser_payload(TCPSocket& socket, unsigned char header = 0x81)
+{
+    std::array<std::byte, 2> prefix{};
+    if (socket.read(prefix, 2s) || std::to_integer<unsigned char>(prefix[0]) != header) {
+        return {};
+    }
+    auto size = std::to_integer<std::size_t>(prefix[1]);
+    if (size > 126) {
+        return {};
+    }
+    if (size == 126) {
+        if (socket.read(prefix, 2s)) {
+            return {};
+        }
+        size = std::to_integer<std::size_t>(prefix[0]) * 256 + std::to_integer<std::size_t>(prefix[1]);
+    }
+    std::string text(size, '\0');
+    if (socket.read(std::as_writable_bytes(std::span(text)), 2s)) {
+        return {};
+    }
+    return text;
+}
+
+JSONObject browser_call(TCPSocket& socket, std::string_view request)
+{
+    if (!write_bytes(socket, masked_text(request))) {
+        return {};
+    }
+    return JSONDocument::from_json(browser_payload(socket)).object();
+}
+
 /** Sends one raw line and reads one reply line. */
 JSONObject exchange(TCPSocket& socket, const std::string& line)
 {
@@ -213,6 +297,8 @@ class TestEngineControlChannel
 public:
     void initTestCase();
     void refusesWrongTokensAndBadRequests();
+    void restrictsBrowserUpgrades();
+    void observesThroughBrowser();
     void callsTheRegistry();
     void checksTheEffectsOfReplacedCommands();
     void keepsAgentsObservingUntilTheOperatorGrants();
@@ -233,8 +319,131 @@ private:
 void TestEngineControlChannel::initTestCase()
 {
     MNE_VERIFY(m_settings.is_valid());
+    MNE_VERIFY(mne::test::unset_environment("MNE_CPP_CONTROL_BROWSER_ORIGIN"));
     MNE_VERIFY(mne::test::set_environment("MNE_CPP_SETTINGS_DIR", utf8_from_path(m_settings.path())));
     MNE_VERIFY(mne::test::set_environment("MNE_CPP_POLICY", utf8_from_path(m_settings.path() / "policy.json")));
+}
+
+//=============================================================================================================
+
+void TestEngineControlChannel::restrictsBrowserUpgrades()
+{
+    CommandRegistry registry;
+    fill(registry);
+    auto native = ControlServer::start(registry, {});
+    MNE_VERIFY(native);
+    auto disabled = TCPSocket::connect("127.0.0.1", (*native)->port(), 2s);
+    MNE_VERIFY(disabled);
+    MNE_VERIFY(upgrade(*disabled, browser_request((*native)->port())).starts_with("HTTP/1.1 403"));
+    for (const auto* invalid : {"*", "null", "http://localhost:9000", "http://127.0.0.1:0", "http://127.0.0.1:9000/", "http://127.0.0.1:65536"}) {
+        MNE_VERIFY(!ControlServer::start(registry, {.browser_origin = invalid}));
+    }
+    MNE_VERIFY(!ControlServer::start(registry, {.address = "local", .browser_origin = std::string(kOrigin)}));
+    MNE_VERIFY(!ControlServer::start(registry, {.address = "0.0.0.0", .browser_origin = std::string(kOrigin)}));
+
+    auto server = ControlServer::start(registry, {.token = "secret", .browser_origin = std::string(kOrigin)});
+    MNE_VERIFY(server);
+    const auto port = (*server)->port();
+    const auto request = browser_request(port);
+    for (const auto& [key, value] : std::vector<std::pair<std::string, std::string>>{
+             {"8080", "8081"}, {"Origin:", "Ignored:"}, {"Origin:", "Origin: null\r\nOrigin:"}, {"Host: 127.0.0.1", "Host: localhost"}, {"/control", "/control?token=secret"}, {"control.v1", "control.v2"}, {"dGhl", "!Ghl"}, {"GET", "POST"}, {"keep-alive", std::string(8192, 'x')}}) {
+        auto socket = TCPSocket::connect("127.0.0.1", port, 2s);
+        MNE_VERIFY(socket);
+        auto refused = request;
+        refused.replace(refused.find(key), key.size(), value);
+        MNE_VERIFY(upgrade(*socket, refused).starts_with("HTTP/1.1 403"));
+    }
+    for (const auto& [invalid, code] : std::vector<std::pair<std::string, std::string>>{
+             {"\x81\x01x", "\x03\xea"}, {masked_text("x", 0x82), "\x03\xeb"}, {masked_text("\xff"), "\x03\xef"}, {masked_text("x", 0x80), "\x03\xea"}, {masked_text(std::string(4096, 'a'), 0x01) + masked_text(std::string(4097, 'b'), 0x80), "\x03\xf1"}}) {
+        auto socket = TCPSocket::connect("127.0.0.1", port, 2s);
+        MNE_VERIFY(socket);
+        MNE_VERIFY(upgrade(*socket, request).starts_with("HTTP/1.1 101"));
+        MNE_VERIFY(write_bytes(*socket, invalid));
+        MNE_COMPARE(browser_payload(*socket, 0x88), code);
+    }
+    {
+        auto socket = TCPSocket::connect("127.0.0.1", port, 2s);
+        MNE_VERIFY(socket);
+        MNE_VERIFY(upgrade(*socket, request).starts_with("HTTP/1.1 101"));
+        MNE_VERIFY(browser_call(*socket, kHello).contains("result"));
+        // A declared 1 MiB + 1 must be rejected before the mask or payload arrives.
+        MNE_VERIFY(write_bytes(*socket, std::string_view("\x81\xff\x00\x00\x00\x00\x00\x10\x00\x01", 10)));
+        MNE_COMPARE(browser_payload(*socket, 0x88), std::string("\x03\xf1"));
+    }
+    for (const bool wrongToken : {true, false}) {
+        auto socket = TCPSocket::connect("127.0.0.1", port, 2s);
+        MNE_VERIFY(socket);
+        MNE_VERIFY(upgrade(*socket, request).starts_with("HTTP/1.1 101"));
+        std::string hello(kHello);
+        if (wrongToken) {
+            hello.replace(hello.find("secret"), 6, "wrong");
+        } else {
+            hello.replace(hello.find("agent"), 5, "operator");
+        }
+        MNE_COMPARE(code_of(browser_call(*socket, hello)), wrongToken ? -32001 : -32003);
+        MNE_COMPARE(browser_payload(*socket, 0x88), std::string("\x03\xf0"));
+    }
+}
+
+//=============================================================================================================
+
+void TestEngineControlChannel::observesThroughBrowser()
+{
+    CommandRegistry registry;
+    fill(registry);
+    std::atomic<int> observations{0};
+    ControlServer::Options options{.token = "secret", .agents_may_act = true, .remembered = true, .browser_origin = std::string(kOrigin)};
+    options.agent_audit = [&](const ControlClientInfo& client, const AgentGrant& access, std::string_view method, const JSONObject&, std::string_view outcome) {
+        if (!client.may_act && !access.may_act() && method == "test.echo" && outcome == "ok") {
+            ++observations;
+        }
+        return true;
+    };
+    auto server = ControlServer::start(registry, options);
+    MNE_VERIFY(server);
+    const auto port = (*server)->port();
+    auto socket = TCPSocket::connect("127.0.0.1", port, 2s);
+    MNE_VERIFY(socket);
+    const auto request = browser_request(port);
+    MNE_VERIFY(write_bytes(*socket, request.substr(0, 6)));
+    const auto response = upgrade(*socket, request.substr(6));
+    MNE_VERIFY(response.starts_with("HTTP/1.1 101"));
+    MNE_VERIFY(response.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"));
+    MNE_VERIFY(response.contains("Sec-WebSocket-Protocol: mne-cpp.control.v1\r\n"));
+    MNE_COMPARE(code_of(browser_call(*socket, R"({"jsonrpc":"2.0","id":0,"method":"control.registry"})")), -32001);
+    const auto hello = browser_call(*socket, kHello);
+    MNE_COMPARE(hello["result"]["client"]["access"].to_std_string(), std::string("observe"));
+    MNE_VERIFY(!hello["result"]["server"]["agents_may_act"].to_bool(true));
+    const auto clients = (*server)->clients();
+    MNE_VERIFY(clients.size() == 1 && !clients.front().may_act);
+    const auto text = std::string(300, 'x') + "µV";
+    const auto echo = R"({"jsonrpc":"2.0","id":2,"method":"test.echo","params":{"text":")" + text + R"("}})";
+    const auto split = echo.find("µ") + 1;
+    MNE_VERIFY(write_bytes(*socket, masked_text(echo.substr(0, split), 0x01) + masked_text("ping", 0x89) + masked_text(echo.substr(split), 0x80)));
+    MNE_COMPARE(browser_payload(*socket, 0x8a), std::string("ping"));
+    MNE_COMPARE(JSONDocument::from_json(browser_payload(*socket)).object()["result"]["echo"].to_std_string(), text);
+    MNE_COMPARE(observations.load(), 1);
+    MNE_COMPARE(code_of(browser_call(*socket, R"({"jsonrpc":"2.0","id":3,"method":"test.set"})")), -32003);
+    MNE_COMPARE(code_of(browser_call(*socket, R"({"jsonrpc":"2.0","id":4,"method":"control.grant"})")), -32003);
+    const auto native = ControlClient::connect("127.0.0.1", port, "secret", "desktop", ControlClientKind::Agent);
+    MNE_VERIFY(native && (*native)->call("test.set"));
+
+    const auto subscribed = browser_call(*socket, R"({"jsonrpc":"2.0","id":5,"method":"control.subscribe","params":{"topics":["observe.status","control.access"]}})");
+    MNE_VERIFY(subscribed.contains("result"));
+    MNE_VERIFY((*server)->set_remembered(true));
+    const auto access = JSONDocument::from_json(browser_payload(*socket)).object();
+    MNE_COMPARE(access["method"].to_std_string(), std::string("control.access"));
+    MNE_VERIFY(!access["params"]["agents_may_act"].to_bool(true));
+    MNE_COMPARE((*server)->publish("observe.status", JSONObject{{"sample", 16777219}}), std::size_t{1});
+    MNE_COMPARE(JSONDocument::from_json(browser_payload(*socket)).object()["params"]["sample"].to_int(), 16777219);
+    const auto policy = m_settings.path() / "policy.json";
+    MNE_VERIFY(write_setting(policy, "agents", "allowed", JSONValue(false)));
+    const auto sent = (*server)->publish("observe.status", {});
+    MNE_VERIFY(write_setting(policy, "agents", "allowed", JSONValue(nullptr)));
+    MNE_COMPARE(sent, std::size_t{0});
+    MNE_COMPARE(code_of(browser_call(*socket, R"({"jsonrpc":"2.0","id":6,"method":"control.registry"})")), -32003);
+    MNE_VERIFY(write_bytes(*socket, masked_text("\x03\xe8", 0x88)));
+    MNE_COMPARE(browser_payload(*socket, 0x88), std::string("\x03\xe8"));
 }
 
 //=============================================================================================================
@@ -993,5 +1202,5 @@ int main(int argc, char* argv[])
         return ring_reader(argv[2], argv[3]);
     }
     using MneTestSuite = TestEngineControlChannel;
-    return mne::test::run<TestEngineControlChannel>("TestEngineControlChannel", {MNE_TEST(refusesWrongTokensAndBadRequests), MNE_TEST(callsTheRegistry), MNE_TEST(keepsAgentsObservingUntilTheOperatorGrants), MNE_TEST(ordersAndRemembersTheGrant), MNE_TEST(keepsTheRememberedGrantWithinItsLimits), MNE_TEST(auditsAgentCallsBeforeAndAfterDispatch), MNE_TEST(notifiesSubscribers), MNE_TEST(reportsClientsAndStops), MNE_TEST(writesFindsAndRemovesInstanceFiles), MNE_TEST(checksTheEffectsOfReplacedCommands), MNE_TEST(sharesDisplayRingsWithAnotherProcess)}, argc, argv);
+    return mne::test::run<TestEngineControlChannel>("TestEngineControlChannel", {MNE_TEST(refusesWrongTokensAndBadRequests), MNE_TEST(restrictsBrowserUpgrades), MNE_TEST(observesThroughBrowser), MNE_TEST(callsTheRegistry), MNE_TEST(keepsAgentsObservingUntilTheOperatorGrants), MNE_TEST(ordersAndRemembersTheGrant), MNE_TEST(keepsTheRememberedGrantWithinItsLimits), MNE_TEST(auditsAgentCallsBeforeAndAfterDispatch), MNE_TEST(notifiesSubscribers), MNE_TEST(reportsClientsAndStops), MNE_TEST(writesFindsAndRemovesInstanceFiles), MNE_TEST(checksTheEffectsOfReplacedCommands), MNE_TEST(sharesDisplayRingsWithAnotherProcess)}, argc, argv);
 }
