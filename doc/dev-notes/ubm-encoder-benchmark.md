@@ -201,6 +201,12 @@ windows. These are maximum absolute errors across all windows, with minimum cosi
 Worst 1 − cosine was 1.4e-13 with the same inputs and 9.7e-12 after C++ preprocessing. Signals matched
 exactly. Maximum position/feature differences were 1.49e-8 for EEG and 1.19e-7 for MEG.
 
+A further offline regeneration on 31 December 2026 used the staged cache writer, the local pinned
+configurations and the same sample recording. A byte comparison against the earlier Windows cache matched
+all eight ONNX files, all twelve float32 arrays (signals, channel positions and tokens) and the parsed cache
+manifest. This establishes repeatability of the seeded Windows export. The pretrained application
+qualification still requires separate data and weights.
+
 **Cross-platform mismatch remains open.** The original test rejects all eight Windows export hashes.
 The Windows PyTorch build writes `+cpu` in two metadata fields, but removing those suffixes alone did
 not recover the original xtiny EEG hash. MEG tiny and small PyTorch excerpts differed from the original
