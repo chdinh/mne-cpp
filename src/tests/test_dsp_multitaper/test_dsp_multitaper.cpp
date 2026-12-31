@@ -124,6 +124,16 @@ void TestDspMultitaper::testDpssInvalidAndLowBias()
         MNE_VERIFY(std::abs(periodic.vecEigenvalues[k] - ratios[k]) < 1e-12);
         MNE_VERIFY(std::abs(periodic.matTapers[k, 16] - end[k]) < 1e-12);
     }
+    // A small first sample on the sixth taper precedes its first significant lobe.
+    const auto narrow = DPSS::compute(7, 0.25, 7, true, false);
+    MNE_COMPARE(narrow.vecEigenvalues.size(), std::size_t{7});
+    MNE_VERIFY((std::abs(narrow.matTapers[5, 0] + 0.11116141427198012) < 1e-12));
+    MNE_VERIFY((std::abs(narrow.matTapers[5, 1] - 0.43846048531956056) < 1e-12));
+    // scipy.signal.windows.dpss(4096, 4, 7, return_ratios=True).
+    const auto longWindow = DPSS::compute(4096, 4.0, 7, true, false);
+    MNE_COMPARE(longWindow.vecEigenvalues.size(), std::size_t{7});
+    MNE_VERIFY((std::abs(longWindow.matTapers[6, 1024] + 0.01496405088928553) < 1e-12));
+    MNE_VERIFY(std::abs(longWindow.vecEigenvalues[6] - 0.9366524313644615) < 1e-12);
     const auto fallback = DPSS::compute(17, 0.25, 2, false, true);
     MNE_COMPARE(static_cast<int>(fallback.matTapers.extent(0)), 1);
     MNE_VERIFY(fallback.vecEigenvalues[0] < 0.9);
