@@ -15,6 +15,10 @@
  * fNIRS to SNIRF (nirs). Each recorder writes the sidecars of its file (channels.tsv, events.tsv, the datatype's
  * JSON; optodes.tsv for fNIRS) and its row of the session's shared scans.tsv, as mne-bids does.
  *
+ * Fresh phase-locked streams without a clock anchor share one estimated UTC origin, adjusted for
+ * their relative hardware ticks. A known UTC anchor on a peer in the domain takes precedence over
+ * session start time. Device and replay timestamps are retained.
+ *
  * The events are shared: those of one stream (RecordingSessionOptions::eventStream, by default the first) and the
  * annotations of annotate() go into every modality, each on its own samples. Event codes and trial labels are
  * those of the event stream, even if a receiving device uses the same codes for other conditions.

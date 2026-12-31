@@ -58,6 +58,8 @@ def main():
     mne.set_log_level("ERROR")
     eeg = read(spec, spec["eeg_datatype"], spec["eeg_extension"])
     nirs = read(spec, "nirs", ".snirf")
+    if eeg.info["meas_date"] is None or eeg.info["meas_date"] != nirs.info["meas_date"]:
+        fail(f"Mismatched UTC origins: {eeg.info['meas_date']} and {nirs.info['meas_date']}")
     if set(nirs.get_channel_types()) != {"hbo", "hbr"}:
         fail(f"fNIRS channel types {nirs.get_channel_types()}")
     for name, raw in (("eeg", eeg), ("nirs", nirs)):

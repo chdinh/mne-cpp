@@ -293,7 +293,8 @@ private:
     friend class RecordingSession;
     // The stream supplying event labels can differ from the stream supplying samples.
     static StreamExpected<StreamRecorder> startBids(const SampleStream& stream, const BIDSPath& bids,
-                                                    const StreamRecorderOptions& options, const std::shared_ptr<const StreamInfo>& eventInfo);
+                                                    const StreamRecorderOptions& options, const std::shared_ptr<const StreamInfo>& eventInfo,
+                                                    std::optional<std::int64_t> sessionOriginNs);
 
     struct Impl;
     explicit StreamRecorder(std::unique_ptr<Impl> impl) noexcept;

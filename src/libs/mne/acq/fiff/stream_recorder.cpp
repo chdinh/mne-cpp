@@ -754,7 +754,7 @@ struct StreamRecorder::Impl
 
     //=========================================================================================================
 
-    StreamError begin(const SampleStream& source, const std::filesystem::path& path)
+    StreamError begin(const SampleStream& source, const std::filesystem::path& path, std::optional<std::int64_t> sessionOriginNs = {})
     {
         stream = source;
         info = source.info();
@@ -836,6 +836,9 @@ struct StreamRecorder::Impl
         const bool anchored = clock.sfreq > 0.0 && (clock.anchorHostNs != 0 || clock.utcOffsetNs != 0);
         std::int64_t utcSample0 = anchored ? clock.physicalNs(0) + utcOffset
                                            : systemNow - std::llround(static_cast<double>(firstSample) * 1e9 / (sfreq > 0.0 ? sfreq : 1.0));
+        if (!anchored && sessionOriginNs && !info->replayFirstSample) {
+            utcSample0 = *sessionOriginNs;
+        }
         // Replay clocks pace delivery, not measurement. Keep event mapping on the live clock and translate
         // only when writing samples and annotations, using the measurement date carried by the FIFF extension.
         if (info->replayFirstSample) {
@@ -1013,13 +1016,14 @@ StreamExpected<StreamRecorder> StreamRecorder::start(const SampleStream& stream,
 
 StreamExpected<StreamRecorder> StreamRecorder::start(const SampleStream& stream, const BIDSPath& bids, const StreamRecorderOptions& options)
 {
-    return startBids(stream, bids, options, {});
+    return startBids(stream, bids, options, {}, {});
 }
 
 //=============================================================================================================
 
 StreamExpected<StreamRecorder> StreamRecorder::startBids(const SampleStream& stream, const BIDSPath& bids,
-                                                         const StreamRecorderOptions& options, const std::shared_ptr<const StreamInfo>& eventInfo)
+                                                         const StreamRecorderOptions& options, const std::shared_ptr<const StreamInfo>& eventInfo,
+                                                         std::optional<std::int64_t> sessionOriginNs)
 {
     const auto optionalLabel = [](const std::string& value) {
         return value.empty() || is_label(value);
@@ -1061,7 +1065,7 @@ StreamExpected<StreamRecorder> StreamRecorder::startBids(const SampleStream& str
         return recorder.writeBidsSidecars(destination);
     };
     impl->writer = std::move(*writer);
-    if (StreamError e = impl->begin(stream, file); !e.ok()) {
+    if (StreamError e = impl->begin(stream, file, sessionOriginNs); !e.ok()) {
         return e;
     }
     return StreamRecorder(std::move(impl));

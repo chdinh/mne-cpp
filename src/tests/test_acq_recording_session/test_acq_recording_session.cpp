@@ -238,6 +238,10 @@ void TestRecordingSession::recordsEegAndFnirs()
     // The data: FIFF and SNIRF exactly, BrainVision within float32 in steps of 0.1 uV.
     const Raw eegRaw = (fiff ? read_raw_fif(eegFile) : read_raw_brainvision(eegFile)).value_or(Raw());
     const Raw nirsRaw = read_raw_snirf(nirsFile).value_or(Raw());
+    // A session opened before the hardware starts has a shared estimate of
+    // UTC. Opening separate files must not shift one stream relative to the other.
+    MNE_COMPARE(eegRaw.info.meas_date[0], nirsRaw.info.meas_date[0]);
+    MNE_COMPARE(eegRaw.info.meas_date[1], nirsRaw.info.meas_date[1]);
     Eigen::MatrixXd eegData, nirsData, times;
     MNE_VERIFY(eegRaw.read_raw_segment(eegData, times));
     MNE_VERIFY(nirsRaw.read_raw_segment(nirsData, times));
@@ -282,6 +286,7 @@ void TestRecordingSession::recordsEegAndFnirs()
     }
     const std::vector<BIDSTSVRow> scans = rows(session1 / "sub-01_ses-1_scans.tsv");
     MNE_COMPARE(scans.size(), std::size_t(2));
+    MNE_COMPARE(std::string(BIDSTSVFile::value(scans[0], "acq_time")), std::string(BIDSTSVFile::value(scans[1], "acq_time")));
     MNE_VERIFY(std::filesystem::exists(session1 / "nirs" / "sub-01_ses-1_task-oddball_channels.tsv"));
     MNE_VERIFY(std::filesystem::exists(session1 / "nirs" / "sub-01_ses-1_optodes.tsv"));
 
@@ -330,7 +335,10 @@ void TestRecordingSession::preservesSourceLabels()
     tb.ticksPerSecond = 1000;
     tb.lock = ClockLockState::PhaseLocked;
     tb.ticksPerSample = 100;
+    constexpr std::int64_t origin = (std::int64_t{1} << 54);
+    tb.originTick = origin - 1; // one millisecond before EEG, not distinguishable in double
     streams[0].setTimebase(tb);
+    tb.originTick = origin;
     tb.ticksPerSample = 1;
     streams[1].setTimebase(tb);
     ClockModel clock;
@@ -338,8 +346,8 @@ void TestRecordingSession::preservesSourceLabels()
     clock.utcOffsetNs = 1'699'999'999'123'456'000LL;
     clock.sfreq = eeg.sfreq;
     source->setClock(clock);
-    clock.sfreq = nirs.sfreq;
-    receiver->setClock(clock);
+    // The optical device has no separate UTC anchor. It must inherit the
+    // EEG date plus the exact tick difference, even though its file opens first.
     const BIDSPath bids(m_dir.file_path("source_labels"), "01", "1", "task");
     RecordingSessionOptions options;
     options.eventStream = 1;
@@ -374,9 +382,9 @@ void TestRecordingSession::preservesSourceLabels()
     const auto raw = read_raw_snirf(dir / "sub-01_ses-1_task-task_nirs.snirf");
     MNE_VERIFY(raw);
     MNE_COMPARE(raw->info.meas_date[0], 1'700'000'000);
-    MNE_COMPARE(raw->info.meas_date[1], 123456);
+    MNE_COMPARE(raw->info.meas_date[1], 122456);
     MNE_COMPARE(raw->annotations.size(), 3u);
-    // EEG samples [117,306) contain optical instants 200 and 300 ms.
+    // EEG samples [117,306) contain optical instants 199 and 299 ms.
     MNE_COMPARE(raw->annotations[0].onset, 0.2);
     MNE_COMPARE(raw->annotations[0].duration, 0.2);
     MNE_COMPARE(raw->annotations[0].description, std::string("target"));
@@ -406,6 +414,14 @@ void TestRecordingSession::refusesSessions()
     MNE_VERIFY(device);
     const BIDSPath bids(m_dir.file_path("refused"), "01", "", "x");
     MNE_COMPARE(RecordingSession::start({}, bids).error().code(), StreamErrorCode::InvalidParameter);
+    // A shared domain name cannot make inconsistent hardware tick rates comparable.
+    std::vector<SampleStream> invalid{device->stream(0), device->stream(1)};
+    const auto original = invalid[1].timebase();
+    auto mismatch = original;
+    ++mismatch.ticksPerSecond;
+    invalid[1].setTimebase(mismatch);
+    MNE_COMPARE(RecordingSession::start(invalid, bids).error().code(), StreamErrorCode::InvalidParameter);
+    invalid[1].setTimebase(original);
     RecordingSessionOptions options;
     options.eventStream = 5;
     MNE_COMPARE(RecordingSession::start(device->streams(), bids, options).error().code(), StreamErrorCode::InvalidParameter);

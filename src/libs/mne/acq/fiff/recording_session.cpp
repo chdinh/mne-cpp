@@ -24,9 +24,14 @@
 //=============================================================================================================
 
 #include <algorithm>
-#include <cstdint>
-#include <memory>
 #include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -71,6 +76,73 @@ std::pair<std::string, std::string> modality_of(const StreamInfo& info, SessionE
             break;
     }
     return {"meg", ".fif"}; // BIDS stores FIFF under meg, whatever the channel types
+}
+
+/** UTC sample zero of a phase-locked domain before the individual recorders start. */
+struct DomainOrigin
+{
+    StreamTimebase base;
+    std::int64_t utcNs = 0;
+    bool anchored = false;
+};
+
+/** A session opened before acquisition must not turn file-opening delays into offsets between modalities. */
+StreamExpected<std::vector<std::optional<std::int64_t>>> session_origins(std::span<const SampleStream> streams)
+{
+    const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    std::map<std::uint64_t, DomainOrigin> domains;
+    std::vector<StreamTimebase> pending(streams.size());
+    const auto add = [](std::int64_t a, std::int64_t b) -> std::optional<std::int64_t> {
+        if ((b > 0 && a > std::numeric_limits<std::int64_t>::max() - b) || (b < 0 && a < std::numeric_limits<std::int64_t>::min() - b)) {
+            return {};
+        }
+        return a + b;
+    };
+    for (std::size_t i = 0; i < streams.size(); ++i) {
+        const auto tb = streams[i].timebase();
+        if (!tb.domain || tb.lock != ClockLockState::PhaseLocked || streams[i].info()->replayFirstSample) {
+            continue;
+        }
+        auto& origin = domains.try_emplace(tb.domain, DomainOrigin{tb, now}).first->second;
+        if (!tb.ticksPerSecond || !tb.ticksPerSample || tb.ticksPerSecond != origin.base.ticksPerSecond) {
+            return StreamError(StreamErrorCode::InvalidParameter, "inconsistent tick rates in a phase-locked recording domain");
+        }
+        const auto clock = streams[i].clock();
+        if (clock.sfreq > 0.0 && (clock.anchorHostNs || clock.utcOffsetNs)) {
+            // A device's own physical time always takes precedence. A known UTC
+            // anchor can also date any peer whose ring does not have one yet.
+            if (!origin.anchored && clock.utcOffsetNs) {
+                const auto stamp = add(clock.physicalNs(0), clock.utcOffsetNs);
+                if (!stamp) {
+                    return StreamError(StreamErrorCode::InvalidParameter, "recording clock exceeds the UTC range");
+                }
+                origin = {tb, *stamp, true};
+            }
+        } else if (streams[i].stats().committed == 0) {
+            pending[i] = tb;
+        }
+    }
+    std::vector<std::optional<std::int64_t>> result(streams.size());
+    for (std::size_t i = 0; i < pending.size(); ++i) {
+        const auto& tb = pending[i];
+        if (!tb.domain) {
+            continue;
+        }
+        const auto& origin = domains.at(tb.domain);
+        // Subtract as integers before scaling. Large absolute device ticks can differ by one.
+        const auto [low, high] = std::minmax(tb.originTick, origin.base.originTick);
+        const auto ticks = static_cast<std::uint64_t>(high) - static_cast<std::uint64_t>(low);
+        const auto seconds = ticks / tb.ticksPerSecond;
+        if (seconds <= std::numeric_limits<std::uint32_t>::max()) {
+            const auto fraction = std::llround(1e9 * static_cast<double>(ticks % tb.ticksPerSecond) / static_cast<double>(tb.ticksPerSecond));
+            const auto offset = static_cast<std::int64_t>(seconds) * 1'000'000'000 + fraction;
+            result[i] = add(origin.utcNs, tb.originTick < origin.base.originTick ? -offset : offset);
+        }
+        if (!result[i]) {
+            return StreamError(StreamErrorCode::InvalidParameter, "phase-locked recording offset exceeds the UTC range");
+        }
+    }
+    return result;
 }
 
 } // namespace
@@ -142,6 +214,10 @@ StreamExpected<RecordingSession> RecordingSession::start(std::span<const SampleS
         impl->datatypes.push_back(datatype);
         extensions.push_back(extension);
     }
+    const auto origins = session_origins(streams);
+    if (!origins) {
+        return origins.error();
+    }
     // Take one snapshot even if a device updates its labels while the files open.
     const auto eventInfo = streams[options.eventStream].info();
     for (std::size_t i = 0; i < streams.size(); ++i) {
@@ -163,7 +239,7 @@ StreamExpected<RecordingSession> RecordingSession::start(std::span<const SampleS
         if (i < options.devices.size()) {
             recorder.device = options.devices[i];
         }
-        auto started = StreamRecorder::startBids(streams[i], path, recorder, eventInfo);
+        auto started = StreamRecorder::startBids(streams[i], path, recorder, eventInfo, (*origins)[i]);
         if (!started) {
             return started.error(); // the recorders started so far stop in their destructors
         }
