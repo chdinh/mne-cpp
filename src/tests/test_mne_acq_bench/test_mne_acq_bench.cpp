@@ -20,6 +20,7 @@
 //=============================================================================================================
 
 #include "../common/mne_test.h"
+#include "../../tools/acquisition/mne_acq_bench/acq_pattern.h"
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 #include <mne/base/byte_stream.h>
@@ -32,6 +33,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <map>
 #include <utility>
 #include <format>
@@ -103,6 +105,7 @@ class TestMneAcqBench
 public:
     void reportsTheConfiguredRates();
     void measuresTheSelectedRows();
+    void verifiesEveryPayloadByte();
     void reportsStructuredMeasurements();
     void refusesBadArguments();
 
@@ -215,6 +218,32 @@ void TestMneAcqBench::measuresTheSelectedRows()
 
 //=============================================================================================================
 
+void TestMneAcqBench::verifiesEveryPayloadByte()
+{
+    // At sample 1003 the final sample of block 250 has byte 251. Each
+    // group of four subsequent frames increments the wrapped byte by one.
+    std::array<std::byte, 6 * 8> bytes;
+    bytes.fill(std::byte{1});
+    std::fill_n(bytes.begin(), 8, std::byte{251});
+    std::fill_n(bytes.end() - 8, 8, std::byte{2});
+    const auto valid = [&] {
+        return acqbench::matches_pattern(bytes, 1003, 8, 4);
+    };
+    MNE_VERIFY(valid());
+    MNE_VERIFY(!acqbench::matches_pattern(bytes, 1004, 8, 4));
+    for (auto& byte : bytes) {
+        byte ^= std::byte{1};
+        MNE_VERIFY(!valid());
+        byte ^= std::byte{1};
+    }
+    // Same sum and unchanged frame endpoints, with two bad interior bytes.
+    bytes[10] = std::byte{0};
+    bytes[11] = std::byte{2};
+    MNE_VERIFY(!valid());
+}
+
+//=============================================================================================================
+
 void TestMneAcqBench::reportsStructuredMeasurements()
 {
     const std::string path = mne::utf8_from_path(m_dir.file_path("paced measurements.json"));
@@ -271,4 +300,4 @@ void TestMneAcqBench::refusesBadArguments()
     }
 }
 
-MNE_TEST_MAIN(TestMneAcqBench, MNE_TEST(reportsTheConfiguredRates), MNE_TEST(measuresTheSelectedRows), MNE_TEST(reportsStructuredMeasurements), MNE_TEST(refusesBadArguments))
+MNE_TEST_MAIN(TestMneAcqBench, MNE_TEST(reportsTheConfiguredRates), MNE_TEST(measuresTheSelectedRows), MNE_TEST(verifiesEveryPayloadByte), MNE_TEST(reportsStructuredMeasurements), MNE_TEST(refusesBadArguments))

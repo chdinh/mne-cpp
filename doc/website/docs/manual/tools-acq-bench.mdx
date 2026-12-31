@@ -41,6 +41,12 @@ reader can receive every sample and still miss its rate target. Each row with
 a target reports `met_target`. The AcqBench CI job checks those targets and
 regressions on repeated runs. A short local check does not qualify a device.
 
+Paced streams and recordings use deadlines measured from the start of
+each run. On Windows the benchmark requests a high-resolution waitable
+timer when available. It leaves the system timer resolution unchanged.
+If the ring overwrites a block while a reader is checking it, the
+benchmark counts its samples as lost and excludes them from delivery.
+
 The `mode` field identifies a `benchmark`, `soak` or `latency` result.
 Soak and latency reports include `passed` and detailed counts. When an
 integrity check fails, the command still emits the measurements and exits

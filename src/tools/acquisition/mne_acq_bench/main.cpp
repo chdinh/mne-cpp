@@ -26,8 +26,19 @@
 #include <mne/acq/fiff/acq_fiff.h>
 #endif
 #include "acq_soak.h"
+#include "acq_pattern.h"
 #if defined(MNE_ACQ_BENCH_ENGINE) // the standalone A/B build has no engine
 #include "acq_latency.h"
+#endif
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #endif
 
 //=============================================================================================================
@@ -51,6 +62,8 @@
 #include <fstream>
 #include <initializer_list>
 #include <limits>
+#include <memory>
+#include <ratio>
 #include <optional>
 #include <random>
 #include <string>
@@ -72,6 +85,51 @@ using namespace std::chrono_literals;
 namespace
 {
 using Clock = std::chrono::steady_clock;
+
+/**
+ * Pace blocks against the stream's original start time. A Windows system
+ * tick can span several 0.5–1 ms blocks. A per-run waitable timer avoids
+ * bursts without spinning or changing the machine's timer resolution.
+ */
+class BlockPacer
+{
+public:
+    explicit BlockPacer([[maybe_unused]] bool paced)
+    {
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+        if (paced)
+            m_timer.reset(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                                 TIMER_MODIFY_STATE | SYNCHRONIZE));
+#endif
+    }
+
+    void waitUntil(Clock::time_point deadline) const
+    {
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+        if (m_timer) {
+            using Tick = std::chrono::duration<LONGLONG, std::ratio<1, 10000000>>;
+            // Negative due times are relative intervals in units of 100 ns.
+            // Recheck the monotonic deadline if the platform wakes us early.
+            while (true) {
+                const auto remaining = std::chrono::ceil<Tick>(deadline - Clock::now());
+                if (remaining <= Tick::zero())
+                    return;
+                LARGE_INTEGER due{};
+                due.QuadPart = -remaining.count();
+                if (!SetWaitableTimer(m_timer.get(), &due, 0, nullptr, nullptr, FALSE) ||
+                    WaitForSingleObject(m_timer.get(), INFINITE) != WAIT_OBJECT_0)
+                    break;
+            }
+        }
+#endif
+        std::this_thread::sleep_until(deadline);
+    }
+
+private:
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+    std::unique_ptr<void, decltype(&CloseHandle)> m_timer{nullptr, &CloseHandle};
+#endif
+};
 
 /** What one stream run moved: the oracle of a paced run, whose sample count follows from its rate and duration. */
 struct StreamCounts
@@ -360,9 +418,7 @@ StreamResult streamThroughput(const StreamCase& c)
     const auto fillByte = [block](std::uint64_t s) {
         return static_cast<std::uint8_t>((s / block) % 251 + 1);
     };
-    std::uint64_t byteSum = 0;
-    std::uint64_t wrong = 0;
-    std::uint64_t received = 0;
+    bool corrupt = false;
     std::uint64_t blocks = 0;
     pinTo(c.cpus[0]);
     std::thread consumer([&] {
@@ -375,17 +431,11 @@ StreamResult streamThroughput(const StreamCase& c)
             std::uint64_t s = view->firstSample();
             for (std::size_t p = 0; p < view->partCount(); ++p) {
                 const SampleBlockReadPart& part = view->part(p);
-                const auto* bytes = reinterpret_cast<const std::uint8_t*>(part.data);
-                std::uint64_t sum = 0;
-                for (std::size_t k = 0; k < part.samples * frame; ++k) {
-                    sum += bytes[k];
-                }
-                for (std::size_t i = 0; i < part.samples; ++i, ++s) {
-                    wrong += bytes[i * frame] != fillByte(s) || bytes[i * frame + frame - 1] != fillByte(s) ? 1U : 0U;
-                }
-                byteSum += sum;
+                const auto* bytes = reinterpret_cast<const std::byte*>(part.data);
+                if (!acqbench::matches_pattern({bytes, part.samples * frame}, s, frame, block))
+                    corrupt = true;
+                s += part.samples;
             }
-            received += view->sampleCount();
             static_cast<void>(reader->release(*view));
         }
     });
@@ -403,7 +453,7 @@ StreamResult streamThroughput(const StreamCase& c)
         });
     }
 
-    std::uint64_t expectedSum = 0;
+    const BlockPacer pacer(c.rate > 0.0);
     const auto start = Clock::now();
     const std::clock_t cpuStart = std::clock();
     if (c.feed == Feed::Dma) {
@@ -441,13 +491,10 @@ StreamResult streamThroughput(const StreamCase& c)
             }
         }
         card.join();
-        for (std::uint64_t s = 0; s < total; s += block) {
-            expectedSum += static_cast<std::uint64_t>(fillByte(s)) * block * frame;
-        }
     } else {
         for (std::uint64_t written = 0; written < total; written += block) {
             if (c.rate > 0.0) {
-                std::this_thread::sleep_until(start + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(static_cast<double>(written) / c.rate)));
+                pacer.waitUntil(start + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(static_cast<double>(written) / c.rate)));
             }
             auto view = writer->beginWrite(block, 10s);
             if (!view) {
@@ -458,7 +505,6 @@ StreamResult streamThroughput(const StreamCase& c)
             }
             writer->commit(block);
             ++blocks;
-            expectedSum += static_cast<std::uint64_t>(fillByte(written)) * block * frame;
         }
     }
     writer->finish();
@@ -471,8 +517,11 @@ StreamResult streamThroughput(const StreamCase& c)
     }
     const SampleStreamStats producer = writer->stream().stats();
     StreamResult result;
-    result.counts = {received, blocks, reader->stats().lost};
-    if (received != total || result.counts.lost != 0 || wrong != 0 || byteSum != expectedSum || producer.underrun != 0) {
+    // On release an overwritten view is counted as lost. Its samples must
+    // not also appear in the delivered count on a failed non-gating run.
+    const auto consumed = reader->stats();
+    result.counts = {consumed.delivered, blocks, consumed.lost};
+    if (consumed.delivered != total || consumed.lost != 0 || corrupt || producer.underrun != 0) {
         return result;
     }
     const double gigabytes = static_cast<double>(total * frame) / 1e9;
@@ -557,10 +606,11 @@ RecordResult recordRun(std::size_t channels, SampleFormat format, double rate, s
     }
     const std::uint64_t total = std::max<std::uint64_t>(bytes / frame / block, 1) * block;
     RecordResult result;
+    const BlockPacer pacer(rate > 0.0);
     const auto start = Clock::now();
     for (std::uint64_t written = 0; written < total; written += block) {
         if (rate > 0.0) {
-            std::this_thread::sleep_until(start + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(static_cast<double>(written) / rate)));
+            pacer.waitUntil(start + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(static_cast<double>(written) / rate)));
         }
         auto view = writer->beginWrite(block);
         if (!view) {
