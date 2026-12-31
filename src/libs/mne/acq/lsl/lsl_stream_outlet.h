@@ -13,8 +13,8 @@
  * @ref mne::LSLStreamInlet "LSLStreamInlet": instantiating it immediately binds a
  * TCP server on an OS-assigned port (which is written back into
  * the contained @ref mne::LSLStreamInfo so callers can read it via
- * @ref mne::LSLStreamOutlet::info "info"), starts a background worker that answers
- * liblsl discovery and time-correction queries by UDP, and serves
+ * @ref mne::LSLStreamOutlet::info "info"), starts background workers that answer
+ * liblsl discovery and time-correction queries by UDP, and serve
  * inlets (of this library or of liblsl) over TCP with liblsl's data
  * protocol 1.10 from the outlet's internal sample queue.
  *

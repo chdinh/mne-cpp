@@ -9,10 +9,10 @@
  * @date     March 2026
  * @brief    Implements the outlet worker: liblsl's UDP query and time-correction responders and its TCP data server.
  *
- * The PIMPL class @c StreamOutletPrivate runs a dedicated @c std::thread that owns every socket, so no socket
- * crosses threads. It answers discovery queries on the LSL discovery port 16571 (multicast groups,
- * broadcast and localhost) and on its own UDP service port, which also answers time-correction requests. Its
- * TCP server answers shortinfo and fullinfo requests and serves stream feeds of data protocol 1.10.
+ * The PIMPL class @c StreamOutletPrivate answers discovery queries on the LSL discovery port 16571
+ * (multicast groups, broadcast and localhost). Its TCP server answers shortinfo and fullinfo requests
+ * and serves stream feeds of data protocol 1.10. A separate worker answers time-correction and discovery
+ * requests on the UDP service port. Each socket is serviced by a single worker.
  *
  * Pushed samples are encoded once, on the producing thread, into blocks whose first sample carries its
  * timestamp; the worker appends each block to every inlet that is streaming, so an inlet always starts at a
@@ -49,6 +49,7 @@
 #include <string>
 #include <string_view>
 #include <sstream>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -222,6 +223,22 @@ private:
         m_info.set_service_port(service ? service->port() : 0);
         m_shortinfo = m_info.to_string();
         m_fullinfo = m_info.as_xml();
+
+        // Timestamp probes at socket readiness. The data worker can be asleep until a producer push
+        // or blocked sending to a slow client. Either delay looks like a clock offset to the inlet.
+        // Join before the local service socket is destroyed and only read the published stream info.
+        std::jthread clockWorker;
+        if (service) {
+            try {
+                clockWorker = std::jthread([this, &service] {
+                    while (m_bRunning) {
+                        answerQueries(*service, true, std::chrono::milliseconds(20));
+                    }
+                });
+            } catch (const std::system_error& error) {
+                mne::Log::warning("[lsl::LSLStreamOutlet] Polling clock requests on the data worker: {}", error.what());
+            }
+        }
         m_listening.set_value();
 
         std::vector<Client> clients;
@@ -235,7 +252,7 @@ private:
             if (discovery) {
                 answerQueries(*discovery, false);
             }
-            if (service) {
+            if (service && !clockWorker.joinable()) {
                 answerQueries(*service, true);
             }
             for (Client& client : clients) {
@@ -308,10 +325,18 @@ private:
     }
 
     /** Answers shortinfo queries and, on the service port, time-correction requests. */
-    void answerQueries(UDPSocket& socket, bool timedata)
+    void answerQueries(UDPSocket& socket, bool timedata, std::chrono::milliseconds timeout = {})
     {
         std::array<std::byte, 65536> buffer{};
-        while (const auto datagram = socket.receive_from(buffer, std::chrono::milliseconds(0))) {
+        while (m_bRunning) {
+            const auto datagram = socket.receive_from(buffer, timeout);
+            if (!datagram) {
+                if (datagram.error() != std::errc::timed_out && timeout.count() > 0) {
+                    std::this_thread::sleep_for(timeout);
+                }
+                return;
+            }
+            const double received = local_clock();
             const std::vector<std::string> lines = split(std::string_view(reinterpret_cast<const char*>(buffer.data()), datagram->size), '\n');
             if (lines.size() < 2) {
                 continue;
@@ -324,7 +349,6 @@ private:
                     reply(socket, words[1] + "\r\n" + m_shortinfo, datagram->address, static_cast<std::uint16_t>(*port));
                 }
             } else if (timedata && kind == "LSL:timedata") {
-                const double received = local_clock();
                 const std::vector<std::string> request = split(trimmed(lines[1]), ' ');
                 if (request.size() == 2) {
                     reply(socket, " " + request[0] + " " + request[1] + " " + number(received) + " " + number(local_clock()), datagram->address, datagram->port);
