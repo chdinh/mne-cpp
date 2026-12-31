@@ -36,10 +36,11 @@
 //=============================================================================================================
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <format>
+#include <limits>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -73,7 +74,7 @@ constexpr auto KIT_DATA_OFFSET_OFFSET = 152; // offset to data start
 
 struct KitCoilDef
 {
-    Vector3d position;    // in mm (KIT device coords)
+    Vector3d position;    // in m (KIT device coords)
     Vector3d orientation; // unit normal
 };
 
@@ -100,7 +101,7 @@ struct KitDatasetInfo
 //=============================================================================================================
 
 /**
- * Reads little-endian values from a file; reads past the end give 0 and seeks past the end stay at the end.
+ * Tracks failed reads and seeks in the little-endian KIT stream.
  */
 class KitLittleEndianReader
 {
@@ -118,7 +119,7 @@ public:
     void seek(std::uint64_t position)
     {
         if (!m_stream->seek(position))
-            m_stream->seek(m_stream->size());
+            m_failed = true;
     }
 
     std::uint64_t size() const
@@ -130,11 +131,19 @@ public:
     T read()
     {
         T value{};
-        return m_stream->read_little_endian(value) ? value : T{};
+        if (!m_stream->read_little_endian(value))
+            m_failed = true;
+        return value;
+    }
+
+    bool failed() const
+    {
+        return m_failed;
     }
 
 private:
     std::unique_ptr<mne::FileByteStream> m_stream;
+    bool m_failed = false;
 };
 
 //=============================================================================================================
@@ -176,7 +185,7 @@ static bool parseSqdHeader(const std::string& sqdPath, KitDatasetInfo& info)
     // The 16-bit samples must lie inside the file; anything else is not this layout (e.g. a KIT/Ricoh file with a
     // directory header as mne.io.read_raw_kit reads it)
     const std::uint64_t dataBytes = 2ull * static_cast<std::uint64_t>(std::max(info.nChannels, 0)) * static_cast<std::uint64_t>(std::max(info.nSamples, 0));
-    if (info.nChannels <= 0 || info.nSamples <= 0 || !(info.sfreq > 0.0) || static_cast<std::uint64_t>(info.dataOffset) + dataBytes > ds.size()) {
+    if (ds.failed() || info.nChannels <= 0 || info.nSamples <= 0 || !(info.sfreq > 0.0) || info.sfreq > std::numeric_limits<float>::max() || info.sfreq < std::numeric_limits<float>::min() || info.dataOffset < KIT_DATA_OFFSET_OFFSET + 4 || static_cast<std::uint64_t>(info.dataOffset) + dataBytes > ds.size()) {
         Log::critical("Unsupported SQD header in {}: {} channels, {} samples, {} Hz, data at {} in {} bytes", sqdPath,
                       info.nChannels, info.nSamples, info.sfreq, info.dataOffset, ds.size());
         return false;
@@ -200,10 +209,10 @@ static bool parseSqdHeader(const std::string& sqdPath, KitDatasetInfo& info)
 // Read sensor layout file (tab/space-delimited: idx x y z ox oy oz)
 //=============================================================================================================
 
-/** @return @p text as a number, 0 if it is none. */
+/** @return @p text as a number, NaN if invalid. Validate coordinates before fitting. */
 static double kitToDouble(std::string_view text)
 {
-    return mne::to_double(text).value_or(0.0);
+    return mne::to_double(text).value_or(std::numeric_limits<double>::quiet_NaN());
 }
 
 //=============================================================================================================
@@ -228,9 +237,10 @@ static bool readSensorLayout(const std::string& snsPath, KitDatasetInfo& info)
         if (parts.size() < 7)
             continue;
 
-        int idx = mne::to_int(parts[0]).value_or(0) - 1; // 1-based to 0-based
-        if (idx < 0 || idx >= info.nChannels)
+        const int index = mne::to_int(parts[0]).value_or(0);
+        if (index <= 0 || index > info.nChannels)
             continue;
+        const int idx = index - 1; // 1-based to 0-based
 
         // Positions in mm, convert to m
         info.sensors[idx].coil.position(0) = kitToDouble(parts[1]) * 0.001;
@@ -239,12 +249,17 @@ static bool readSensorLayout(const std::string& snsPath, KitDatasetInfo& info)
         info.sensors[idx].coil.orientation(0) = kitToDouble(parts[4]);
         info.sensors[idx].coil.orientation(1) = kitToDouble(parts[5]);
         info.sensors[idx].coil.orientation(2) = kitToDouble(parts[6]);
+        auto& coil = info.sensors[idx].coil;
+        if (!coil.position.allFinite() || coil.position.cwiseAbs().maxCoeff() > std::numeric_limits<float>::max() ||
+            !coil.orientation.allFinite() || !std::isfinite(coil.orientation.norm()) || !(coil.orientation.norm() > 0))
+            return false;
+        coil.orientation.normalize();
         info.sensors[idx].type = 1; // MEG channel
         count++;
     }
 
     Log::info("Read {} sensor positions from {}", count, snsPath);
-    return true;
+    return count > 0 && !in.bad();
 }
 
 //=============================================================================================================
@@ -254,8 +269,7 @@ static bool readSensorLayout(const std::string& snsPath, KitDatasetInfo& info)
 static bool computeDevHeadTransform(const std::string& hpiPath, mne::Transform& trans)
 {
     // HPI file format: pairs of device and head coordinate lines
-    // Format: x y z (in mm) - first N lines are device coords, next N are head coords
-    // Or alternating lines: device_x device_y device_z head_x head_y head_z
+    // A row of six coordinates (device then head, in mm), or two successive rows of three.
     std::ifstream in(mne::path_from_utf8(hpiPath));
     if (!in) {
         Log::info("Warning: Cannot open HPI file: {}", hpiPath);
@@ -272,7 +286,7 @@ static bool computeDevHeadTransform(const std::string& hpiPath, mne::Transform& 
             continue;
 
         const std::vector<std::string_view> parts = mne::split_whitespace(line);
-        if (parts.size() >= 6) {
+        if (parts.size() == 6 && devicePts.size() == headPts.size()) {
             // Format: dev_x dev_y dev_z head_x head_y head_z
             Vector3d dev, head;
             dev(0) = kitToDouble(parts[0]) * 0.001; // mm to m
@@ -283,7 +297,7 @@ static bool computeDevHeadTransform(const std::string& hpiPath, mne::Transform& 
             head(2) = kitToDouble(parts[5]) * 0.001;
             devicePts.push_back(dev);
             headPts.push_back(head);
-        } else if (parts.size() >= 3) {
+        } else if (parts.size() == 3) {
             // Alternating device/head lines
             Vector3d pt;
             pt(0) = kitToDouble(parts[0]) * 0.001;
@@ -293,8 +307,12 @@ static bool computeDevHeadTransform(const std::string& hpiPath, mne::Transform& 
                 devicePts.push_back(pt);
             else
                 headPts.push_back(pt);
+        } else {
+            return false;
         }
     }
+    if (in.bad() || devicePts.size() != headPts.size())
+        return false;
     const int nPts = static_cast<int>(std::min(devicePts.size(), headPts.size()));
     if (nPts < 3) {
         Log::info("Warning: Need at least 3 HPI points, got {}", nPts);
@@ -308,6 +326,8 @@ static bool computeDevHeadTransform(const std::string& hpiPath, mne::Transform& 
     Vector3d devCenter = Vector3d::Zero();
     Vector3d headCenter = Vector3d::Zero();
     for (int i = 0; i < nPts; ++i) {
+        if (!devicePts[i].allFinite() || !headPts[i].allFinite())
+            return false;
         devCenter += devicePts[i];
         headCenter += headPts[i];
     }
@@ -323,7 +343,11 @@ static bool computeDevHeadTransform(const std::string& hpiPath, mne::Transform& 
 
     // SVD of cross-covariance: H * D^T = U * S * V^T
     Matrix3d crossCov = H * D.transpose();
+    if (!crossCov.allFinite())
+        return false;
     JacobiSVD<Matrix3d> svd(crossCov, ComputeFullU | ComputeFullV);
+    if (svd.info() != Success || svd.rank() < 2)
+        return false;
     Matrix3d U = svd.matrixU();
     Matrix3d V = svd.matrixV();
 
@@ -363,6 +387,8 @@ static bool computeDevHeadTransform(const std::string& hpiPath, mne::Transform& 
         rms += (fitted - headPts[i]).squaredNorm();
     }
     rms = sqrt(rms / nPts);
+    if (!std::isfinite(rms) || !trans.trans.allFinite() || !trans.invtrans.allFinite())
+        return false;
     Log::info("HPI alignment: {} points, RMS error: {:.2f} mm", nPts, rms * 1000.0);
 
     return true;
@@ -394,6 +420,8 @@ static bool readSqdData(const std::string& sqdPath, const KitDatasetInfo& info, 
         }
     }
 
+    if (ds.failed())
+        return false;
     Log::info("Read {} channels x {} samples", nChan, nSamp);
     return true;
 }
@@ -405,11 +433,23 @@ int main(int argc, char* argv[])
     CommandLineParser parser("Convert KIT/Ricoh .sqd/.con MEG data to FIFF format.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"sqd"}, "Input KIT .sqd or .con file.", "file", {}});
-    parser.add_option({{"sns"}, "Sensor layout definition file.", "file", {}});
-    parser.add_option({{"hpi"}, "HPI coil positions in head coords.", "file", {}});
-    parser.add_option({{"out"}, "Output FIFF file.", "file", {}});
-    parser.add_option({{"stim"}, "Comma-separated stimulus channel indices.", "list", {}});
+    parser.add_option({{"sqd"}, "Input KIT .sqd or .con file.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"sns"}, "Sensor layout definition file.", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"hpi"}, "Paired device and head coordinates of at least three noncollinear HPI coils (mm).", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"out"}, "Output FIFF file.", "file", {}, CommandLineValueInfo::output_file(true)});
+    parser.add_option({{"stim"}, "Comma-separated zero-based stimulus channel indices.", "list", {}});
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"file", JSONObject{{"type", "string"}}},
+                                                  {"channels", JSONObject{{"type", "integer"}}},
+                                                  {"samples", JSONObject{{"type", "integer"}}},
+                                                  {"sfreq_hz", JSONObject{{"type", "number"}, {"x-unit", "Hz"}, {"exclusiveMinimum", 0}}},
+                                                  {"device_to_head_available", JSONObject{{"type", "boolean"}}},
+                                                  {"system_id", JSONObject{{"type", "integer"}}},
+                                                  {"stim_channels", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "integer"}}}}}}},
+                                      {"required", JSONArray{"file", "channels", "samples", "sfreq_hz", "device_to_head_available", "system_id", "stim_channels"}}});
+    parser.set_effects({"write_file"});
+
     parser.process(argc, argv, "mne_kit2fiff", PROGRAM_VERSION);
 
     const std::string sqdFile = parser.value("sqd");
@@ -418,28 +458,36 @@ int main(int argc, char* argv[])
     const std::string outFile = parser.value("out");
     std::vector<int> stimChannels;
     if (parser.is_set("stim")) {
-        for (const std::string& p : mne::split(parser.value("stim"), ','))
-            stimChannels.push_back(mne::to_int(p).value_or(0));
+        for (const std::string& p : mne::split(parser.value("stim"), ',')) {
+            const auto idx = mne::to_int(mne::trimmed(p));
+            if (!idx)
+                return parser.fail("usage", "Supply comma-separated integer channel indices with --stim.");
+            stimChannels.push_back(*idx);
+        }
     }
 
     if (sqdFile.empty()) {
-        Log::critical("--sqd is required.");
-        return 1;
+        return parser.fail("usage", "--sqd is required.");
     }
     if (outFile.empty()) {
-        Log::critical("--out is required.");
-        return 1;
+        return parser.fail("usage", "--out is required.");
+    }
+
+    std::error_code fileError;
+    for (const auto& source : {sqdFile, snsFile, hpiFile}) {
+        if (!source.empty() && std::filesystem::equivalent(path_from_utf8(source), path_from_utf8(outFile), fileError))
+            return parser.fail("usage", "Choose an output path distinct from the recording, layout and HPI files.");
     }
 
     // Parse SQD header
     KitDatasetInfo info;
     if (!parseSqdHeader(sqdFile, info))
-        return 1;
+        return parser.fail("format", std::format("Unsupported SQD header or incomplete recording: {}", sqdFile));
 
     // Read optional sensor layout
     if (!snsFile.empty()) {
         if (!readSensorLayout(snsFile, info))
-            return 1;
+            return parser.fail("format", std::format("Invalid KIT sensor layout: {}", snsFile));
     }
 
     // Mark stimulus channels
@@ -448,29 +496,32 @@ int main(int argc, char* argv[])
             info.sensors[idx].type = 3; // stimulus
     }
 
-    // Compute device-to-head transform from HPI coils
-    mne::Transform devHeadTrans;
-    devHeadTrans.from = FIFFV_COORD_DEVICE;
-    devHeadTrans.to = FIFFV_COORD_HEAD;
-    devHeadTrans.trans = Matrix4f::Identity();
-    devHeadTrans.invtrans = Matrix4f::Identity();
+    JSONArray stimulus;
+    for (int c = 0; c < info.nChannels; ++c) {
+        if (info.sensors[c].type == 3)
+            stimulus.append(c);
+    }
+    if (parser.is_set("stim") && stimulus.size() == 0)
+        return parser.fail("usage", "No --stim index lies inside the recording.");
 
-    if (!hpiFile.empty())
-        computeDevHeadTransform(hpiFile, devHeadTrans);
+    // A missing transform cannot establish alignment between device and head coordinates.
+    mne::Transform devHeadTrans;
+    if (!hpiFile.empty() && !computeDevHeadTransform(hpiFile, devHeadTrans))
+        return parser.fail("format", std::format("Expected at least three finite, paired, noncollinear HPI points in {}.", hpiFile));
 
     // Read data
     MatrixXd data;
     if (!readSqdData(sqdFile, info, data))
-        return 1;
+        return parser.fail("io", std::format("Cannot read KIT data from {}", sqdFile));
 
     // Build Info
     int nChan = info.nChannels;
     Info fiffInfo;
     fiffInfo.sfreq = info.sfreq;
     fiffInfo.nchan = nChan;
-    const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-    fiffInfo.meas_date[0] = static_cast<fiff_int_t>(now.time_since_epoch().count());
-    fiffInfo.meas_date[1] = 0;
+    // FIFF DATE_NONE, so readers cannot infer an acquisition time from the new file ID.
+    fiffInfo.meas_date[0] = 0;
+    fiffInfo.meas_date[1] = std::numeric_limits<fiff_int_t>::max();
     fiffInfo.dev_head_t = devHeadTrans;
 
     for (int c = 0; c < nChan; ++c) {
@@ -520,20 +571,26 @@ int main(int argc, char* argv[])
     Eigen::RowVectorXd cals;
     auto stream = FIFFStream::start_writing_raw(mne::path_from_utf8(outFile), fiffInfo, cals);
     if (!stream) {
-        Log::critical("Cannot open output: {}", outFile);
-        return 1;
+        return parser.fail("io", std::format("Cannot open output: {}", outFile));
     }
 
     const int nSamples = static_cast<int>(data.cols());
-    int chunkSize = 10000;
-    for (int start = 0; start < nSamples; start += chunkSize) {
-        int end = std::min(start + chunkSize, nSamples);
-        MatrixXd chunk = data.block(0, start, nChan, end - start);
-        stream->write_raw_buffer(chunk);
+    for (int start = 0; start < nSamples;) {
+        const int count = std::min(10000, nSamples - start);
+        if (!stream->write_raw_buffer(data.middleCols(start, count)))
+            return parser.fail("io", std::format("Cannot write {} at sample {}.", outFile, start));
+        start += count;
     }
 
     stream->finish_writing_raw();
     Log::info("Written FIFF: {} ({} channels, {} samples, {:.1f} Hz)", outFile, nChan, nSamples, info.sfreq);
 
+    parser.print_result(JSONObject{{"file", outFile},
+                                   {"channels", nChan},
+                                   {"samples", nSamples},
+                                   {"sfreq_hz", info.sfreq},
+                                   {"device_to_head_available", !devHeadTrans.empty()},
+                                   {"system_id", info.systemId},
+                                   {"stim_channels", stimulus}});
     return 0;
 }

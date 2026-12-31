@@ -987,16 +987,21 @@ void TestToolConversionExtended::testKit2FiffMatchesOracle()
 
 void TestToolConversionExtended::testKit2FiffOptionsAndErrors()
 {
-    // Without a layout every channel above 160 is MISC; too few HPI points or a missing HPI file keep the identity
+    // Without a layout every channel above 160 is MISC. Only measured HPI pairs can establish a head frame.
+    MNE_COMPARE(runTool("mne_kit2fiff", {"--sqd", dataPath("synth.sqd"), "--out", outPath("kit2_raw.fif")}), 0);
+    Info info;
+    readRawData(outPath("kit2_raw.fif"), info);
+    MNE_COMPARE(info.chs[160].kind, FIFFV_MISC_CH);
+    MNE_COMPARE(info.chs[161].kind, FIFFV_MISC_CH);
+    MNE_VERIFY(info.dev_head_t.empty());
     MNE_VERIFY(writeText(outPath("two.hpi"), "0 0 0 1 1 1\n10 0 0 11 1 1\n"));
-    for (const std::string& hpi : {outPath("two.hpi"), outPath("missing.hpi")}) {
-        MNE_COMPARE(runTool("mne_kit2fiff", {"--sqd", dataPath("synth.sqd"), "--hpi", hpi, "--out", outPath("kit2_raw.fif")}), 0);
-        Info info;
-        readRawData(outPath("kit2_raw.fif"), info);
-        MNE_COMPARE(info.chs[160].kind, FIFFV_MISC_CH);
-        MNE_COMPARE(info.chs[161].kind, FIFFV_MISC_CH);
-        MNE_VERIFY(info.dev_head_t.trans.isIdentity());
+    MNE_VERIFY(writeText(outPath("line.hpi"), "0 0 0 0 1 0\n10 0 0 10 1 0\n20 0 0 20 1 0\n"));
+    MNE_VERIFY(writeText(outPath("bad.hpi"), "0 0 0 0 1 0\n10 0 0 10 1 0\n0 0 10 nan 1 10\n"));
+    for (const std::string& hpi : {outPath("two.hpi"), outPath("missing.hpi"), outPath("line.hpi"), outPath("bad.hpi")}) {
+        MNE_COMPARE(runTool("mne_kit2fiff", {"--sqd", dataPath("synth.sqd"), "--hpi", hpi, "--out", outPath("bad-kit.fif")}), 1);
     }
+    MNE_COMPARE(runTool("mne_kit2fiff", {"--sqd", dataPath("synth.sqd"), "--stim", "bad", "--out", outPath("bad-kit.fif")}), 1);
+    MNE_VERIFY(!std::filesystem::exists(m_tempDir.file_path("bad-kit.fif")));
 
     // A header whose samples do not fit in the file (as with KIT/Ricoh files of the directory layout) is rejected
     const std::optional<std::string> sqd = mne::test::read_file(dataPath("synth.sqd"));

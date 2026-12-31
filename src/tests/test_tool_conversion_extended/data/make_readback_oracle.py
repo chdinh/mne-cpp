@@ -59,6 +59,7 @@ def close(a, b, rtol=1e-6, atol=0.0):
 # mne_ctf2fiff: data and channel kinds as mne.io.read_raw_ctf gives them
 raw = mne.io.read_raw_fif(out("ctf_raw.fif"), preload=True, verbose="error")
 ctf = oracle["ctf"]
+check("ctf unknown acquisition time", raw.info["meas_date"] is None)
 check("ctf names", raw.ch_names == ctf["ch_names"])
 check("ctf sfreq", raw.info["sfreq"] == ctf["sfreq"])
 check("ctf kinds", [ch["kind"] for ch in raw.info["chs"]] == ctf["kinds"])
@@ -71,6 +72,7 @@ check("ctf events", events[:, [0, 2]].tolist() == oracle["ctf_markers"]["events"
 # mne_kit2fiff
 raw = mne.io.read_raw_fif(out("kit_raw.fif"), preload=True, verbose="error")
 kit = oracle["kit"]
+check("kit unknown acquisition time", raw.info["meas_date"] is None)
 check("kit data", close(raw.get_data(), kit["data"]))
 check("kit dev_head_t", close(raw.info["dev_head_t"]["trans"], kit["dev_head_t"], rtol=0, atol=1e-6))
 check("kit stim", raw.info["chs"][161]["kind"] == FIFF.FIFFV_STIM_CH)

@@ -24,15 +24,16 @@ mne_kit2fiff [options]
 |---|---|
 | `--sqd <file>` | Input KIT `.sqd` or `.con` file |
 | `--sns <file>` | Sensor layout definition file (optional) |
-| `--hpi <file>` | HPI coil positions in head coordinates (optional) |
+| `--hpi <file>` | Paired HPI coil positions in device and head coordinates (optional) |
 | `--out <file>` | Output FIFF file |
-| `--stim <list>` | Comma-separated stimulus channel indices |
+| `--stim <list>` | Comma-separated zero-based stimulus channel indices |
+| `--json` | Report output path, channel and sample counts, sampling frequency in Hz, system ID, stimulus indices and transform availability. |
 | `--help` | Print help |
 | `--version` | Print version |
 
 ## Description
 
-The tool reads KIT MEG data and converts it to FIFF format. Optionally, sensor layout information (`--sns`) and HPI coil positions (`--hpi`) can be provided for accurate coordinate transformations. Stimulus channels can be specified with `--stim` to be included as trigger channels in the output.
+In the sensor layout, give the one-based channel number, device coordinates in millimetres and a nonzero orientation vector. For `--hpi`, supply at least three noncollinear pairs of device and head coordinates in millimetres. Each pair can be a single row of six numbers or two successive rows of three numbers. Without `--hpi`, the device-to-head transform is unavailable. Invalid HPI input stops the conversion.
 
 The tool reads a simple fixed-offset header (channels, sampling rate, samples and data offset at bytes 128-155, 16-bit samples). KIT/Ricoh `.sqd`/`.con` files with the directory header that `mne.io.read_raw_kit` reads are not supported yet; the tool rejects a header whose samples do not fit in the file.
 

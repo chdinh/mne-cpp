@@ -33,7 +33,6 @@
 //=============================================================================================================
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <limits>
 #include <cstdint>
@@ -490,10 +489,9 @@ int main(int argc, char* argv[])
     Info fiffInfo;
     fiffInfo.sfreq = info.sfreq;
     fiffInfo.nchan = nChan;
-    const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-    fiffInfo.meas_date[0] = static_cast<fiff_int_t>(now.time_since_epoch().count());
-    fiffInfo.meas_date[1] = 0;
-
+    // FIFF DATE_NONE, so readers cannot infer an acquisition time from the new file ID.
+    fiffInfo.meas_date[0] = 0;
+    fiffInfo.meas_date[1] = std::numeric_limits<fiff_int_t>::max();
     // The res4 coil positions are in CTF device coordinates. Without head
     // localization there is no device-to-head transform to store.
 
