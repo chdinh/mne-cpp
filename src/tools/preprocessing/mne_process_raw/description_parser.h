@@ -32,6 +32,7 @@
 //=============================================================================================================
 
 #include <filesystem>
+#include <cstdint>
 #include <istream>
 #include <optional>
 #include <string>
@@ -94,7 +95,7 @@ struct ProcessingSettings
     mne::StringList saveFiles;    /**< Destination(s) for saving filtered raw data. */
     bool omitSubjectInfo = false; /**< Omit subject info from output. */
     int decimation = 1;           /**< Decimation factor. */
-    long splitSize = -1;          /**< Split output into chunks of this many bytes (-1=no split). */
+    std::uint64_t splitSize = 0;  /**< Split output into chunks of this many bytes (0=no explicit split). */
 
     // Averaging
     mne::StringList aveFiles; /**< Averaging description file(s). */

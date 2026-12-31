@@ -1005,6 +1005,25 @@ void TestToolPreprocHelpers::testProcessRawEventFilesAndDecimation()
     MNE_VERIFY((samples.row(4).head(original.cols()) - original.row(4)).cwiseAbs().maxCoeff() == 0.0);
     // MNE-Python Raw.filter(2., 35., l_trans_bandwidth=1., h_trans_bandwidth=5.), EEG 001 in V.
     MNE_VERIFY(std::abs(samples(0, 750) + 1.10897848e-6) <= 2e-13);
+    // The 1 MiB annotation reserve and the first buffer fit. The second buffer needs another part.
+    const std::string split = dir + "/parts-raw.fif";
+    const std::string sibling = dir + "/parts-raw-1.fif";
+    const StringList splitArgs{"--raw", joined, "--save", split, "--split", "1.08", "--filteroff", "--json"};
+    MNE_VERIFY(writeText(sibling, "keep"));
+    MNE_COMPARE(runTool("mne_process_raw", splitArgs), 1);
+    MNE_VERIFY(!std::filesystem::exists(path_from_utf8(split)));
+    MNE_COMPARE(std::filesystem::file_size(path_from_utf8(sibling)), std::uintmax_t(4));
+    MNE_VERIFY(std::filesystem::remove(path_from_utf8(sibling)));
+    MNE_COMPARE(runTool("mne_process_raw", splitArgs), 0);
+    const Raw partA = read_raw_fif(path_from_utf8(split)).value();
+    const Raw partB = read_raw_fif(path_from_utf8(sibling)).value();
+    MNE_COMPARE(partA.first_samp, input.first_samp);
+    MNE_COMPARE(partB.first_samp, partA.last_samp + 1);
+    MNE_COMPARE(partB.last_samp, input.first_samp + 2 * static_cast<int>(original.cols()) - 1);
+    const MatrixXd complete = original.replicate(1, 2);
+    const MatrixXd first = rawSamples(partA), second = rawSamples(partB);
+    MNE_VERIFY((first - complete.leftCols(first.cols())).cwiseAbs().maxCoeff() <= 1e-12);
+    MNE_VERIFY((second - complete.rightCols(second.cols())).cwiseAbs().maxCoeff() <= 1e-12);
     const std::string rejected = dir + "/invalid-raw.fif";
     MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--save", rejected, "--lowpass", "100"}), 1);
     MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--save", rejected, "--highpass", "1", "--filtersize", "5"}), 1);

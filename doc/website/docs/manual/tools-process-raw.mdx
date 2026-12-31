@@ -90,7 +90,7 @@ At minimum, one `--raw` file must be specified. All other options are optional a
 |---|---|
 | `--save <file>` | Save processed (compensated, projected, decimated) raw data to file |
 | `--decim <factor>` | Decimation (down-sampling) factor (default: 1) |
-| `--split <MB>` | Reserved for linked FIFF output. A request currently stops with an error before writing. |
+| `--split <MiB>` | Save linked FIFF parts up to the given size (maximum 2048 MiB). Each output filename must be new. |
 | `--anon` | Omit subject blocks and free-text measurement descriptions from the raw export. This does not fully anonymize the recording. |
 | `--savehere` | Write output to the current directory instead of the raw file's directory |
 
@@ -217,6 +217,12 @@ Decimation affects only the saved raw file. Starting at the first input sample, 
 :::important
 Decimation alone does not remove frequencies above the new Nyquist frequency. Set a low-pass frequency and transition width that together stay below half the output sample rate to prevent aliasing.
 :::
+
+### Linked FIFF files
+
+Use `--save run-raw.fif --split 1024` to limit the saved parts to 1 GiB each. The command keeps `run-raw.fif` as the entry point, then writes `run-raw-1.fif`, `run-raw-2.fif` and so on. The first file reserves 1 MiB for annotations, with additional space required for the measurement header and at least one data buffer. The output directory must already exist. Choose a new name if any part is already present.
+
+Keep the files together. MNE-Python reads the sequence from the first file. MNE-CPP’s `read_raw_fif` reads one part per call. The JSON `files` array lists every part in sample order.
 
 ### Grand Averaging
 

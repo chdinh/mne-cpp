@@ -190,7 +190,7 @@ static void printHelp()
                "Output / Decimation:\n"
                "  --save <file>             Save processed raw data to file.\n"
                "  --decim <factor>          Keep every nth sample. Low-pass first to avoid aliasing.\n"
-               "  --split <MB>              Linked FIFF parts are unavailable.\n"
+               "  --split <MiB>             Save linked FIFF parts (up to 2048 MiB).\n"
                "  --anon                    Omit the subject block and acquisition text.\n"
                "                            Dates, digitization and annotations may identify people.\n"
                "  --savehere                Write output to current dir instead of\n"
@@ -310,7 +310,7 @@ int main(int argc, char* argv[])
     parser.add_option({{"save"}, "Save filtered/decimated raw data to this file.", "file", {}, list(CommandLineValueInfo::output_file())});
     parser.add_option({{"anon"}, "Omit the subject block and acquisition text. Dates, digitization and annotations may identify people.", {}, {}});
     parser.add_option({{"decim"}, "Keep every nth sample when saving (default 1). Low-pass first to avoid aliasing.", "factor", "1", CommandLineValueInfo::integer(1)});
-    parser.add_option({{"split"}, "Linked FIFF parts are unavailable. Omit this option when saving.", "size", {}, CommandLineValueInfo::number(0)});
+    parser.add_option({{"split"}, "Limit each linked FIFF part to this many MiB (maximum 2048). Use new filenames.", "size", {}, CommandLineValueInfo::number(0)});
 
     // --- Averaging ---
     parser.add_option({{"ave"}, "Average description file (may be specified multiple times).", "file", {}, list(CommandLineValueInfo::input_file())});
@@ -381,8 +381,8 @@ int main(int argc, char* argv[])
     }
     if (parser.is_set("projon") && parser.is_set("projoff"))
         return parser.fail("usage", "Choose either --projon or --projoff.");
-    if (parser.is_set("split") && (structured || parser.is_set("save")))
-        return parser.fail("usage", "--split requires linked FIFF parts and is unavailable. Omit --split to save a single recording.");
+    if (parser.is_set("split") && !parser.is_set("save") && structured)
+        return parser.fail("usage", "Specify --save with --split.");
     if (parser.is_set("cd")) {
         std::error_code error;
         std::filesystem::current_path(path_from_utf8(parser.value("cd")), error);
@@ -456,6 +456,12 @@ int main(int argc, char* argv[])
 
     // Save settings
     settings.saveFiles = parser.values("save");
+    if (parser.is_set("split")) {
+        const double mib = to_double(parser.value("split")).value_or(0.0);
+        if (mib <= 1.0 || mib > 2048.0)
+            return parser.fail("usage", "Choose --split above 1 MiB and at most 2048 MiB. Allow space for the header, one data buffer and the annotation reserve.");
+        settings.splitSize = static_cast<std::uint64_t>(mib * 1048576.0);
+    }
     settings.decimation = to_int(parser.value("decim")).value_or(0);
 
 

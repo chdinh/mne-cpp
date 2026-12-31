@@ -20,6 +20,7 @@
 #include <mne/core/core.h>
 #include <mne/dsp/filter/filter_design.h>
 #include <mne/io/io.h>
+#include <mne/io/fiff/fiff_raw_writer.h>
 #include "batchprocessor.h"
 
 //=============================================================================================================
@@ -177,6 +178,39 @@ private:
     DesignedFilter m_filter;
     std::vector<std::pair<std::int64_t, std::int64_t>> m_gaps;
 };
+
+/** Write SI values through the linked FIFF writer. The stride selects the same samples as --decim. */
+Expected<std::vector<std::filesystem::path>> write_raw_parts(const std::filesystem::path& path, const Raw& raw, int decim, std::uint64_t bytes)
+{
+    Info info = raw.info;
+    info.sfreq /= static_cast<float>(decim);
+    FIFFRawWriter writer;
+    RawWriterOptions options;
+    options.firstSample = raw.first_samp / decim;
+    options.splitBytes = bytes;
+    const std::int64_t total = 1 + (static_cast<std::int64_t>(raw.last_samp) - raw.first_samp) / decim;
+    const std::int64_t block = std::min<std::int64_t>(total, std::max(1, 2000 / decim));
+    options.bufferSamples = static_cast<std::size_t>(block);
+    if (auto begun = writer.begin(path, info, options); !begun)
+        return std::unexpected(begun.error());
+    MatrixXd data, times;
+    for (std::int64_t offset = 0; offset < total; offset += block) {
+        const auto count = std::min(total - offset, block);
+        const auto from = static_cast<std::int32_t>(raw.first_samp + offset * decim);
+        const auto to = static_cast<std::int32_t>(from + (count - 1) * decim);
+        if (!raw.read_raw_segment(data, times, from, to))
+            return fail(ErrorCode::Io, "cannot read input samples {} to {}", from, to);
+        const RawBlockView samples(data.data(), data.rows(), static_cast<Index>(count), 1, data.rows() * decim, RawBlockUnits::Physical);
+        if (auto written = writer.append(0, samples); !written)
+            return std::unexpected(written.error());
+    }
+    const std::vector<Annotation> annotations(raw.annotations.begin(), raw.annotations.end());
+    if (auto added = writer.annotate(annotations); !added)
+        return std::unexpected(added.error());
+    if (auto finished = writer.finish(); !finished)
+        return std::unexpected(finished.error());
+    return writer.files();
+}
 
 } // namespace
 
@@ -515,11 +549,55 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
                 return 1;
             if (settings.decimation > 1 && raw.info.lowpass >= raw.info.sfreq / (2.0 * settings.decimation))
                 Log::warning("Decimation may alias frequencies at or above {} Hz. Set --lowpass below this limit.", raw.info.sfreq / (2.0 * settings.decimation));
-            if (!write_raw_fif(path_from_utf8(saveFile), raw, RowVectorXi(), settings.decimation)) {
-                Log::critical("Failed to save raw data to {}.", saveFile);
-                return 1;
+            if (settings.splitSize > 0) {
+                // A generated sibling name may be an input. Stage all parts on the destination
+                // volume and check their final names before publishing the entry file last.
+                const auto path = path_from_utf8(saveFile);
+                std::error_code ec;
+                const auto absolute = std::filesystem::absolute(path, ec);
+                if (ec || path.filename().empty() || path.filename() == "." || path.filename() == "..") {
+                    Log::critical("Invalid split output path {}.", saveFile);
+                    return 1;
+                }
+                TemporaryDirectory staging(utf8_from_path(absolute.parent_path() / ".mne-process-raw"));
+                if (!staging.is_valid()) {
+                    Log::critical("Cannot create a temporary directory beside {}.", saveFile);
+                    return 1;
+                }
+                auto parts = write_raw_parts(staging.path() / path.filename(), raw, settings.decimation, settings.splitSize);
+                if (!parts) {
+                    Log::critical("Cannot save {}: {}", saveFile, parts.error().what());
+                    return 1;
+                }
+                std::vector<std::filesystem::path> outputs;
+                for (const auto& part : *parts) {
+                    const auto output = path.parent_path() / part.filename();
+                    if (std::filesystem::exists(output, ec) || ec || std::filesystem::file_size(part, ec) > settings.splitSize || ec) {
+                        Log::critical("Cannot publish {}. Use new filenames and enough space per part for annotations.", utf8_from_path(output));
+                        return 1;
+                    }
+                    if (!outputs.empty() && !reserveOutput(utf8_from_path(output)))
+                        return 1;
+                    outputs.push_back(output);
+                }
+                for (std::size_t i = outputs.size(); i-- > 0;) {
+                    std::filesystem::rename((*parts)[i], outputs[i], ec);
+                    if (ec) {
+                        Log::critical("Cannot publish {}: {}", utf8_from_path(outputs[i]), ec.message());
+                        for (std::size_t j = i + 1; j < outputs.size(); ++j)
+                            std::filesystem::rename(outputs[j], (*parts)[j], ec);
+                        return 1;
+                    }
+                }
+                for (const auto& output : outputs)
+                    files += utf8_from_path(output);
+            } else {
+                if (!write_raw_fif(path_from_utf8(saveFile), raw, RowVectorXi(), settings.decimation)) {
+                    Log::critical("Failed to save raw data to {}.", saveFile);
+                    return 1;
+                }
+                files += saveFile;
             }
-            files += saveFile;
         }
 
         //---------------------------------------------------------------------
