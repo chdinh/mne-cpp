@@ -7,7 +7,7 @@ sidebar_label: Commands
 
 # MNE Analyze commands
 
-Every action of [MNE Analyze](analyze.mdx) is one of these 110 commands of its registry: the menus, the command palette (`Ctrl+K`), the panels and the picks run them, and so do scripts and agents through the control channel and the MCP gateway [`mne_mcp`](tools-mcp.mdx). The commands every application on the frame shares (`app.*`, `edit.*`, `view.*`, `ui.*`) are on [the application window](app-window.mdx#commands). `mne_analyze --registry-json` prints them all with the JSON Schemas of their parameters and results.
+Every action of [MNE Analyze](analyze.mdx) is one of these 111 commands of its registry: the menus, the command palette (`Ctrl+K`), the panels and the picks run them, and so do scripts and agents through the control channel and the MCP gateway [`mne_mcp`](tools-mcp.mdx). The commands every application on the frame shares (`app.*`, `edit.*`, `view.*`, `ui.*`) are on [the application window](app-window.mdx#commands). `mne_analyze --registry-json` prints them all with the JSON Schemas of their parameters and results.
 
 A *job* runs in the background with progress and can be cancelled (`app.jobs`, `app.job`, `app.cancel`); a *query* only reports. Parameters are given by name; the defaults apply where one is left out.
 
@@ -184,6 +184,7 @@ A *job* runs in the background with progress and can be cancelled (`app.jobs`, `
 |---|---|---|---|---|
 | `analyze.results.apply_inverse` | Results › Compute Source Estimate… | command, configures | `baseline` (boolean, default `true`)<br/>`condition` (integer, default `0`)<br/>`method` (string, one of `dSPM`, `sLORETA`, `MNE`, `eLORETA`, default `"dSPM"`)<br/>`pick_ori` (string, one of `none`, `normal`, default `"none"`)<br/>`snr` (number, default `3`) | Applies the last opened inverse operator to the selected evoked file (otherwise the last opened one), as mne.minimum_norm.apply_inverse (pick_ori None for the norm of the orientations or "normal" for the component normal to the cortex, lambda2 = 1/SNR^2, the pre-stimulus mean subtracted), and shows the estimate on the cortex at its peak. |
 | `analyze.results.peak` | - | query | - | Where the source estimate shown is largest after the stimulus: time, hemisphere, vertex, aparc label and position in MRI surface RAS. |
+| `analyze.results.report` | - | command, writes files | `file` (string, required)<br/>`overwrite` (boolean, default `false`) | Write a self-contained HTML report for the computed source estimate. Includes the condition, method, regularization and peak with its time, unit, hemisphere, vertex, label and position in MRI surface RAS. |
 | `analyze.results.show_estimate` | - | command, configures | `id` (string, required) | Shows the source estimate of an opened .stc file (both hemispheres when both are open), so that several estimates opened can be switched between; undoable. |
 
 ## `analyze.sample`

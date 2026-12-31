@@ -198,11 +198,11 @@ inline StreamErrorCode sample_position(const StreamTimebase& from, const StreamT
     // The usual device periods and session counters fit a single multiply.
     // A product of two uint32 operands leaves 2^33 - 2 ticks of headroom,
     // enough to add or subtract all three signed 32-bit offsets.
-    constexpr auto small = std::numeric_limits<std::uint32_t>::max();
+    constexpr auto maxNarrowTick = std::numeric_limits<std::uint32_t>::max();
     const auto signed32 = [](std::int64_t value) {
         return static_cast<std::int32_t>(value) == value;
     };
-    if ((sample | from.ticksPerSample | to.ticksPerSample) > small || !signed32(from.originTick) || !signed32(to.originTick) || !signed32(offset)) {
+    if ((sample | from.ticksPerSample | to.ticksPerSample) > maxNarrowTick || !signed32(from.originTick) || !signed32(to.originTick) || !signed32(offset)) {
         return wide_sample_position(from, to, sample, offset, alignment, rounding, out);
     }
     const auto elapsed = sample * from.ticksPerSample;
