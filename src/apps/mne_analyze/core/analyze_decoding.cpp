@@ -1016,6 +1016,85 @@ CommandOutcome decode_synthesis(const JSONObject& input, const JSONObject& param
                       {"intelligibility_verified", false}};
 }
 
+// All three fits start from unmodified sensors. A sign reversal changes the contributing sensor
+// samples even on identical target support, so each fit estimates its own calibration offsets.
+CommandOutcome fit_pcm_attention(const Block& train, const Block& test, const std::array<detail::AlignedAudio, 3>& aligned,
+                                 const JSONValue& evaluation, detail::SpeechEnvelopeDecoder::Settings settings, const viz::JobContext& job, JSONObject result)
+{
+    const auto [rate, first, last, warmup, ridge, matched] = settings;
+    const auto margin = std::max(-first, last);
+    const auto start = static_cast<std::int64_t>(warmup) + (matched ? margin : std::max(0, -first));
+    const auto trimEnd = matched ? margin : std::max(0, last);
+    const auto stop = train.end() - train.begin - trimEnd;
+    const auto count = stop - start;
+    const auto& rms = aligned[0].rms;
+    const auto base = rms.begin() + start;
+    if (count < 3 || std::all_of(base, base + count, [&](double value) { return value == *base; })) {
+        return invalid_data("The training speech RMS is constant over complete lag windows. Check the audio track and timing.");
+    }
+    const auto mean = std::accumulate(base, base + count, 0.0) / count;
+    auto target = rms;
+    for (double& value : target) {
+        value -= mean;
+    }
+    const auto channels = train.data.extent(0);
+    std::vector<double> offsets(channels);
+    JSONArray means;
+    for (std::size_t c = 0; c < channels; ++c) {
+        for (auto i = start + first; i < stop + last; ++i) {
+            offsets[c] += train.data[c, static_cast<std::size_t>(i)];
+        }
+        offsets[c] /= static_cast<double>(count + last - first);
+        means.append(offsets[c]);
+    }
+    const auto centered = [&](const Block& block) {
+        Matrix<double> data(channels, block.data.extent(1));
+        for (std::size_t i = 0; i < data.extent(1); ++i) {
+            for (std::size_t c = 0; c < channels; ++c) {
+                data[c, i] = block.data[c, i] - offsets[c];
+            }
+        }
+        return data;
+    };
+    if (job.cancelled()) {
+        return std::unexpected(CommandError{"cancelled", "Cancelled", {}});
+    }
+    detail::SpeechEnvelopeDecoder decoder;
+    {
+        const auto sensors = centered(train);
+        if (!decoder.fit(sensors.view(), target, settings)) {
+            return invalid_data("Check the training EEG or MEG scale and ridge penalty.");
+        }
+    }
+    if (job.cancelled()) {
+        return std::unexpected(CommandError{"cancelled", "Cancelled", {}});
+    }
+    const auto sensors = centered(test);
+    const auto decoded = decoder.predict(sensors.view(), rate);
+    if (!decoded) {
+        return invalid_data("Cannot decode the held-out sensor samples. Check the sensor scale and lag window.");
+    }
+    if (!matched) {
+        JSONArray envelope;
+        for (double sample : decoded->envelope.view()) {
+            envelope.append(sample);
+        }
+        result.insert("envelope", std::move(envelope));
+    }
+    const auto begin = test.begin + static_cast<std::int64_t>(decoded->firstSample);
+    result.insert("begin", begin);
+    result.insert("end", begin + static_cast<std::int64_t>(decoded->envelope.size()));
+    result.insert("training_target_begin", train.begin + start);
+    result.insert("training_target_end", train.begin + stop);
+    result.insert("first_lag", first);
+    result.insert("last_lag", last);
+    result.insert("ridge", ridge);
+    result.insert("lookahead_s", std::max(0, last) / rate);
+    result.insert("training_rms_mean", mean);
+    result.insert("training_sensor_means", std::move(means));
+    return score_attention(evaluation, *decoded, aligned[1].rms, aligned[2].rms, test, rate, std::move(result));
+}
+
 CommandOutcome decode_mixture(const JSONObject& input, const JSONObject& params, const viz::JobContext& job)
 {
     const auto& training = input["training"];
@@ -1030,11 +1109,11 @@ CommandOutcome decode_mixture(const JSONObject& input, const JSONObject& params,
         return invalid_data("Provide one listener, common V, T or T/m units, max_drift_ppm, one training audio source, two held-out candidates and attention intervals.");
     }
     const auto& channels = training["channels"].to_array();
-    auto train = read_block(training, channels);
+    const auto train = read_block(training, channels);
     if (!train) {
         return std::unexpected(train.error());
     }
-    auto test = read_block(held, channels);
+    const auto test = read_block(held, channels);
     if (!test) {
         return std::unexpected(test.error());
     }
@@ -1100,51 +1179,53 @@ CommandOutcome decode_mixture(const JSONObject& input, const JSONObject& params,
         clocks.append(JSONObject{{"source_audio", id}, {"sfreq", audioRate}, {"anchors", source["anchors"]}, {"drift_ppm", values->driftPpm}, {"max_abs_drift_ppm", values->peakAbsoluteDriftPpm}});
         aligned[i] = std::move(*values);
     }
-    // Estimate offsets only from the union of complete training lag windows.
-    const auto start = warmup + std::max(0, first);
-    const auto stop = trainSize + std::min(0, last);
-    JSONArray offsets;
-    for (std::size_t c = 0; c < channels.size(); ++c) {
-        double mean = 0;
-        for (auto i = start; i < stop; ++i) {
-            mean += train->data[c, static_cast<std::size_t>(i)];
-        }
-        mean /= static_cast<double>(stop - start);
-        offsets.append(mean);
-        for (auto* block : {&*train, &*test}) {
-            for (std::size_t i = 0; i < block->data.extent(1); ++i) {
-                block->data[c, i] -= mean;
+    job.progress(0.35, "Fitting the speech decoder on the calibration recording");
+    const auto& attention = input["attention"];
+    detail::SpeechEnvelopeDecoder::Settings settings{rate, first, last, static_cast<std::size_t>(warmup), ridge};
+    JSONObject metadata{{"listener", input["listener"]}, {"sfreq", rate}, {"unit", input["unit"]}, {"channels", channels}, {"training_end", train->end()}, {"warmup", warmup}, {"audio_sources", std::move(clocks)}, {"max_drift_ppm", drift}};
+    auto result = fit_pcm_attention(*train, *test, aligned, attention, settings, job, std::move(metadata));
+    if (!result) {
+        return result;
+    }
+
+    // Refit both directions on the very same target samples, including inside every attention window.
+    const auto margin = std::max(-first, last);
+    const auto trim = warmup + 2 * margin;
+    JSONArray included, excluded;
+    for (const auto& length : attention["window_samples"].to_array()) {
+        (length.to_integer() - trim >= 3 ? included : excluded).append(length);
+    }
+    JSONObject control{{"excluded_window_samples", std::move(excluded)}};
+    if (first == -last) {
+        control.insert("status", "symmetric_lags");
+    } else if (included.empty() || trainSize - trim < 3) {
+        control.insert("status", "insufficient_support");
+    } else {
+        const auto& rms = aligned[0].rms;
+        const auto base = rms.begin() + warmup + margin;
+        if (std::all_of(base, rms.end() - margin, [&](double value) { return value == *base; })) {
+            control.insert("status", "constant_training_rms");
+        } else {
+            const JSONObject matched{{"intervals", attention["intervals"]}, {"window_samples", std::move(included)}};
+            settings.matchReversedLags = true;
+            for (const bool reverse : {false, true}) {
+                if (reverse) {
+                    settings.firstLagSamples = -last;
+                    settings.lastLagSamples = -first;
+                }
+                job.progress(reverse ? 0.8 : 0.6, "Checking lag direction on matched speech samples");
+                const auto scores = fit_pcm_attention(*train, *test, aligned, matched, settings, job, {});
+                if (!scores) {
+                    return std::unexpected(scores.error());
+                }
+                control.insert(reverse ? "reversed" : "requested", *scores);
             }
+            control.insert("status", "evaluated");
         }
     }
-    auto& target = aligned[0].rms;
-    const auto base = target.begin() + targetStart;
-    const auto mean = std::accumulate(base, base + count, 0.0) / count;
-    if (std::all_of(base, base + count, [&](double value) { return value == *base; })) {
-        return invalid_data("The training speech RMS is constant over complete lag windows. Check the audio track and timing.");
-    }
-    for (auto& sample : target) {
-        sample -= mean;
-    }
-    job.progress(0.5, "Fitting the speech decoder on the calibration recording");
-    detail::SpeechEnvelopeDecoder decoder;
-    if (!decoder.fit(train->data.view(), target, {rate, first, last, static_cast<std::size_t>(warmup), ridge})) {
-        return invalid_data("Check the training EEG or MEG scale and ridge penalty.");
-    }
-    if (job.cancelled()) {
-        return std::unexpected(CommandError{"cancelled", "Cancelled", {}});
-    }
-    const auto decoded = decoder.predict(test->data.view(), rate);
-    if (!decoded) {
-        return invalid_data("Cannot decode the held-out sensor samples. Check the sensor scale and lag window.");
-    }
-    JSONArray envelope;
-    for (double sample : decoded->envelope.view()) {
-        envelope.append(sample);
-    }
-    const auto begin = test->begin + static_cast<std::int64_t>(decoded->firstSample);
-    JSONObject result{{"listener", input["listener"]}, {"sfreq", rate}, {"unit", input["unit"]}, {"channels", channels}, {"training_end", train->end()}, {"begin", begin}, {"end", begin + static_cast<std::int64_t>(decoded->envelope.size())}, {"first_lag", first}, {"last_lag", last}, {"warmup", warmup}, {"ridge", ridge}, {"lookahead_s", std::max(0, last) / rate}, {"audio_sources", std::move(clocks)}, {"max_drift_ppm", drift}, {"training_rms_mean", mean}, {"training_sensor_means", std::move(offsets)}, {"envelope", std::move(envelope)}};
-    return score_attention(input["attention"], *decoded, aligned[1].rms, aligned[2].rms, *test, rate, std::move(result));
+    auto output = result->to_object();
+    output.insert("lag_sign_control", std::move(control));
+    return output;
 }
 
 CommandOutcome decode_speech(const JSONObject& input, const JSONObject& params, const viz::JobContext& job)

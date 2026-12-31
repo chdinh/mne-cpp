@@ -1418,6 +1418,24 @@ The result includes these means, original support, measured drift and the attent
 described above. Choose lags and penalty on separate calibration recordings. This synthetic
 test cannot establish speech decoding accuracy.
 
+#### Check the sign of a speech lag
+
+A positive lag uses a **later** sensor sample to predict an earlier audio interval.
+For a PCM job, inspect `lag_sign_control` alongside the primary `attention` table.
+The `requested` and `reversed` models both refit from the original calibration block.
+For example, lags −1 through +3 are compared with −3 through +1. Both fits drop the
+warmup and then three target samples at each end of the calibration block and each
+attention window. This gives both directions exactly the same target times. Sensor
+means use only the samples contributing to each fit, so they can differ.
+
+Compare the two control tables at the same duration. The primary table keeps the
+full support of the requested model. A duration with fewer than three shared target
+samples appears under `excluded_window_samples`. The control status is `evaluated`,
+`symmetric_lags` for identical lag ranges, `insufficient_support` if no comparison
+fits, or `constant_training_rms` if the shared calibration target has no variation.
+Overlapping lag ranges can share predictive information. A reversed fit is a timing
+check and does not establish a chance level or a causal response.
+
 #### Check cue timing and uncertainty across listeners
 
 If the recording has an attention trigger channel, add
@@ -1459,6 +1477,12 @@ between attended and ignored or shuffled correlations. A missing paired correlat
 its cohort estimate unavailable. The 95% percentile bootstrap uses the same listener draws
 for every duration and control (10,000 draws, seed 349 by default). A single listener has
 no population interval. These intervals condition on the chosen stimuli.
+
+The cohort also reports the requested minus reversed differences in balanced accuracy
+and attended correlation. Check `lag_control_listeners` at each duration. The driver
+withholds the differences if any listener lacks a matched fit. For correlation it also
+requires every window to contribute in both directions. Abstentions still count against
+accuracy. Rerun older saved jobs without `lag_sign_control` before using this comparison.
 
 ### Synthesize paired audio without a test utterance
 

@@ -194,30 +194,56 @@ def reference(data, params):
     if (held["begin"] < train["begin"] + len(target) or train["channels"] != held["channels"]
             or min(len(target), len(held["data"][0])) < start + future + 3):
         raise ValueError("Use matching channels and separate chronological blocks with at least three valid frames")
-    y = target[start:len(target)-future]
-    if np.ptp(y) == 0:
-        raise ValueError("Constant training RMS over complete lag windows")
-    x = np.asarray(train["data"])
-    offsets = x[:, warm+max(0, first):x.shape[1]+min(0, last)].mean(axis=1)
-
-    def design(block):
-        samples = np.asarray(block["data"]) - offsets[:, None]
-        rows = np.arange(start, samples.shape[1]-future)
-        times = rows[:, None] + np.arange(first, last+1)
-        return samples[:, times].transpose(1, 0, 2).reshape(len(rows), -1)
-
-    x, z = design(train), design(held)
-    penalty = np.eye(x.shape[1]) * np.sqrt(params["ridge"])
-    weights = np.linalg.lstsq(np.vstack([x, penalty]), np.r_[y - y.mean(), np.zeros(len(penalty))], rcond=None)[0]
-    decoded = z @ weights
     att = data["attention"]
-    scores = [score(decoded, [a[0] for a in aligned[1:]], start, start+future, held, att["intervals"], size, rate)
-              for size in att["window_samples"]]
-    begin = held["begin"] + start
-    return dict(listener=data["listener"], channels=train["channels"], unit=data["unit"], sfreq=rate, begin=begin,
-                end=begin+len(decoded), training_end=train["begin"]+len(target), training_rms_mean=float(y.mean()),
-                training_sensor_means=offsets.tolist(), envelope=decoded.tolist(), audio_sources=[a[1] for a in aligned],
-                lookahead_s=max(0, last)/rate, attention=scores, max_drift_ppm=data["max_drift_ppm"], **params)
+    sizes = att["window_samples"]
+
+    def fit(lo, hi, left, right, windows, *, save_envelope=False):
+        # Build explicit target and sensor indices, independently of native lag indexing.
+        times = np.arange(left, len(target) - right)
+        y = target[times]
+        if np.ptp(y) == 0:
+            raise ValueError("Constant training RMS over complete lag windows")
+        lags = np.arange(lo, hi+1)
+        support = np.unique(times[:, None] + lags)
+        offsets = np.asarray(train["data"])[:, support].mean(axis=1)
+
+        def design(block):
+            samples = np.asarray(block["data"]) - offsets[:, None]
+            rows = np.arange(left, samples.shape[1]-right)
+            columns = rows[:, None] + lags
+            return samples[:, columns].transpose(1, 0, 2).reshape(len(rows), -1)
+
+        x, z = design(train), design(held)
+        penalty = np.eye(x.shape[1]) * np.sqrt(params["ridge"])
+        weights = np.linalg.lstsq(np.vstack([x, penalty]), np.r_[y - y.mean(), np.zeros(len(penalty))], rcond=None)[0]
+        decoded = z @ weights
+        scores = [score(decoded, [a[0] for a in aligned[1:]], left, left+right, held, att["intervals"], size, rate)
+                  for size in windows]
+        result = dict(begin=held["begin"] + left, end=held["begin"] + left + len(decoded),
+                      training_target_begin=train["begin"] + left, training_target_end=train["begin"] + len(target) - right,
+                      training_rms_mean=float(y.mean()), training_sensor_means=offsets.tolist(),
+                      first_lag=lo, last_lag=hi, ridge=params["ridge"], lookahead_s=max(0, hi)/rate, attention=scores)
+        if save_envelope:
+            result["envelope"] = decoded.tolist()
+        return result
+
+    result = fit(first, last, start, future, sizes, save_envelope=True)
+    margin = max(abs(first), abs(last))
+    minimum = warm + 2 * margin + 3
+    windows = [size for size in sizes if size >= minimum]
+    control = dict(excluded_window_samples=[size for size in sizes if size < minimum])
+    if first == -last:
+        control.update(status="symmetric_lags")
+    elif not windows or len(target) < minimum:
+        control.update(status="insufficient_support")
+    elif np.ptp(target[warm+margin:len(target)-margin]) == 0:
+        control.update(status="constant_training_rms")
+    else:
+        control.update(status="evaluated", requested=fit(first, last, warm+margin, margin, windows),
+                       reversed=fit(-last, -first, warm+margin, margin, windows))
+    return dict(listener=data["listener"], channels=train["channels"], unit=data["unit"], sfreq=rate, warmup=warm,
+                training_end=train["begin"]+len(target), audio_sources=[a[1] for a in aligned],
+                max_drift_ppm=data["max_drift_ppm"], lag_sign_control=control, **result)
 
 
 def verify(result, expected, path=""):
@@ -331,4 +357,5 @@ if __name__ == "__main__":
         result = json.loads(args.result.read_text(encoding="utf-8"))
     verify(result, expected)
     print(f"Matched MNE-Python {mne.__version__} / NumPy. Listener {result['listener']}, {len(result['envelope'])} samples.")
-    print(json.dumps(result["attention"], indent=2, allow_nan=False))
+    print(json.dumps(dict(attention=result["attention"], lag_sign_control=result["lag_sign_control"]),
+                     indent=2, allow_nan=False))

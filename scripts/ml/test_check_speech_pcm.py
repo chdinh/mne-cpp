@@ -56,6 +56,44 @@ class SpeechAudioTest(unittest.TestCase):
         self.assertEqual(second["scored_samples"], 94)
         verify(json.loads(json.dumps(result)), result)
 
+    def test_matched_lag_direction(self):
+        forward = reference(self.data, self.params)["lag_sign_control"]
+        self.assertEqual(forward["status"], "evaluated")
+        self.assertEqual(forward["excluded_window_samples"], [])
+        for key in ("requested", "reversed"):
+            scores = forward[key]
+            self.assertEqual((scores["training_target_begin"], scores["training_target_end"]), (1205, 1597))
+            self.assertEqual((scores["begin"], scores["end"]), (1705, 2097))
+            self.assertEqual([x["scored_samples"] for x in scores["attention"]], [42, 92])
+        self.assertAlmostEqual(forward["requested"]["attention"][0]["attended_r"], 0.9931331075917628, places=12)
+        self.assertAlmostEqual(forward["reversed"]["attention"][0]["attended_r"], 0.08490039337198813, places=12)
+        reverse = reference(self.data, dict(self.params, first_lag=-3, last_lag=1))["lag_sign_control"]
+        verify(reverse["requested"], forward["reversed"])
+        verify(reverse["reversed"], forward["requested"])
+        # The matched requested fit reads sensor indices 4:400. Reversal reads 2:398.
+        self.data["training"]["data"][0][2] = 0.1
+        changed = reference(self.data, self.params)["lag_sign_control"]
+        verify(changed["requested"], forward["requested"])
+        self.assertNotEqual(changed["reversed"]["training_sensor_means"], forward["reversed"]["training_sensor_means"])
+
+    def test_lag_control_unavailable(self):
+        symmetric = reference(self.data, dict(self.params, first_lag=-3))
+        self.assertEqual(symmetric["lag_sign_control"]["status"], "symmetric_lags")
+        long = dict(self.params, first_lag=35, last_lag=35)
+        partial = reference(self.data, long)
+        self.assertEqual(partial["lag_sign_control"]["excluded_window_samples"], [50])
+        self.assertEqual(len(partial["attention"]), 2)
+        self.data["attention"]["window_samples"] = [50]
+        short = reference(self.data, long)
+        self.assertEqual(short["lag_sign_control"]["status"], "insufficient_support")
+        # A nonzero frame only in interval 2 varies in the primary fit, outside the common support.
+        audio = self.data["training"]["audio"]
+        samples = np.zeros(32024, dtype="<i2")
+        samples[181] = 16384
+        audio["pcm16_le"] = base64.b64encode(samples.tobytes()).decode("ascii")
+        constant = reference(self.data, dict(self.params, first_lag=2, last_lag=2))
+        self.assertEqual(constant["lag_sign_control"]["status"], "constant_training_rms")
+
     def test_warmup_and_test_audio_cannot_influence_fit(self):
         result = reference(self.data, self.params)
         for block in ("training", "held_out"):

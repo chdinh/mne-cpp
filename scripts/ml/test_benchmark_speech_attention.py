@@ -85,6 +85,37 @@ class AttentionBenchmarkTest(unittest.TestCase):
         with self.assertRaises(AssertionError):
             benchmark(self.study, None, 100, 349)
 
+    def test_bootstrap_lag_contrasts(self):
+        report = benchmark(self.study, None, 100, 349)
+        row = report["cohort"][0]
+        self.assertEqual(row["lag_control_listeners"], 2)
+        # Reversing the second listener's sensor polarity reverses both decisions, so the
+        # two paired differences are +0.375 and -0.375 despite perfect training alignment.
+        self.assertEqual(row["requested_minus_reversed_balanced_accuracy"],
+                         dict(mean=0.0, listener_bootstrap_95=[-0.375, 0.375]))
+        self.assertAlmostEqual(row["requested_minus_reversed_attended_r"]["mean"], 0.)
+        scores = report["listeners"][0]["lag_sign_control"]["reversed"]["attention"][0]
+        scores["paired_windows"] -= 1
+        changed = summarize(report["listeners"], 100, 349)[0]
+        self.assertIsNone(changed["requested_minus_reversed_attended_r"])
+        self.assertIsNotNone(changed["requested_minus_reversed_balanced_accuracy"])
+        path = self.root / "result-1.json"
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        saved["lag_sign_control"]["requested"]["attention"][0]["attended_r"] -= 0.1
+        save(path, saved)
+        with self.assertRaises(AssertionError):
+            benchmark(self.study, None, 100, 349)
+
+    def test_repeated_reversed_support(self):
+        path = self.root / "1_raw.fif"
+        raw = mne.io.read_raw_fif(path, preload=True, verbose=False)
+        with mne.io.read_raw_fif(self.root / "0_raw.fif", verbose=False) as first:
+            # Only the reversed model reads exactly 502:548 for its first 50-sample window.
+            raw[:2, 502:548] = first.get_data(picks=[0, 1], start=502, stop=548)
+        raw.save(path, fmt="double", overwrite=True, verbose=False)
+        with self.assertRaisesRegex(ValueError, "Repeated sensor trial"):
+            benchmark(self.study, None, 100, 349)
+
     def test_window_samples_cover_exact_lag_support(self):
         samples = np.arange(25)[None, :]
         labels = dict(intervals=[dict(begin=204, end=224)], window_samples=[9])

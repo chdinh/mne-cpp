@@ -28,7 +28,9 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -324,6 +326,59 @@ public:
         reject(invalid);
     }
 
+    void attentionLagSign()
+    {
+        // One positive PCM frame per sensor sample, with a known one-sample delay in Cz.
+        const auto level = [](int source, int t) {
+            return (1 + (31 * source + (2 * source + 1) * t * t + 11 * t) % 251) / 2;
+        };
+        const auto audio = [&](int source, int start) {
+            std::array<std::byte, 64> pcm{};
+            for (int t = 0; t < 32; ++t) {
+                pcm[static_cast<std::size_t>(2 * t + 1)] = static_cast<std::byte>(level(source, t));
+            }
+            return JSONObject{{"source_audio", source}, {"sfreq", 1000}, {"pcm16_le", to_base64(pcm)}, {"anchors", JSONArray{JSONArray{start, 0}, JSONArray{start + 32, 32}}}};
+        };
+        JSONArray training{0.0}, heldOut{0.0};
+        for (int t = 0; t < 31; ++t) {
+            training.append(1e-6 * level(1, t));
+            heldOut.append(1e-6 * level(t < 16 ? 2 : 3, t));
+        }
+        const JSONArray intervals{JSONObject{{"begin", 200}, {"end", 216}, {"attended", "A"}}, JSONObject{{"begin", 216}, {"end", 232}, {"attended", "B"}}};
+        const JSONObject train{{"begin", 100}, {"channels", JSONArray{"Cz"}}, {"data", JSONArray{JSONValue(training)}}, {"audio", audio(1, 100)}};
+        const JSONObject held{{"begin", 200}, {"channels", JSONArray{"Cz"}}, {"data", JSONArray{JSONValue(heldOut)}}, {"candidates", JSONArray{audio(2, 200), audio(3, 200)}}};
+        JSONObject input{{"schema", "mne-analyze/speech-pcm-1"}, {"listener", 17}, {"sfreq", 1000}, {"unit", "V"}, {"max_drift_ppm", 0}, {"training", train}, {"held_out", held}, {"attention", JSONObject{{"intervals", intervals}, {"window_samples", JSONArray{5, 8, 16}}}}};
+        Decoder decoder;
+        const auto job = decoder.speech(input);
+        MNE_VERIFY2(job.state == viz::JobState::Done, job.error_message);
+        // Keep the original result, including a duration too short for a matched reversal.
+        MNE_VERIFY(job.result["begin"].to_int() == 201 && job.result["end"].to_int() == 231);
+        MNE_VERIFY(job.result["attention"][0]["scored_samples"].to_int() == 3);
+        const auto& control = job.result["lag_sign_control"];
+        MNE_VERIFY(control["status"].to_string() == "evaluated");
+        MNE_VERIFY(control["excluded_window_samples"].to_array() == JSONArray{5});
+        for (const auto* name : {"requested", "reversed"}) {
+            const auto& fit = control[name];
+            MNE_VERIFY(fit["training_target_begin"].to_int() == 102 && fit["training_target_end"].to_int() == 131);
+            MNE_VERIFY(fit["begin"].to_int() == 202 && fit["end"].to_int() == 231);
+            MNE_VERIFY(fit["attention"][0]["scored_samples"].to_int() == 5 && fit["attention"][1]["scored_samples"].to_int() == 13);
+        }
+        // NumPy lstsq and corrcoef on the same target indices. The sensor means use [103,132) and [101,130).
+        const auto& forward = control["requested"];
+        const auto& reverse = control["reversed"];
+        MNE_VERIFY(std::abs(forward["training_sensor_means"][0].to_double() - 5.617241379310345e-5) < 1e-18);
+        MNE_VERIFY(std::abs(reverse["training_sensor_means"][0].to_double() - 5.472413793103448e-5) < 1e-18);
+        MNE_VERIFY(std::abs(forward["attention"][0]["attended_r"].to_double() - 1.0) < 1e-12);
+        MNE_VERIFY(std::abs(reverse["attention"][0]["attended_r"].to_double() + 0.41295030592529813) < 1e-12);
+        MNE_VERIFY(forward["attention"][0]["balanced_accuracy"].to_double() == 1.0);
+        MNE_VERIFY(reverse["attention"][0]["balanced_accuracy"].to_double() == 0.25);
+
+        input.insert("attention", JSONObject{{"intervals", intervals}, {"window_samples", JSONArray{5}}});
+        const auto shortJob = decoder.speech(input);
+        MNE_VERIFY2(shortJob.state == viz::JobState::Done, shortJob.error_message);
+        MNE_VERIFY(shortJob.result["lag_sign_control"]["status"].to_string() == "insufficient_support");
+    }
+
     void attentionClock()
     {
         Decoder decoder;
@@ -362,4 +417,4 @@ public:
 };
 } // namespace
 
-MNE_TEST_MAIN(TestAnalyzeDecoding, MNE_TEST(eegImages), MNE_TEST(imageScores), MNE_TEST(utterances), MNE_TEST(speechEmbeddings), MNE_TEST(attentionClock))
+MNE_TEST_MAIN(TestAnalyzeDecoding, MNE_TEST(eegImages), MNE_TEST(imageScores), MNE_TEST(utterances), MNE_TEST(speechEmbeddings), MNE_TEST(attentionLagSign), MNE_TEST(attentionClock))

@@ -58,7 +58,8 @@ public:
         int firstLagSamples = 0;
         int lastLagSamples = 0;
         std::size_t warmupSamples = 0;
-        double ridge = 0.0; /**< Positive penalty in squared sensor units, for a sum of squared errors. */
+        double ridge = 0.0;             /**< Positive penalty in squared sensor units, for a sum of squared errors. */
+        bool matchReversedLags = false; /**< Restrict targets to the support of both the requested and sign-reversed lag ranges. */
     };
 
     /** Audio timestamp in seconds from nominal block start at a sensor sample offset. @since 3.0.0 */
@@ -386,13 +387,16 @@ private:
         const auto samples = sensors.extent(1);
         const std::int64_t first = settings.firstLagSamples;
         const std::int64_t last = settings.lastLagSamples;
-        const auto past = static_cast<std::size_t>(std::max<std::int64_t>(0, -first));
-        const auto future = static_cast<std::size_t>(std::max<std::int64_t>(0, last));
+        auto past = static_cast<std::size_t>(std::max<std::int64_t>(0, -first));
+        auto future = static_cast<std::size_t>(std::max<std::int64_t>(0, last));
+        if (settings.matchReversedLags) {
+            past = future = std::max(past, future);
+        }
         if (!sensors.extent(0) || first > last || settings.warmupSamples >= samples || past >= samples - settings.warmupSamples || future >= samples - settings.warmupSamples - past) {
             return std::nullopt;
         }
         const auto start = settings.warmupSamples + past;
-        const auto sensorStart = settings.warmupSamples + static_cast<std::size_t>(std::max<std::int64_t>(0, first));
+        const auto sensorStart = first < 0 ? start - static_cast<std::size_t>(-first) : start + static_cast<std::size_t>(first);
         const auto lags = static_cast<std::size_t>(last - first + 1);
         Matrix<double> x(samples - start - future, sensors.extent(0) * lags);
         for (std::size_t channel = 0; channel < sensors.extent(0); ++channel) {

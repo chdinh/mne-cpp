@@ -62,18 +62,45 @@ def summarize(listeners, draws, seed):
         for control in ("ignored", "shuffled"):
             row["attended_minus_" + control] = estimate([
                 r["attended_r"] - r[control + "_r"] if r["paired_windows"] else None for r in scores])
+        # Treat subtraction as a paired contrast only when both branches include the same windows.
+        # Balanced accuracy keeps abstentions. Correlations can omit different constant predictions.
+        matched = []
+        for person in listeners:
+            control = person.get("lag_sign_control", {})
+            if control.get("status") != "evaluated":
+                continue
+            for forward, reverse in zip(control["requested"]["attention"], control["reversed"]["attention"], strict=True):
+                if forward["window_samples"] == size["window_samples"]:
+                    matched.append((forward, reverse))
+        row["lag_control_listeners"] = len(matched)
+        row["requested_minus_reversed_balanced_accuracy"] = None
+        row["requested_minus_reversed_attended_r"] = None
+        if len(matched) == n:
+            row["requested_minus_reversed_balanced_accuracy"] = estimate([
+                a["balanced_accuracy"] - b["balanced_accuracy"] for a, b in matched])
+            row["requested_minus_reversed_attended_r"] = estimate([
+                a["attended_r"] - b["attended_r"]
+                if a["paired_windows"] == b["paired_windows"] == sum(a["windows"]) else None
+                for a, b in matched])
         results.append(row)
     return results
 
 
-def scored_windows(samples, begin, attention, params):
+def scored_windows(samples, begin, attention, params, *, matched=False):
     """Yield the uncentered sensor support of each complete lagged attention decision."""
     left = params["warmup"] + max(0, params["first_lag"])
     right = min(0, params["last_lag"])
+    first, last = params["first_lag"], params["last_lag"]
+    margin = max(abs(first), abs(last))
     for size in attention["window_samples"]:
         for row in attention["intervals"]:
             for t in range(row["begin"] - begin, row["end"] - begin - size + 1, size):
                 yield samples[:, t + left:t + size + right]
+                if matched and size >= params["warmup"] + 2 * margin + 3:
+                    start = t + params["warmup"] + margin
+                    stop = t + size - margin
+                    yield samples[:, start+first:stop+last]
+                    yield samples[:, start-last:stop-first]
 
 
 def benchmark(study, program, draws, seed):
@@ -105,7 +132,8 @@ def benchmark(study, program, draws, seed):
             raise ValueError("Use one distinct held-out recording per independent listener")
         people.add(person)
         recordings.update((sensors, raw_digest))
-        windows = scored_windows(samples, held["begin"], data["attention"], params)
+        windows = scored_windows(samples, held["begin"], data["attention"], params,
+                                 matched=expected["lag_sign_control"]["status"] == "evaluated")
         check_sensor_trials(held["channels"], windows, recordings)
         protocol = {k: data[k] for k in ("sfreq", "unit", "max_drift_ppm")}
         protocol.update(channels=held["channels"], window_samples=data["attention"]["window_samples"],
@@ -133,7 +161,8 @@ def benchmark(study, program, draws, seed):
                                          held_out_sensor_sha256=sensors, selected_pcm_sha256=digests,
                                          training_begin=data["training"]["begin"], training_end=result["training_end"],
                                          begin=result["begin"], end=result["end"], audio_sources=result["audio_sources"],
-                                         intervals=data["attention"]["intervals"], attention=result["attention"]))
+                                         intervals=data["attention"]["intervals"], attention=result["attention"],
+                                         lag_sign_control=result["lag_sign_control"]))
     report["cohort"] = summarize(report["listeners"], draws, seed)
     return report
 
