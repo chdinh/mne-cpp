@@ -34,7 +34,9 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <random>
+#include <span>
 #include <vector>
 
 //=============================================================================================================
@@ -97,6 +99,7 @@ public:
     void testMismatchedLabelsThrows();
     void testNonBinaryClassThrows();
     void testSsvepHarmonicsAndRank();
+    void testSsvepTrialMetrics();
     void testSsvepFractionalClock();
     void testSsvepAbstentionAndBounds();
 };
@@ -277,6 +280,40 @@ void TestMLCSP::testNonBinaryClassThrows()
 
 //=============================================================================================================
 
+void TestMLCSP::testSsvepTrialMetrics()
+{
+    using namespace mne::detail;
+    // Two targets and an idle condition. Count missed targets in the denominator
+    // and keep false activations on idle trials separate.
+    std::array<SSVEPTrial, 8> trials{{{0, 100, 150, 0, false}, {1, 150, 200, 1, false}, {2, 200, 250, std::nullopt, false}, {3, 250, 300, 0, true}, {4, 300, 350, 0, true}, {5, 350, 400, 1, true}, {6, 400, 450, std::nullopt, true}, {7, 450, 500, std::nullopt, true}}};
+    const std::array<std::optional<std::size_t>, 8> predicted{0, 1, std::nullopt, 0, std::nullopt, 0, 1, std::nullopt};
+    constexpr std::array<std::size_t, 2> durations{20, 40};
+    MNE_VERIFY(validate_ssvep_trials(trials, 2, 10, durations));
+    const auto calibration = summarize_ssvep(trials, predicted, 2, false);
+    MNE_VERIFY(calibration && calibration->accuracy == 1.0 && calibration->controlAbstention == 1.0);
+    const auto held = summarize_ssvep(trials, predicted, 2, true);
+    MNE_VERIFY(held);
+    MNE_COMPARE(held->confusion, (std::vector<std::size_t>{1, 0, 1, 1, 0, 0, 0, 1, 1}));
+    MNE_COMPARE(held->balancedAccuracy, 0.25);
+    MNE_COMPARE(held->accuracy, 1.0 / 3);
+    MNE_COMPARE(held->targetAbstention, 1.0 / 3);
+    MNE_COMPARE(held->controlAbstention, 0.5);
+    MNE_VERIFY(!validate_ssvep_trials(trials, 2, 11, durations));
+    MNE_VERIFY(!validate_ssvep_trials(trials, 2, 10, std::array<std::size_t, 2>{40, 40}));
+    trials[3].begin = 249;
+    MNE_VERIFY(!validate_ssvep_trials(trials, 2, 10, durations));
+    trials[3].begin = 250;
+    trials[3].id = 0;
+    MNE_VERIFY(!validate_ssvep_trials(trials, 2, 10, durations));
+    trials[3].id = 3;
+    trials[2].target = 1;
+    MNE_VERIFY(!validate_ssvep_trials(trials, 2, 10, durations));
+    MNE_VERIFY(!summarize_ssvep(trials, predicted, 2, false));
+    MNE_VERIFY(!summarize_ssvep(trials, std::span(predicted).first(7), 2, true));
+}
+
+//=============================================================================================================
+
 void TestMLCSP::testSsvepHarmonicsAndRank()
 {
     constexpr std::array frequencies{13.0, 10.0};
@@ -376,4 +413,4 @@ void TestMLCSP::testSsvepAbstentionAndBounds()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMLCSP, MNE_TEST(testConstruction), MNE_TEST(testFitAndIsFitted), MNE_TEST(testTransformAveragePower), MNE_TEST(testTransformCspSpace), MNE_TEST(testFitTransform), MNE_TEST(testInverseTransform), MNE_TEST(testClassSeparability), MNE_TEST(testNotFittedThrows), MNE_TEST(testMismatchedLabelsThrows), MNE_TEST(testNonBinaryClassThrows), MNE_TEST(testSsvepHarmonicsAndRank), MNE_TEST(testSsvepFractionalClock), MNE_TEST(testSsvepAbstentionAndBounds))
+MNE_TEST_MAIN(TestMLCSP, MNE_TEST(testConstruction), MNE_TEST(testFitAndIsFitted), MNE_TEST(testTransformAveragePower), MNE_TEST(testTransformCspSpace), MNE_TEST(testFitTransform), MNE_TEST(testInverseTransform), MNE_TEST(testClassSeparability), MNE_TEST(testNotFittedThrows), MNE_TEST(testMismatchedLabelsThrows), MNE_TEST(testNonBinaryClassThrows), MNE_TEST(testSsvepHarmonicsAndRank), MNE_TEST(testSsvepFractionalClock), MNE_TEST(testSsvepAbstentionAndBounds), MNE_TEST(testSsvepTrialMetrics))

@@ -1061,6 +1061,51 @@ always describe raw CCA; `filter_bank.frequency_hz`, `filter_bank.scores` and `f
 second decision, weighted scores, and individual cutoffs, padding lengths, weights and correlations.
 A null decision in either result means abstention. The two methods need not agree.
 
+### Compare SSVEP trials at several durations
+
+In **SSVEP**, select `src/tests/workflows/mne-analyze/ssvep-trials.json`. Set frequencies to
+`8, 12` Hz, harmonics to `2`, threshold to `0.8` and **Bank (Hz)** to `6, 14, 25`.
+This synthetic recording includes an idle condition and deliberate distractors. No
+stimulus is presented.
+
+The `mne-analyze/ssvep-trials-1` document has `unit` equal to `V`, `sfreq` in Hz,
+`latency_samples`, increasing `durations` in samples and a chronological `trials` array.
+Each trial supplies the usual `begin`, `channels` and `data` plus a unique unsigned 32-bit
+`id`, a `held_out` flag and `frequency_hz` equal to a candidate or `null` for no control.
+Provide all candidates and the no-control condition in each partition. Trials cannot overlap.
+Choose one threshold independently of the test set. Calibration scores are reported separately
+and do not tune the threshold.
+
+Each duration uses samples starting at `begin + latency_samples`. The end is exclusive.
+The filter uses only that interval, including for padding. Paired sine and cosine references
+make the CCA score invariant to the phase origin. A duration is the signal support after
+latency. It does not measure processing time.
+
+The job result gives both methods' decisions for each trial, then `calibration` and `test`
+metrics. Read each flattened confusion matrix row by row in `confusion_order_hz` order.
+Rows are the true targets, with no control last. Columns are predictions, with abstention
+last. Accuracy includes every target trial, counting abstention as a miss. Balanced accuracy
+averages target recalls equally. `no_control_abstention` is the fraction of idle trials on
+which the decoder declined to select a target.
+
+In the example, both methods identify two of four held-out targets at 0.5 s and three at 1 s.
+CCA abstains on one of two idle trials. Filter-bank CCA abstains on both. These synthetic
+counts test the scoring procedure. Performance on human recordings remains unqualified.
+
+From the repository root, compare all scores and metrics with MNE-Python, SciPy and NumPy
+in the reference environment. On Windows append `.exe` to `mne_mcp`.
+
+```sh
+python scripts/ml/check_ssvep_trials.py --mcp out/Release/bin/mne_mcp
+```
+
+For a local recording, add `--raw recording_raw.fif --labels labels.json`. The labels JSON
+contains `channels`, `latency_samples`, `durations` and `trials` with `id`, `begin` (absolute
+sample, including the recording's first sample), `frequency_hz` and `held_out`.
+Select good EEG channels and avoid BAD spans. Specify your own `--frequencies`,
+`--filter-bank`, `--harmonics` and `--threshold`. The checker reads the recording locally
+and sends only the aligned trials to Analyze through a temporary file.
+
 ### Reconstruct an envelope and compare two candidate streams
 
 Choose **Envelope**. Save these aligned synthetic blocks as `speech-envelope.json`:

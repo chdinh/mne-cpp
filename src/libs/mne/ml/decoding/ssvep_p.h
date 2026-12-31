@@ -32,11 +32,94 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <span>
 #include <vector>
 
 namespace mne::detail
 {
+/** One non-overlapping trial on the original sensor clock. A missing target means no control. @since 3.0.0 */
+struct SSVEPTrial
+{
+    std::uint32_t id;
+    std::int64_t begin;
+    std::int64_t end;
+    std::optional<std::size_t> target;
+    bool heldOut;
+};
+
+/** Check the entire support, including latency, before looking at any scores. @since 3.0.0 */
+[[nodiscard]] inline Expected<void> validate_ssvep_trials(std::span<const SSVEPTrial> trials, std::size_t classes,
+                                                          std::size_t latency, std::span<const std::size_t> durations)
+{
+    if (classes < 2 || classes > 64 || durations.empty() || durations.size() > 32 || durations.front() < 2 || durations.back() > 16384 ||
+        !std::ranges::is_sorted(durations) || std::ranges::adjacent_find(durations) != durations.end() || latency > 16384 - durations.back()) {
+        return fail(ErrorCode::InvalidArgument, "Use 2–64 targets and 1–32 increasing sample lengths of at least two samples, fitting within 16384 samples after latency.");
+    }
+    std::vector<std::size_t> counts(2 * (classes + 1));
+    std::set<std::uint32_t> ids;
+    std::int64_t end = 0;
+    for (const auto& trial : trials) {
+        if (trial.begin < end || trial.end <= trial.begin || trial.end - trial.begin < static_cast<std::int64_t>(latency + durations.back()) ||
+            !ids.insert(trial.id).second || (trial.target && *trial.target >= classes)) {
+            return fail(ErrorCode::InvalidArgument, "Check trial {}. Use unique IDs, ordered nonoverlapping blocks covering latency and all windows, and known target frequencies.", trial.id);
+        }
+        end = trial.end;
+        ++counts[(trial.heldOut ? classes + 1 : 0) + trial.target.value_or(classes)];
+    }
+    if (std::ranges::contains(counts, 0U)) {
+        return fail(ErrorCode::InvalidArgument, "Include every target and at least one no-control trial in both calibration and held-out data.");
+    }
+    return {};
+}
+
+/** Confusion in row-major truth/prediction order. Final row is no control, final column is abstention. @since 3.0.0 */
+struct SSVEPMetrics
+{
+    std::vector<std::size_t> confusion;
+    std::size_t targets = 0, controls = 0;
+    double accuracy = 0, balancedAccuracy = 0, targetAbstention = 0, controlAbstention = 0;
+};
+
+/** Score one partition and duration. Missed targets, including abstentions, count against accuracy. @since 3.0.0 */
+[[nodiscard]] inline Expected<SSVEPMetrics> summarize_ssvep(std::span<const SSVEPTrial> trials, std::span<const std::optional<std::size_t>> predictions, std::size_t classes, bool heldOut)
+{
+    if (classes < 2 || classes > 64 || trials.size() != predictions.size()) {
+        return fail(ErrorCode::InvalidArgument, "Expected one SSVEP decision per trial and 2–64 target classes.");
+    }
+    SSVEPMetrics result;
+    const auto stride = classes + 1;
+    result.confusion.resize(stride * stride);
+    std::vector<std::size_t> counts(stride);
+    for (std::size_t i = 0; i < trials.size(); ++i) {
+        if ((trials[i].target && *trials[i].target >= classes) || (predictions[i] && *predictions[i] >= classes)) {
+            return fail(ErrorCode::InvalidArgument, "Invalid SSVEP target or prediction.");
+        }
+        if (trials[i].heldOut != heldOut)
+            continue;
+        const auto row = trials[i].target.value_or(classes);
+        ++counts[row];
+        ++result.confusion[row * stride + predictions[i].value_or(classes)];
+    }
+    if (std::ranges::contains(counts, 0U)) {
+        return fail(ErrorCode::InvalidArgument, "Cannot score an absent target or no-control condition.");
+    }
+    std::size_t correct = 0, abstained = 0;
+    for (std::size_t row = 0; row < classes; ++row) {
+        result.targets += counts[row];
+        const auto hits = result.confusion[row * stride + row];
+        correct += hits;
+        abstained += result.confusion[row * stride + classes];
+        result.balancedAccuracy += static_cast<double>(hits) / static_cast<double>(counts[row]);
+    }
+    result.controls = counts.back();
+    result.accuracy = static_cast<double>(correct) / static_cast<double>(result.targets);
+    result.balancedAccuracy /= static_cast<double>(classes);
+    result.targetAbstention = static_cast<double>(abstained) / static_cast<double>(result.targets);
+    result.controlAbstention = static_cast<double>(result.confusion.back()) / static_cast<double>(result.controls);
+    return result;
+}
+
 /** One decision with exact half-open support [begin, end) on the original sample clock. @since 3.0.0 */
 struct SSVEPDecision
 {

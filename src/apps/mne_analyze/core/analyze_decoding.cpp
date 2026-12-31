@@ -280,20 +280,17 @@ CommandOutcome evaluate_retrieval(const JSONObject& input, const JSONObject& par
                       {"chance_topK", result->chanceTopK}};
 }
 
-CommandOutcome decode_ssvep(const JSONObject& input, const JSONObject& params, const viz::JobContext& job)
+struct SsvepChoices
 {
-    if (input.size() != 4 || input["schema"].to_string() != "mne-analyze/ssvep-1" || input["unit"].to_string() != "V" || input["window"].to_object().size() != 3) {
-        return invalid_data("Expected one mne-analyze/ssvep-1 EEG window in volts.");
-    }
-    const auto& channels = input["window"]["channels"].to_array();
-    const auto window = read_block(input["window"], channels);
-    if (!window) {
-        return std::unexpected(window.error());
-    }
+    std::optional<std::size_t> raw, bank;
+};
+
+CommandOutcome score_ssvep_window(Block window, double rate, const JSONArray& channels, const JSONObject& params, const viz::JobContext& job, SsvepChoices* choices)
+{
     const auto frequencies = numbers(params["frequencies"].to_array());
     const auto harmonics = params["harmonics"].to_integer(1);
     const double threshold = params["threshold"].to_double();
-    const auto scored = detail::score_ssvep(window->data.view(), window->begin, input["sfreq"].to_double(), frequencies, static_cast<std::size_t>(harmonics), threshold);
+    const auto scored = detail::score_ssvep(window.data.view(), window.begin, rate, frequencies, static_cast<std::size_t>(harmonics), threshold);
     if (!scored) {
         return invalid_data(scored.error().what());
     }
@@ -315,7 +312,7 @@ CommandOutcome decode_ssvep(const JSONObject& input, const JSONObject& params, c
     }
     // Remove the initial offset so a flat channel stays exactly zero through the filter. Each band
     // starts from the same samples, never from the preceding band's output.
-    auto centered = window->data;
+    auto centered = std::move(window.data);
     const auto samples = centered.extent(1);
     for (std::size_t row = 0; row < centered.extent(0); ++row) {
         const double offset = centered[row, 0];
@@ -333,14 +330,16 @@ CommandOutcome decode_ssvep(const JSONObject& input, const JSONObject& params, c
         if (job.cancelled()) {
             return std::unexpected(CommandError{"cancelled", "Cancelled", {}});
         }
-        job.progress(static_cast<double>(band + 1) / static_cast<double>(edges.size()), "Scoring SSVEP subbands");
+        if (!choices) {
+            job.progress(static_cast<double>(band + 1) / static_cast<double>(edges.size()), "Scoring SSVEP subbands");
+        }
         const auto filter = create_filter(scored->sfreq, edges[band], edges.back(), design);
         if (!filter || filter->sos.empty()) {
             return invalid_data("Cannot design the requested SSVEP band-pass filter.");
         }
         auto filtered = centered;
         iir_filter_data(filtered.view(), filter->sos, filter->padlen);
-        const auto subband = detail::score_ssvep(filtered.view(), window->begin, scored->sfreq, frequencies, static_cast<std::size_t>(harmonics), threshold);
+        const auto subband = detail::score_ssvep(filtered.view(), window.begin, scored->sfreq, frequencies, static_cast<std::size_t>(harmonics), threshold);
         if (!subband) {
             return invalid_data(subband.error().what());
         }
@@ -361,9 +360,146 @@ CommandOutcome decode_ssvep(const JSONObject& input, const JSONObject& params, c
         rms.append(score);
     }
     const auto predicted = detail::ssvep_choice(combined, threshold, samples);
+    if (choices) {
+        *choices = {scored->predicted, predicted};
+    }
     result.insert("filter_bank", JSONObject{{"bands", bands}, {"scores", rms}, {"frequency_hz", frequency(predicted)}, {"causal", false}});
     result.insert("summary", predicted ? std::format("{:.3g} Hz · FBCCA {:.3f}", frequencies[*predicted], combined[*predicted]) : "FBCCA · no decision");
     return result;
+}
+
+// A trial is evaluated in isolation. Labels and split membership never enter the scoring function.
+CommandOutcome evaluate_ssvep_trials(const JSONObject& input, const JSONObject& params, const JSONArray& channels, const viz::JobContext& job)
+{
+    const auto& trials = input["trials"].to_array();
+    const auto& lengths = input["durations"].to_array();
+    const auto latency = input["latency_samples"].to_integer(-1);
+    const auto frequencies = numbers(params["frequencies"].to_array());
+    const double rate = input["sfreq"].to_double();
+    if (input.size() != 6 || input["unit"].to_string() != "V" || !input["latency_samples"].is_integer() || latency < 0 || latency > 16384 ||
+        params["filter_bank"].to_array().size() < 3 || trials.empty() || lengths.empty() || lengths.size() > 32 ||
+        trials.size() > 16384 / (lengths.size() * (frequencies.size() + 1))) {
+        return invalid_data("Provide trials in V, nonnegative latency_samples, durations and a filter bank. Limit trials × durations × (targets + 1) to 16384.");
+    }
+    std::vector<std::size_t> durations;
+    for (const auto& length : lengths) {
+        if (!length.is_integer() || length.to_integer() < 2 || length.to_integer() > 16384) {
+            return invalid_data("Each duration must be an integer number of samples from 2 to 16384.");
+        }
+        durations.push_back(static_cast<std::size_t>(length.to_integer()));
+    }
+    std::vector<detail::SSVEPTrial> labels;
+    std::vector<Block> blocks;
+    for (const auto& trial : trials) {
+        if (trial.to_object().size() != 6 || !trial["id"].is_integer() || !std::in_range<std::uint32_t>(trial["id"].to_integer()) || !trial["held_out"].is_bool() ||
+            (!trial["frequency_hz"].is_number() && !trial["frequency_hz"].is_null())) {
+            return invalid_data("Each trial needs an unsigned 32-bit id, held_out flag, target frequency_hz or null for no control, begin, channels and data.");
+        }
+        auto block = read_block(trial, channels);
+        if (!block) {
+            return std::unexpected(block.error());
+        }
+        std::optional<std::size_t> target;
+        if (!trial["frequency_hz"].is_null()) {
+            const auto frequency = std::ranges::find(frequencies, trial["frequency_hz"].to_double());
+            if (frequency == frequencies.end()) {
+                return invalid_data("A trial frequency_hz is absent from the candidate list.");
+            }
+            target = static_cast<std::size_t>(frequency - frequencies.begin());
+        }
+        labels.push_back({static_cast<std::uint32_t>(trial["id"].to_integer()), block->begin, block->end(), target, trial["held_out"].to_bool()});
+        blocks.push_back(std::move(*block));
+    }
+    if (const auto valid = detail::validate_ssvep_trials(labels, frequencies.size(), static_cast<std::size_t>(latency), durations); !valid) {
+        return invalid_data(valid.error().what());
+    }
+    JSONArray results;
+    std::string summary;
+    for (const auto duration : durations) {
+        std::vector<std::optional<std::size_t>> raw, bank;
+        JSONArray decisions;
+        for (std::size_t i = 0; i < blocks.size(); ++i) {
+            if (job.cancelled()) {
+                return std::unexpected(CommandError{"cancelled", "Cancelled", {}});
+            }
+            const auto& block = blocks[i];
+            Block window{block.begin + latency, Matrix<double>(channels.size(), duration)};
+            std::copy_n(block.data.data_handle() + static_cast<std::size_t>(latency) * channels.size(), window.data.size(), window.data.data_handle());
+            SsvepChoices choices;
+            const auto scored = score_ssvep_window(std::move(window), rate, channels, params, job, &choices);
+            if (!scored) {
+                return std::unexpected(scored.error());
+            }
+            raw.push_back(choices.raw);
+            bank.push_back(choices.bank);
+            const auto& filtered = (*scored)["filter_bank"];
+            decisions.append(JSONObject{{"id", labels[i].id},
+                                        {"held_out", labels[i].heldOut},
+                                        {"target_hz", trials[i]["frequency_hz"]},
+                                        {"begin", (*scored)["begin"]},
+                                        {"end", (*scored)["end"]},
+                                        {"rank", (*scored)["rank"]},
+                                        {"correlations", (*scored)["correlations"]},
+                                        {"frequency_hz", (*scored)["frequency_hz"]},
+                                        {"fbcca_scores", filtered["scores"]},
+                                        {"fbcca_frequency_hz", filtered["frequency_hz"]}});
+            job.progress(static_cast<double>(results.size() * blocks.size() + i + 1) / static_cast<double>(durations.size() * blocks.size()), "Scoring SSVEP trials by duration");
+        }
+        JSONObject group{{"samples", duration}, {"seconds", static_cast<double>(duration) / rate}, {"decisions", std::move(decisions)}};
+        for (bool heldOut : {false, true}) {
+            const auto cca = detail::summarize_ssvep(labels, raw, frequencies.size(), heldOut);
+            const auto fbcca = detail::summarize_ssvep(labels, bank, frequencies.size(), heldOut);
+            if (!cca || !fbcca) {
+                return invalid_data("Cannot summarize an incomplete SSVEP partition.");
+            }
+            const auto metrics = [](const detail::SSVEPMetrics& evaluation) {
+                JSONArray counts;
+                for (auto count : evaluation.confusion) {
+                    counts.append(count);
+                }
+                return JSONObject{{"confusion", std::move(counts)},
+                                  {"target_trials", evaluation.targets},
+                                  {"no_control_trials", evaluation.controls},
+                                  {"accuracy", evaluation.accuracy},
+                                  {"balanced_accuracy", evaluation.balancedAccuracy},
+                                  {"target_abstention", evaluation.targetAbstention},
+                                  {"no_control_abstention", evaluation.controlAbstention}};
+            };
+            group.insert(heldOut ? "test" : "calibration", JSONObject{{"cca", metrics(*cca)}, {"fbcca", metrics(*fbcca)}});
+            if (heldOut && duration == durations.back()) {
+                summary = std::format("{:.3g} s · held-out CCA {:.1f}% · FBCCA {:.1f}%", static_cast<double>(duration) / rate, 100 * cca->accuracy, 100 * fbcca->accuracy);
+            }
+        }
+        results.append(std::move(group));
+    }
+    JSONArray order = params["frequencies"].to_array();
+    order.append(JSONValue(nullptr));
+    return JSONObject{{"summary", summary},
+                      {"channels", channels},
+                      {"sfreq", rate},
+                      {"latency_samples", latency},
+                      {"threshold", params["threshold"]},
+                      {"harmonics", params["harmonics"].to_integer(1)},
+                      {"filter_bank", params["filter_bank"]},
+                      {"causal", false},
+                      {"confusion_order_hz", order},
+                      {"durations", std::move(results)}};
+}
+
+CommandOutcome decode_ssvep(const JSONObject& input, const JSONObject& params, const viz::JobContext& job)
+{
+    if (input["schema"].to_string() == "mne-analyze/ssvep-trials-1") {
+        return evaluate_ssvep_trials(input, params, input["trials"][0]["channels"].to_array(), job);
+    }
+    if (input.size() != 4 || input["schema"].to_string() != "mne-analyze/ssvep-1" || input["unit"].to_string() != "V" || input["window"].to_object().size() != 3) {
+        return invalid_data("Expected mne-analyze/ssvep-1 or mne-analyze/ssvep-trials-1 EEG in volts.");
+    }
+    const auto& channels = input["window"]["channels"].to_array();
+    auto window = read_block(input["window"], channels);
+    if (!window) {
+        return std::unexpected(window.error());
+    }
+    return score_ssvep_window(std::move(*window), input["sfreq"].to_double(), channels, params, job, nullptr);
 }
 
 CommandOutcome verify_audio_clock(const JSONValue& input, const Block& block, double rate, const char* name)
@@ -721,8 +857,8 @@ void AnalyzeCommands::register_decoding_commands()
         } else {
             entry.id = "analyze.decode.ssvep";
             entry.label = "Score SSVEP frequencies";
-            entry.description = "Offline harmonic CCA on one EEG window. Optional filter_bank adds zero-phase subband scores and a weighted RMS decision. Abstains below threshold or on a tie. No presentation.";
-            entry.result = analyze_result_schema("{job, label}; result: original [begin, end), rank, raw correlations and frequency_hz or null. Optional filter_bank: bands, scores, frequency_hz or null and causal=false.");
+            entry.description = "Offline harmonic CCA on one EEG window or labelled trials at multiple durations. A filter_bank adds zero-phase scores and is required for trial comparisons. No presentation.";
+            entry.result = analyze_result_schema("{job, label}; result: original [begin, end), rank, raw correlations and frequency_hz or null. Optional filter_bank: bands, scores, frequency_hz or null and causal=false. Trial inputs return calibration and test confusion matrices, accuracy and abstention per duration.");
             auto harmonics = integer("Harmonics", 1, 8);
             harmonics.insert("default", 1);
             const JSONObject bank{{"type", "array"}, {"title", "Bank (Hz)"}, {"description", "Optional increasing low edges and one shared upper cutoff, e.g. 6, 14, 25. Adds offline filter-bank CCA alongside raw CCA."}, {"items", JSONObject{{"type", "number"}, {"exclusiveMinimum", 0}}}, {"maxItems", 9}};
@@ -756,7 +892,8 @@ void AnalyzeCommands::register_decoding_commands()
                     return evaluate_retrieval(input, params, job);
                 }
                 const bool speech = task == Task::Speech;
-                const auto& channels = input[speech ? "training" : "window"]["channels"].to_array();
+                const bool trials = !speech && input["schema"].to_string() == "mne-analyze/ssvep-trials-1";
+                const auto& channels = trials ? input["trials"][0]["channels"].to_array() : input[speech ? "training" : "window"]["channels"].to_array();
                 const auto rate = input["sfreq"].to_double();
                 if (!(rate > 0 && std::isfinite(rate)) || channels.empty() || channels.size() > 128) {
                     return invalid_data("Expected a positive sampling frequency in Hz and 1–128 channel names.");
