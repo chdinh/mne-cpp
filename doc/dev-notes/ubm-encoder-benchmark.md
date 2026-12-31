@@ -272,3 +272,9 @@ Python and C++ both use ONNX Runtime for the neural network. The comparison requ
 predicted ID to agree and checks every relative score with the offline application thresholds
 (`atol=0.01`, `rtol=5e-4`). This exercise cannot establish pretrained accuracy, continuous
 acquisition timing, or the original export's cross-platform compatibility.
+
+On Windows x64, the seed-33 xtiny run with MNE-Python 1.13.2 and ONNX Runtime 1.31.0 CPU
+matched four held-out sample anchors and predicted IDs per modality. The maximum absolute
+difference over 16 relative scores per modality was 5.514e-12 for EEG and 5.543e-12 for MEG
+(rounded up). These numbers measure agreement with the independent discriminant, not accuracy
+against trial labels.

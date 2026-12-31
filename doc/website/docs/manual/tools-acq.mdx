@@ -228,6 +228,40 @@ mne_acq info lsl://SampleMEG
 mne_acq record lsl://SampleMEG sample_copy_raw.fif --duration 30
 ```
 
+## Check timing and sample integrity
+
+Before connecting hardware, time a synthetic stream or loop a known FIFF recording.
+Run these commands from the checkout with the tools on your path. Choose a new output
+file for each run. The first command needs no recording or vendor SDK.
+
+```bash
+mne_acq_bench --backend synthetic --paced-seconds 12 --json synthetic-timing.json
+mne_acq_bench --backend fiff --fiff resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif --paced-seconds 12 --json replay-timing.json
+```
+
+For a local comparison with BrainFlow and LSL installed, use
+`--backend synthetic,fiff,brainflow,lsl` with the same `--fiff` and `--paced-seconds` options.
+BrainFlow uses its synthetic board. LSL starts a loopback outlet. Each backend first runs an
+integrity check, then a timed phase. Allow time for both phases and connection setup.
+
+Read `passed` and the lost sample and overrun counts before comparing performance. In each
+`runs[].backend` object, timing percentiles are in microseconds. The starting clock matters.
+
+| Stream | Timing field | Interval ending when the reader wakes |
+| --- | --- | --- |
+| Synthetic and FIFF | `schedule_to_wake` | From the planned block deadline, including scheduling delays |
+| BrainFlow | `timestamp_to_wake` | From the board timestamp for each sample on the host UTC clock |
+| LSL | `push_to_wake` | From the local outlet push for each sample |
+
+These intervals cannot measure the physical delay from a stimulus to a participant response.
+Check `allocation_scope` before interpreting a zero count. Allocations inside shared libraries
+can escape the process counter.
+
+For a longer check, run `mne_acq_bench --soak synthetic --paced-seconds 600 --json nominal.json`.
+Then use `--soak synthetic --soak-gap 1000 --paced-seconds 30 --json gap.json` with the same tool.
+Inspect `injected`, `lost` and `reported` together. Block boundaries can round up the requested gap.
+For a passing run those three counts agree and `unreported` is zero.
+
 ## See Also
 
 [mne_rt_server](tools-rt-server.mdx) serves a source to MNE Scan and other MNE-CPP clients over the FIFF real-time
