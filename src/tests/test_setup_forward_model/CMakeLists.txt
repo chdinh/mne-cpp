@@ -24,6 +24,8 @@ set(HEADERS
 
 add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
 
+target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/forward")
+
 target_link_libraries(${PROJECT_NAME} PRIVATE
     mne_base
     mne_core

@@ -30,13 +30,14 @@ mne_setup_forward_model [options]
 | `--model <name>` | BEM model name (auto-generated if omitted) |
 | `--homog` | Use a single-compartment (homogeneous) model |
 | `--surf` | Use FreeSurfer `.surf` files instead of ASCII `.tri` files |
-| `--ico <number>` | Downsample surfaces to icosahedron subdivision level (0–6) |
+| `--ico <number>` | Reduce canonical MNE icosahedra to subdivision level 0–6 before applying shifts. The grade cannot exceed the input grade. |
 | `--nosol` | Skip BEM solution preparation |
 | `--noswap` | Don't swap triangle winding order |
 | `--meters` | Coordinates are in meters (for ASCII `.tri` files) |
 | `--innershift <mm>` | Shift inner skull surface outward by specified amount |
 | `--outershift <mm>` | Shift outer skull surface outward by specified amount |
 | `--scalpshift <mm>` | Shift scalp surface outward by specified amount |
+| `--json` | Return all output paths, FIFF coordinate frame, layers in outer-to-inner order, conductivities in S/m and solution status. |
 | `--overwrite` | Overwrite existing output files |
 
 ## Description

@@ -476,6 +476,36 @@ public:
         MNE_COMPARE(nVerts, 4);
     }
 
+    void testRunInvalidGeometryAndSidecarProtection()
+    {
+        mne::TemporaryDirectory tmpDir;
+        MNE_VERIFY(tmpDir.is_valid());
+        const auto dir = mne::utf8_from_path(tmpDir.path());
+        createBemDirectory(dir, "sample", true);
+        const auto invoke = [&](const char* flag, const char* value) {
+            const char* argv[] = {"test", "--subjects-dir", dir.c_str(), "--subject", "sample", "--homog", "--nosol", flag, value};
+            int argc = 9;
+            MNESetupForwardModelSettings settings(&argc, const_cast<char**>(argv));
+            return SetupForwardModel(settings).run();
+        };
+        MNE_COMPARE(invoke("--ico", "1"), 1);
+        MNE_COMPARE(invoke("--ico", "invalid"), 1);
+        MNE_COMPARE(invoke("--brainc", "-0.1"), 1);
+        MNE_COMPARE(invoke("--innershift", "nan"), 1);
+        MNE_COMPARE(invoke("--model", "../elsewhere"), 1);
+        const auto points = tmpDir.file_path("sample/bem/sample-inner_skull-4.pnt");
+        std::ofstream(points) << "original";
+        MNE_COMPARE(invoke("--model", "custom"), 1);
+        MNE_VERIFY(!std::filesystem::exists(tmpDir.file_path("sample/bem/custom-bem.fif")));
+        std::string first;
+        std::ifstream(points) >> first;
+        MNE_COMPARE(first, std::string("original"));
+        std::filesystem::remove(points);
+        std::ofstream(tmpDir.file_path("sample/bem/inner_skull.tri")) << "3\n0 0 0\n1 0 0\n0 1 0\n1\n1 2 4\n";
+        MNE_COMPARE(invoke("--model", "custom"), 1);
+        MNE_VERIFY(!std::filesystem::exists(tmpDir.file_path("sample/bem/custom-bem.fif")));
+    }
+
     void testRunHomogWithSolution()
     {
         mne::TemporaryDirectory tmpDir;
@@ -509,4 +539,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestSetupForwardModel, MNE_TEST(testSettingsDefaults), MNE_TEST(testSettingsSubject), MNE_TEST(testSettingsSubjectsDir), MNE_TEST(testSettingsConductivities), MNE_TEST(testSettingsModelName), MNE_TEST(testSettingsHomog), MNE_TEST(testSettingsSurf), MNE_TEST(testSettingsIco), MNE_TEST(testSettingsNosol), MNE_TEST(testSettingsNoswap), MNE_TEST(testSettingsMeters), MNE_TEST(testSettingsShifts), MNE_TEST(testSettingsOverwrite), MNE_TEST(testSettingsCombined), MNE_TEST(testRunNoSubjectsDir), MNE_TEST(testRunNoSubject), MNE_TEST(testRunMissingSubjectDir), MNE_TEST(testRunMissingBemDir), MNE_TEST(testRunMissingInnerSkull), MNE_TEST(testRunMissingOuterSkull), MNE_TEST(testRunHomogNoSol), MNE_TEST(testRunThreeLayerNoSol), MNE_TEST(testRunWithModelName), MNE_TEST(testRunOverwriteProtection), MNE_TEST(testRunWithShift), MNE_TEST(testRunNoswap), MNE_TEST(testRunWithMeters), MNE_TEST(testRunWithCustomConductivities), MNE_TEST(testRunThreeLayerWithShifts), MNE_TEST(testRunSubjectNamedSurface), MNE_TEST(testPntFileContents), MNE_TEST(testRunHomogWithSolution), MNE_TEST(testRunThreeLayerWithSolution))
+MNE_TEST_MAIN(TestSetupForwardModel, MNE_TEST(testSettingsDefaults), MNE_TEST(testSettingsSubject), MNE_TEST(testSettingsSubjectsDir), MNE_TEST(testSettingsConductivities), MNE_TEST(testSettingsModelName), MNE_TEST(testSettingsHomog), MNE_TEST(testSettingsSurf), MNE_TEST(testSettingsIco), MNE_TEST(testSettingsNosol), MNE_TEST(testSettingsNoswap), MNE_TEST(testSettingsMeters), MNE_TEST(testSettingsShifts), MNE_TEST(testSettingsOverwrite), MNE_TEST(testSettingsCombined), MNE_TEST(testRunNoSubjectsDir), MNE_TEST(testRunNoSubject), MNE_TEST(testRunMissingSubjectDir), MNE_TEST(testRunMissingBemDir), MNE_TEST(testRunMissingInnerSkull), MNE_TEST(testRunMissingOuterSkull), MNE_TEST(testRunHomogNoSol), MNE_TEST(testRunThreeLayerNoSol), MNE_TEST(testRunWithModelName), MNE_TEST(testRunOverwriteProtection), MNE_TEST(testRunWithShift), MNE_TEST(testRunNoswap), MNE_TEST(testRunWithMeters), MNE_TEST(testRunWithCustomConductivities), MNE_TEST(testRunThreeLayerWithShifts), MNE_TEST(testRunSubjectNamedSurface), MNE_TEST(testPntFileContents), MNE_TEST(testRunInvalidGeometryAndSidecarProtection), MNE_TEST(testRunHomogWithSolution), MNE_TEST(testRunThreeLayerWithSolution))

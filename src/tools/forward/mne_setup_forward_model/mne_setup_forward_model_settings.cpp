@@ -23,6 +23,8 @@
 //=============================================================================================================
 
 #include <cstdlib>
+#include <limits>
+#include <utility>
 #include <string>
 
 //=============================================================================================================
@@ -65,7 +67,7 @@ MNESetupForwardModelSettings::MNESetupForwardModelSettings(int* argc, char** arg
     // Parse command-line arguments
     //
     const auto toFloat = [](const std::string& text) {
-        return static_cast<float>(to_double(text).value_or(0.0));
+        return static_cast<float>(to_double(text).value_or(std::numeric_limits<double>::quiet_NaN()));
     };
 
     CommandLineParser parser(
@@ -81,13 +83,13 @@ MNESetupForwardModelSettings::MNESetupForwardModelSettings(int* argc, char** arg
 
     parser.add_option({{"subject"}, "Subject name (defaults to $SUBJECT environment variable).", "name", ""});
 
-    parser.add_option({{"subjects-dir"}, "Subjects directory (defaults to $SUBJECTS_DIR environment variable).", "dir", ""});
+    parser.add_option({{"subjects-dir"}, "Subjects directory (defaults to $SUBJECTS_DIR environment variable).", "dir", "", CommandLineValueInfo::input_file()});
 
-    parser.add_option({{"scalpc"}, "Scalp conductivity [S/m] (default: 0.3).", "value", ""});
+    parser.add_option({{"scalpc"}, "Scalp conductivity [S/m] (default: 0.3).", "value", "", CommandLineValueInfo::number(0)});
 
-    parser.add_option({{"skullc"}, "Skull conductivity [S/m] (default: 0.006).", "value", ""});
+    parser.add_option({{"skullc"}, "Skull conductivity [S/m] (default: 0.006).", "value", "", CommandLineValueInfo::number(0)});
 
-    parser.add_option({{"brainc"}, "Brain conductivity [S/m] (default: 0.3).", "value", ""});
+    parser.add_option({{"brainc"}, "Brain conductivity [S/m] (default: 0.3).", "value", "", CommandLineValueInfo::number(0)});
 
     parser.add_option({{"model"},
                        "BEM model name (without -bem.fif suffix). If omitted, an auto-generated\n"
@@ -108,7 +110,8 @@ MNESetupForwardModelSettings::MNESetupForwardModelSettings(int* argc, char** arg
                        "surfaces are isomorphic with a higher-level subdivision. Mainly useful for\n"
                        "downsampling surfaces produced by mri_watershed.",
                        "number",
-                       ""});
+                       "",
+                       CommandLineValueInfo::integer(0, 6)});
 
     parser.add_option({{"nosol"}, "Omit the BEM solution preparation step.", "", ""});
 
@@ -120,14 +123,18 @@ MNESetupForwardModelSettings::MNESetupForwardModelSettings(int* argc, char** arg
 
     parser.add_option({{"meters"}, "Triangulation coordinates are in meters. Only effective for ASCII .tri files.", "", ""});
 
-    parser.add_option({{"innershift"}, "Shift inner skull surface outward by this amount [mm].", "mm", ""});
+    parser.add_option({{"innershift"}, "Shift inner skull surface outward by this amount [mm].", "mm", "", CommandLineValueInfo::number()});
 
-    parser.add_option({{"outershift"}, "Shift outer skull surface outward by this amount [mm].", "mm", ""});
+    parser.add_option({{"outershift"}, "Shift outer skull surface outward by this amount [mm].", "mm", "", CommandLineValueInfo::number()});
 
-    parser.add_option({{"scalpshift"}, "Shift scalp surface outward by this amount [mm].", "mm", ""});
+    parser.add_option({{"scalpshift"}, "Shift scalp surface outward by this amount [mm].", "mm", "", CommandLineValueInfo::number()});
 
     parser.add_option({{"overwrite"}, "Overwrite existing output files.", "", ""});
 
+    const JSONObject integer{{"type", "integer"}};
+    const JSONObject layer{{"type", "object"}, {"properties", JSONObject{{"id", integer}, {"vertices", integer}, {"triangles", integer}, {"conductivity_S_per_m", JSONObject{{"type", "number"}, {"x-unit", "S/m"}}}}}, {"required", JSONArray{"id", "vertices", "triangles", "conductivity_S_per_m"}}};
+    parser.add_json_option(JSONObject{{"type", "object"}, {"properties", JSONObject{{"files", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}}}, {"layers", JSONObject{{"type", "array"}, {"minItems", 1}, {"items", layer}}}, {"fiff_coord_frame", integer}, {"subject", JSONObject{{"type", "string"}}}, {"solution", JSONObject{{"type", "boolean"}}}}}, {"required", JSONArray{"files", "layers", "fiff_coord_frame", "subject", "solution"}}});
+    parser.set_effects({"write_file"});
     parser.process(*argc, argv, "mne_setup_forward_model", MNE_CPP_VERSION);
 
     // Apply parsed values
@@ -156,7 +163,7 @@ MNESetupForwardModelSettings::MNESetupForwardModelSettings(int* argc, char** arg
         m_bUseSurfFormat = true;
     }
     if (parser.is_set("ico")) {
-        m_iIcoLevel = to_int(parser.value("ico")).value_or(0);
+        m_iIcoLevel = to_int(parser.value("ico")).value_or(-2);
     }
     if (parser.is_set("nosol")) {
         m_bNoSolution = true;
@@ -179,6 +186,7 @@ MNESetupForwardModelSettings::MNESetupForwardModelSettings(int* argc, char** arg
     if (parser.is_set("overwrite")) {
         m_bOverwrite = true;
     }
+    m_parser = std::move(parser);
 }
 
 //=============================================================================================================

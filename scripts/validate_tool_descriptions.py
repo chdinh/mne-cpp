@@ -215,6 +215,9 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     screenshot = tests / "test_tool_screenshot_regression/data"
     # Two time samples and two distinct vertices, peaking at the leftmost point of the sphere at -96 ms.
     (work / "activity-lh.stc").write_bytes(struct.pack(">ff4i4f", -100, 4, 2, 0, 94, 2, 1, 0, 0, -2))
+    setup_bem = work / "head-models/tiny/bem"
+    setup_bem.mkdir(parents=True)
+    shutil.copyfile(tests / "test_mne_surf2bem/data/head_numbered.tri", setup_bem / "inner_skull.tri")
     surfaces = work / "subjects/tiny/surf"
     surfaces.mkdir(parents=True)
     (surfaces.parent / "label").mkdir()
@@ -315,6 +318,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_setup_forward_model": ["--subjects-dir", "head-models", "--subject", "tiny", "--homog",
+                                    "--brainc", "0.33", "--ico", "1", "--nosol"],
         "mne_surf2bem": ["--surf", str(tests / "test_mne_surf2bem/data/head.surf"), "--id", "4", "--ico", "1",
                          "--sigma", "0.3", "--check", "--fif", "head-reduced-bem.fif"],
         "mne_make_movie": ["--stcin", "activity", "--label", "lh.lateral.label", "--label", "lh.both.label",
@@ -457,6 +462,10 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_setup_forward_model": {"files": ["head-models/tiny/bem/tiny-80-bem.fif",
+                                              "head-models/tiny/bem/tiny-inner_skull-80.pnt",
+                                              "head-models/tiny/bem/tiny-inner_skull-80.surf"],
+                                    "subject": "tiny", "solution": False, "fiff_coord_frame": 5},
         "mne_surf2bem": {"files": ["head-reduced-bem.fif"], "topology_checked": True, "thickness_checked": False},
         "mne_make_movie": {"files": ["courses.txt"], "frames": 0, "hemispheres": [], "first_sample": 0,
                            "last_sample": 1, "step_samples": 1, "labels": ["lh.lateral.label", "lh.both.label"],
@@ -518,6 +527,21 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_setup_forward_model":
+        layer = result["layers"][0]
+        if (len(result["layers"]) != 1 or layer["id"] != 1 or layer["vertices"] != 42 or layer["triangles"] != 80
+                or abs(layer["conductivity_S_per_m"] - 0.33) > 1e-7):
+            return "unexpected homogeneous ico-1 model or conductivity"
+        # This grade retains the first 42 numbered anatomical vertices. Both visualization exports use mm.
+        lines = (work / "head-models/tiny/bem/inner_skull.tri").read_text().splitlines()[1:43]
+        expected_mm = [float(value) for row in lines for value in row.split()[1:]]
+        points = (work / result["files"][1]).read_text().split()
+        binary = (work / result["files"][2]).read_bytes().split(b"\n\n", 1)[1]
+        if (len(points) != 127 or points[0] != "42" or struct.unpack_from(">ii", binary) != (42, 80)
+                or max(abs(c - float(d)) for c, d in zip(expected_mm, points[1:])) > 1e-4
+                or max(abs(c - d) for c, d in zip(expected_mm, struct.unpack_from(">126f", binary, 8))) > 2e-5
+                or struct.unpack_from(">3i", binary, 8 + 126 * 4) != (0, 14, 12)):
+            return "ico-1 vertex positions or FreeSurfer face winding changed"
     if name == "mne_surf2bem":
         # MNE-Python _ico_downsample on the offset anatomical ellipsoid. MRI surface RAS in metres.
         layer = result["layers"][0]

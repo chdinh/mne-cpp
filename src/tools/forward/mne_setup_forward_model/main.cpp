@@ -33,8 +33,13 @@
 
 #include "mne_setup_forward_model_settings.h"
 #include "setupforwardmodel.h"
-
 #include <mne/base/base.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -66,5 +71,18 @@ int main(int argc, char* argv[])
     MNESetupForwardModelSettings settings(&argc, argv);
     SetupForwardModel setupFwdModel(settings);
 
-    return setupFwdModel.run();
+    const auto& parser = settings.commandLine();
+    if (!parser.json_output())
+        return setupFwdModel.run();
+    mne::LogCapture messages;
+    mne::Log::set_level(mne::Log::Level::Warning);
+    if (setupFwdModel.run() == 0)
+        return 0;
+    std::string diagnostic;
+    for (const auto& entry : messages.entries()) {
+        if (!diagnostic.empty())
+            diagnostic += " ";
+        diagnostic += entry.message;
+    }
+    return parser.fail("bem", diagnostic.empty() ? "BEM preparation failed." : diagnostic);
 }

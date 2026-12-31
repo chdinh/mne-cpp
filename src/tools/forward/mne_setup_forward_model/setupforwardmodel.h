@@ -84,6 +84,9 @@ public:
     int run();
 
 private:
+    /** Reduce the canonical mesh before shifting vertices along their normals. @since 3.0.0 */
+    bool prepareGeometry(mne::BEMSurface& surf, float shift) const;
+
     //=========================================================================================================
     /**
      * Locates a BEM surface file in the bem directory.

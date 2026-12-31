@@ -22,6 +22,12 @@
 #define MNESETUPFORWARDMODELSETTINGS_H
 
 //=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include <mne/base/base.h>
+
+//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -183,7 +189,14 @@ public:
      */
     bool overwrite() const;
 
+    /** @return The parser for structured results. @since 3.0.0 */
+    const mne::CommandLineParser& commandLine() const
+    {
+        return m_parser;
+    }
+
 private:
+    mne::CommandLineParser m_parser;
     std::string m_sSubject;     /**< Subject name. */
     std::string m_sSubjectsDir; /**< Subjects directory path. */
     float m_fScalpConductivity; /**< Scalp conductivity [S/m]. */

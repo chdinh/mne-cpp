@@ -35,6 +35,7 @@
 #include <mne/fwd/fwd.h>
 #include <mne/io/io.h>
 #include "setupforwardmodel.h"
+#include "bem_triangle_io.h"
 #include "mne_setup_forward_model_settings.h"
 
 //=============================================================================================================
@@ -42,7 +43,10 @@
 //=============================================================================================================
 
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <utility>
 #include <format>
 #include <fstream>
 #include <string>
@@ -107,6 +111,29 @@ int SetupForwardModel::run()
     //
     // Derive paths
     //
+    for (const auto& name : {m_settings.subject(), m_settings.modelName()}) {
+        if (name == "." || name == ".." || name.find_first_of("/\\") != std::string::npos) {
+            Log::critical("Specify subject and model names without directory components.");
+            return 1;
+        }
+    }
+    if (m_settings.icoLevel() < -1 || m_settings.icoLevel() > 6 ||
+        (m_settings.commandLine().is_set("ico") && m_settings.icoLevel() < 0)) {
+        Log::critical("Use an integer --ico grade from 0 to 6.");
+        return 1;
+    }
+    for (const auto conductivity : {m_settings.brainConductivity(), m_settings.skullConductivity(), m_settings.scalpConductivity()}) {
+        if (!std::isfinite(conductivity) || conductivity <= 0) {
+            Log::critical("Use finite positive conductivities in S/m.");
+            return 1;
+        }
+    }
+    for (const auto shift : {m_settings.innerShift(), m_settings.outerShift(), m_settings.scalpShift()}) {
+        if (!std::isfinite(shift)) {
+            Log::critical("Use finite surface shifts in mm.");
+            return 1;
+        }
+    }
     std::string subjectDir = m_settings.subjectsDir() + "/" + m_settings.subject();
     std::string bemDir = subjectDir + "/bem";
     std::string ext = m_settings.useSurfFormat() ? "surf" : "tri";
@@ -224,20 +251,6 @@ int SetupForwardModel::run()
 
     Log::info("Resulting BEM      = {}\n", modelFile);
 
-    //
-    // Check if file already exists
-    //
-    if (fileExists(modelFile) && !m_settings.overwrite()) {
-        Log::critical("Output file {} already exists.", modelFile);
-        Log::critical("Use --overwrite to overwrite.");
-        return 1;
-    }
-
-    //
-    // >> 1. Creating the BEM geometry file
-    //
-    Log::info(">> 1. Creating the BEM geometry file...");
-
     BEMSurfaceSet bem;
     if (m_settings.homogeneous()) {
         bem.push_back(innerSkull);
@@ -248,6 +261,35 @@ int SetupForwardModel::run()
         bem.push_back(innerSkull);
     }
 
+    const std::string solFile = modelFile.substr(0, modelFile.size() - 4) + "-sol.fif";
+    StringList paths{modelFile};
+    JSONArray layers;
+    for (const auto& surf : bem) {
+        const auto layer = surf.id == FIFFV_BEM_SURF_ID_HEAD ? "outer_skin" : surf.id == FIFFV_BEM_SURF_ID_SKULL ? "outer_skull"
+                                                                                                                 : "inner_skull";
+        const auto base = std::format("{}/{}-{}-{}", bemDir, m_settings.subject(), layer, surf.ntri);
+        paths.push_back(base + ".pnt");
+        paths.push_back(base + ".surf");
+        layers += JSONObject{{"id", surf.id}, {"vertices", surf.np}, {"triangles", surf.ntri}, {"conductivity_S_per_m", surf.sigma}};
+    }
+    if (!m_settings.noSolution())
+        paths.push_back(solFile);
+    JSONArray files;
+    for (const auto& file : paths) {
+        if (fileExists(file) && (!m_settings.overwrite() || dirExists(file))) {
+            Log::critical("Output {} already exists. Use --overwrite to replace existing files.", file);
+            return 1;
+        }
+        for (const auto& input : {innerSkullFile, outerSkullFile, outerSkinFile}) {
+            std::error_code ec;
+            if (!input.empty() && std::filesystem::equivalent(path_from_utf8(file), path_from_utf8(input), ec)) {
+                Log::critical("Output {} would overwrite the input {}.", file, input);
+                return 1;
+            }
+        }
+        files += file;
+    }
+    Log::info(">> 1. Creating the BEM geometry file...");
     if (auto written = bem.write(path_from_utf8(modelFile)); !written) {
         Log::critical("{}", written.error().what());
         return 1;
@@ -259,60 +301,14 @@ int SetupForwardModel::run()
     //
     Log::info(">> 2. Creating ascii pnt files and surf files...");
 
-    if (m_settings.homogeneous()) {
-        std::string pntFile = std::format("{}/{}-inner_skull-{}.pnt", bemDir, m_settings.subject(), innerSkull.ntri);
-        std::string surfFile = std::format("{}/{}-inner_skull-{}.surf", bemDir, m_settings.subject(), innerSkull.ntri);
-
-        if (!exportPntFile(innerSkull, pntFile))
+    std::size_t next = 1;
+    for (const auto& surf : bem) {
+        if (!exportPntFile(surf, paths[next]) || !exportSurfFile(surf, paths[next + 1]))
             return 1;
-        if (!exportSurfFile(innerSkull, surfFile))
-            return 1;
-    } else {
-        // Outer skin (scalp)
-        {
-            std::string pntFile = std::format("{}/{}-outer_skin-{}.pnt", bemDir, m_settings.subject(), outerSkin.ntri);
-            std::string surfFile = std::format("{}/{}-outer_skin-{}.surf", bemDir, m_settings.subject(), outerSkin.ntri);
-
-            if (!exportPntFile(outerSkin, pntFile))
-                return 1;
-            if (!exportSurfFile(outerSkin, surfFile))
-                return 1;
-        }
-
-        // Outer skull
-        {
-            std::string pntFile = std::format("{}/{}-outer_skull-{}.pnt", bemDir, m_settings.subject(), outerSkull.ntri);
-            std::string surfFile = std::format("{}/{}-outer_skull-{}.surf", bemDir, m_settings.subject(), outerSkull.ntri);
-
-            if (!exportPntFile(outerSkull, pntFile))
-                return 1;
-            if (!exportSurfFile(outerSkull, surfFile))
-                return 1;
-        }
-
-        // Inner skull
-        {
-            std::string pntFile = std::format("{}/{}-inner_skull-{}.pnt", bemDir, m_settings.subject(), innerSkull.ntri);
-            std::string surfFile = std::format("{}/{}-inner_skull-{}.surf", bemDir, m_settings.subject(), innerSkull.ntri);
-
-            if (!exportPntFile(innerSkull, pntFile))
-                return 1;
-            if (!exportSurfFile(innerSkull, surfFile))
-                return 1;
-        }
+        next += 2;
     }
-    Log::info("{}", "");
-
-    //
-    // >> 3. Calculating BEM geometry data (solution)
-    //
     if (!m_settings.noSolution()) {
-        Log::info(">> 3. Calculating BEM geometry data (this takes several minutes)...\n");
-
-        std::string solFile = modelFile;
-        for (std::size_t pos = solFile.find(".fif"); pos != std::string::npos; pos = solFile.find(".fif", pos + 8))
-            solFile.replace(pos, 4, "-sol.fif");
-
+        Log::info(">> 3. Computing the linear collocation solution...");
         if (!prepareBemSolution(modelFile, solFile)) {
             Log::critical("Model preparation failed.");
             return 1;
@@ -321,6 +317,7 @@ int SetupForwardModel::run()
         }
     }
 
+    m_settings.commandLine().print_result(JSONObject{{"files", files}, {"layers", layers}, {"fiff_coord_frame", FIFFV_COORD_MRI}, {"subject", m_settings.subject()}, {"solution", !m_settings.noSolution()}});
     Log::info("\nComplete.");
     return 0;
 }
@@ -364,91 +361,14 @@ bool SetupForwardModel::readAsciiTriFile(const std::string& fileName, int id, fl
     //   v1 v2 v3   (1-based vertex indices)
     //   ...
     //
-    std::ifstream in(path_from_utf8(fileName));
-    if (!in) {
-        Log::critical("Could not open ASCII triangle file: {}", fileName);
+    if (!mne::tools::read_ascii_bem_tri(fileName, !m_settings.meters(), m_settings.swap(), surf))
         return false;
-    }
-
-    // Read number of vertices
-    int nvert = 0;
-    in >> nvert;
-    if (nvert <= 0) {
-        Log::critical("Invalid vertex count in {}", fileName);
-        return false;
-    }
-
-    // Read vertices
-    MatrixX3f rr(nvert, 3);
-    for (int k = 0; k < nvert; ++k) {
-        // Read as double and round to float, as QTextStream did
-        double x = 0.0, y = 0.0, z = 0.0;
-        in >> x >> y >> z;
-        if (!in) {
-            Log::critical("Error reading vertex {} from {}", k, fileName);
-            return false;
-        }
-        rr(k, 0) = static_cast<float>(x);
-        rr(k, 1) = static_cast<float>(y);
-        rr(k, 2) = static_cast<float>(z);
-    }
-
-    // Read number of triangles
-    int ntri = 0;
-    in >> ntri;
-    if (ntri <= 0) {
-        Log::critical("Invalid triangle count in {}", fileName);
-        return false;
-    }
-
-    // Read triangles (1-based in file, convert to 0-based)
-    MatrixX3i tris(ntri, 3);
-    for (int k = 0; k < ntri; ++k) {
-        int v1 = 0, v2 = 0, v3 = 0;
-        in >> v1 >> v2 >> v3;
-        if (!in) {
-            Log::critical("Error reading triangle {} from {}", k, fileName);
-            return false;
-        }
-        if (m_settings.swap()) {
-            tris(k, 0) = v1 - 1;
-            tris(k, 1) = v3 - 1; // Swapped
-            tris(k, 2) = v2 - 1; // Swapped
-        } else {
-            tris(k, 0) = v1 - 1;
-            tris(k, 1) = v2 - 1;
-            tris(k, 2) = v3 - 1;
-        }
-    }
-    in.close();
-
-    //
-    // Convert units: default is mm, --meters means already in meters
-    //
-    if (!m_settings.meters()) {
-        rr /= 1000.0f;
-    }
-
-    //
-    // Populate BEM surface
-    //
-    surf.np = nvert;
-    surf.ntri = ntri;
     surf.coord_frame = FIFFV_COORD_MRI;
-    surf.rr = rr;
-    surf.itris = tris;
     surf.id = id;
     surf.sigma = sigma;
 
     // Compute vertex normals
-    surf.nn = FreeSurferSurface::compute_normals(Eigen::MatrixX3f(surf.rr), Eigen::MatrixX3i(surf.itris));
-
-    // Shift vertices if requested
-    if (shift != 0.0f) {
-        shiftVertices(surf, shift / 1000.0f); // Convert mm to meters
-    }
-
-    return true;
+    return prepareGeometry(surf, shift);
 }
 
 //=============================================================================================================
@@ -477,10 +397,27 @@ bool SetupForwardModel::readFreeSurferSurf(const std::string& fileName, int id, 
     surf.nn = FreeSurferSurface::compute_normals(Eigen::MatrixX3f(surf.rr), Eigen::MatrixX3i(surf.itris));
 
     // Shift vertices if requested
-    if (shift != 0.0f) {
-        shiftVertices(surf, shift / 1000.0f); // Convert mm to meters
-    }
+    return prepareGeometry(surf, shift);
+}
 
+//=============================================================================================================
+
+bool SetupForwardModel::prepareGeometry(BEMSurface& surf, float shift) const
+{
+    if (m_settings.icoLevel() >= 0) {
+        auto reduced = downsample_bem_surface(surf, m_settings.icoLevel());
+        if (!reduced) {
+            Log::critical("{}", reduced.error().what());
+            return false;
+        }
+        surf = std::move(*reduced);
+    }
+    if (shift != 0.0f)
+        shiftVertices(surf, shift / 1000.0f);
+    if (surf.np <= 0 || surf.ntri <= 0 || !surf.rr.allFinite() || !surf.nn.allFinite()) {
+        Log::critical("BEM layer {} has empty or non-finite geometry.", surf.id);
+        return false;
+    }
     return true;
 }
 
@@ -525,6 +462,10 @@ bool SetupForwardModel::exportPntFile(const BEMSurface& surf,
                            static_cast<double>(surf.rr(k, 2)) * 1000.0);
     }
     out.close();
+    if (!out) {
+        Log::critical("Failed to finish writing {}.", fileName);
+        return false;
+    }
     Log::info("Written {}", fileName);
     return true;
 }
@@ -545,30 +486,21 @@ bool SetupForwardModel::exportSurfFile(const BEMSurface& surf,
 
     // Magic number for triangle surface: 0xFFFFFE
     const std::array<std::uint8_t, 3> magic = {0xFF, 0xFF, 0xFE};
-    file->write(magic.data(), magic.size());
-
-    // Two lines of text (comment + newline)
     const std::string_view comment = "created by mne_setup_forward_model\n\n";
-    file->write(comment.data(), comment.size());
-
-    // Number of vertices and faces
-    file->write_big_endian(static_cast<std::int32_t>(surf.np));
-    file->write_big_endian(static_cast<std::int32_t>(surf.ntri));
-
-    // Vertex coordinates (as float32 in mm — FreeSurfer convention)
-    for (int k = 0; k < surf.np; ++k) {
-        file->write_big_endian(surf.rr(k, 0) * 1000.0f); // meters -> mm
-        file->write_big_endian(surf.rr(k, 1) * 1000.0f);
-        file->write_big_endian(surf.rr(k, 2) * 1000.0f);
+    bool ok = file->write(magic.data(), magic.size()) == magic.size() &&
+        file->write(comment.data(), comment.size()) == comment.size() &&
+        file->write_big_endian(static_cast<std::int32_t>(surf.np)) &&
+        file->write_big_endian(static_cast<std::int32_t>(surf.ntri));
+    for (int k = 0; ok && k < surf.np; ++k)
+        for (int axis = 0; axis < 3; ++axis)
+            ok = ok && file->write_big_endian(surf.rr(k, axis) * 1000.0f);
+    for (int k = 0; ok && k < surf.ntri; ++k)
+        for (int corner = 0; corner < 3; ++corner)
+            ok = ok && file->write_big_endian(static_cast<std::int32_t>(surf.itris(k, corner)));
+    if (!ok || !file->flush()) {
+        Log::critical("Failed to finish writing {}.", fileName);
+        return false;
     }
-
-    // Triangle vertex indices (as int32, 0-based)
-    for (int k = 0; k < surf.ntri; ++k) {
-        file->write_big_endian(static_cast<std::int32_t>(surf.itris(k, 0)));
-        file->write_big_endian(static_cast<std::int32_t>(surf.itris(k, 1)));
-        file->write_big_endian(static_cast<std::int32_t>(surf.itris(k, 2)));
-    }
-
     file->close();
     Log::info("Written {}", fileName);
     return true;

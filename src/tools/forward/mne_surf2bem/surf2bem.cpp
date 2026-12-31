@@ -25,6 +25,7 @@
 #include <mne/fwd/fwd.h>
 #include <mne/io/io.h>
 #include "surf2bem.h"
+#include "bem_triangle_io.h"
 #include "mne_surf2bem_settings.h"
 #include "surfacechecks.h"
 
@@ -37,8 +38,6 @@
 #include <filesystem>
 #include <utility>
 #include <format>
-#include <fstream>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -274,107 +273,7 @@ bool Surf2Bem::readAsciiTriSurface(const SurfaceInput& input, BEMSurface& bemSur
     // A vertex line has 3, 4 (numbered), 6, 7 (with normals), 14 or 17 (with patch geometry) items; the
     // coordinates are always the first three after the number.
     //
-    std::ifstream in(path_from_utf8(input.fileName));
-    if (!in) {
-        Log::critical("Could not open ASCII triangle file: {}", input.fileName);
-        return false;
-    }
-
-    // Read number of vertices
-    std::string line;
-    int nvert = 0;
-    if (!std::getline(in, line) || !(std::istringstream(line) >> nvert) || nvert <= 0) {
-        Log::critical("Invalid vertex count in {}", input.fileName);
-        return false;
-    }
-
-    // Read vertices
-    MatrixX3f rr(nvert, 3);
-    bool numbered = false;
-    for (int k = 0; k < nvert; ++k) {
-        if (!std::getline(in, line)) {
-            Log::critical("Error reading vertex {} from {}", k, input.fileName);
-            return false;
-        }
-        if (k == 0) {
-            std::istringstream items(line);
-            std::size_t count = 0;
-            for (std::string item; items >> item;)
-                ++count;
-            if (count != 3 && count != 4 && count != 6 && count != 7 && count != 14 && count != 17) {
-                Log::critical("{}: cannot understand {}-item lines.", input.fileName, count);
-                return false;
-            }
-            numbered = count == 4 || count == 7;
-        }
-        std::istringstream vertex(line);
-        int number = 0;
-        if (numbered)
-            vertex >> number;
-        // Read as double and round to float, as QTextStream did
-        double x = 0.0, y = 0.0, z = 0.0;
-        vertex >> x >> y >> z;
-        if (!vertex || (numbered && number != k + 1)) {
-            Log::critical("Error reading vertex {} from {}", k, input.fileName);
-            return false;
-        }
-        rr(k, 0) = static_cast<float>(x);
-        rr(k, 1) = static_cast<float>(y);
-        rr(k, 2) = static_cast<float>(z);
-    }
-
-    // Read number of triangles
-    int ntri = 0;
-    in >> ntri;
-    if (ntri <= 0) {
-        Log::critical("Invalid triangle count in {}", input.fileName);
-        return false;
-    }
-
-    // Read triangles (1-based in file, convert to 0-based)
-    MatrixX3i tris(ntri, 3);
-    for (int k = 0; k < ntri; ++k) {
-        int number = 0, v1 = 0, v2 = 0, v3 = 0;
-        if (numbered)
-            in >> number;
-        in >> v1 >> v2 >> v3;
-        if (!in || (numbered && number != k + 1) || v1 == v2 || v1 == v3 || v2 == v3 || std::min({v1, v2, v3}) < 1 || std::max({v1, v2, v3}) > nvert) {
-            Log::critical("Error reading triangle {} from {}", k, input.fileName);
-            return false;
-        }
-        if (input.swap) {
-            tris(k, 0) = v1 - 1;
-            tris(k, 1) = v3 - 1; // Swapped
-            tris(k, 2) = v2 - 1; // Swapped
-        } else {
-            tris(k, 0) = v1 - 1;
-            tris(k, 1) = v2 - 1;
-            tris(k, 2) = v3 - 1;
-        }
-    }
-    in.close();
-
-    //
-    // Convert units: if mm==true (default), convert from mm to meters
-    //
-    if (input.mm) {
-        rr /= 1000.0f;
-    }
-
-    //
-    // Populate BEM surface
-    //
-    bemSurf.np = nvert;
-    bemSurf.ntri = ntri;
-    bemSurf.rr = rr;
-    bemSurf.itris = tris;
-
-    // Compute vertex normals
-    bemSurf.nn = FreeSurferSurface::compute_normals(Eigen::MatrixX3f(bemSurf.rr), Eigen::MatrixX3i(bemSurf.itris));
-
-    Log::info("Read ASCII triangle surface: {} vertices, {} triangles", bemSurf.np, bemSurf.ntri);
-
-    return true;
+    return mne::tools::read_ascii_bem_tri(input.fileName, input.mm, input.swap, bemSurf);
 }
 
 //=============================================================================================================
