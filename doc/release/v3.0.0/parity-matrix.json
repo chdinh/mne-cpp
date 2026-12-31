@@ -15553,11 +15553,18 @@
     {
      "oracle": "test_tool_inverse_estimates",
      "generators": [
+      "src/tests/test_tool_inverse_estimates/data/make_cmne_oracle.py",
       "src/tests/test_tool_inverse_estimates/data/make_estimates_oracle.py",
+      "src/tests/test_tool_inverse_estimates/data/make_point_oracle.py",
       "src/tests/test_tool_inverse_estimates/data/make_smooth_oracle.py"
      ],
      "fixtures": [
+      "src/tests/test_tool_inverse_estimates/data/cmne.json",
       "src/tests/test_tool_inverse_estimates/data/estimates_oracle.json",
+      "src/tests/test_tool_inverse_estimates/data/point-ave.fif",
+      "src/tests/test_tool_inverse_estimates/data/point-cov.fif",
+      "src/tests/test_tool_inverse_estimates/data/point-inv.fif",
+      "src/tests/test_tool_inverse_estimates/data/point.json",
       "src/tests/test_tool_inverse_estimates/data/rh.transversetemporal.label",
       "src/tests/test_tool_inverse_estimates/data/sample_audvis_crop_raw.fif",
       "src/tests/test_tool_inverse_estimates/data/smooth_input.txt",
