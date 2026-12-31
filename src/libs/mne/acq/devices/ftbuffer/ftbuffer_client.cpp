@@ -23,6 +23,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <format>
@@ -61,17 +62,37 @@ public:
 
     StreamExpected<FieldTripBufferMessage> request(std::uint16_t command, std::span<const std::byte> payload, std::chrono::milliseconds timeout) override
     {
+        // A command has one deadline, including fragmented replies. A new
+        // packet must not restart the entire discovery or acquisition timeout.
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        const auto remaining = [deadline] {
+            return std::max(std::chrono::milliseconds::zero(), std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()));
+        };
+        const auto receive = [&](std::span<std::byte> bytes) -> std::error_code {
+            while (!bytes.empty()) {
+                const auto left = remaining();
+                if (left.count() == 0) {
+                    return std::make_error_code(std::errc::timed_out);
+                }
+                const auto got = m_socket.read_some(bytes, left);
+                if (!got) {
+                    return got.error();
+                }
+                bytes = bytes.subspan(*got);
+            }
+            return {};
+        };
         std::array<std::byte, kMessageDefBytes> def{};
         const auto size = static_cast<std::uint32_t>(payload.size());
         std::memcpy(def.data(), &ft::kVersion, 2);
         std::memcpy(def.data() + 2, &command, 2);
         std::memcpy(def.data() + 4, &size, 4);
         for (const std::span<const std::byte> part : {std::span<const std::byte>(def), payload}) {
-            if (const std::error_code e = m_socket.write(part)) {
+            if (const std::error_code e = m_socket.write(part, remaining())) {
                 return transport_error(e, StreamErrorCode::DeviceIo, "cannot send to the FieldTrip buffer");
             }
         }
-        if (const std::error_code e = m_socket.read(def, timeout)) {
+        if (const std::error_code e = receive(def)) {
             return e == std::errc::timed_out ? StreamError(StreamErrorCode::DeviceIo, "the FieldTrip buffer does not answer")
                                              : transport_error(e, StreamErrorCode::DeviceIo, "the FieldTrip buffer failed");
         }
@@ -84,9 +105,15 @@ public:
         if (version != ft::kVersion || length > kMaxPayload) {
             return StreamError(StreamErrorCode::DeviceIo, std::format("{} does not speak the FieldTrip buffer protocol", m_name));
         }
-        answer.payload.resize(length);
-        if (m_socket.read(answer.payload, timeout)) {
-            return StreamError(StreamErrorCode::DeviceIo, "the FieldTrip buffer's answer is incomplete");
+        // An automatic discovery probe can reach a service without a
+        // valid header. Grow metadata storage only as bytes arrive.
+        while (answer.payload.size() < length) {
+            const auto offset = answer.payload.size();
+            const auto end = command == ft::kGetHdr ? std::min<std::size_t>(length, offset + 65536) : length;
+            answer.payload.resize(end);
+            if (receive(std::span(answer.payload).subspan(offset))) {
+                return StreamError(StreamErrorCode::DeviceIo, "the FieldTrip buffer's answer is incomplete");
+            }
         }
         return answer;
     }

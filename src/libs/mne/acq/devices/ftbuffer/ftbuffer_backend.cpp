@@ -42,6 +42,7 @@
 #include <cstring>
 #include <deque>
 #include <format>
+#include <limits>
 #include <thread>
 
 //=============================================================================================================
@@ -258,15 +259,27 @@ StreamExpected<Header> parse_header(std::vector<std::byte> payload)
     h.data_type = get<std::uint32_t>(payload, 16);
     h.bytes = std::move(payload);
     const std::span<const std::byte> all(h.bytes);
-    const std::size_t size = std::min<std::size_t>(get<std::uint32_t>(all, 20), all.size() - ft::kHeaderDefBytes);
-    std::span<const std::byte> rest = all.subspan(ft::kHeaderDefBytes, size);
-    while (rest.size() >= 8) {
+    const std::size_t size = get<std::uint32_t>(all, 20);
+    if (size != all.size() - ft::kHeaderDefBytes) {
+        return StreamError(StreamErrorCode::DeviceIo, "FieldTrip header size does not match the received metadata");
+    }
+    std::span<const std::byte> rest = all.subspan(ft::kHeaderDefBytes);
+    while (!rest.empty()) {
+        if (rest.size() < 8 || get<std::uint32_t>(rest, 4) > rest.size() - 8) {
+            return StreamError(StreamErrorCode::DeviceIo, "FieldTrip header contains an incomplete metadata chunk");
+        }
         const auto type = get<std::uint32_t>(rest, 0);
-        const std::size_t length = std::min<std::size_t>(get<std::uint32_t>(rest, 4), rest.size() - 8);
+        const std::size_t length = get<std::uint32_t>(rest, 4);
         h.chunks.emplace_back(type, rest.subspan(8, length));
         rest = rest.subspan(8 + length);
     }
     return h;
+}
+
+bool valid_layout(const Header& header)
+{
+    // The sample ring stores at least four seconds of data.
+    return header.nchans > 0 && header.fsample > 0 && 4.0 * header.fsample < static_cast<double>(std::numeric_limits<std::size_t>::max());
 }
 
 /** @return The stream of the buffer's header. */
@@ -276,7 +289,7 @@ StreamExpected<StreamInfo> stream_of(const Header& h, const std::string& source)
     if (!format) {
         return StreamError(StreamErrorCode::UnsupportedFormat, std::format("FieldTrip data type {} (int16, int32, float32 and float64 are read)", h.data_type));
     }
-    if (h.nchans == 0 || !(h.fsample > 0.0F)) {
+    if (!valid_layout(h)) {
         return StreamError(StreamErrorCode::UnsupportedFormat, std::format("the FieldTrip header has {} channels at {} Hz", h.nchans, h.fsample));
     }
     if (const auto neuromag = h.chunk(ft::kChunkNeuromagHeader); !neuromag.empty()) {
@@ -424,18 +437,20 @@ private:
     {
         const auto deadline = std::chrono::steady_clock::now() + timeout;
         while (true) {
-            auto answer = transport.request(ft::kGetHdr, {}, kAnswer);
+            const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+            if (left.count() <= 0) {
+                break;
+            }
+            auto answer = transport.request(ft::kGetHdr, {}, std::min(left, kAnswer));
             if (!answer) {
                 return answer.error();
             }
             if (answer->command == ft::kGetOk) {
                 return parse_header(std::move(answer->payload));
             }
-            if (std::chrono::steady_clock::now() >= deadline) {
-                return StreamError(StreamErrorCode::Timeout, std::format("{} has no header; is the producer running?", transport.description()));
-            }
-            std::this_thread::sleep_for(kWait);
+            std::this_thread::sleep_until(std::min(deadline, std::chrono::steady_clock::now() + kWait));
         }
+        return StreamError(StreamErrorCode::Timeout, std::format("{} has no header; is the producer running?", transport.description()));
     }
 
     /** @return The numbers of samples and events in the buffer once they exceed @p threshold, or after @p timeout. */
@@ -609,6 +624,32 @@ private:
     std::atomic<bool> m_stop{false};
 };
 
+// A discovery pass reads one header. It never waits for a new producer,
+// consumes events or data, or starts an acquisition worker.
+std::vector<DiscoveredDevice> discover_local(std::uint16_t port, std::chrono::milliseconds timeout)
+{
+    if (!port || timeout.count() <= 0) {
+        return {};
+    }
+    const auto budget = std::min(timeout, kAnswer);
+    const auto deadline = std::chrono::steady_clock::now() + budget;
+    auto transport = connect_ftbuffer("127.0.0.1", port, budget);
+    const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+    if (!transport || left.count() <= 0) {
+        return {};
+    }
+    auto answer = (*transport)->request(ft::kGetHdr, {}, left);
+    if (!answer || answer->command != ft::kGetOk) {
+        return {};
+    }
+    const auto header = parse_header(std::move(answer->payload));
+    if (!header || !format_of(header->data_type) || !valid_layout(*header)) {
+        return {};
+    }
+    return {{std::format("ftbuffer://127.0.0.1:{}", port), "Local FieldTrip buffer", "ftbuffer",
+             std::format("{} ch, {} Hz", header->nchans, header->fsample), true}};
+}
+
 DeviceSchemeInfo schemeInfo()
 {
     DeviceSchemeInfo info;
@@ -641,6 +682,14 @@ DeviceSchemeInfo schemeInfo()
 
 StreamError mne::register_ftbuffer_scheme()
 {
-    static const StreamError result = DeviceRegistry::instance().registerScheme(schemeInfo(), &FtBufferBackend::open);
+    return register_ftbuffer_scheme(kDefaultPort);
+}
+
+//=============================================================================================================
+
+StreamError mne::register_ftbuffer_scheme(std::uint16_t discovery_port)
+{
+    static const StreamError result = DeviceRegistry::instance().registerScheme(schemeInfo(), &FtBufferBackend::open,
+                                                                                [discovery_port](std::chrono::milliseconds timeout) { return discover_local(discovery_port, timeout); });
     return result;
 }

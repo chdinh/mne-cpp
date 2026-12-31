@@ -22,6 +22,14 @@ digitizer points of the acquisition are used, the samples are already in tesla a
 into the buffer with a numeric value become events with that code. When the producer puts a new header, i.e. starts a
 new measurement, the stream ends; connect again.
 
+## Find a local buffer
+
+Start the producer and wait until it has written a header. Device discovery
+checks `127.0.0.1:1972` and lists the channel count and sampling rate. Use the
+returned URI to open the buffer. Discovery requests only the header, so it
+does not consume samples or events. If no entry appears, check the producer
+and the server port. Enter the address directly for a remote server.
+
 ## With Neuromag / Elekta / MEGIN
 
 1. Download the FieldTrip source code on the acquisition computer, from the
@@ -47,3 +55,8 @@ auto device = mne::AcquisitionDevice::open("ftbuffer://megacq:1972");
 
 `timeout` is how long to wait for the connection and the producer's header. `ftbuffer://?simulate=1` accepts `meg`,
 `eeg`, `rate`, `block` (samples per put), `seed`, `realtime=0` (as fast as possible) and `duration` in seconds.
+
+To discover a different local port, call `mne::register_ftbuffer_scheme(1973)`
+before registering the other device schemes. Pass zero to disable the local
+check. The first registration sets the discovery port for the process. An
+explicit `ftbuffer://` URI without a port still uses 1972.

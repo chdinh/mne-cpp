@@ -22,6 +22,8 @@
 #include <mne/acq/device_registry.h>
 #include <mne/acq/devices/brainflow/brainflow_streamer.h>
 #include <mne/acq/devices/device_schemes.h>
+#include <mne/network/tcp_server.h>
+#include <mne/network/tcp_socket.h>
 #include <mne/network/udp_socket.h>
 #if !defined(_WIN32)
 #include <arpa/inet.h>
@@ -403,6 +405,8 @@ private:
     std::vector<std::thread> m_threads;
 };
 
+#endif
+
 /** Appends @p value to @p out, big-endian if @p big. */
 template<typename T>
 void append_value(std::vector<std::byte>& out, T value, bool big = false)
@@ -467,35 +471,37 @@ std::vector<std::byte> fiff_channel(std::int32_t kind, std::int32_t coil, std::i
 class FakeFtBuffer
 {
 public:
-    FakeFtBuffer()
+    explicit FakeFtBuffer(TCPServer listener)
+    : m_listener(std::move(listener))
+    , m_thread([this] { serve(); })
     {
-        m_listener = ::socket(AF_INET, SOCK_STREAM, 0);
-        sockaddr_in tcp{};
-        tcp.sin_family = AF_INET;
-        tcp.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        socklen_t length = sizeof(tcp);
-        if (m_listener < 0 || ::bind(m_listener, reinterpret_cast<sockaddr*>(&tcp), sizeof(tcp)) != 0 || ::listen(m_listener, 4) != 0 ||
-            ::getsockname(m_listener, reinterpret_cast<sockaddr*>(&tcp), &length) != 0) {
-            return;
-        }
-        m_port = ntohs(tcp.sin_port);
-        m_thread = std::thread([this] { serve(); });
     }
 
     ~FakeFtBuffer()
     {
         m_stop = true;
-        ::shutdown(m_listener, SHUT_RDWR);
-        ::close(m_listener);
         m_thread.join();
     }
 
     FakeFtBuffer(const FakeFtBuffer&) = delete;
     FakeFtBuffer& operator=(const FakeFtBuffer&) = delete;
 
-    [[nodiscard]] int port() const
+    [[nodiscard]] std::uint16_t port() const
     {
-        return m_port;
+        return m_listener.port();
+    }
+
+    enum class Reply
+    {
+        Empty,
+        Truncated,
+        InvalidRate,
+        Valid
+    };
+
+    void setReply(Reply reply)
+    {
+        m_reply = reply;
     }
 
     [[nodiscard]] std::vector<std::uint16_t> commands()
@@ -591,39 +597,31 @@ private:
         return out;
     }
 
-    static bool read_all(int fd, std::byte* data, std::size_t size)
-    {
-        while (size > 0) {
-            const ssize_t got = ::recv(fd, data, size, 0);
-            if (got <= 0) {
-                return false;
-            }
-            data += got;
-            size -= static_cast<std::size_t>(got);
-        }
-        return true;
-    }
-
-    void answer(int fd, std::uint16_t command, const std::vector<std::byte>& payload)
+    void answer(TCPSocket& socket, std::uint16_t command, const std::vector<std::byte>& payload)
     {
         std::vector<std::byte> out;
         append_value(out, std::uint16_t{1});
         append_value(out, command);
         append_value(out, static_cast<std::uint32_t>(payload.size()));
         out.insert(out.end(), payload.begin(), payload.end());
-        static_cast<void>(::send(fd, out.data(), out.size(), 0));
+        static_cast<void>(socket.write(out, 2s));
     }
 
     void serve()
     {
-        const int fd = ::accept(m_listener, nullptr, nullptr);
-        if (fd < 0) {
-            return;
+        while (!m_stop) {
+            if (auto client = m_listener.accept(50ms)) {
+                handle(*client);
+            }
         }
+    }
+
+    void handle(TCPSocket& socket)
+    {
         int waits = 0;
         while (!m_stop) {
             std::array<std::byte, 8> def{};
-            if (!read_all(fd, def.data(), def.size())) {
+            if (socket.read(def, 5s)) {
                 break;
             }
             std::uint16_t command = 0;
@@ -631,7 +629,7 @@ private:
             std::memcpy(&command, def.data() + 2, 2);
             std::memcpy(&size, def.data() + 4, 4);
             std::vector<std::byte> payload(size);
-            if (!read_all(fd, payload.data(), size)) {
+            if (socket.read(payload, 5s)) {
                 break;
             }
             {
@@ -639,7 +637,19 @@ private:
                 m_commands.push_back(command);
             }
             if (command == 0x201) {
-                answer(fd, 0x204, header());
+                auto data = header();
+                const auto mode = m_reply.load();
+                if (mode == Reply::Empty) {
+                    answer(socket, 0x205, {});
+                } else {
+                    if (mode == Reply::Truncated) {
+                        data.pop_back();
+                    } else if (mode == Reply::InvalidRate) {
+                        const float rate = std::numeric_limits<float>::infinity();
+                        std::memcpy(data.data() + 12, &rate, sizeof(rate));
+                    }
+                    answer(socket, 0x204, data);
+                }
             } else if (command == 0x402) {
                 // The stream starts empty; then the samples and events arrive; then a new header resets the counts
                 const std::uint32_t samples = waits == 0 ? 0 : waits == 1 ? 8
@@ -650,26 +660,26 @@ private:
                 std::vector<std::byte> counts;
                 append_value(counts, samples);
                 append_value(counts, count);
-                answer(fd, 0x404, counts);
+                answer(socket, 0x404, counts);
             } else if (command == 0x203) {
-                answer(fd, 0x204, events());
+                answer(socket, 0x204, events());
             } else if (command == 0x202) {
-                answer(fd, 0x204, samples());
+                answer(socket, 0x204, samples());
             } else {
-                answer(fd, 0x205, {});
+                answer(socket, 0x205, {});
             }
         }
-        ::close(fd);
     }
 
-    int m_listener = -1;
-    int m_port = 0;
+    TCPServer m_listener;
+    std::atomic<Reply> m_reply{Reply::Valid};
     std::atomic<bool> m_stop{false};
     std::mutex m_mutex;
     std::vector<std::uint16_t> m_commands;
     std::thread m_thread;
 };
 
+#if !defined(_WIN32)
 /**
  * An mne_rt_server on two consecutive ports: it records the commands of the command port and the alias, gives
  * the data client id 5, answers "measinfo 5" with the measurement info of two MEG channels and STI 014 at 600 Hz,
@@ -1175,6 +1185,8 @@ private:
  */
 class TestAcqDevices
 {
+    TCPServer m_ftListener;
+
 public:
     void initTestCase();
     void testBrainAmpScheme();
@@ -1287,6 +1299,10 @@ void TestAcqDevices::initTestCase()
     MNE_VERIFY(register_eego_scheme().ok());
     MNE_VERIFY(register_neuromag_scheme().ok());
     MNE_VERIFY(register_polhemus_scheme().ok());
+    auto listener = TCPServer::listen("127.0.0.1", 0);
+    MNE_VERIFY(listener && listener->port() != 0);
+    m_ftListener = std::move(*listener);
+    MNE_VERIFY(register_ftbuffer_scheme(m_ftListener.port()).ok());
     MNE_VERIFY(register_ftbuffer_scheme().ok());
     MNE_VERIFY(register_rtserver_scheme().ok());
     MNE_VERIFY(register_natus_scheme().ok());
@@ -2494,12 +2510,25 @@ void TestAcqDevices::testFtBufferServerUnavailable()
 
 void TestAcqDevices::testFtBufferReadsTheServer()
 {
-#if defined(_WIN32)
-    MNE_SKIP("the fake server uses POSIX sockets");
-#else
-    FakeFtBuffer buffer;
-    MNE_VERIFY(buffer.port() > 0);
-    auto device = AcquisitionDevice::open(std::format("ftbuffer://127.0.0.1:{}", buffer.port()));
+    FakeFtBuffer buffer(std::move(m_ftListener));
+    const auto discover = [] {
+        auto sources = DeviceRegistry::instance().discover(2s);
+        std::erase_if(sources, [](const DiscoveredDevice& device) { return device.scheme != "ftbuffer"; });
+        return sources;
+    };
+    for (const auto invalid : {FakeFtBuffer::Reply::Empty, FakeFtBuffer::Reply::Truncated, FakeFtBuffer::Reply::InvalidRate}) {
+        buffer.setReply(invalid);
+        MNE_VERIFY(discover().empty());
+    }
+    buffer.setReply(FakeFtBuffer::Reply::Valid);
+    const auto sources = discover();
+    MNE_COMPARE(sources.size(), 1u);
+    MNE_VERIFY(sources.front().available);
+    MNE_COMPARE(sources.front().detail, std::string("3 ch, 600 Hz"));
+    MNE_COMPARE(sources.front().uri, std::format("ftbuffer://127.0.0.1:{}", buffer.port()));
+    const std::vector<std::uint16_t> probes(4, 0x201);
+    MNE_COMPARE(buffer.commands(), probes);
+    auto device = AcquisitionDevice::open(sources.front().uri);
     MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     const auto info = device->stream().info();
     MNE_COMPARE(info->sfreq, 600.0);
@@ -2532,9 +2561,9 @@ void TestAcqDevices::testFtBufferReadsTheServer()
     device->close();
 
     // Header, the counts at start, the counts with data, events, samples, and the new header's counts
-    const std::vector<std::uint16_t> expected = {0x201, 0x402, 0x402, 0x203, 0x202, 0x402};
+    auto expected = probes;
+    expected.insert(expected.end(), {0x201, 0x402, 0x402, 0x203, 0x202, 0x402});
     MNE_COMPARE(buffer.commands(), expected);
-#endif
 }
 
 //=============================================================================================================

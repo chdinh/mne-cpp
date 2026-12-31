@@ -36,6 +36,12 @@
 #include "../stream_error.h"
 
 //=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <cstdint>
+
+//=============================================================================================================
 // DEFINE NAMESPACE mne
 //=============================================================================================================
 
@@ -98,6 +104,16 @@ ACQSHARED_EXPORT StreamError register_polhemus_scheme();
  * @return Success, or the error of the registration.
  */
 ACQSHARED_EXPORT StreamError register_ftbuffer_scheme();
+
+/**
+ * Register the FieldTrip backend with a custom localhost discovery port. The first registration
+ * determines discovery for the process. This never changes the default port for explicit opens.
+ * @param[in] discovery_port Probe this loopback port with GET_HDR, or 0 to disable discovery.
+ *                           The no-argument overload uses the FieldTrip default, 1972.
+ * @return Success, or the error of the registration.
+ * @since 3.0.0
+ */
+ACQSHARED_EXPORT StreamError register_ftbuffer_scheme(std::uint16_t discovery_port);
 
 /**
  * Registers the rtserver:// scheme (the active connector of an mne_rt_server) with DeviceRegistry::instance(),
