@@ -261,6 +261,7 @@ public:
     void readsInTreeOutlet_data();
     void pylslReadsInTreeOutlet();
     void explicitTimestamps();
+    void readsPhysicalUnits();
     void pylslEchoesMarkers();
     void simulatesAStream();
     void discoversOutlets();
@@ -530,6 +531,47 @@ void TestAcqLsl::readsInTreeOutlet()
 
 //=============================================================================================================
 
+void TestAcqLsl::readsPhysicalUnits()
+{
+    const auto name = uniqueName("units");
+    const std::vector<mne::LSLChannelDescription> channels{
+        {"S1_D1 hbo", "fNIRS", "M"}, {"S1_D1 hbr", "fNIRS", "uM"}, {"X", "position", "m"}, {"Y", "position", "mm"}, {"S2_D1 hbo", "fNIRS", "mM"}, {"MEG 0112", "MEG", "fT/cm"}, {"MEG 0113", "MEG", "1e-13 T/m"}, {"A", "ECoG", "1e-6 V"}, {"B", "sEEG", "nV"}, {"C", "ERG", "microvolts"}, {"D", "opm", "pT"}, {"E", "gyroscope", "rad/s"}, {"F", "temperature", "degC"}, {"G", "timestamp", "s"}, {"H", "orientation", "1"}, {"I", "misc", "1e-6x V"}, {"J", "EEG", "1e1000 V"}};
+    mne::LSLStreamInfo info(name, "EEG", static_cast<int>(channels.size()), 250, mne::LSLChannelFormat::Float32, name);
+    info.set_channels(channels);
+    mne::LSLStreamOutlet outlet(info);
+    auto device = AcquisitionDevice::open("lsl://" + name + "?timeout=5");
+    MNE_VERIFY(device);
+    const auto input = device->stream().info();
+    MNE_COMPARE(input->channelCount(), channels.size());
+    const auto check = [&](std::size_t index, StreamChannelKind kind, StreamUnit unit, int exponent) {
+        const auto& channel = input->channels[index];
+        MNE_COMPARE(channel.name, channels[index].label);
+        MNE_COMPARE(channel.kind, kind);
+        MNE_COMPARE(channel.unit, unit);
+        MNE_COMPARE(channel.unitExponent, exponent);
+        MNE_COMPARE(channel.scale, 1.0);
+    };
+    check(0, StreamChannelKind::Fnirs, StreamUnit::Molar, 0);
+    check(1, StreamChannelKind::Fnirs, StreamUnit::Molar, -6);
+    check(2, StreamChannelKind::Position, StreamUnit::Meter, 0);
+    check(3, StreamChannelKind::Position, StreamUnit::Meter, -3);
+    check(4, StreamChannelKind::Fnirs, StreamUnit::Molar, -3);
+    check(5, StreamChannelKind::Meg, StreamUnit::TeslaPerMeter, -13);
+    check(6, StreamChannelKind::Meg, StreamUnit::TeslaPerMeter, -13);
+    check(7, StreamChannelKind::Ecog, StreamUnit::Volt, -6);
+    check(8, StreamChannelKind::Seeg, StreamUnit::Volt, -9);
+    check(9, StreamChannelKind::Erg, StreamUnit::Volt, -6);
+    check(10, StreamChannelKind::Opm, StreamUnit::Tesla, -12);
+    check(11, StreamChannelKind::Gyroscope, StreamUnit::RadianPerSecond, 0);
+    check(12, StreamChannelKind::Temperature, StreamUnit::DegreeCelsius, 0);
+    check(13, StreamChannelKind::Timestamp, StreamUnit::Second, 0);
+    check(14, StreamChannelKind::Orientation, StreamUnit::None, 0);
+    check(15, StreamChannelKind::Misc, StreamUnit::Unknown, 0);
+    check(16, StreamChannelKind::Eeg, StreamUnit::Unknown, 0);
+}
+
+//=============================================================================================================
+
 void TestAcqLsl::explicitTimestamps()
 {
     const auto name = uniqueName("explicit");
@@ -767,4 +809,4 @@ void TestAcqLsl::rejectsBadUris()
     MNE_VERIFY(listed);
 }
 
-MNE_TEST_MAIN(TestAcqLsl, MNE_TEST(clockAnchors), MNE_TEST(clockRestart), MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(explicitTimestamps), MNE_TEST(pylslEchoesMarkers), MNE_TEST(simulatesAStream), MNE_TEST(discoversOutlets), MNE_TEST(rejectsBadUris))
+MNE_TEST_MAIN(TestAcqLsl, MNE_TEST(clockAnchors), MNE_TEST(clockRestart), MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(explicitTimestamps), MNE_TEST(readsPhysicalUnits), MNE_TEST(pylslEchoesMarkers), MNE_TEST(simulatesAStream), MNE_TEST(discoversOutlets), MNE_TEST(rejectsBadUris))

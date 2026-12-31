@@ -35,6 +35,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <charconv>
+#include <string_view>
+#include <system_error>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -104,19 +107,77 @@ StreamChannelKind kindOf(const std::string& type)
     if (t == "nirs" || t == "fnirs") {
         return StreamChannelKind::Fnirs;
     }
+    static constexpr std::pair<std::string_view, StreamChannelKind> other[] = {
+        {"seeg", StreamChannelKind::Seeg}, {"ecog", StreamChannelKind::Ecog}, {"erg", StreamChannelKind::Erg}, {"dbs", StreamChannelKind::Dbs}, {"opm", StreamChannelKind::Opm}, {"gyroscope", StreamChannelKind::Gyroscope}, {"temperature", StreamChannelKind::Temperature}, {"timestamp", StreamChannelKind::Timestamp}, {"marker", StreamChannelKind::Marker}, {"position", StreamChannelKind::Position}, {"orientation", StreamChannelKind::Orientation}, {"clock_sync", StreamChannelKind::ClockSync}, {"misc", StreamChannelKind::Misc}, {"mr_receive", StreamChannelKind::MrReceive}};
+    for (const auto& [name, kind] : other) {
+        if (t == name) {
+            return kind;
+        }
+    }
     return StreamChannelKind::Unknown;
 }
 
 /** Sets unit and power of ten from an XDF unit string (microvolts, uV, mV, V, fT, T, ...). */
 void unitOf(const std::string& unit, StreamChannelInfo& channel)
 {
-    const std::string u = lower(unit);
+    // SI symbols are case sensitive. In particular M (mol/L), m (metre), mM and mm
+    // must not be conflated. Preserve scale metadata without modifying numeric samples.
+    static constexpr std::pair<std::string_view, StreamUnit> symbols[] = {
+        {"1", StreamUnit::None}, {"V", StreamUnit::Volt}, {"A", StreamUnit::Ampere}, {"T", StreamUnit::Tesla}, {"T/m", StreamUnit::TeslaPerMeter}, {"Am", StreamUnit::AmpereMeter}, {"m/s^2", StreamUnit::MeterPerSecondSquared}, {"rad/s", StreamUnit::RadianPerSecond}, {"degC", StreamUnit::DegreeCelsius}, {"s", StreamUnit::Second}, {"Ohm", StreamUnit::Ohm}, {"W", StreamUnit::Watt}, {"Pa", StreamUnit::Pascal}, {"M", StreamUnit::Molar}, {"m", StreamUnit::Meter}};
+    std::string_view symbol(unit);
+    int power = 0;
+    if (symbol.starts_with("1e")) {
+        const auto separator = symbol.find(' ');
+        if (separator == std::string_view::npos || separator <= 2) {
+            return;
+        }
+        const auto result = std::from_chars(symbol.data() + 2, symbol.data() + separator, power);
+        if (result.ec != std::errc{} || result.ptr != symbol.data() + separator || power < -323 || power > 308) {
+            return;
+        }
+        symbol.remove_prefix(separator + 1);
+    }
+    for (const auto& [name, kind] : symbols) {
+        if (symbol == name) {
+            channel.unit = kind;
+            channel.unitExponent = power;
+            return;
+        }
+    }
+    if (symbol.size() != unit.size()) {
+        return;
+    }
     struct Entry
     {
         const char* name;
         StreamUnit unit;
         int exponent;
     };
+    static constexpr Entry prefixed[] = {
+        {"pT", StreamUnit::Tesla, -12},
+        {"nT", StreamUnit::Tesla, -9},
+        {"fT/m", StreamUnit::TeslaPerMeter, -15},
+        {"fT/cm", StreamUnit::TeslaPerMeter, -13},
+        {"mm", StreamUnit::Meter, -3},
+        {"cm", StreamUnit::Meter, -2},
+        {"mM", StreamUnit::Molar, -3},
+        {"uM", StreamUnit::Molar, -6},
+        {"\xc2\xb5M", StreamUnit::Molar, -6},
+        {"nM", StreamUnit::Molar, -9},
+        {"mol/L", StreamUnit::Molar, 0},
+        {"ms", StreamUnit::Second, -3},
+        {"nV", StreamUnit::Volt, -9},
+        {"uA", StreamUnit::Ampere, -6},
+        {"mA", StreamUnit::Ampere, -3},
+    };
+    for (const auto& entry : prefixed) {
+        if (unit == entry.name) {
+            channel.unit = entry.unit;
+            channel.unitExponent = entry.exponent;
+            return;
+        }
+    }
+    const std::string u = lower(unit);
     static constexpr Entry kUnits[] = {
         {"microvolts", StreamUnit::Volt, -6},
         {"microvolt", StreamUnit::Volt, -6},

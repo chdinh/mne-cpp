@@ -104,7 +104,9 @@ const char* kindName(StreamChannelKind kind)
 {
     static constexpr const char* kNames[] = {"unknown", "EEG", "MEG", "OPM", "ECG", "EOG", "ERG", "EMG",
                                              "sEEG", "ECoG", "DBS", "fNIRS", "respiration", "GSR", "stim",
-                                             "accelerometer", "gyroscope", "temperature", "timestamp", "marker"};
+                                             "accelerometer", "gyroscope", "temperature", "timestamp", "marker",
+                                             "mr_receive", "stim_current", "stim_voltage", "magnetic_stim", "audio", "light",
+                                             "trigger_out", "mr_transmit", "mr_gradient", "rf_switch", "clock_sync", "misc", "position", "orientation"};
     const auto index = static_cast<std::size_t>(kind);
     return index < std::size(kNames) ? kNames[index] : "other";
 }
@@ -477,7 +479,9 @@ int streamLsl(AcquisitionDevice& device, StreamReader& reader, const std::string
     descriptions.reserve(channels);
     for (const auto& channel : streamInfo->channels) {
         auto unit = channel.unit == StreamUnit::Unknown ? std::string{} : unitName(channel);
-        if (channel.unit == StreamUnit::Volt && channel.unitExponent == -6) {
+        if (channel.unit == StreamUnit::None && channel.kind != StreamChannelKind::Stim) {
+            unit = "1";
+        } else if (channel.unit == StreamUnit::Volt && channel.unitExponent == -6) {
             unit = "microvolts";
         } else if (channel.unit == StreamUnit::Volt && channel.unitExponent == -3) {
             unit = "millivolts";
