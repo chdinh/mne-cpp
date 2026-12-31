@@ -7,7 +7,7 @@ sidebar_label: Commands
 
 # MNE Scan commands
 
-Every action of [MNE Scan](scan.mdx) is one of these 68 commands of its registry: its window runs them on the acquisition service it attaches to (`mne_scan --headless`), and so do scripts and agents through the control channel and the MCP gateway [`mne_mcp`](tools-mcp.mdx). The commands every application on the frame shares (`app.*`, `edit.*`, `view.*`, `ui.*`) are on [the application window](app-window.mdx#commands). `mne_scan --headless --registry-json <file>` writes them all with the JSON Schemas of their parameters and results.
+Every action of [MNE Scan](scan.mdx) is one of these 70 commands of its registry: its window runs them on the acquisition service it attaches to (`mne_scan --headless`), and so do scripts and agents through the control channel and the MCP gateway [`mne_mcp`](tools-mcp.mdx). The commands every application on the frame shares (`app.*`, `edit.*`, `view.*`, `ui.*`) are on [the application window](app-window.mdx#commands). `mne_scan --headless --registry-json <file>` writes them all with the JSON Schemas of their parameters and results.
 
 A *query* only reports. Parameters are given by name; the defaults apply where one is left out.
 
@@ -104,12 +104,14 @@ A *query* only reports. Parameters are given by name; the defaults apply where o
 | Command | Menu | Kind | Parameters | Does |
 |---|---|---|---|---|
 | `scan.alpha.replay` | - | command | `channel` (string, required)<br/>`filter_delay_ns` (integer)<br/>`first_ns` (integer, required)<br/>`host_domain` (string, required)<br/>`max_age_ns` (integer, required)<br/>`period_ns` (integer, required)<br/>`slots` (array, required) | Simulate one armed interval from logged alpha summaries. No device or participant display. Supply host times in integer nanoseconds and optional external observations in their own clock domains. Only same-clock pairs contribute to timing percentiles. |
+| `scan.alpha.replay_fif` | - | command | `baseline` (string, one of `frozen`, `sliding`)<br/>`channel` (string, required)<br/>`device` (string, required) | Recover each alpha power, frozen or sliding score and gauge level from one recorded EEG channel. Includes rejected windows and immediate blanks. No participant display. |
 
 ## `scan.imagery`
 
 | Command | Menu | Kind | Parameters | Does |
 |---|---|---|---|---|
 | `scan.imagery.replay` | - | command | `adaptation_step` (number)<br/>`calibration_trials` (integer, required)<br/>`drift_trial` (integer)<br/>`sfreq` (number, required)<br/>`trials` (array, required) | Compare frozen and supervised Riemannian decoding on separate C3 and C4 trials in volts. Negative cursor means participant left. No device or participant display. |
+| `scan.imagery.replay_fif` | - | command | `adaptation_step` (number)<br/>`c3` (string, required)<br/>`c4` (string, required)<br/>`calibration_trials` (integer, required)<br/>`confirmed_samples` (array)<br/>`device` (string, required)<br/>`drift_trial` (integer)<br/>`left_code` (integer, required)<br/>`right_code` (integer, required)<br/>`stim` (string, required)<br/>`trial_samples` (integer, required) | Decode fixed-length C3/C4 trials starting at recorded left and right cue edges. Use absolute recording indices for independent confirmations. Leaves the source position unchanged. |
 
 ## `scan.p300`
 
