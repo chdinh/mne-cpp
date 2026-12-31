@@ -2476,11 +2476,26 @@ public:
     {
         if (!toolExists("mne_make_scalp_surfaces"))
             MNE_SKIP("mne_make_scalp_surfaces not found");
-        const std::string bemFile = m_sResourcePath + "subjects/sample/bem/sample-5120-bem.fif";
-        if (!std::filesystem::exists(mne::path_from_utf8(bemFile)))
-            MNE_SKIP("BEM data not available");
-
         const std::string outputDir = mne::utf8_from_path(m_tempDir.file_path("scalp-surfaces"));
+        const std::string skull = m_sResourcePath + "subjects/sample/bem/sample-5120-bem.fif";
+        const std::string head = m_sResourcePath + "subjects/sample/bem/sample-1280-1280-1280-bem.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(skull)) || !std::filesystem::exists(mne::path_from_utf8(head))) {
+            MNE_SKIP("BEM data not available");
+        }
+        // The single-layer model is inner skull only. Never relabel it as scalp.
+        MNE_COMPARE(runToolExitCode("mne_make_scalp_surfaces", {"--bem", skull, "--out", outputDir, "--grades", "256"}), 1);
+        MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(outputDir + "/scalp-256.fif")));
+        MNE_COMPARE(runToolExitCode("mne_make_scalp_surfaces", {"--bem", head, "--out", outputDir, "--grades", "320"}), 0);
+        const mne::BEMSurfaceSet actual(outputDir + "/scalp-320.fif");
+        MNE_COMPARE(actual.size(), 1);
+        MNE_COMPARE(actual[0].id, 4);
+        MNE_COMPARE(actual[0].coord_frame, FIFFV_COORD_MRI);
+        MNE_COMPARE(actual[0].np, 320);
+        MNE_COMPARE(actual[0].ntri, 636);
+
+        // A three-shell ico4 sphere includes an outer skin with 2562 vertices and 5120 faces in head coordinates.
+        const std::string bemFile = mne::utf8_from_path(m_tempDir.file_path("scalp-ico4.fif"));
+        MNE_COMPARE(runToolExitCode("mne_make_sphere_bem", {"--out", bemFile, "--origin", "0,0,40", "--radii", "60,70,80", "--ico", "4"}, 120000), 0);
         MNE_COMPARE(runToolExitCode("mne_make_scalp_surfaces", {"--bem", bemFile, "--out", outputDir, "--grades", "256,512,5120"}, 180000),
                     0);
 
@@ -2491,6 +2506,8 @@ public:
         for (const auto& [grade, expectedTriangles] : expectedMeshes) {
             const mne::BEMSurfaceSet bem(outputDir + std::format("/scalp-{}.fif", grade));
             MNE_COMPARE(bem.size(), 1);
+            MNE_COMPARE(bem[0].id, 4);
+            MNE_COMPARE(bem[0].coord_frame, FIFFV_COORD_HEAD);
             const int expectedVertices = grade == 5120 ? 2562 : grade;
             MNE_COMPARE(bem[0].np, expectedVertices);
             MNE_COMPARE(bem[0].ntri, expectedTriangles);

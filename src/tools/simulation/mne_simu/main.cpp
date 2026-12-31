@@ -125,7 +125,7 @@ int main(int argc, char* argv[])
         fwd.source_rr.rows() != fwd.nsource || !fwd.source_rr.allFinite() || std::ssize(vertices) != fwd.nsource)
         return parser.fail("format", "Forward model channels, gain and source locations disagree.");
     if (sourceIdx < 0 || sourceIdx >= fwd.nsource || component < 0 || component >= components)
-        return parser.fail("usage", std::format("Choose --source in [0,{}) and --component in [0,{}).", fwd.nsource, components));
+        return parser.fail("usage", std::format("Invalid --source {} or --component {}. Choose --source in [0,{}) and --component in [0,{}).", parser.value("source"), parser.value("component"), fwd.nsource, components));
     const auto gain = fwd.sol.data.col(sourceIdx * components + component);
     if (!gain.allFinite() || gain.isZero(0))
         return parser.fail("format", "The selected source component has no finite, nonzero gain.");
