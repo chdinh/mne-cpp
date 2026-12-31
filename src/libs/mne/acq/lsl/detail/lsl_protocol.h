@@ -146,7 +146,7 @@ double testPatternValue(LSLChannelFormat format, int k, int offset) noexcept;
  * @param[in] timestamp        Timestamp in local_clock() seconds; ignored if @p deduced.
  * @param[in] deduced          Whether the receiver deduces the timestamp from the previous sample and the rate.
  */
-void appendSample(std::string& out, LSLChannelFormat format, const std::vector<double>& values, double timestamp, bool deduced);
+void appendSample(std::string& out, LSLChannelFormat format, std::span<const double> values, double timestamp, bool deduced);
 
 /** Append a timestamped sample with original string fields, including embedded zero bytes. @since 3.0.0 */
 void append_string_sample(std::string& out, std::span<const std::string> values, double timestamp);

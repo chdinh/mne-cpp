@@ -155,6 +155,27 @@ public:
         m_blocks.push_back(std::move(block));
     }
 
+    bool enqueueTimed(std::span<const double> values, std::span<const double> timestamps)
+    {
+        if (m_info.channel_format() == LSLChannelFormat::String || m_info.channel_format() == LSLChannelFormat::Undefined ||
+            m_info.channel_count() <= 0 || timestamps.empty()) {
+            return false;
+        }
+        const auto channels = static_cast<std::size_t>(m_info.channel_count());
+        if (values.size() % channels != 0 || values.size() / channels != timestamps.size() ||
+            !std::ranges::all_of(timestamps, [](double t) { return std::isfinite(t); })) {
+            return false;
+        }
+        std::string block;
+        for (const double timestamp : timestamps) {
+            appendSample(block, m_info.channel_format(), values.first(channels), timestamp, false);
+            values = values.subspan(channels);
+        }
+        std::lock_guard<std::mutex> lock(m_queueMutex);
+        m_blocks.push_back(std::move(block));
+        return true;
+    }
+
     bool enqueueString(std::span<const std::string> values, double timestamp)
     {
         if (m_info.channel_format() != LSLChannelFormat::String || values.empty() ||
@@ -236,28 +257,36 @@ private:
                     handleRequest(client);
                 }
             }
-            std::vector<std::string> blocks;
-            {
-                std::lock_guard<std::mutex> lock(m_queueMutex);
-                blocks.swap(m_blocks);
-            }
-            for (Client& client : clients) {
-                if (!client.streaming || !client.socket.is_open()) {
-                    continue;
-                }
-                for (const std::string& block : blocks) {
-                    if (client.socket.write(bytes(block))) {
-                        client.socket.close();
-                        break;
-                    }
-                }
-            }
+            sendQueued(clients);
             std::erase_if(clients, [](const Client& client) { return client.closing || !client.socket.is_open(); });
             m_nClients.store(static_cast<int>(std::count_if(clients.begin(), clients.end(),
                                                             [](const Client& c) { return c.streaming; })));
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
+        // The producer can close immediately after its last push, while the worker is
+        // sleeping. Flush that final block to already connected inlets before closing.
+        sendQueued(clients);
         m_nClients.store(0);
+    }
+
+    void sendQueued(std::vector<Client>& clients)
+    {
+        std::vector<std::string> blocks;
+        {
+            std::lock_guard<std::mutex> lock(m_queueMutex);
+            blocks.swap(m_blocks);
+        }
+        for (Client& client : clients) {
+            if (!client.streaming || !client.socket.is_open()) {
+                continue;
+            }
+            for (const std::string& block : blocks) {
+                if (client.socket.write(bytes(block))) {
+                    client.socket.close();
+                    break;
+                }
+            }
+        }
     }
 
     /** Answers shortinfo queries and, on the service port, time-correction requests. */
@@ -388,6 +417,13 @@ bool LSLStreamOutlet::push_sample_string(std::span<const std::string> values, do
 void LSLStreamOutlet::push_chunk(const std::vector<std::vector<float>>& chunk)
 {
     m_pImpl->enqueue(chunk);
+}
+
+//=============================================================================================================
+
+bool LSLStreamOutlet::push_chunk(std::span<const double> values, std::span<const double> timestamps)
+{
+    return m_pImpl->enqueueTimed(values, timestamps);
 }
 
 //=============================================================================================================

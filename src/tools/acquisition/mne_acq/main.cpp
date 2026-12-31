@@ -112,7 +112,7 @@ const char* kindName(StreamChannelKind kind)
 std::string unitName(const StreamChannelInfo& channel)
 {
     static constexpr const char* kUnits[] = {"?", "", "V", "A", "T", "T/m", "Am", "m/s^2", "rad/s", "degC",
-                                             "s", "Ohm", "W", "Pa", "M"};
+                                             "s", "Ohm", "W", "Pa", "M", "m"};
     const auto index = static_cast<std::size_t>(channel.unit);
     std::string unit = index < std::size(kUnits) ? kUnits[index] : "?";
     if (channel.unitExponent != 0 && !unit.empty()) {
@@ -461,23 +461,48 @@ int streamLsl(AcquisitionDevice& device, StreamReader& reader, const std::string
     const auto streamInfo = reader.stream().info();
     const std::size_t channels = streamInfo->channels.size();
     const std::string type = channels > 0 ? kindName(streamInfo->channels.front().kind) : "unknown";
-    mne::LSLStreamOutlet outlet(mne::LSLStreamInfo(name.empty() ? streamInfo->name : name, type,
-                                                   static_cast<int>(channels), streamInfo->sfreq,
-                                                   mne::LSLChannelFormat::Float32, device.description().uri));
+    // Discovery replies are public to the local network. Never use a source URI (which may
+    // contain a recording path or connection parameters) as the advertised source identifier.
+    LSLStreamInfo info(name.empty() ? streamInfo->name : name, type, static_cast<int>(channels), streamInfo->sfreq, LSLChannelFormat::Float32);
+    std::vector<LSLChannelDescription> descriptions;
+    descriptions.reserve(channels);
+    for (const auto& channel : streamInfo->channels) {
+        auto unit = channel.unit == StreamUnit::Unknown ? std::string{} : unitName(channel);
+        if (channel.unit == StreamUnit::Volt && channel.unitExponent == -6) {
+            unit = "microvolts";
+        } else if (channel.unit == StreamUnit::Volt && channel.unitExponent == -3) {
+            unit = "millivolts";
+        } else if (channel.unit == StreamUnit::Tesla && channel.unitExponent == -15) {
+            unit = "fT";
+        }
+        descriptions.push_back({channel.name, kindName(channel.kind), std::move(unit)});
+    }
+    info.set_channels(std::move(descriptions));
+    LSLStreamOutlet outlet(info);
     if (!parser.json_output()) {
         std::print("Publishing {} as LSL stream \"{}\" ({} channels, {:g} Hz, float32)\n", device.description().uri,
                    outlet.info().name(), channels, streamInfo->sfreq);
         std::fflush(stdout);
     }
-    std::vector<std::vector<float>> chunk;
+    // The outlet's local_clock() and physicalNs() both refer to the steady clock. An
+    // explicit timestamp per frame preserves discontinuities and non-nominal sampling rates.
+    ClockModel fallback;
+    fallback.sfreq = streamInfo->sfreq;
+    fallback.anchorHostNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    std::vector<double> timestamps;
     return pump(device, reader, duration, parser, nullptr, [&](const Block& block) {
-        chunk.assign(block.samples, std::vector<float>(channels));
-        for (std::size_t s = 0; s < block.samples; ++s) {
-            for (std::size_t c = 0; c < channels; ++c) {
-                chunk[s][c] = static_cast<float>(block.values[s * channels + c]);
-            }
+        const auto& clock = block.clock.anchorHostNs != 0 || block.clock.utcOffsetNs != 0 ? block.clock : fallback;
+        const double rate = clock.sfreq * clock.rateCorrection;
+        if (!(rate > 0) || !std::isfinite(rate)) {
+            return StreamError{StreamErrorCode::InvalidParameter, "LSL timestamps require a positive finite sampling rate."};
         }
-        outlet.push_chunk(chunk);
+        timestamps.resize(block.samples);
+        for (std::size_t s = 0; s < block.samples; ++s) {
+            timestamps[s] = static_cast<double>(clock.physicalNs(block.first + s)) * 1e-9;
+        }
+        if (!outlet.push_chunk(block.values, timestamps)) {
+            return StreamError{StreamErrorCode::InvalidParameter, "Invalid LSL channel layout or acquisition timestamps."};
+        }
         return StreamError{};
     });
 }

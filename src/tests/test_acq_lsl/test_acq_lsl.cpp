@@ -11,7 +11,7 @@
  *
  * liblsl and pylsl serve only as the external reference peer: their outlets must be read by the in-tree inlet
  * behind lsl://, and pylsl must read an in-tree outlet. Those cases need a liblsl: MNE_CPP_LIBLSL, or pylsl
- * installed for the python3 on the PATH; they skip otherwise. Every outlet gets a unique name, so concurrent runs and other LSL streams on the network do not
+ * installed for MNE_CPP_TEST_PYTHON or Python on the PATH; they skip otherwise. Every outlet gets a unique name, so concurrent runs and other LSL streams on the network do not
  * interfere.
  */
 
@@ -56,6 +56,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <random>
+#include <span>
 #include <cstdio>
 #include <string_view>
 
@@ -231,6 +232,16 @@ double steadyMinusLocalNs(LocalClock localClock)
     return best;
 }
 
+std::filesystem::path lsl_python()
+{
+    const auto configured = mne::test::environment_variable("MNE_CPP_TEST_PYTHON");
+    if (!configured.empty()) {
+        return mne::path_from_utf8(configured);
+    }
+    const auto executable = mne::test::find_executable("python3");
+    return executable.empty() ? mne::test::find_executable("python") : executable;
+}
+
 } // namespace
 
 //=============================================================================================================
@@ -249,6 +260,7 @@ public:
     void readsInTreeOutlet();
     void readsInTreeOutlet_data();
     void pylslReadsInTreeOutlet();
+    void explicitTimestamps();
     void pylslEchoesMarkers();
     void simulatesAStream();
     void discoversOutlets();
@@ -422,10 +434,7 @@ void TestAcqLsl::readsLiblslOutlets()
 
 void TestAcqLsl::readsPylslOutlet()
 {
-    std::filesystem::path python = mne::test::find_executable("python3");
-    if (python.empty()) {
-        python = mne::test::find_executable("python");
-    }
+    const auto python = lsl_python();
     if (python.empty() || !m_lsl) {
         MNE_SKIP("pylsl with its liblsl not installed for the Python on the PATH");
     }
@@ -521,12 +530,47 @@ void TestAcqLsl::readsInTreeOutlet()
 
 //=============================================================================================================
 
+void TestAcqLsl::explicitTimestamps()
+{
+    const auto name = uniqueName("explicit");
+    mne::LSLStreamInfo info(name, "EEG", 2, 500.0, mne::LSLChannelFormat::Double64, name);
+    auto outlet = std::make_unique<mne::LSLStreamOutlet>(info);
+    const auto found = mne::resolve_stream("name", name, 5.0, 1);
+    MNE_VERIFY(!found.empty());
+    mne::LSLStreamInlet inlet(found.front());
+    MNE_VERIFY(inlet.open_stream().ok());
+    MNE_TRY_VERIFY_WITH_TIMEOUT(outlet->have_consumers(), 5000);
+    // Neither the clock drift nor this 21 ms gap can be recovered from the nominal frequency.
+    const std::vector<double> timestamps{100.0, 100.002001, 100.023001};
+    const std::vector<double> samples{0.25, 4.5, 0.125, -5, 0.0625, 8};
+    MNE_VERIFY(!outlet->push_chunk(std::span<const double>{}, std::span<const double>{}));
+    MNE_VERIFY(!outlet->push_chunk(std::span(samples).first(5), timestamps));
+    MNE_VERIFY(!outlet->push_chunk(samples, std::span(timestamps).first(2)));
+    auto malformed = timestamps;
+    malformed.back() = std::numeric_limits<double>::quiet_NaN();
+    MNE_VERIFY(!outlet->push_chunk(samples, malformed));
+    MNE_VERIFY(outlet->push_chunk(samples, timestamps));
+    outlet.reset(); // the final packet must reach already connected inlets on close
+    std::vector<double> received;
+    std::vector<double> observed;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (observed.size() < timestamps.size() && std::chrono::steady_clock::now() < deadline) {
+        std::vector<double> times;
+        for (const auto& frame : inlet.pull_chunk_double(times)) {
+            received.insert(received.end(), frame.begin(), frame.end());
+        }
+        observed.insert(observed.end(), times.begin(), times.end());
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    MNE_COMPARE(observed, timestamps);
+    MNE_COMPARE(received, samples);
+}
+
+//=============================================================================================================
+
 void TestAcqLsl::pylslReadsInTreeOutlet()
 {
-    std::filesystem::path python = mne::test::find_executable("python3");
-    if (python.empty()) {
-        python = mne::test::find_executable("python");
-    }
+    const auto python = lsl_python();
     if (python.empty() || !m_lsl) {
         MNE_SKIP("pylsl with its liblsl not installed for the Python on the PATH");
     }
@@ -560,10 +604,7 @@ void TestAcqLsl::pylslReadsInTreeOutlet()
 
 void TestAcqLsl::pylslEchoesMarkers()
 {
-    auto python = mne::test::find_executable("python3");
-    if (python.empty()) {
-        python = mne::test::find_executable("python");
-    }
+    const auto python = lsl_python();
     if (python.empty() || !m_lsl) {
         MNE_SKIP("pylsl with its liblsl not installed for the Python on the PATH");
     }
@@ -726,4 +767,4 @@ void TestAcqLsl::rejectsBadUris()
     MNE_VERIFY(listed);
 }
 
-MNE_TEST_MAIN(TestAcqLsl, MNE_TEST(clockAnchors), MNE_TEST(clockRestart), MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(pylslEchoesMarkers), MNE_TEST(simulatesAStream), MNE_TEST(discoversOutlets), MNE_TEST(rejectsBadUris))
+MNE_TEST_MAIN(TestAcqLsl, MNE_TEST(clockAnchors), MNE_TEST(clockRestart), MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(explicitTimestamps), MNE_TEST(pylslEchoesMarkers), MNE_TEST(simulatesAStream), MNE_TEST(discoversOutlets), MNE_TEST(rejectsBadUris))

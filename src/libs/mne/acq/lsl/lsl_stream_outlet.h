@@ -119,6 +119,18 @@ public:
 
     //=========================================================================================================
     /**
+     * Publish numeric samples with their original acquisition times. Each timestamp is transmitted
+     * explicitly, including on regular streams with clock drift or discontinuities.
+     *
+     * @param[in] values Interleaved channel values, one complete frame per timestamp.
+     * @param[in] timestamps Acquisition times in local_clock() seconds.
+     * @return False without queuing on an empty or malformed chunk, nonfinite time or nonnumeric stream.
+     * @since 3.0.0
+     */
+    [[nodiscard]] bool push_chunk(std::span<const double> values, std::span<const double> timestamps);
+
+    //=========================================================================================================
+    /**
      * Push a chunk of double samples; double64 and int32 streams carry them without loss through float.
      *
      * @param[in] chunk  A vector of samples, where each sample is a vector of channel values.

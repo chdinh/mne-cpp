@@ -271,7 +271,7 @@ double mne::detail::testPatternValue(LSLChannelFormat format, int k, int offset)
 
 //=============================================================================================================
 
-void mne::detail::appendSample(std::string& out, LSLChannelFormat format, const std::vector<double>& values, double timestamp,
+void mne::detail::appendSample(std::string& out, LSLChannelFormat format, std::span<const double> values, double timestamp,
                                bool deduced)
 {
     if (deduced) {

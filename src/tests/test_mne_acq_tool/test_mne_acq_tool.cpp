@@ -454,13 +454,24 @@ void TestMneAcqTool::streamPublishesLsl()
     MNE_COMPARE(found.front().channel_count(), 5);
     MNE_COMPARE(found.front().nominal_srate(), 1000.0);
 
+    MNE_VERIFY(found.front().source_id().empty());
     mne::LSLStreamInlet inlet(found.front());
+    const auto full = inlet.info();
+    MNE_VERIFY(full);
+    MNE_COMPARE(full->channels().size(), std::size_t(5));
+    MNE_COMPARE(full->channels()[0].type, std::string("EEG"));
+    MNE_COMPARE(full->channels()[0].unit, std::string("V"));
+    MNE_COMPARE(full->channels()[4].type, std::string("stim"));
+    MNE_VERIFY(full->channels()[4].unit.empty());
     MNE_VERIFY(inlet.open_stream().ok());
     std::vector<std::vector<float>> received;
+    std::vector<double> times;
     const auto deadline = std::chrono::steady_clock::now() + 3s;
     while (received.size() < 500 && std::chrono::steady_clock::now() < deadline) {
-        auto chunk = inlet.pull_chunk_float();
+        std::vector<double> stamps;
+        auto chunk = inlet.pull_chunk_float(stamps);
         received.insert(received.end(), chunk.begin(), chunk.end());
+        times.insert(times.end(), stamps.begin(), stamps.end());
         std::this_thread::sleep_for(10ms);
     }
     inlet.close_stream();
@@ -471,6 +482,14 @@ void TestMneAcqTool::streamPublishesLsl()
 
     // The inlet joins mid-stream: find its first sample in the seeded source, then compare all received samples.
     const Source source = readSource(uri + "&realtime=0&duration=10");
+    for (std::size_t c = 0; c < source.names.size(); ++c) {
+        MNE_COMPARE(full->channels()[c].label, source.names[c]);
+    }
+    MNE_COMPARE(times.size(), received.size());
+    for (std::size_t i = 0; i < times.size(); ++i) {
+        // The entire stream follows the synthetic acquisition clock, including across block boundaries.
+        MNE_VERIFY(std::abs((times[i] - times.front()) - static_cast<double>(i) / 1000.0) < 1e-8);
+    }
     std::vector<float> expected(source.values.begin(), source.values.end());
     const std::size_t channels = source.names.size();
     MNE_COMPARE(channels, std::size_t(5));
