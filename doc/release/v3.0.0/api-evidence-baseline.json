@@ -15,7 +15,7 @@
     "registered_with_example": 686,
     "registered_example_not_built": 0,
     "registered_with_python_equiv": 163,
-    "registered_without_api_page": 11,
+    "registered_without_api_page": 10,
     "with_snippet": 742,
     "public_api_units": 955,
     "example_eligible": 683,
@@ -10146,7 +10146,7 @@
         "ex_engine_live/main.cpp#engine_live_control_channel",
         "ex_engine_live/main.cpp#engine_live_control_channel"
       ],
-      "api_page": null,
+      "api_page": "doc/website/docs/api/engine/control-trace.mdx",
       "python_equiv": null,
       "example_eligible": true,
       "exempt_reason": null
