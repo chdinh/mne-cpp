@@ -9,6 +9,19 @@ project(test_acq_driver_protocols LANGUAGES CXX)
 add_executable(${PROJECT_NAME} test_acq_driver_protocols.cpp)
 target_link_libraries(${PROJECT_NAME} PRIVATE mne_acq)
 # The driver templates are instantiated here with scripted I/O, not by the Linux acquisition library.
+# Link a private copy of the actual Windows loader into the driver test. Only the test can
+# supply its own SDK handle. The installed TMSi backend only loads the system driver.
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    add_library(tmsi_sdk_stub SHARED tmsi_sdk_stub.cpp)
+    add_dependencies(${PROJECT_NAME} tmsi_sdk_stub)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE TMSI_SDK_STUB="$<TARGET_FILE:tmsi_sdk_stub>")
+    if(BUILD_SHARED_LIBS)
+        target_sources(${PROJECT_NAME} PRIVATE
+            ../../libs/mne/acq/devices/tmsi/tmsi_driver_win32.cpp
+            ../../libs/mne/acq/detail/shared_library.cpp)
+    endif()
+endif()
+
 if(WITH_CODE_COV)
     target_compile_options(${PROJECT_NAME} PRIVATE --coverage -O1 -g)
     target_link_options(${PROJECT_NAME} PRIVATE --coverage)

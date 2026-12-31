@@ -18,6 +18,9 @@
 #include <mne/acq/devices/brainamp/brainamp_driver_p.h>
 #include <mne/acq/devices/gusbamp/gusbamp_driver_p.h>
 #include <mne/acq/devices/tmsi/tmsi_driver_p.h>
+#if defined(TMSI_SDK_STUB)
+#include <mne/acq/detail/shared_library.h>
+#endif
 
 //=============================================================================================================
 // STL INCLUDES
@@ -25,6 +28,7 @@
 
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -108,6 +112,7 @@ public:
     std::string failAt;
     std::size_t bytes = 32;
     std::uint32_t requestedRate = 0;
+    std::uint32_t actualRate = 1024250U;
 
     std::string description() const override
     {
@@ -144,7 +149,7 @@ private:
         if (auto error = record("rate"); !error.ok()) {
             return error;
         }
-        return 1024250U;
+        return actualRate;
     }
 
     StreamExpected<std::size_t> readBytes(std::span<std::int32_t> frames) override
@@ -311,6 +316,62 @@ public:
         MNE_COMPARE(block, expected);
     }
 
+    void tmsiSdkContract()
+    {
+        FakeTMSi fake;
+        fake.actualRate = 0;
+        MNE_VERIFY(fake.setup({1000.0, false}).error() == StreamErrorCode::DeviceIo);
+#if defined(TMSI_SDK_STUB)
+        auto control = SharedLibrary::load({TMSI_SDK_STUB});
+        MNE_VERIFY(control);
+        const auto state = reinterpret_cast<int(__stdcall*)(int)>(control->symbol("test_state"));
+        MNE_VERIFY(state);
+        for (int scenario = 0; scenario <= 5; ++scenario) {
+            MNE_COMPARE(state(scenario), 0);
+            auto sdk = SharedLibrary::load({TMSI_SDK_STUB});
+            MNE_VERIFY(sdk);
+            auto opened = open_tmsi_library(std::move(*sdk));
+            if (scenario >= 1 && scenario <= 4) {
+                MNE_VERIFY(!opened);
+                MNE_COMPARE(opened.error().code(), scenario == 1 ? StreamErrorCode::DeviceNotFound : StreamErrorCode::DeviceIo);
+                continue;
+            }
+            MNE_VERIFY2(opened, opened ? "" : opened.error().text());
+            auto& device = **opened;
+            MNE_COMPARE(device.description(), std::string("Refa 123"));
+            const auto channels = device.channels();
+            MNE_COMPARE(channels.size(), 3U);
+            MNE_COMPARE(channels[0].name, std::string("Cz"));
+            MNE_COMPARE(channels[0].unit, TMSiUnit::Volt);
+            MNE_COMPARE(channels[1].type, TMSiChannelType::Dig);
+            MNE_COMPARE(channels[2].type, TMSiChannelType::Aux);
+            const auto rate = device.setup({1000.1256, true});
+            MNE_VERIFY(rate);
+            MNE_COMPARE(*rate, 1024.25);
+            if (scenario == 5) {
+                const auto failed = device.impedances(100ms);
+                MNE_VERIFY(!failed && failed.error().text().contains("731"));
+                continue;
+            }
+            const auto impedance = device.impedances(100ms);
+            MNE_VERIFY(impedance);
+            MNE_COMPARE(*impedance, std::vector<double>({4380.0}));
+            MNE_VERIFY(device.start().ok());
+            std::array<std::int32_t, 6> frames{};
+            const auto read = device.read(frames);
+            MNE_VERIFY(read && *read == 2);
+            MNE_COMPARE(frames[1], 7);
+            MNE_COMPARE(frames[5], -17);
+            const auto& eeg = channels.front();
+            const auto volts = (frames[0] * eeg.gain + eeg.offset) * std::pow(10.0, eeg.exponent);
+            MNE_VERIFY(std::abs(volts + 5e-6) < 1e-18);
+            device.stop();
+        }
+        // Includes freeing the list and the format, leaving impedance mode, closing the session.
+        MNE_COMPARE(state(-1), 0);
+#endif
+    }
+
     void tmsiRateAndFrames()
     {
         FakeTMSi device;
@@ -451,5 +512,5 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestAcqDriverProtocols, MNE_TEST(brainAmpLifecycle), MNE_TEST(brainAmpBlockPolling), MNE_TEST(tmsiRateAndFrames),
+MNE_TEST_MAIN(TestAcqDriverProtocols, MNE_TEST(brainAmpLifecycle), MNE_TEST(brainAmpBlockPolling), MNE_TEST(tmsiSdkContract), MNE_TEST(tmsiRateAndFrames),
               MNE_TEST(tmsiImpedances), MNE_TEST(tmsiRestoresModeOnFailure), MNE_TEST(gusbampSynchronizedTransfers), MNE_TEST(gusbampStartupRollback))

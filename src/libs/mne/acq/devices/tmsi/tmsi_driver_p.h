@@ -29,6 +29,13 @@
 namespace mne::detail
 {
 
+#if defined(_WIN32)
+class SharedLibrary;
+
+/** Open an already loaded SDK. Production loads only from the Windows system directory. @since 3.0.0 */
+StreamExpected<std::unique_ptr<TMSiTransport>> open_tmsi_library(SharedLibrary library);
+#endif
+
 /**
  * The TMSi driver protocol above the SDK calls. The SDK counts bytes and uses millihertz in both directions.
  * @since 3.0.0
@@ -56,6 +63,9 @@ public:
         const auto rate = setRateMilliHz(m_requestedMilliHz);
         if (!rate) {
             return rate.error();
+        }
+        if (*rate == 0) {
+            return StreamError(StreamErrorCode::DeviceIo, "the TMSi amplifier reported a zero sampling rate");
         }
         return *rate / 1000.0;
     }

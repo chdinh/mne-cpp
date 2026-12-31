@@ -24,6 +24,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cmath>
 #include <format>
 #include <iterator>
 
@@ -100,6 +101,7 @@ using PFREE = BOOL(__stdcall*)(VOID* Memory);
 using PLIBRARYINIT = HANDLE(__stdcall*)(TMSiConnectionType ConnectionType, int* ErrorCode);
 using PLIBRARYEXIT = int(__stdcall*)(HANDLE Handle);
 using PGETDEVICELIST = char**(__stdcall*)(HANDLE Handle, int* NrOfFrontEnds);
+using PFREEDEVICELIST = void(__stdcall*)(HANDLE, int, char**);
 using PGETFRONTENDINFO = BOOLEAN(__stdcall*)(HANDLE Handle, FRONTENDINFO* FrontEndInfo);
 using PSETREFCALCULATION = BOOLEAN(__stdcall*)(HANDLE Handle, int OnOrOff);
 using PSETMEASURINGMODE = BOOLEAN(__stdcall*)(HANDLE Handle, ULONG Mode, int Value);
@@ -130,23 +132,13 @@ public:
         }
     }
 
-    StreamError open()
+    StreamError open(SharedLibrary library)
     {
-        // Only from the system directory, where the driver installs it, so no other copy can be planted
-        char system[MAX_PATH] = {};
-        const UINT length = GetSystemDirectoryA(system, MAX_PATH);
-        if (length == 0 || length >= MAX_PATH) {
-            return {StreamErrorCode::BackendUnavailable, "the Windows system directory is unknown"};
-        }
-        auto library = SharedLibrary::load({std::string(system) + (sizeof(void*) == 8 ? "\\TMSiSDK.dll" : "\\TMSiSDK32bit.dll")});
-        if (!library) {
-            return {StreamErrorCode::BackendUnavailable, "the TMSi SDK is not installed; install the amplifier's driver (" + library.error().text() + ")"};
-        }
-        m_library = std::move(*library);
+        m_library = std::move(library);
         for (StreamError e : {load(m_open, "Open"), load(m_close, "Close"), load(m_start, "Start"), load(m_stop, "Stop"),
                               load(m_getSignalFormat, "GetSignalFormat"), load(m_setSignalBuffer, "SetSignalBuffer"),
                               load(m_getSamples, "GetSamples"), load(m_free, "Free"), load(m_libraryInit, "LibraryInit"),
-                              load(m_libraryExit, "LibraryExit"), load(m_getDeviceList, "GetDeviceList"),
+                              load(m_libraryExit, "LibraryExit"), load(m_getDeviceList, "GetDeviceList"), load(m_freeDeviceList, "FreeDeviceList"),
                               load(m_getFrontEndInfo, "GetFrontEndInfo"), load(m_setRefCalculation, "SetRefCalculation"),
                               load(m_setMeasuringMode, "SetMeasuringMode"), load(m_getErrorCode, "GetErrorCode")}) {
             if (!e.ok()) {
@@ -161,11 +153,18 @@ public:
         }
         int devices = 0;
         char** list = m_getDeviceList(handle, &devices);
-        if (list == nullptr || devices == 0) {
+        const bool available = list != nullptr && devices > 0 && list[0] != nullptr;
+        const bool opened = available && m_open(handle, list[0]);
+        // GetDeviceList owns an SDK allocation distinct from GetSignalFormat. Release it
+        // before closing the library, including the empty-list and failed-open paths.
+        if (list != nullptr) {
+            m_freeDeviceList(handle, devices, list);
+        }
+        if (!available) {
             m_libraryExit(handle);
             return {StreamErrorCode::DeviceNotFound, "no TMSi amplifier is connected over USB"};
         }
-        if (!m_open(handle, list[0])) {
+        if (!opened) {
             m_libraryExit(handle);
             return {StreamErrorCode::DeviceIo, "the TMSi amplifier did not open"};
         }
@@ -178,16 +177,26 @@ public:
         if (format == nullptr) {
             return {StreamErrorCode::DeviceIo, "the TMSi amplifier reports no channels"};
         }
+        const std::unique_ptr<SIGNAL_FORMAT, PFREE> owned(format, m_free);
+        if (format->Size != sizeof(SIGNAL_FORMAT) || format->Elements == 0) {
+            return {StreamErrorCode::DeviceIo, "the TMSi amplifier reported an invalid signal format"};
+        }
         m_description = narrow(format->PortName, std::size(format->PortName)) + " " + std::to_string(format->SerialNumber);
         if (known) {
             m_description += std::format(", hardware {}, firmware {}", frontEnd.HwVersion, frontEnd.SwVersion);
         }
         for (ULONG i = 0; i < format->Elements; ++i) {
             const SIGNAL_FORMAT& f = format[i];
+            // The SDK always returns 32-bit sample words, independent of the Bytes
+            // field. Validate the calibration before it can enter the stream metadata.
+            const double scale = std::pow(10.0, static_cast<double>(f.UnitExponent));
+            if (f.Size != sizeof(SIGNAL_FORMAT) || !std::isfinite(f.UnitGain * scale) ||
+                !std::isfinite(f.UnitOffSet * scale) || scale == 0.0) {
+                return {StreamErrorCode::DeviceIo, std::format("invalid TMSi signal metadata for channel {}", i + 1)};
+            }
             m_channels.push_back({narrow(f.Name, std::size(f.Name)), static_cast<TMSiChannelType>(f.Type), static_cast<TMSiUnit>(f.UnitId),
                                   f.UnitGain, f.UnitOffSet, static_cast<int>(f.UnitExponent)});
         }
-        m_free(format);
         return {};
     }
 
@@ -272,6 +281,7 @@ private:
     PLIBRARYINIT m_libraryInit = nullptr;
     PLIBRARYEXIT m_libraryExit = nullptr;
     PGETDEVICELIST m_getDeviceList = nullptr;
+    PFREEDEVICELIST m_freeDeviceList = nullptr;
     PGETFRONTENDINFO m_getFrontEndInfo = nullptr;
     PSETREFCALCULATION m_setRefCalculation = nullptr;
     PSETMEASURINGMODE m_setMeasuringMode = nullptr;
@@ -286,8 +296,23 @@ private:
 
 StreamExpected<std::unique_ptr<TMSiTransport>> mne::detail::openTmsiDriver()
 {
+    // Only from the system directory, where the driver installs it, so no other copy can be planted
+    char system[MAX_PATH] = {};
+    const UINT length = GetSystemDirectoryA(system, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) {
+        return StreamError(StreamErrorCode::BackendUnavailable, "the Windows system directory is unknown");
+    }
+    auto library = SharedLibrary::load({std::string(system) + (sizeof(void*) == 8 ? "\\TMSiSDK.dll" : "\\TMSiSDK32bit.dll")});
+    if (!library) {
+        return StreamError(StreamErrorCode::BackendUnavailable, "the TMSi SDK is not installed; install the amplifier's driver (" + library.error().text() + ")");
+    }
+    return open_tmsi_library(std::move(*library));
+}
+
+StreamExpected<std::unique_ptr<TMSiTransport>> mne::detail::open_tmsi_library(SharedLibrary library)
+{
     auto driver = std::make_unique<TmsiDriver>();
-    if (StreamError e = driver->open(); !e.ok()) {
+    if (StreamError e = driver->open(std::move(library)); !e.ok()) {
         return e;
     }
     return std::unique_ptr<TMSiTransport>(std::move(driver));
