@@ -42,13 +42,45 @@ def contexts(events, first, freq, count):
     raise ValueError(f"Only {len(anchors)} disjoint contexts. Use the complete sample_audvis_raw.fif.")
 
 
+def checked_geometry(raw, oracle, device):
+    """Check all channel identities, SI units, frames and MNI305 features before binding the encoder."""
+    from mne.io.constants import FIFF
+    from mne.transforms import apply_trans
+
+    names = oracle[device]["ch_names"]
+    info = raw.copy().pick(names).info
+    eeg = device == "eeg"
+    frame = FIFF.FIFFV_COORD_HEAD if eeg else FIFF.FIFFV_COORD_DEVICE
+    units = {"eeg": FIFF.FIFF_UNIT_V, "mag": FIFF.FIFF_UNIT_T, "grad": FIFF.FIFF_UNIT_T_M}
+    types = info.get_channel_types()
+    for ch, kind in zip(info["chs"], types, strict=True):
+        if (kind not in (("eeg",) if eeg else ("mag", "grad")) or ch["unit"] != units[kind]
+                or ch["unit_mul"] != 0 or ch["coord_frame"] != frame):
+            raise ValueError(f"Check type, units and coordinate frame for {ch['ch_name']}.")
+    positions = np.asarray(oracle[device]["features"], dtype=np.float32)
+    loc = np.array([ch["loc"] for ch in info["chs"]])
+    transform = np.array(oracle["fsaverage_head_to_mni305"])
+    if not eeg:
+        device_to_head = info["dev_head_t"]
+        if (device_to_head is None or device_to_head["from"] != FIFF.FIFFV_COORD_DEVICE
+                or device_to_head["to"] != FIFF.FIFFV_COORD_HEAD):
+            raise ValueError("Missing or reversed device-to-head transform.")
+        transform = transform @ device_to_head["trans"]
+        # The gradient direction is ex. The magnetometer normal is ez. Neither receives a translation.
+        grad = np.array(types) == "grad"
+        axes = np.where(grad[:, None], loc[:, 3:6], loc[:, 9:12])
+        np.testing.assert_array_equal(positions[:, 6:], np.column_stack((~grad, grad)))
+        np.testing.assert_allclose(positions[:, 3:6], apply_trans(transform, axes, move=False), atol=1e-7, rtol=0)
+    np.testing.assert_allclose(positions[:, :3], apply_trans(transform, loc[:, :3]), atol=1e-8, rtol=0)
+    return names, positions
+
+
 def prepare(raw, device):
     oracle = json.loads((TESTS / "test_dsp_universal_brain_python/data/ubm_preprocessing_oracle.json").read_text())
     freq = raw.info["sfreq"]
     if freq != oracle["sfreq"] or raw.n_times != oracle["n_times"]:
         raise ValueError("The recording does not match the sample geometry oracle.")
-    names = oracle[device]["ch_names"]
-    positions = np.asarray(oracle[device]["features"], dtype=np.float32)
+    names, positions = checked_geometry(raw, oracle, device)
     indices = np.floor(np.arange(int(raw.n_times * 200 / freq)) * freq / 200).astype(int)
     events = mne.find_events(raw, stim_channel="STI 014", verbose=False)
     anchors = contexts(events, raw.first_samp, freq, len(indices))

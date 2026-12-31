@@ -253,7 +253,11 @@ python scripts/ml/check_ubm_native.py out/Release/bin/scan_ubm_native_reference 
 
 The Python driver checks the seed-33 model bytes against the original and Windows CPU pins before
 inference. It creates a temporary SI stream using the preprocessing oracle's channel order and MNI305
-features. A forward-only 121-tap FIR at 80 Hz precedes sampling on a 200 Hz grid. Each tick uses the
+features. It checks the FIFF channel types, SI units and coordinate frames against the recording.
+MNE-Python recomputes all 60 EEG and 306 MEG sensor locations, the MEG gradient directions and
+magnetometer normals. Locations tolerate 10 nm and axis components tolerate 1e-7. The checks use
+the pinned fsaverage transform required by the encoder, separate from a subject-specific MRI map.
+A forward-only 121-tap FIR at 80 Hz precedes sampling on a 200 Hz grid. Each tick uses the
 last available input sample. The anchor is the first tick at or after the STI 014 onset plus the FIR's
 60-input-sample group delay. This conversion creates a reproducible fixture. Its clock starts at zero.
 
