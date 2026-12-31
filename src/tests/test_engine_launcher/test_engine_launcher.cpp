@@ -585,6 +585,17 @@ void TestEngineLauncher::waitsForRunningApplicationsAndAcquisition()
     const std::optional<InstalledComponent> installed = second.find_installed("fake_app");
     MNE_VERIFY(installed.has_value());
     MNE_COMPARE(second.running_programs(*installed).size(), std::size_t{1});
+    Launcher observer(options_for(dir.path(), utf8_from_path(manifest), seed));
+    const auto runningCount = [&]() {
+        const auto status = observer.status(false);
+        for (const JSONValue& row : status["components"].to_array()) {
+            if (row["id"].to_string() == "fake_app") {
+                return static_cast<int>(row["running"].to_array().size());
+            }
+        }
+        return -1;
+    };
+    MNE_COMPARE(runningCount(), 1);
     auto refused = second.update({"fake_app"});
     MNE_COMPARE(error_code(refused), std::string("application_running"));
     MNE_COMPARE(refused.error().details["running"].to_array().size(), std::size_t{1});
@@ -605,6 +616,7 @@ void TestEngineLauncher::waitsForRunningApplicationsAndAcquisition()
     auto updated = second.update({"fake_app"}, patient);
     closer.join();
     MNE_VERIFY2(updated, updated ? "" : updated.error().message.c_str());
+    MNE_COMPARE(runningCount(), 0); // A later status must see the process exit.
     MNE_VERIFY(waits > 0);
     MNE_COMPARE(second.find_installed("fake_app")->current, std::string("2.0.0"));
 

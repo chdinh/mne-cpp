@@ -302,18 +302,68 @@ bool can_write(const std::filesystem::path& folder)
     return true;
 }
 
+bool inside_folder(const std::filesystem::path& path, const std::filesystem::path& folder)
+{
+    if (folder.empty() || path.empty()) {
+        return false;
+    }
+    const auto [end, at] = std::ranges::mismatch(folder, path);
+    return end == folder.end() || (std::next(end) == folder.end() && end->empty());
+}
+
 /** @return Whether @p path lies inside @p folder (both made absolute and normal). */
 bool lies_in(const std::filesystem::path& path, const std::filesystem::path& folder)
 {
     std::error_code ec;
-    const std::filesystem::path p = std::filesystem::weakly_canonical(path, ec);
-    const std::filesystem::path f = std::filesystem::weakly_canonical(folder, ec);
-    if (f.empty()) {
-        return false;
-    }
-    auto [fEnd, pAt] = std::ranges::mismatch(f, p);
-    return fEnd == f.end() || (std::next(fEnd) == f.end() && fEnd->empty());
+    const auto normalized = std::filesystem::weakly_canonical(path, ec);
+    return inside_folder(normalized, std::filesystem::weakly_canonical(folder, ec));
 }
+
+// A catalog refresh should enumerate running processes once. Several instances can use the same
+// executable, so resolve its path once too. Never retain this snapshot across status or update calls.
+class RunningPrograms
+{
+public:
+    std::vector<std::string> forComponent(const InstalledComponent& component, const std::filesystem::path& folder)
+    {
+        std::vector<std::string> running;
+        for (const ApplicationInstance& instance : m_instances) {
+            if (instance.pid != m_self && std::ranges::find(component.executables, instance.application) != component.executables.end()) {
+                running.push_back(std::format("{} (pid {})", instance.application, instance.pid));
+            }
+        }
+        if (folder.empty()) {
+            return running;
+        }
+        std::error_code ec;
+        const auto normalized = std::filesystem::weakly_canonical(folder, ec);
+        if (!m_processes) {
+            m_processes = running_processes();
+        }
+        for (const auto& process : *m_processes) {
+            if (process.pid == m_self) {
+                continue;
+            }
+            auto [position, added] = m_paths.try_emplace(process.executable);
+            if (added) {
+                position->second = std::filesystem::weakly_canonical(process.executable, ec);
+            }
+            if (inside_folder(position->second, normalized)) {
+                const std::string entry = std::format("{} (pid {})", utf8_from_path(process.executable.stem()), process.pid);
+                if (std::ranges::find(running, entry) == running.end()) {
+                    running.push_back(entry);
+                }
+            }
+        }
+        return running;
+    }
+
+private:
+    const std::int64_t m_self = current_process_id();
+    const std::vector<ApplicationInstance> m_instances = find_instances();
+    std::optional<std::vector<RunningProcess>> m_processes;
+    std::map<std::filesystem::path, std::filesystem::path> m_paths;
+};
 
 /** Points the link "current" of a component folder at a version (macOS, Linux; Windows has the record only). */
 void point_current([[maybe_unused]] const std::filesystem::path& component_dir, [[maybe_unused]] const std::string& version)
@@ -1234,27 +1284,8 @@ std::vector<InstalledComponent> Launcher::discover()
 
 std::vector<std::string> Launcher::running_programs(const InstalledComponent& component) const
 {
-    std::vector<std::string> running;
-    const std::int64_t self = current_process_id();
-    for (const ApplicationInstance& instance : find_instances()) {
-        if (instance.pid != self && std::ranges::find(component.executables, instance.application) != component.executables.end()) {
-            running.push_back(std::format("{} (pid {})", instance.application, instance.pid));
-        }
-    }
-    const std::filesystem::path folder = component.managed() ? layout(component.scope).component_dir(component.id) : component.location;
-    if (folder.empty()) {
-        return running;
-    }
-    for (const RunningProcess& process : running_processes()) {
-        if (process.pid == self || !lies_in(process.executable, folder)) {
-            continue;
-        }
-        const std::string entry = std::format("{} (pid {})", utf8_from_path(process.executable.stem()), process.pid);
-        if (std::ranges::find(running, entry) == running.end()) {
-            running.push_back(entry);
-        }
-    }
-    return running;
+    const auto folder = component.managed() ? layout(component.scope).component_dir(component.id) : component.location;
+    return RunningPrograms{}.forComponent(component, folder);
 }
 
 //=============================================================================================================
@@ -2063,6 +2094,7 @@ JSONObject Launcher::status(bool online, const LauncherTask& task)
                                             {"running", JSONArray{}}};
         }
     }
+    RunningPrograms programs;
     for (const InstalledComponent& component : here) {
         JSONObject& row = rows[component.id];
         if (row.empty()) {
@@ -2083,7 +2115,8 @@ JSONObject Launcher::status(bool online, const LauncherTask& task)
         if (!update) {
             row.insert("update_downloaded", false);
         }
-        row.insert("running", JSONArray::from_string_list(running_programs(component)));
+        const auto folder = component.managed() ? layout(component.scope).component_dir(component.id) : component.location;
+        row.insert("running", JSONArray::from_string_list(programs.forComponent(component, folder)));
     }
     JSONArray components;
     for (auto& [id, row] : rows) {
