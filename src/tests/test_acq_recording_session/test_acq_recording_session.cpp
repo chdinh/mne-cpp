@@ -28,6 +28,7 @@
 #include <mne/acq/sample_convert.h>
 #include <mne/acq/sample_stream.h>
 #include <mne/acq/stream_reader.h>
+#include <mne/acq/stream_timebase.h>
 #include <mne/acq/fiff/recording_session.h>
 #include <mne/base/byte_stream.h>
 #include <mne/base/json.h>
@@ -53,9 +54,11 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -161,6 +164,7 @@ public:
     void initTestCase();
     void recordsEegAndFnirs_data();
     void recordsEegAndFnirs();
+    void preservesSourceLabels();
     void refusesSessions();
 
 private:
@@ -307,6 +311,95 @@ void TestRecordingSession::recordsEegAndFnirs()
 
 //=============================================================================================================
 
+void TestRecordingSession::preservesSourceLabels()
+{
+    // Independent EEG and optical devices disagree on their trigger labels.
+    // The event stream is deliberately second in the session.
+    auto device = AcquisitionDevice::open("synthetic://?eeg=2&fnirs=2&sfreq=1000&fnirs_sfreq=10");
+    MNE_VERIFY(device);
+    auto eeg = *device->stream(0).info();
+    auto nirs = *device->stream(1).info();
+    eeg.eventLabels = {"", "target"};
+    nirs.eventLabels = {"", "optical calibration", "unrelated"};
+    auto source = StreamWriter::create(eeg);
+    auto receiver = StreamWriter::create(nirs);
+    MNE_VERIFY(source && receiver);
+    std::vector<SampleStream> streams{receiver->stream(), source->stream()};
+    StreamTimebase tb;
+    tb.domain = clock_domain_id("synchronized");
+    tb.ticksPerSecond = 1000;
+    tb.lock = ClockLockState::PhaseLocked;
+    tb.ticksPerSample = 100;
+    streams[0].setTimebase(tb);
+    tb.ticksPerSample = 1;
+    streams[1].setTimebase(tb);
+    ClockModel clock;
+    clock.anchorHostNs = 1'000'000'000;
+    clock.utcOffsetNs = 1'699'999'999'123'456'000LL;
+    clock.sfreq = eeg.sfreq;
+    source->setClock(clock);
+    clock.sfreq = nirs.sfreq;
+    receiver->setClock(clock);
+    const BIDSPath bids(m_dir.file_path("source_labels"), "01", "1", "task");
+    RecordingSessionOptions options;
+    options.eventStream = 1;
+    auto session = RecordingSession::start(streams, bids, options);
+    MNE_VERIFY2(session, session ? std::string() : session.error().text());
+    const auto fill = [](StreamWriter& writer, const StreamInfo& info, std::size_t count) {
+        auto block = writer.beginWrite(count);
+        if (!block || block->part(0).samples != count) {
+            return false;
+        }
+        for (std::size_t c = 0; c < info.channelCount(); ++c) {
+            for (std::size_t s = 0; s < count; ++s) {
+                std::memset(block->part(0).at(c, s), 0, bytes_per_sample(info.format));
+            }
+        }
+        return true;
+    };
+    MNE_VERIFY(fill(*source, eeg, 1000));
+    MNE_VERIFY(fill(*receiver, nirs, 10));
+    MNE_VERIFY(source->pushEvent({117, 189, 1}).ok());
+    MNE_VERIFY(source->pushEvent({510, 0, 2}).ok());
+    source->commit(1000);
+    receiver->commit(10);
+    const Annotation::Extras extras{{"client_id", std::string("operator")}, {"trace_id", std::string("trial-42")}};
+    MNE_VERIFY(session->annotate(701, 161, "operator note", extras).ok());
+    source->finish();
+    receiver->finish();
+    const auto status = session->stop();
+    MNE_VERIFY2(status.ok(), status.text());
+
+    const auto dir = bids.root() / "sub-01" / "ses-1" / "nirs";
+    const auto raw = read_raw_snirf(dir / "sub-01_ses-1_task-task_nirs.snirf");
+    MNE_VERIFY(raw);
+    MNE_COMPARE(raw->info.meas_date[0], 1'700'000'000);
+    MNE_COMPARE(raw->info.meas_date[1], 123456);
+    MNE_COMPARE(raw->annotations.size(), 3u);
+    // EEG samples [117,306) contain optical instants 200 and 300 ms.
+    MNE_COMPARE(raw->annotations[0].onset, 0.2);
+    MNE_COMPARE(raw->annotations[0].duration, 0.2);
+    MNE_COMPARE(raw->annotations[0].description, std::string("target"));
+    MNE_COMPARE(raw->annotations[1].onset, 0.6);
+    MNE_COMPARE(raw->annotations[1].description, std::string("2"));
+    MNE_COMPARE(raw->annotations[2].onset, 0.8);
+    MNE_COMPARE(raw->annotations[2].duration, 0.1);
+    MNE_COMPARE(raw->annotations[2].description, std::string("operator note"));
+    for (const auto i : {0u, 1u}) {
+        const auto recorded = session->recorder(i).events();
+        const auto note = std::ranges::find_if(recorded, [](const auto& event) { return event.text; });
+        MNE_VERIFY(note != recorded.end() && note->extras == extras);
+    }
+    const auto events = rows(dir / "sub-01_ses-1_task-task_events.tsv");
+    MNE_COMPARE(events.size(), 3u);
+    MNE_COMPARE(std::string(BIDSTSVFile::value(events[0], "trial_type")), std::string("target"));
+    MNE_COMPARE(std::string(BIDSTSVFile::value(events[0], "value")), std::string("1"));
+    MNE_COMPARE(std::string(BIDSTSVFile::value(events[1], "trial_type")), std::string("n/a"));
+    MNE_COMPARE(std::string(BIDSTSVFile::value(events[1], "value")), std::string("2"));
+}
+
+//=============================================================================================================
+
 void TestRecordingSession::refusesSessions()
 {
     auto device = AcquisitionDevice::open("synthetic://?eeg=2&fnirs=1&realtime=0&duration=1");
@@ -329,4 +422,4 @@ void TestRecordingSession::refusesSessions()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestRecordingSession, MNE_TEST_DATA(recordsEegAndFnirs), MNE_TEST(refusesSessions))
+MNE_TEST_MAIN(TestRecordingSession, MNE_TEST_DATA(recordsEegAndFnirs), MNE_TEST(preservesSourceLabels), MNE_TEST(refusesSessions))

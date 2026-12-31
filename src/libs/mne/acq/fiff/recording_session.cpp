@@ -142,6 +142,8 @@ StreamExpected<RecordingSession> RecordingSession::start(std::span<const SampleS
         impl->datatypes.push_back(datatype);
         extensions.push_back(extension);
     }
+    // Take one snapshot even if a device updates its labels while the files open.
+    const auto eventInfo = streams[options.eventStream].info();
     for (std::size_t i = 0; i < streams.size(); ++i) {
         const auto& extension = extensions[i];
         BIDSPath path = bids;
@@ -161,7 +163,7 @@ StreamExpected<RecordingSession> RecordingSession::start(std::span<const SampleS
         if (i < options.devices.size()) {
             recorder.device = options.devices[i];
         }
-        auto started = StreamRecorder::start(streams[i], path, recorder);
+        auto started = StreamRecorder::startBids(streams[i], path, recorder, eventInfo);
         if (!started) {
             return started.error(); // the recorders started so far stop in their destructors
         }

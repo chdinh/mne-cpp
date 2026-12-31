@@ -221,6 +221,7 @@ struct StreamRecorder::Impl
     std::function<StreamError(Impl&)> writeSidecars;
     Info fileInfo;
     std::shared_ptr<const StreamInfo> info;
+    std::shared_ptr<const StreamInfo> eventInfo;
     ClockModel clock;
     std::filesystem::path firstPath;
     bool physical = false;
@@ -297,11 +298,17 @@ struct StreamRecorder::Impl
         returned.notify_all();
     }
 
+    const std::string* eventLabel(std::int32_t code) const
+    {
+        const auto& labels = eventInfo ? eventInfo->eventLabels : info->eventLabels;
+        const auto index = static_cast<std::size_t>(code);
+        return code >= 0 && index < labels.size() && !labels[index].empty() ? &labels[index] : nullptr;
+    }
+
     std::string label(std::int32_t code) const
     {
-        const auto index = static_cast<std::size_t>(code);
-        return code >= 0 && index < info->eventLabels.size() && !info->eventLabels[index].empty() ? info->eventLabels[index]
-                                                                                                  : std::to_string(code);
+        const auto* name = eventLabel(code);
+        return name ? *name : std::to_string(code);
     }
 
     std::uint64_t fileSample(std::uint64_t sample) const
@@ -730,8 +737,8 @@ struct StreamRecorder::Impl
                 event.trialType = e.description;
             } else {
                 event.value = e.code;
-                const auto code = static_cast<std::size_t>(e.code);
-                event.trialType = e.code >= 0 && code < info->eventLabels.size() && !info->eventLabels[code].empty() ? info->eventLabels[code] : std::string("n/a");
+                const auto* name = eventLabel(e.code);
+                event.trialType = name ? *name : "n/a";
             }
             data.events.push_back(std::move(event));
         }
@@ -1006,6 +1013,14 @@ StreamExpected<StreamRecorder> StreamRecorder::start(const SampleStream& stream,
 
 StreamExpected<StreamRecorder> StreamRecorder::start(const SampleStream& stream, const BIDSPath& bids, const StreamRecorderOptions& options)
 {
+    return startBids(stream, bids, options, {});
+}
+
+//=============================================================================================================
+
+StreamExpected<StreamRecorder> StreamRecorder::startBids(const SampleStream& stream, const BIDSPath& bids,
+                                                         const StreamRecorderOptions& options, const std::shared_ptr<const StreamInfo>& eventInfo)
+{
     const auto optionalLabel = [](const std::string& value) {
         return value.empty() || is_label(value);
     };
@@ -1039,6 +1054,9 @@ StreamExpected<StreamRecorder> StreamRecorder::start(const SampleStream& stream,
     }
     auto impl = std::make_unique<Impl>();
     impl->options = options;
+    // A mapped code belongs to the event source. The receiving modality may
+    // assign the same code to an unrelated condition or have no labels at all.
+    impl->eventInfo = eventInfo;
     impl->writeSidecars = [destination = std::move(path)](Impl& recorder) {
         return recorder.writeBidsSidecars(destination);
     };

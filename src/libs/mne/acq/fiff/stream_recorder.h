@@ -290,6 +290,11 @@ public:
     [[nodiscard]] RawWriterCapabilities capabilities() const;
 
 private:
+    friend class RecordingSession;
+    // The stream supplying event labels can differ from the stream supplying samples.
+    static StreamExpected<StreamRecorder> startBids(const SampleStream& stream, const BIDSPath& bids,
+                                                    const StreamRecorderOptions& options, const std::shared_ptr<const StreamInfo>& eventInfo);
+
     struct Impl;
     explicit StreamRecorder(std::unique_ptr<Impl> impl) noexcept;
 
