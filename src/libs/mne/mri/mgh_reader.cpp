@@ -111,9 +111,9 @@ bool MGHReader::read(const std::string& mgzFile,
     }
 
     // Step 3: Build the voxel -> surface RAS transform
-    Matrix4f vox2ras = volData.computeVox2Ras();
+    Matrix4f vox2ras = volData.computeVox2RasTkr();
     volData.voxelSurfRasT = mne::Transform(
-        FIFFV_COORD_MRI_SLICE, FIFFV_COORD_MRI, vox2ras, true);
+        FIFFV_MNE_COORD_MRI_VOXEL, FIFFV_COORD_MRI, vox2ras, true);
 
     if (verbose) {
         Log::info("Voxel -> Surface RAS transform:");
@@ -238,7 +238,7 @@ bool MGHReader::readVoxelData(const std::vector<std::byte>& data, MRIVolume& vol
     volData.slices.resize(nslice);
 
     // Build the vox2ras transform for per-slice transforms
-    Matrix4f vox2ras = volData.computeVox2Ras();
+    Matrix4f vox2ras = volData.computeVox2RasTkr();
 
     for (std::size_t k = 0; k < nslice; ++k) {
         MRISlice& slice = volData.slices[k];

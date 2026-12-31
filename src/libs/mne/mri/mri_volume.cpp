@@ -133,7 +133,7 @@ std::vector<float> MRIVolume::voxelDataAsFloat() const
 Matrix4f MRIVolume::computeVox2Ras() const
 {
     //
-    // Build voxel-to-surface-RAS transform (FreeSurfer convention).
+    // Build voxel-to-scanner-RAS transform (FreeSurfer convention).
     //
     // The direction cosine matrix Mdc stores the orientation of each voxel axis
     // (columns are x, y, z directions). Scaling by voxel size gives the actual
@@ -179,23 +179,15 @@ Matrix4f MRIVolume::computeVox2Ras() const
 
 Matrix4f MRIVolume::computeVox2RasTkr() const
 {
-    // Same as computeVox2Ras() but with c_ras = (0,0,0).
-    // This gives the tkregister (surface RAS) coordinate system
-    // that FreeSurfer surfaces use.
-    Matrix3f M;
-    M.col(0) = x_ras * xsize;
-    M.col(1) = y_ras * ysize;
-    M.col(2) = z_ras * zsize;
-
-    Vector3f center(static_cast<float>(width) / 2.0f,
-                    static_cast<float>(height) / 2.0f,
-                    static_cast<float>(depth) / 2.0f);
-
-    Vector3f P0 = -M * center; // c_ras = (0,0,0) for tkRAS
-
-    Matrix4f vox2ras_tkr = Matrix4f::Identity();
-    vox2ras_tkr.block<3, 3>(0, 0) = M / 1000.0f;
-    vox2ras_tkr.block<3, 1>(0, 3) = P0 / 1000.0f;
-
+    // FreeSurfer tkregister RAS is defined by voxel spacing and dimensions.
+    // Scanner orientation and scanner RAS centre belong to computeVox2Ras().
+    Matrix4f vox2ras_tkr = Matrix4f::Zero();
+    vox2ras_tkr(0, 0) = -xsize / 1000.0f;
+    vox2ras_tkr(1, 2) = zsize / 1000.0f;
+    vox2ras_tkr(2, 1) = -ysize / 1000.0f;
+    vox2ras_tkr(0, 3) = xsize * static_cast<float>(width) / 2000.0f;
+    vox2ras_tkr(1, 3) = -zsize * static_cast<float>(depth) / 2000.0f;
+    vox2ras_tkr(2, 3) = ysize * static_cast<float>(height) / 2000.0f;
+    vox2ras_tkr(3, 3) = 1.0f;
     return vox2ras_tkr;
 }

@@ -434,6 +434,23 @@ void TestMriIO::testVolDataComputeVox2Ras_identity()
     // P0 = c_ras - M * center = 0 - M * 128
     // P0_x = 0 - (-0.001)*128 = 0.128
     MNE_VERIFY(std::abs(vox2ras(0, 3) - 0.128f) < eps);
+
+    // Independent nibabel MGHHeader.get_vox2ras_tkr result for a 4 x 6 x 8 volume.
+    // Scanner axes are intentionally different from the FreeSurfer surface axes.
+    vol.width = 4;
+    vol.height = 6;
+    vol.depth = 8;
+    vol.xsize = 0.8f;
+    vol.ysize = 1.5f;
+    vol.zsize = 2.0f;
+    vol.x_ras = Vector3f::UnitX();
+    vol.y_ras = Vector3f::UnitY();
+    vol.z_ras = Vector3f::UnitZ();
+    vol.c_ras = Vector3f(10.0f, 20.0f, 30.0f);
+    Matrix4f expected;
+    expected << -0.0008f, 0, 0, 0.0016f, 0, 0, 0.002f, -0.008f, 0, -0.0015f, 0, 0.0045f, 0, 0, 0, 1;
+    MNE_VERIFY((vol.computeVox2RasTkr() - expected).cwiseAbs().maxCoeff() < 1e-8f);
+    MNE_VERIFY(std::abs(vol.computeVox2Ras()(0, 3) - 0.0084f) < eps);
 }
 
 //=============================================================================================================

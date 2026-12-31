@@ -17,6 +17,7 @@
 
 #include <mne/base/base.h>
 #include <mne/io/io.h>
+#include <mne/mri/mri.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -30,13 +31,17 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -53,9 +58,7 @@ using namespace Eigen;
 
 #define PROGRAM_VERSION MNE_CPP_VERSION
 
-constexpr auto COR_NSLICE = 256;
-constexpr auto COR_NPIX = 256;
-#define COR_SLICE_SIZE (COR_NPIX * COR_NPIX)
+constexpr int COR_SLICE_SIZE = COR_WIDTH * COR_HEIGHT;
 
 //=============================================================================================================
 
@@ -65,7 +68,7 @@ constexpr auto COR_NPIX = 256;
 class CorBigEndianCursor
 {
 public:
-    explicit CorBigEndianCursor(const std::vector<char>& data)
+    explicit CorBigEndianCursor(std::span<const std::byte> data)
     : m_data(data)
     {
     }
@@ -96,7 +99,7 @@ public:
     }
 
 private:
-    const std::vector<char>& m_data;
+    std::span<const std::byte> m_data;
     std::size_t m_pos = 0;
 };
 
@@ -139,8 +142,22 @@ static bool readCorDirectory(const std::string& dirPath, std::vector<std::vector
 
 static bool writeMriDescription(const std::string& filename,
                                 const std::vector<std::vector<unsigned char>>& slices,
-                                int width, int height, int nslice)
+                                int width, int height, int nslice, std::array<float, 3> spacing = {1, 1, 1})
 {
+    MRIVolume volume;
+    volume.width = width;
+    volume.height = height;
+    volume.depth = nslice;
+    volume.xsize = spacing[0];
+    volume.ysize = spacing[1];
+    volume.zsize = spacing[2];
+    mne::Transform t;
+    t.from = FIFFV_MNE_COORD_MRI_VOXEL;
+    t.to = FIFFV_COORD_MRI;
+    t.trans = volume.computeVox2RasTkr();
+    t.invtrans = t.trans.inverse();
+    if (!t.trans.allFinite() || !t.invtrans.allFinite())
+        return false;
     auto stream = FIFFStream::start_file(mne::path_from_utf8(filename));
     if (!stream) {
         Log::critical("Cannot create output FIFF file: {}", filename);
@@ -159,26 +176,13 @@ static bool writeMriDescription(const std::string& filename,
     val = nslice;
     stream->write_int(FIFF_MRI_DEPTH, &val);
 
-    // Pixel size (1mm for COR)
-    float fval = 0.001f; // in meters
-    stream->write_float(FIFF_MRI_WIDTH_M, &fval);
-    stream->write_float(FIFF_MRI_HEIGHT_M, &fval);
-    stream->write_float(FIFF_MRI_DEPTH_M, &fval);
-
-    // Voxel to MRI (surface RAS) coordinates in m: FreeSurfer's vox2ras-tkr of a conformed 256^3 1 mm volume,
-    // x = 128 - column, y = slice - 128, z = 128 - row (mm)
-    mne::Transform t;
-    t.from = FIFFV_MNE_COORD_MRI_VOXEL;
-    t.to = FIFFV_COORD_MRI;
-    t.trans = Matrix4f::Zero();
-    t.trans(0, 0) = -0.001f;
-    t.trans(0, 3) = 0.128f;
-    t.trans(1, 2) = 0.001f;
-    t.trans(1, 3) = -0.128f;
-    t.trans(2, 1) = -0.001f;
-    t.trans(2, 3) = 0.128f;
-    t.trans(3, 3) = 1.0f;
-    t.invtrans = t.trans.inverse();
+    // Physical extents of the field of view, in metres.
+    float extent = spacing[0] * static_cast<float>(width) / 1000.0f;
+    stream->write_float(FIFF_MRI_WIDTH_M, &extent);
+    extent = spacing[1] * static_cast<float>(height) / 1000.0f;
+    stream->write_float(FIFF_MRI_HEIGHT_M, &extent);
+    extent = spacing[2] * static_cast<float>(nslice) / 1000.0f;
+    stream->write_float(FIFF_MRI_DEPTH_M, &extent);
     stream->write_coord_trans(t);
 
     // Write pixel encoding type
@@ -215,6 +219,7 @@ static bool writeMriDescription(const std::string& filename,
  * @param[out] width     Voxels per row.
  * @param[out] height    Rows per slice.
  * @param[out] nslice    Slices.
+ * @param[out] spacing   Optional voxel spacing in mm, in column, row and slice order.
  *
  * @return false if the file cannot be read or has an unsupported version or voxel type.
  */
@@ -222,7 +227,7 @@ static bool readMghVolume(const std::string& mghFile,
                           std::vector<std::vector<unsigned char>>& slices,
                           int& width,
                           int& height,
-                          int& nslice)
+                          int& nslice, std::array<float, 3>* spacing = nullptr)
 {
     const bool isGz = mghFile.ends_with(".mgz") || mghFile.ends_with(".mgh.gz");
     const auto bytes = mne::read_file_bytes(mne::path_from_utf8(mghFile),
@@ -231,17 +236,16 @@ static bool readMghVolume(const std::string& mghFile,
         Log::critical("Cannot read mgh file {}: {}", mghFile, bytes.error().what());
         return false;
     }
-    const std::vector<char> data(reinterpret_cast<const char*>(bytes->data()),
-                                 reinterpret_cast<const char*>(bytes->data()) + bytes->size());
+    if (bytes->size() < 284)
+        return false;
 
-    // Parse MGH header (big-endian)
-    CorBigEndianCursor in(data);
-
+    // Parse MGH header (big-endian).
+    CorBigEndianCursor in(*bytes);
     const std::int32_t version = in.read<std::int32_t>();
     const std::int32_t w = in.read<std::int32_t>();
     const std::int32_t h = in.read<std::int32_t>();
     const std::int32_t d = in.read<std::int32_t>();
-    [[maybe_unused]] const std::int32_t nframes = in.read<std::int32_t>();
+    const std::int32_t nframes = in.read<std::int32_t>();
     const std::int32_t type = in.read<std::int32_t>();
 
     if (version != 1) {
@@ -249,12 +253,30 @@ static bool readMghVolume(const std::string& mghFile,
         return false;
     }
 
+    // A single FIFF MRI set has no time or frame axis. Check sizes before allocating slices.
+    const std::size_t voxelBytes = type == 0 ? 1 : type == 4 ? 2
+        : (type == 1 || type == 3)                           ? 4
+                                                             : 0;
+    if (nframes != 1 || !voxelBytes || w <= 0 || h <= 0 || d <= 0 || w > std::numeric_limits<int>::max() / h ||
+        static_cast<std::size_t>(w * h) > (bytes->size() - 284) / voxelBytes / static_cast<std::size_t>(d))
+        return false;
     width = w;
     height = h;
     nslice = d;
 
-    // Skip rest of header (284 bytes total - 24 already read)
-    in.skip(284 - 24);
+    in.skip(4); // degrees of freedom
+    const auto rasGood = in.read<std::int16_t>();
+    std::array<float, 3> sizes = {1, 1, 1};
+    if (rasGood > 0) {
+        for (auto& value : sizes) {
+            value = in.read<float>();
+            if (!std::isfinite(value) || value <= 0)
+                return false;
+        }
+    }
+    if (spacing)
+        *spacing = sizes;
+    in.skip(284 - (rasGood > 0 ? 42 : 30));
 
     Log::info("Read MGH: {}x{}x{}, type={}", width, height, nslice, type);
 
@@ -269,8 +291,12 @@ static bool readMghVolume(const std::string& mghFile,
             for (auto& voxel : slice)
                 voxel = static_cast<unsigned char>(corBound(0, in.read<std::int32_t>(), 255));
         } else if (type == 3) { // MRI_FLOAT: 4-byte floats
-            for (auto& voxel : slice)
-                voxel = static_cast<unsigned char>(corBound(0.0f, in.read<float>(), 255.0f));
+            for (auto& voxel : slice) {
+                const auto value = in.read<float>();
+                if (!std::isfinite(value))
+                    return false;
+                voxel = static_cast<unsigned char>(corBound(0.0f, value, 255.0f));
+            }
         } else if (type == 4) { // MRI_SHORT
             for (auto& voxel : slice)
                 voxel = static_cast<unsigned char>(corBound(0, static_cast<int>(in.read<std::int16_t>()), 255));
@@ -289,34 +315,60 @@ int main(int argc, char* argv[])
     CommandLineParser parser("Create MRI description FIFF from FreeSurfer COR or mgh/mgz data.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"dir"}, "FreeSurfer COR directory.", "directory", {}});
-    parser.add_option({{"mgh"}, "FreeSurfer mgh/mgz volume file.", "file", {}});
-    parser.add_option({{"out"}, "Output FIFF file.", "file", {}});
+    parser.add_option({{"dir"}, "FreeSurfer COR directory.", "directory", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"mgh"}, "FreeSurfer mgh/mgz volume file.", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"out"}, "Output FIFF file.", "file", {}, CommandLineValueInfo::output_file(true)});
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"file", JSONObject{{"type", "string"}}},
+                                                  {"width", JSONObject{{"type", "integer"}}},
+                                                  {"height", JSONObject{{"type", "integer"}}},
+                                                  {"depth", JSONObject{{"type", "integer"}}},
+                                                  {"voxel_size_mm", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"minItems", 3}, {"maxItems", 3}, {"x-unit", "mm"}}},
+                                                  {"fiff_coord_frame", JSONObject{{"type", "integer"}}}}},
+                                      {"required", JSONArray{"file", "width", "height", "depth", "voxel_size_mm", "fiff_coord_frame"}}});
+    parser.set_effects({"write_file"});
+
     parser.process(argc, argv, "mne_make_cor_set", PROGRAM_VERSION);
 
     const std::string corDir = parser.value("dir");
     const std::string mghFile = parser.value("mgh");
     const std::string outFile = parser.value("out");
 
-    if (corDir.empty() && mghFile.empty()) {
-        Log::critical("Either --dir or --mgh must be specified.");
-        return 1;
+    if (corDir.empty() == mghFile.empty()) {
+        return parser.fail("usage", "Either --dir or --mgh must be specified.");
     }
     if (outFile.empty()) {
-        Log::critical("Output file (--out) is required.");
-        return 1;
+        return parser.fail("usage", "Output file (--out) is required.");
     }
 
     std::vector<std::vector<unsigned char>> slices;
-    int width = COR_NPIX, height = COR_NPIX, nslice = COR_NSLICE;
+    int width = COR_WIDTH, height = COR_HEIGHT, nslice = COR_NSLICE;
 
+    std::array<float, 3> spacing{1, 1, 1};
+    const auto output = path_from_utf8(outFile);
+    std::error_code fileError;
     if (!corDir.empty()) {
+        for (int k = 1; k <= COR_NSLICE; ++k) {
+            if (std::filesystem::equivalent(output, path_from_utf8(corDir) / std::format("COR-{:03}", k), fileError))
+                return parser.fail("usage", "Choose a path distinct from the original COR slices.");
+        }
         if (!readCorDirectory(corDir, slices))
-            return 1;
-    } else if (!mghFile.empty()) {
-        if (!readMghVolume(mghFile, slices, width, height, nslice))
-            return 1;
+            return parser.fail("format", std::format("Cannot read the complete 256-slice COR directory {}.", corDir));
+    } else {
+        if (std::filesystem::equivalent(output, path_from_utf8(mghFile), fileError))
+            return parser.fail("usage", "Choose a path distinct from the source volume.");
+        if (!readMghVolume(mghFile, slices, width, height, nslice, &spacing))
+            return parser.fail("format", std::format("Cannot read {}. Supply a complete, single-frame MGH or MGZ volume with positive voxel sizes.", mghFile));
     }
 
-    return writeMriDescription(outFile, slices, width, height, nslice) ? 0 : 1;
+    if (!writeMriDescription(outFile, slices, width, height, nslice, spacing))
+        return parser.fail("io", std::format("Cannot write MRI description to {}", outFile));
+    parser.print_result(JSONObject{{"file", outFile},
+                                   {"width", width},
+                                   {"height", height},
+                                   {"depth", nslice},
+                                   {"voxel_size_mm", JSONArray{spacing[0], spacing[1], spacing[2]}},
+                                   {"fiff_coord_frame", FIFFV_COORD_MRI}});
+    return 0;
 }

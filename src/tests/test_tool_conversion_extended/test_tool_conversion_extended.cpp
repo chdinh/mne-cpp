@@ -720,6 +720,7 @@ struct MriSet
     int height = 0;
     int depth = 0;
     int encoding = -1;
+    Vector3f extent = Vector3f::Zero();
     mne::Transform trans;
     std::vector<std::vector<unsigned char>> slices;
 };
@@ -745,6 +746,15 @@ bool readMriSet(const std::string& path, MriSet& set)
                 break;
             case FIFF_MRI_DEPTH:
                 set.depth = *tag->to_int();
+                break;
+            case FIFF_MRI_WIDTH_M:
+                set.extent[0] = *tag->to_float();
+                break;
+            case FIFF_MRI_HEIGHT_M:
+                set.extent[1] = *tag->to_float();
+                break;
+            case FIFF_MRI_DEPTH_M:
+                set.extent[2] = *tag->to_float();
                 break;
             case FIFF_MRI_PIXEL_ENCODING:
                 set.encoding = *tag->to_int();
@@ -1199,9 +1209,10 @@ void TestToolConversionExtended::testCtfDig2FiffErrors()
 
 void TestToolConversionExtended::testMakeCorSetFromMgh()
 {
-    // Every voxel type, clipped to [0, 255]; the transform is FreeSurfer's vox2ras-tkr of a COR volume, in m
+    // Every voxel type, clipped to [0, 255]. Independent nibabel get_vox2ras_tkr values for 3 x 2 x 2.
     const mne::JSONObject mgh = m_oracle["mgh"].to_object();
-    const MatrixXd vox2mri = jsonMatrix(m_oracle["cor"].to_object()["vox2mri"]);
+    MatrixXd vox2mri(4, 4);
+    vox2mri << -0.001, 0, 0, 0.0015, 0, 0, 0.001, -0.001, 0, -0.001, 0, 0.001, 0, 0, 0, 1;
     const mne::StringList inputs = {"uchar.mgh", "int.mgh", "float.mgh", "short.mgh", "float.mgz"};
     for (const std::string& input : inputs) {
         const std::string out = input == "uchar.mgh" ? outPath("cor.fif") : outPath("cor-" + input + ".fif");
@@ -1214,6 +1225,7 @@ void TestToolConversionExtended::testMakeCorSetFromMgh()
         MNE_COMPARE(set.height, shape[1].to_int());
         MNE_COMPARE(set.depth, shape[2].to_int());
         MNE_COMPARE(set.encoding, 1);
+        MNE_VERIFY((set.extent - Vector3f(0.003f, 0.002f, 0.002f)).norm() < 1e-8f);
         MNE_COMPARE(static_cast<std::int64_t>(set.slices.size()), shape[2].to_integer());
         for (std::size_t k = 0; k < set.slices.size(); ++k) {
             const mne::JSONArray slice = expected["slices"].to_array()[static_cast<std::size_t>(k)].to_array();
@@ -1226,6 +1238,22 @@ void TestToolConversionExtended::testMakeCorSetFromMgh()
         MNE_VERIFY(allClose(set.trans.trans.cast<double>(), vox2mri, 0.0, 1e-7));
         MNE_VERIFY(allClose(set.trans.invtrans.cast<double>(), vox2mri.inverse(), 0.0, 1e-4));
     }
+
+    auto anisotropic = floatMgh({0, 1, 2, 3});
+    anisotropic[29] = std::byte{1}; // goodRASflag
+    std::size_t offset = 30;
+    for (const float zoom : {0.8f, 1.5f, 2.0f}) {
+        const auto value = mne::to_big_endian(zoom);
+        std::memcpy(anisotropic.data() + offset, &value, sizeof(value));
+        offset += sizeof(value);
+    }
+    MNE_VERIFY(mne::write_file_bytes(outPath("anisotropic.mgh"), anisotropic).has_value());
+    MNE_COMPARE(runTool("mne_make_cor_set", {"--mgh", outPath("anisotropic.mgh"), "--out", outPath("anisotropic.fif")}), 0);
+    MriSet set;
+    MNE_VERIFY(readMriSet(outPath("anisotropic.fif"), set));
+    MNE_VERIFY((set.extent - Vector3f(0.0016f, 0.003f, 0.002f)).norm() < 1e-8f);
+    vox2mri << -0.0008, 0, 0, 0.0008, 0, 0, 0.002, -0.001, 0, -0.0015, 0, 0.0015, 0, 0, 0, 1;
+    MNE_VERIFY(allClose(set.trans.trans.cast<double>(), vox2mri, 0.0, 1e-7));
 }
 
 void TestToolConversionExtended::testMakeCorSetFromCorDirectory()
@@ -1244,6 +1272,9 @@ void TestToolConversionExtended::testMakeCorSetFromCorDirectory()
     MNE_COMPARE(set.width, 256);
     MNE_COMPARE(set.height, 256);
     MNE_COMPARE(set.depth, 256);
+    const MatrixXd vox2mri = jsonMatrix(m_oracle["cor"].to_object()["vox2mri"]);
+    MNE_VERIFY(allClose(set.trans.trans.cast<double>(), vox2mri, 0.0, 1e-7));
+    MNE_VERIFY(allClose(set.trans.invtrans.cast<double>(), vox2mri.inverse(), 0.0, 1e-4));
     MNE_COMPARE(std::ssize(set.slices), 256);
     for (const int k : {0, 17, 255}) {
         const std::vector<unsigned char>& pixels = set.slices[static_cast<std::size_t>(k)];
@@ -1264,6 +1295,14 @@ void TestToolConversionExtended::testMakeCorSetFromCorDirectory()
 
 void TestToolConversionExtended::testMakeCorSetErrors()
 {
+    auto truncated = floatMgh({1, 2, 3});
+    MNE_VERIFY(mne::write_file_bytes(outPath("truncated.mgh"), truncated).has_value());
+    MNE_COMPARE(runTool("mne_make_cor_set", {"--mgh", outPath("truncated.mgh"), "--out", outPath("invalid-mri.fif")}), 1);
+    auto invalid = floatMgh({1, 2, 3, 4});
+    invalid[29] = std::byte{1};
+    MNE_VERIFY(mne::write_file_bytes(outPath("invalid-zoom.mgh"), invalid).has_value());
+    MNE_COMPARE(runTool("mne_make_cor_set", {"--mgh", outPath("invalid-zoom.mgh"), "--out", outPath("invalid-mri.fif")}), 1);
+    MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(outPath("invalid-mri.fif"))));
     // MRI_LONG voxels and format version 2 are not supported
     MNE_COMPARE(runTool("mne_make_cor_set", {"--mgh", dataPath("long.mgh"), "--out", outPath("x.fif")}), 1);
     MNE_COMPARE(runTool("mne_make_cor_set", {"--mgh", dataPath("version2.mgh"), "--out", outPath("x.fif")}), 1);

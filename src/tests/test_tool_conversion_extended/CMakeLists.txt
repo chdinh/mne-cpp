@@ -20,6 +20,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     mne_base
     mne_core
     mne_io
+    mne_mri
     Eigen3::Eigen
 )
 

@@ -225,7 +225,7 @@ public:
 
     //=========================================================================================================
     /**
-     * Builds the voxel-to-surface-RAS (MRI) 4×4 transform matrix.
+     * Builds the voxel-to-scanner-RAS 4×4 transform matrix.
      *
      * Following FreeSurfer convention:
      *   M = Mdc * diag(xsize, ysize, zsize)
@@ -241,8 +241,8 @@ public:
     /**
      * Builds the voxel-to-surface-RAS (tkRAS / tkregister) 4×4 transform.
      *
-     * Identical to computeVox2Ras() but forces c_ras = (0,0,0), producing
-     * the coordinate system used by FreeSurfer surfaces (lh.white, etc.).
+     * Uses voxel sizes and dimensions with the fixed FreeSurfer tkregister
+     * axis order. The scanner orientation and centre do not affect this transform.
      *
      * @return The 4×4 voxel-to-tkRAS transform in meters.
      */

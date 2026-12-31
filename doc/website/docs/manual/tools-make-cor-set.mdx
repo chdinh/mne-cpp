@@ -25,6 +25,7 @@ mne_make_cor_set [options]
 | `--dir <directory>` | FreeSurfer COR directory |
 | `--mgh <file>` | FreeSurfer mgh/mgz volume file |
 | `--out <file>` | Output FIFF file **(required)** |
+| `--json` | Report the output path, voxel counts, voxel spacing in millimetres and destination FIFF coordinate frame. |
 | `--help` | Print help |
 | `--version` | Print version |
 
@@ -32,11 +33,13 @@ Either `--dir` or `--mgh` must be specified.
 
 ## Description
 
-This utility converts FreeSurfer MRI data to the FIFF format used by MNE tools. It reads either a directory of COR slice files or an mgh/mgz volume file (unsigned char, int, short or float voxels, clipped to 0-255), and writes a FIFF file containing the 8-bit slices and the voxel-to-MRI (surface RAS) transform of a conformed 256³ 1 mm volume, FreeSurfer's `vox2ras-tkr`.
+This utility converts FreeSurfer MRI data to the FIFF format used by MNE tools. It reads either a directory of COR slice files or an mgh/mgz volume file (unsigned char, int, short or float voxels, clipped to 0-255), and writes a FIFF file containing the 8-bit slices and the voxel-to-MRI (surface RAS) transform, FreeSurfer's `vox2ras-tkr`.
 
 ### Workflow Context
 
 Use this tool as part of MRI setup when `mne_setup_mri` does not handle your specific data layout. The output FIFF file can be used by `mne_setup_forward_model` and other MNE tools that require MRI information.
+
+For COR input the grid is a conformed 256 × 256 × 256 volume with 1 mm spacing. For single-frame MGH and MGZ inputs the converter uses the actual grid size and the voxel spacing in the header. If the header omits RAS geometry, the spacing defaults to 1 mm. The resulting transform maps voxel indices to surface RAS in metres.
 
 ### Example
 

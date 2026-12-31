@@ -23,6 +23,7 @@ import json
 import sys
 from pathlib import Path
 
+import nibabel as nib
 import numpy as np
 
 import mne
@@ -125,7 +126,14 @@ check("cor dims", [int(np.asarray(tags[k]).ravel()[0]) for k in (FIFF.FIFF_MRI_W
 check("cor slices", slices == uchar["slices"])
 trans = tags[FIFF.FIFF_COORD_TRANS]
 check("cor trans frames", (trans["from"], trans["to"]) == (FIFF.FIFFV_MNE_COORD_MRI_VOXEL, FIFF.FIFFV_COORD_MRI))
-check("cor trans", close(trans["trans"], oracle["cor"]["vox2mri"], rtol=0, atol=1e-7))
+mgh = nib.load(HERE / "uchar.mgh")
+vox2mri = mgh.header.get_vox2ras_tkr().astype(float)
+vox2mri[:3] /= 1000.0
+check("mgh trans", close(trans["trans"], vox2mri, rtol=0, atol=1e-7))
+extent = np.asarray(mgh.shape) * mgh.header.get_zooms() / 1000.0
+check("mgh extent", close([float(np.asarray(tags[k]).ravel()[0]) for k in
+                           (FIFF.FIFF_MRI_WIDTH_M, FIFF.FIFF_MRI_HEIGHT_M, FIFF.FIFF_MRI_DEPTH_M)],
+                          extent, rtol=0, atol=1e-8))
 
 for failure in failures:
     print(f"MISMATCH: {failure}")
