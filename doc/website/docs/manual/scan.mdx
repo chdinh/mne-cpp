@@ -93,6 +93,29 @@ For a separate offline BCI demonstration, [compare frozen and adaptive P300 thre
 The synthetic example scores each block before updating from its labels. Neither demonstration measures
 physical feedback latency or performance on people.
 
+### Trace a feedback decision back to the input sample
+
+While acquisition is running, `device.list` includes a `sample_clock` for each timed input
+stream once it has committed data. For an alpha meter on the **original input sample grid**,
+save a snapshot covering the decision sample with each logged `observe.result`. Leave the
+snapshot out for a resampled stream or if you cannot establish which device produced the
+input. Use stream sample indices, without adding the original FIFF first sample.
+
+In `scan.alpha.replay`, put the snapshot in the corresponding slot's `sample_clock` field.
+Use its `host_domain` for the run and nanoseconds from that host's steady clock for the
+decision and submission. A new run needs a separate replay. Keep independent display,
+trigger and photodiode timestamps in their own domains.
+
+- `estimated_sample_ns` projects the last input sample onto the host clock using the saved
+  anchor and rate correction. It subtracts the input device's pipeline delay once. A null
+  `uncertainty_ns` means the input clock has no reported uncertainty.
+- `estimated_sample_to_decision_ns` includes acquisition and processing. The separate
+  `estimated_sample_to_measurement_ns` distribution also needs a measured onset in the
+  same host domain. Both report counts and nearest-rank p50, p99 and p99.9 in nanoseconds.
+- Nominal clocks, including accelerated file replay, contribute to neither estimate.
+  Missing snapshots stay missing. A host timestamp alone cannot establish photon onset
+  or certify end-to-end hardware latency.
+
 ### Replay motor imagery
 
 From a terminal, generate a sample session, then replay it without hardware or a participant display.

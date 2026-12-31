@@ -59,7 +59,7 @@ public:
      * Consume blanks too. No record means disarmed or uncorrelatable: clear the gauge, never retain a value.
      * @since 3.0.0
      */
-    [[nodiscard]] std::optional<ScanFrameCorrelation::Record> submit(const ScanEvent& event, Time decided, Time submitted, std::optional<Capture> response = {});
+    [[nodiscard]] std::optional<ScanFrameCorrelation::Record> submit(const ScanEvent& event, Time decided, Time submitted, std::optional<Capture> response = {}, std::optional<ClockModel> clock = {});
 
 private:
     std::string m_referenceDomain;
@@ -69,6 +69,13 @@ private:
     std::int64_t m_lastSample = -1;
     std::int64_t m_lastVersion = 0;
 };
+
+/**
+ * @return Input clock and sample count from a running device, or no snapshot before
+ *         the first committed sample or when the stream has no usable clock.
+ * @since 3.0.0
+ */
+[[nodiscard]] std::optional<JSONObject> scan_input_clock(const SampleStream& stream, const std::string& host_domain, const std::string& device);
 
 /** Map a finite alpha z-score to [0,1], with the frozen baseline mean at the midpoint. @since 3.0.0 */
 [[nodiscard]] double scan_alpha_level(double score) noexcept;

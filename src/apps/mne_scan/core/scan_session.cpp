@@ -1562,10 +1562,18 @@ JSONArray ScanSession::devices_locked() const
         JSONArray streams;
         for (const SampleStream& stream : slot.device->streams()) {
             if (const auto info = stream.info()) {
-                streams.append(JSONObject{{"name", info->name},
-                                          {"channels", static_cast<std::int64_t>(info->channels.size())},
-                                          {"sfreq", info->sfreq},
-                                          {"direction", info->direction == StreamDirection::Input ? "input" : "output"}});
+                JSONObject description{{"name", info->name},
+                                       {"channels", static_cast<std::int64_t>(info->channels.size())},
+                                       {"sfreq", info->sfreq},
+                                       {"direction", info->direction == StreamDirection::Input ? "input" : "output"}};
+                if (m_state.load() == kRunning && !m_runEnded.load() && info->direction == StreamDirection::Input) {
+                    const auto epoch = std::chrono::duration_cast<std::chrono::nanoseconds>(m_startedAt.time_since_epoch()).count();
+                    const auto host = std::format("scan-{}-{}", current_process_id(), epoch);
+                    if (auto clock = scan_input_clock(stream, host, name)) {
+                        description.insert("sample_clock", std::move(*clock));
+                    }
+                }
+                streams.append(std::move(description));
             }
         }
         list.append(JSONObject{{"name", name},

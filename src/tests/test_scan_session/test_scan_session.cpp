@@ -577,6 +577,14 @@ void TestScanSession::recordsDeviceSession()
     MNE_VERIFY(!session.pause_recording());
     MNE_VERIFY(session.add_marker("baseline"));
     MNE_TRY_VERIFY_WITH_TIMEOUT(session.recording_status()["samples"].to_integer() > 0, 20000);
+    const auto listed = registry.invoke("device.list");
+    MNE_VERIFY(listed);
+    const auto& input = (*listed)["devices"][0]["streams"][0];
+    const auto& clock = input["sample_clock"];
+    MNE_VERIFY(clock.is_object() && !clock["host_domain"].to_string().empty());
+    MNE_VERIFY(clock["committed"].to_integer() > 0 && clock["anchor_host_ns"].to_integer() > 0);
+    MNE_COMPARE(clock["clock_source"].to_string(), "Nominal");
+    MNE_VERIFY(clock["uncertainty_ns"].is_null() && clock["stream"] == input["name"] && clock["sfreq"] == input["sfreq"]);
     const auto stopped = session.stop_recording();
     MNE_VERIFY2(stopped, stopped ? "" : stopped.error().message.c_str());
     const auto folder = options.output_dir / "run/sub-12/ses-01";
@@ -588,6 +596,7 @@ void TestScanSession::recordsDeviceSession()
     }
     MNE_VERIFY(!registry.invoke("recording.start", params));
     MNE_VERIFY(session.stop());
+    MNE_VERIFY(!session.devices()[0]["streams"][0].to_object().contains("sample_clock"));
 }
 
 //=============================================================================================================

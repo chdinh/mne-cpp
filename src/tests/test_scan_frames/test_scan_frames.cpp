@@ -22,6 +22,7 @@
 #include "scan_frame_schedule.h"
 #include <mne/acq/clock_model.h>
 #include <mne/acq/sample_block.h>
+#include <mne/acq/sample_stream.h>
 #include <mne/base/cycle_clock.h>
 #include <mne/base/string_utils.h>
 #include <mne/core/constants.h>
@@ -600,6 +601,116 @@ public:
         MNE_VERIFY(!registry.invoke(command.id, params));
     }
 
+    void inputClock()
+    {
+        StreamInfo info;
+        info.name = "eeg";
+        info.sfreq = 100;
+        info.channels = {{.name = "Oz", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt}};
+        auto writer = StreamWriter::create(info);
+        MNE_VERIFY(writer);
+        const auto snapshot = [&] {
+            return scan_input_clock(writer->stream(), "simulation", "amp");
+        };
+        const auto origin = first.time_since_epoch().count();
+        ClockModel clock;
+        clock.source = ClockSource::Device;
+        clock.sfreq = info.sfreq;
+        clock.rateCorrection = 1.0001;
+        clock.uncertaintyNs = 37.5;
+        clock.anchorHostNs = origin - 100'009'750'000LL;
+        clock.pipelineDelayNs = 250'000;
+        writer->setClock(clock);
+        MNE_VERIFY(!snapshot());
+        auto block = writer->beginWrite(10240);
+        MNE_VERIFY(block);
+        writer->commit(10240);
+        const auto input = snapshot();
+        MNE_VERIFY(input && (*input)["anchor_host_ns"].to_integer() == clock.anchorHostNs);
+        MNE_COMPARE((*input)["committed"].to_integer(), 10240);
+        CommandRegistry registry;
+        const auto command = scan_alpha_replay_command();
+        MNE_VERIFY(registry.add(command));
+        auto params = command.examples.front();
+        auto slot = params["slots"][0].to_object();
+        auto alpha = slot["alpha"].to_object();
+        params["first_ns"] = origin;
+        alpha["sample"] = 10001;
+        slot["alpha"] = alpha;
+        slot["sample"] = 10001;
+        slot["processing_start_ns"] = origin - 6'000'000;
+        slot["decided_ns"] = origin - 5'000'000;
+        slot["submitted_ns"] = origin;
+        slot["measured"] = JSONObject{{"domain", "simulation"}, {"ns", origin + 12'000'000}};
+        const auto run = [&](const JSONObject& model) {
+            slot["sample_clock"] = model;
+            params["slots"] = JSONArray{slot};
+            return registry.invoke(command.id, params);
+        };
+        // 10001 samples at 100 Hz with +100 ppm drift span exactly 100 s.
+        // Subtract 250 us of input pipeline delay from the host arrival.
+        const auto report = run(*input);
+        MNE_VERIFY2(report, report.error().message);
+        MNE_VERIFY(check_json_schema(*report, command.result).empty());
+        const auto& row = (*report)["frames"][0];
+        MNE_COMPARE(row["estimated_sample_ns"].to_integer(), origin - 10'000'000);
+        MNE_COMPARE(row["sample_clock"]["uncertainty_ns"].to_double(), 37.5);
+        MNE_COMPARE((*report)["estimated_sample_to_decision_ns"]["p50"].to_integer(), 5'000'000);
+        MNE_COMPARE((*report)["estimated_sample_to_measurement_ns"]["p999"].to_integer(), 22'000'000);
+        slot["measured"] = JSONObject{{"domain", "photodiode"}, {"ns", 5}};
+        const auto remote = run(*input);
+        MNE_VERIFY(remote && (*remote)["estimated_sample_to_measurement_ns"]["count"].to_int() == 0);
+
+        clock.source = ClockSource::Nominal;
+        clock.uncertaintyNs = std::numeric_limits<double>::infinity();
+        writer->setClock(clock);
+        const auto nominal = snapshot();
+        MNE_VERIFY(nominal && (*nominal)["uncertainty_ns"].is_null());
+        const auto simulated = run(*nominal);
+        MNE_VERIFY(simulated && check_json_schema(*simulated, command.result).empty());
+        MNE_VERIFY(!(*simulated)["frames"][0].to_object().contains("estimated_sample_ns"));
+        MNE_COMPARE((*simulated)["estimated_sample_to_decision_ns"]["count"].to_int(), 0);
+        clock.output = true;
+        writer->setClock(clock);
+        MNE_VERIFY(!snapshot());
+        for (const auto& change : {JSONObject{{"host_domain", "other-run"}}, JSONObject{{"sfreq", 200}}, JSONObject{{"committed", 10001}},
+                                   JSONObject{{"rate_correction", 0}}, JSONObject{{"anchor_host_ns", origin}}, JSONObject{{"uncertainty_ns", -1}}}) {
+            auto bad = *input;
+            for (const auto& key : change.keys()) {
+                bad[key] = change[key];
+            }
+            MNE_VERIFY(!run(bad));
+        }
+
+        slot["sample_clock"] = *input;
+        auto next = slot;
+        next["event"] = 10;
+        next["sample"] = 10026;
+        alpha["sample"] = 10026;
+        alpha["version"] = 9;
+        next["alpha"] = alpha;
+        next["decided_ns"] = origin + 245'000'000;
+        next["submitted_ns"] = origin + 250'000'000;
+        next["processing_start_ns"] = origin + 244'000'000;
+        const auto pair = [&] {
+            params["slots"] = JSONArray{slot, next};
+            return registry.invoke(command.id, params);
+        };
+        MNE_VERIFY(pair());
+        next.remove("sample_clock");
+        const auto missing = pair();
+        MNE_VERIFY(missing && (*missing)["estimated_sample_to_decision_ns"]["count"].to_int() == 1);
+        for (const auto& change : {JSONObject{{"device", "another"}}, JSONObject{{"stream", "eeg2"}}, JSONObject{{"committed", 10100}},
+                                   JSONObject{{"anchor_host_ns", clock.anchorHostNs - 1'000'000'000}}}) {
+            auto bad = *input;
+            for (const auto& key : change.keys()) {
+                bad[key] = change[key];
+            }
+            next["sample_clock"] = bad;
+            MNE_VERIFY(!pair());
+        }
+    }
+
     void responseTiming()
     {
         CommandRegistry registry;
@@ -662,4 +773,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(responseTiming), MNE_TEST(operatorAndStop))
+MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(operatorAndStop))
