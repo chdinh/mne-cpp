@@ -35,6 +35,7 @@
 #include <cstring>
 #include <deque>
 #include <limits>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <thread>
@@ -173,6 +174,9 @@ struct BoardShim::Impl
     std::vector<int> eeg;
 
     // Control calls own the unread cursor. The producer uses the existing acquisition ring protocol.
+    // This private overwrite ring has one pump and one control reader. An
+    // overrun check after copying cannot prevent a concurrent payload write.
+    std::mutex snapshot;
     StreamWriter writer;
     SampleStream buffer;
     std::uint64_t capacity = 0;
@@ -298,6 +302,7 @@ struct BoardShim::Impl
                 failure.store(status == StreamErrorCode::None ? StreamErrorCode::Overrun : status);
                 break;
             }
+            const std::lock_guard lock(snapshot);
             auto output = writer.beginWrite(n, std::chrono::nanoseconds::zero());
             if (!output) {
                 failure.store(output.error().code());
@@ -381,16 +386,17 @@ struct BoardShim::Impl
         if (count < 0)
             throw std::invalid_argument("Number of requested frames cannot be negative");
         const auto end = buffer.stats().committed;
-        const auto begin = oldest(end);
-        const auto n = std::min<std::uint64_t>(static_cast<std::uint64_t>(count), end - begin);
+        const auto n = std::min<std::uint64_t>(static_cast<std::uint64_t>(count), end - oldest(end));
         BoardData data(rows, static_cast<int>(n));
         if (!n)
             return data;
+        // Allocate before excluding the pump. The number of available frames
+        // cannot decrease here, but the oldest frame may have moved.
+        std::unique_lock lock(snapshot);
+        const auto begin = oldest(buffer.stats().committed);
         StreamReaderOptions options;
         options.startAtOldest = true;
         auto reader = take(buffer.reader(latest ? StreamReader::ReadMode::Latest : StreamReader::ReadMode::Lossless, options));
-        // A peek must hold only the newest requested frames. Holding an unrelated oldest frame
-        // would invalidate an otherwise valid peek at the next wrap of a busy ring.
         auto view = take(reader.acquire(latest ? static_cast<std::size_t>(n) : 1, std::chrono::nanoseconds::zero()));
         const auto first = latest ? view.firstSample() : begin;
         if (first < view.firstSample() || first + n > view.firstSample() + view.sampleCount()) {
@@ -409,6 +415,7 @@ struct BoardShim::Impl
             position = partEnd;
         }
         require_success(reader.release(view));
+        lock.unlock();
         for (const auto& [index, value] : markers)
             if (index >= first && index < first + n)
                 data.at(marker, static_cast<int>(index - first)) = value;
