@@ -22,18 +22,12 @@
       "all_files": {}
     },
     "c_style_cast": {
-      "total": 1,
-      "files": 1,
-      "by_scope": {
-        "tools": 1
-      },
+      "total": 0,
+      "files": 0,
+      "by_scope": {},
       "suppressed": [],
-      "top": {
-        "src/tools/visualization/mne_render/main.cpp": 1
-      },
-      "all_files": {
-        "src/tools/visualization/mne_render/main.cpp": 1
-      }
+      "top": {},
+      "all_files": {}
     },
     "raw_new": {
       "total": 0,

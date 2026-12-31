@@ -358,7 +358,7 @@ int render_brain(const CommandLineParser& parser, const std::string& outFile, in
         if (!amplitudes.allFinite())
             return parser.fail("format", "The selected STC samples are non-finite.");
         Eigen::Index peak;
-        (void)amplitudes.maxCoeff(&peak);
+        static_cast<void>(amplitudes.maxCoeff(&peak));
         const int vertex = stc->vertices[static_cast<std::size_t>(peak)].value();
         result["time_s"] = stc->tmin + sample * stc->tstep;
         result["peak_vertex"] = vertex;
