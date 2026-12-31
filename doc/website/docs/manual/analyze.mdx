@@ -651,10 +651,32 @@ and covariance outputs remain in the Analyze results folder. This is not anonymi
 
 ### Recompute a shared branch through dSPM
 
-For a source comparison, compute the average and noise covariance from **the same resampled file**.
-Open the matching forward solution. Run `analyze.inverse.make` with the average as `measurement`,
-the covariance and the forward solution. Use the resulting inverse ID as `result` below. The other IDs
-are the original raw recording, the average, the covariance and the forward solution, respectively.
+Start in **Covariance** with an average and noise covariance made from the same raw recording
+or the same processed branch. Keep these results open. In **Inverse**, make the operator with
+the **average** as the measurement, the noise covariance and the matching forward solution.
+
+1. Select the new inverse in **Files** and open **History**. Analyze identifies the average by
+   its recorded file digest. The averaging controls come from that input even if you have since
+   opened other conditions. If the **Evoked responses** tile shows another average, History
+   identifies it separately. The **Average** field shows which input the branch uses.
+   A matching processed covariance is also preselected when available.
+2. Choose **Original raw** and **Forward solution**. Check **Noise covariance**. Enter a new
+   folder for the branch. Analyze checks the input files against their recorded SHA-256 digests
+   before publishing any results.
+3. Edit a recording step or the average. For example, set **Event IDs** in **Average** to `2`
+   to change the response while keeping the noise event selection. Choose **Apply this step
+   through dSPM**. The branch opens in **Results**. Undo returns to the previous selection.
+4. Select the new inverse for further edits, including the covariance window, inverse settings
+   and signal-to-noise ratio. Each revision keeps its own inputs and history.
+
+If **Missing averaging history** appears, open the saved project containing both the average and
+its inverse. A standalone FIFF file does not restore the processing steps. If you made the
+operator directly from raw data, choose **Make a new average**, then remake the operator with
+that average as its measurement.
+
+For automation, run `analyze.inverse.make` with the average as `measurement`, the covariance and
+the forward solution. Use the resulting inverse ID as `result` below. The other IDs are the
+original raw recording, the average, the covariance and the forward solution, respectively.
 
 ```json
 {

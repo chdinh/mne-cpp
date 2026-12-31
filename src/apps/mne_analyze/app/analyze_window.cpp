@@ -2689,7 +2689,40 @@ void AnalyzeWindow::build_history_form()
     auto form = std::make_unique<SettingsForm>();
     const auto* selected = m_session.file(m_session.selected_file());
     const JSONArray empty;
-    const auto& steps = selected ? selected->processing : empty;
+    const auto& history = selected ? selected->processing : empty;
+    const bool inverse = selected && selected->content->kind == AnalyzeFileKind::Inverse;
+    const bool initial = inverse && history.size() == 1 && history[0]["op_type"].to_string() == "analyze.inverse.make";
+    const bool sourceGraph = inverse && history.size() >= 3 && history.size() <= 256 &&
+        history[history.size() - 1]["op_type"].to_string() == "analyze.results.apply_inverse";
+    // A freshly made inverse records its input hashes but has no embedded average history yet.
+    // Bind only unambiguous histories here. The worker rechecks all actual files before publishing.
+    const auto recorded_input = [&](const char* role, AnalyzeFileKind kind, const char* operation) -> const AnalyzeSession::File* {
+        if (!initial && !sourceGraph) {
+            return nullptr;
+        }
+        const auto& node = history[initial ? 0 : history.size() - 2];
+        const auto digest = node["verification"]["provenance"]["input_hashes"][role].to_std_string();
+        if (digest.size() != 64 || digest.find_first_not_of("0123456789abcdef") != std::string::npos) {
+            return nullptr;
+        }
+        const AnalyzeSession::File* found = nullptr;
+        for (const auto& file : m_session.files()) {
+            if (file.content->kind != kind || file.processing.empty()) {
+                continue;
+            }
+            const auto& last = file.processing[file.processing.size() - 1];
+            if (last["op_type"].to_string() == operation && last["output_sha256"].to_string() == digest) {
+                if (found && found->processing != file.processing) {
+                    return nullptr;
+                }
+                found = &file;
+            }
+        }
+        return found;
+    };
+    const auto* average = recorded_input("measurement", AnalyzeFileKind::Evoked, "analyze.evoked.average");
+    const auto* noise = recorded_input("covariance", AnalyzeFileKind::Covariance, "analyze.covariance.compute");
+    const auto& steps = initial && average ? average->processing : history;
     std::size_t editable = 0;
     while (editable < steps.size() && (steps[editable]["op_type"].to_string() == "analyze.preprocess.filter" || steps[editable]["op_type"].to_string() == "analyze.preprocess.resample")) {
         ++editable;
@@ -2698,11 +2731,11 @@ void AnalyzeWindow::build_history_form()
     if (selected && selected->content->evoked && !steps.empty() && steps[steps.size() - 1]["op_type"].to_string() == "analyze.evoked.average") {
         std::vector<SettingChoice> references;
         for (const auto& candidate : m_session.files()) {
-            const auto& history = candidate.processing;
-            if (candidate.id != selected->id && candidate.content->evoked && !history.empty() &&
-                history[history.size() - 1]["op_type"].to_string() == "analyze.evoked.average" &&
-                history[0]["verification"]["provenance"]["input_hashes"]["measurement"] == steps[0]["verification"]["provenance"]["input_hashes"]["measurement"] &&
-                history[history.size() - 1]["result"]["events"] == steps[steps.size() - 1]["result"]["events"]) {
+            const auto& other = candidate.processing;
+            if (candidate.id != selected->id && candidate.content->evoked && !other.empty() &&
+                other[other.size() - 1]["op_type"].to_string() == "analyze.evoked.average" &&
+                other[0]["verification"]["provenance"]["input_hashes"]["measurement"] == steps[0]["verification"]["provenance"]["input_hashes"]["measurement"] &&
+                other[other.size() - 1]["result"]["events"] == steps[steps.size() - 1]["result"]["events"]) {
                 references.push_back({candidate.id, std::format("{} · {}", candidate.id, utf8_from_path(candidate.content->path.filename()))});
             }
         }
@@ -2734,12 +2767,20 @@ void AnalyzeWindow::build_history_form()
             });
         }
     }
-    const bool sourceGraph = selected && selected->content->kind == AnalyzeFileKind::Inverse && steps.size() >= 3 && steps.size() <= 256 &&
-        steps[steps.size() - 1]["op_type"].to_string() == "analyze.results.apply_inverse";
     const bool terminal = selected && steps.size() == editable + 1 &&
         ((selected->content->kind == AnalyzeFileKind::Evoked && steps[editable]["op_type"].to_string() == "analyze.evoked.average") ||
          (selected->content->kind == AnalyzeFileKind::Covariance && steps[editable]["op_type"].to_string() == "analyze.covariance.compute"));
-    if (!selected || (!editable && !sourceGraph && !terminal)) {
+    if (initial && (!average || steps.size() != editable + 1)) {
+        const std::string group = "Missing averaging history";
+        form->add_info("history.missing_average", "Input", "No unique matching branch", group);
+        form->add_info("history.recovery", "Restore", "Open the saved project", group);
+        form->add_action("history.new_average", "Make a new average", group);
+        form->add_listener([this](const std::string& key, const std::optional<SettingValue>&) {
+            if (key == "history.new_average") {
+                m_application.post([this]() { chrome_command("step.covariance"); });
+            }
+        });
+    } else if (!selected || (!editable && !sourceGraph && !terminal && !initial)) {
         if (!comparable) {
             form->add_info("history.empty", "Select a branch", "In Files, choose a processed result or two averages of the same events.");
         }
@@ -2748,19 +2789,25 @@ void AnalyzeWindow::build_history_form()
         const bool source = kind == AnalyzeFileKind::Inverse;
         const std::string inputs = "New branch";
         form->add_info("history.result", "From", utf8_from_path(selected->content->path.filename()), inputs);
-        const auto add_input = [&](const std::string& role, const std::string& label, AnalyzeFileKind inputKind) {
+        const auto add_input = [&](const std::string& role, const std::string& label, AnalyzeFileKind inputKind, const AnalyzeSession::File* matched = nullptr) {
             std::vector<SettingChoice> choices{{"", "Choose an open file"}};
             for (const auto& file : m_session.files()) {
                 if (file.content->kind == inputKind) {
                     choices.push_back({file.id, std::format("{} · {}", file.id, utf8_from_path(file.content->path.filename()))});
                 }
             }
-            form->add_choice(role, label, std::move(choices), "", inputs);
+            form->add_choice(role, label, std::move(choices), matched ? matched->id : "", inputs);
         };
         add_input("measurement", "Original raw", AnalyzeFileKind::Raw);
         if (source) {
-            add_input("evoked", "Average", AnalyzeFileKind::Evoked);
-            add_input("covariance", "Noise covariance", AnalyzeFileKind::Covariance);
+            add_input("evoked", "Average", AnalyzeFileKind::Evoked, average);
+            if (initial) {
+                form->set_enabled("evoked", false, "The averaging steps belong to this input of the inverse.");
+            }
+            if (const auto* shown = m_session.displayed_evoked(); average && shown && shown != average) {
+                form->add_info("history.preview", "Evoked tile", std::format("{} · separate average", shown->id), inputs);
+            }
+            add_input("covariance", "Noise covariance", AnalyzeFileKind::Covariance, noise);
             add_input("forward", "Forward solution", AnalyzeFileKind::Forward);
             form->add_text("directory", "New folder", "", inputs);
         } else {
@@ -2785,7 +2832,7 @@ void AnalyzeWindow::build_history_form()
             }
             form->add_action(prefix + "run", source ? "Apply this step through dSPM" : "Branch from this edit", group);
         }
-        const auto count = sourceGraph || terminal ? steps.size() : editable;
+        const auto count = sourceGraph || terminal || initial ? steps.size() : editable;
         for (std::size_t i = editable; i < count; ++i) {
             const auto& options = steps[i]["attributes"];
             const auto operation = steps[i]["op_type"].to_string();

@@ -73,6 +73,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -293,13 +294,106 @@ void check_cookbook_scroll()
     CHECK(view.map_to_scene({0.0, 400.0}).y <= figure.bounds().bottom() + 0.5);
 }
 
+/** Start from a freshly made operator, without first issuing a separate recomputation command. */
+void check_source_history(Application& application, ApplicationFrame& frame, AnalyzeWindow& window, AnalyzeSession& session, const std::filesystem::path& dir)
+{
+    const auto sample = resource_path("data/MNE-sample-data");
+    CHECK(session.open_subject(sample / "subjects", "sample").has_value());
+    const auto open = [&](const std::filesystem::path& path) {
+        CHECK(application.run("analyze.file.open", JSONObject{{"file", utf8_from_path(path)}}).has_value());
+        return session.selected_file();
+    };
+    const auto raw = open(resource_path("data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif"));
+    const auto forward = open(sample / "MEG" / "sample" / "sample_audvis-meg-oct-6-fwd.fif");
+    const auto done = [&application]() {
+        return !application.jobs().empty() && std::ranges::none_of(application.jobs(), [](const JobStatus& job) { return job.state == JobState::Running; });
+    };
+    const auto make = [&](const std::string& command, JSONObject params, const char* filename) {
+        params.insert("file", utf8_from_path(dir / filename));
+        CHECK(application.run(command, params).has_value());
+        CHECK(pump(frame, done) && application.jobs().back().state == JobState::Done);
+        return session.selected_file();
+    };
+    const auto average = make("analyze.evoked.average", JSONObject{{"measurement", raw}, {"events", JSONArray{1}}, {"channels", "meg"}}, "left-ave.fif");
+    const auto noise = make("analyze.covariance.compute", JSONObject{{"measurement", raw}, {"events", JSONArray{1, 2, 3, 4}}, {"channels", "meg"}}, "auditory-cov.fif");
+    // Open another average last. Matching the newest file or using its steps would silently change conditions.
+    const auto other = make("analyze.evoked.average", JSONObject{{"measurement", raw}, {"events", JSONArray{3}}, {"channels", "meg"}}, "visual-ave.fif");
+    const auto inverse = make("analyze.inverse.make", JSONObject{{"measurement", average}, {"covariance", noise}, {"forward", forward}}, "left-inv.fif");
+    frame.trigger("dock.tab.history");
+    frame.update(now_ms());
+    auto* history = window.history_form();
+    if (!history || !history->field("step.1.events")) {
+        CHECK(false);
+        return;
+    }
+    CHECK(history->get<std::string>("evoked") == average && !history->is_enabled("evoked"));
+    CHECK(history->get<std::string>("covariance") == noise);
+    CHECK(average != other && history->get<std::string>("step.1.events") == "1");
+    CHECK(history->get<std::string>("history.preview").starts_with(other + " "));
+    CHECK(!history->field("step.2.run"));
+    history->set_value("measurement", raw);
+    history->set_value("forward", forward);
+    history->set_value("directory", utf8_from_path(dir / "right"));
+    history->set_value("step.1.events", std::string("2"));
+    shoot(application, frame, "mne_analyze_start_source_branch");
+    history->trigger("step.1.run");
+    if (!pump(frame, done) || !session.estimate()) {
+        CHECK(false);
+        return;
+    }
+    CHECK(application.jobs().back().command == "analyze.history.recompute" && application.jobs().back().state == JobState::Done);
+    // MNE-Python 1.13.2 on the truncated recording. Average the four accepted event-2 epochs,
+    // regularize the noise of events 1–4 by 0.1 and reopen FIFF before applying dSPM at SNR 3.
+    const auto peak = session.peak();
+    CHECK(peak && peak->hemisphere == 0 && peak->vertex == 70819 && peak->label == "superiortemporal");
+    if (peak) {
+        CHECK(peak->sample == 86 && std::abs(peak->time - 0.0865779225384) < 1e-6);
+        CHECK(std::abs(peak->value - 9.29074437052) < 1e-4 * 9.29074437052);
+        CHECK((peak->position * 1000.0 - Eigen::Vector3d(-42.662304, -20.732651, 29.872866)).cwiseAbs().maxCoeff() < 0.01);
+    }
+    const auto branch = session.estimate()->inverse_id;
+    const auto response = session.estimate()->evoked_id;
+    CHECK(session.select_file(branch));
+    const auto* file = session.file(branch);
+    CHECK(file && file->processing.size() == 4);
+    if (file && file->processing.size() == 4) {
+        CHECK(file->processing[0]["result"]["epoch_samples"].to_array() == (JSONArray{14826, 15620, 16467, 18105}));
+        CHECK(file->processing[1]["result"]["epochs"].to_int() == 21 && file->processing[1]["result"]["nfree"].to_int() == 1280);
+    }
+    frame.update(now_ms());
+    history = window.history_form();
+    if (history && history->field("step.4.snr")) {
+        CHECK(history->get<std::string>("evoked") == response);
+        CHECK(history->get<std::string>("covariance") != noise && !history->get<std::string>("covariance").empty());
+        CHECK(history->get<std::string>("step.1.events") == "2" && history->get<std::string>("step.2.events") == "1, 2, 3, 4");
+    } else {
+        CHECK(false);
+    }
+    shoot(application, frame, "mne_analyze_source_branch_peak", "brain", 900, 600);
+    CHECK(application.run("edit.undo").has_value() && session.file(branch) == nullptr && session.selected_file() == inverse);
+    CHECK(application.run("edit.redo").has_value() && session.peak() && session.peak()->vertex == 70819);
+    CHECK(application.run("edit.undo").has_value());
+    CHECK(session.close_file(average));
+    CHECK(session.select_file(inverse));
+    frame.update(now_ms());
+    history = window.history_form();
+    CHECK(history && history->field("history.missing_average") && !history->field("step.1.run"));
+    if (history && history->field("history.new_average")) {
+        history->trigger("history.new_average");
+        frame.update(now_ms());
+        CHECK(session.step() == "covariance" && window.cookbook_form() && window.cookbook_form()->field("analyze.evoked.average|run"));
+    } else {
+        CHECK(false);
+    }
+}
+
 } // namespace
 
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
 
-int main()
+int main(int argc, char* argv[])
 {
     static_cast<void>(mne::test::started());
     const TemporaryDirectory dir("test_analyze_window");
@@ -316,6 +410,11 @@ int main()
     AnalyzeWindow& window = *owner;
     frame.start();
     frame.update(now_ms());
+
+    if (argc == 2 && std::string_view(argv[1]) == "source-history") {
+        check_source_history(application, frame, window, session, dir.path());
+        return g_failures ? 1 : 0;
+    }
 
     // The brand mark is the application icon compiled into the program: its "An" and wave in the magenta of the icon
     const std::shared_ptr<const Image>& mark = frame.shell().brand_image();

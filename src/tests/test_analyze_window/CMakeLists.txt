@@ -29,6 +29,20 @@ if(MNE_TEST_SKIPPED)
 endif()
 
 add_executable(${PROJECT_NAME} test_analyze_window.cpp)
+mne_add_test(${PROJECT_NAME}_source_history
+    COMMAND $<TARGET_FILE:${PROJECT_NAME}> source-history
+    LABELS integration parity
+    TIMEOUT 900
+    REQUIRES_TARGETS mne_analyze_app
+    REQUIRES_DATA
+        mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif
+        MNE-sample-data/MEG/sample/sample_audvis-meg-oct-6-fwd.fif
+        MNE-sample-data/subjects/sample/surf/lh.white
+        MNE-sample-data/subjects/sample/surf/rh.white
+        MNE-sample-data/subjects/sample/surf/lh.inflated
+        MNE-sample-data/subjects/sample/surf/rh.inflated
+        MNE-sample-data/subjects/sample/label/lh.aparc.annot
+        MNE-sample-data/subjects/sample/label/rh.aparc.annot)
 target_link_libraries(${PROJECT_NAME} PRIVATE mne_analyze_app)
 if(TARGET mne_ml_onnx)
     target_compile_definitions(${PROJECT_NAME} PRIVATE UBM_TEST_ENCODER="${CMAKE_CURRENT_SOURCE_DIR}/../test_ml_ubm_encoder/data/test_only_eeg_moments.onnx")
