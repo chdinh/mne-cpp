@@ -141,6 +141,8 @@ struct ENGINESHARED_EXPORT ControlClientInfo
  * The same identifiers appear on the server's ControlChange. Both are zero for an observation, an error
  * or a reply from an older server. Each call has its own receipt, even when calls overlap.
  *
+ * @snippet ex_engine_live/main.cpp engine_live_control_channel
+ *
  * @since 3.0.0
  */
 struct ControlTrace

@@ -162,6 +162,16 @@ inline bool same_tick_domain(const StreamTimebase& a, const StreamTimebase& b) n
 /**
  * Map a sample when the timebase product or relative ticks require wider arithmetic.
  * Called after domain and scheduling grid validation by map_sample_exact() and map_range_exact().
+ *
+ * @param[in] from       Source timebase.
+ * @param[in] to         Target timebase in the same clock domain.
+ * @param[in] sample     Source sample index.
+ * @param[in] offset     Signed shift in domain ticks.
+ * @param[in] alignment  Validated target grid spacing in samples.
+ * @param[in] rounding   Policy for instants between grid points.
+ * @param[out] out       Mapped target sample on success.
+ * @return None on success or the mapping error if the requested sample cannot be represented.
+ *
  * @since 3.0.0
  */
 [[nodiscard]] ACQSHARED_EXPORT StreamErrorCode wide_sample_position(const StreamTimebase& from, const StreamTimebase& to, std::uint64_t sample,

@@ -11,7 +11,9 @@ This section describes the mathematical details of all inverse source estimation
 Which part of left primary visual cortex responds to a flash in the right visual field?
 Run `ex_inv_api --replay` from a build with the engine and MNE-CPP test data.
 If the data live elsewhere, append `--data /path/to/mne-cpp-test-data`.
-The example uses a recorded stream and needs no amplifier.
+The example uses a recorded stream and needs no amplifier. To compare it independently with
+MNE-Python 1.13.2, run `python src/examples/ex_inv_api/check_replay.py /path/to/ex_inv_api`
+from the repository root.
 
 ### Collect five responses
 
