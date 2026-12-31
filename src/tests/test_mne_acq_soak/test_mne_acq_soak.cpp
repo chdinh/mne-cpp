@@ -53,9 +53,11 @@ struct BenchRun
 };
 
 /** @return The exit code and output of mne_acq_bench with @p arguments. */
-BenchRun runBench(const mne::StringList& arguments)
+BenchRun runBench(const mne::StringList& arguments, const std::string& boardLibrary = {})
 {
     mne::ProcessOptions options;
+    if (!boardLibrary.empty())
+        options.environment.emplace_back("MNE_CPP_BRAINFLOW_LIB", boardLibrary);
     options.timeout = std::chrono::milliseconds(180000);
     const mne::ProcessResult process = mne::run_process(mne::path_from_utf8(mne::utf8_from_path(mne::executable_dir()) + std::string("/../bin/mne_acq_bench")), arguments, options);
     BenchRun run;
@@ -126,6 +128,7 @@ public:
     void profilesBackend_data();
     void profilesBackend();
     void rejectsInvalidReplay();
+    void rejectsStaleBoardClock();
     void refusesBadArguments();
 
 private:
@@ -226,7 +229,8 @@ void TestMneAcqSoak::profilesBackend()
     const bool replay = source == "fiff";
     if (replay && !std::filesystem::exists(mne::path_from_utf8(fixture())))
         MNE_SKIP("MNE-CPP test data not found");
-    mne::StringList arguments{"--json", "--backend", source, "--machine-id", "test-bench", "--paced-seconds", "0.5"};
+    // Keep the 98% floor enabled and give the paced source the full short-soak interval.
+    mne::StringList arguments{"--json", "--backend", source, "--machine-id", "test-bench", "--paced-seconds", std::format("{}", kSeconds)};
     if (replay)
         arguments.insert(arguments.end(), {"--fiff", fixture()});
     const BenchRun bench = runBench(arguments);
@@ -256,12 +260,14 @@ void TestMneAcqSoak::profilesBackend()
     MNE_COMPARE(count(measured, "warmup_samples"), block);
     MNE_COMPARE(count(measured, "samples"), samples);
     MNE_COMPARE(count(measured, "committed"), block + samples + count(measured, "drained_samples"));
+    MNE_COMPARE(count(measured, "producer_commits") * block, count(measured, "committed"));
+    MNE_VERIFY(!measured.contains("timestamp_to_wake"));
     MNE_COMPARE(count(measured, "frame_bytes"), channels * 4);
     MNE_COMPARE(count(measured, "processed_bytes"), bytes);
     MNE_COMPARE(count(measured, "lost"), std::int64_t{0});
     MNE_COMPARE(count(measured, "overruns"), std::int64_t{0});
     const auto seconds = measured.value("seconds").to_double();
-    MNE_VERIFY(seconds >= 0.5);
+    MNE_VERIFY(seconds >= kSeconds);
     MNE_VERIFY(std::abs(measured.value("rate").to_double() * seconds - samples) < 1e-8);
     MNE_VERIFY(std::abs(measured.value("bytes_per_second").to_double() * seconds - bytes) < 1e-6);
     const auto cpu = measured.value("cpu_seconds").to_double(-1);
@@ -300,10 +306,35 @@ void TestMneAcqSoak::rejectsInvalidReplay()
 
 //=============================================================================================================
 
+void TestMneAcqSoak::rejectsStaleBoardClock()
+{
+#if defined(BRAINFLOW_STUB)
+    // The test double counts to 255 and wraps at 250 Hz, but its UTC timestamp starts at
+    // 1700000000 s. Verify every package, then refuse to publish ages of historical samples.
+    const auto run = runBench({"--json", "--backend", "brainflow", "--paced-seconds", "1.25"}, BRAINFLOW_STUB);
+    MNE_VERIFY2(run.exitCode == 1, run.out + run.err);
+    const auto report = mne::JSONDocument::from_json(run.out).object();
+    const auto board = report.value("runs").to_array().first().to_object();
+    MNE_COMPARE(board.value("uri").to_std_string(), std::string("brainflow://-1"));
+    MNE_VERIFY(count(board, "samples") > 256);
+    MNE_COMPARE(count(board, "channels"), std::int64_t{12});
+    MNE_COMPARE(count(board, "mismatched"), std::int64_t{0});
+    MNE_COMPARE(count(board, "lost"), std::int64_t{0});
+    MNE_VERIFY(!report.value("passed").to_bool(true));
+    MNE_VERIFY(!board.contains("backend"));
+    MNE_VERIFY2(board.value("violations").to_array().first().to_std_string().contains("BrainFlow UTC timestamp"), run.out);
+#else
+    MNE_SKIP("BrainFlow board test double not built");
+#endif
+}
+
+//=============================================================================================================
+
 void TestMneAcqSoak::refusesBadArguments()
 {
-    const std::array<std::pair<mne::StringList, std::string>, 16> cases{{
-        {{"--backend", "lsl"}, "--backend needs synthetic, fiff or synthetic,fiff"},
+    const std::array<std::pair<mne::StringList, std::string>, 17> cases{{
+        {{"--backend", "brainflow://cyton"}, "--backend needs synthetic, fiff or brainflow"},
+        {{"--backend", "lsl"}, "--backend needs synthetic, fiff or brainflow"},
         {{"--backend", "synthetic", "--soak", "synthetic"}, "--backend excludes"},
         {{"--backend", "fiff"}, "--backend fiff needs --fiff"},
         {{"--backend", "synthetic", "--paced-seconds", "86401"}, "--backend needs --paced-seconds"},
@@ -327,4 +358,4 @@ void TestMneAcqSoak::refusesBadArguments()
     }
 }
 
-MNE_TEST_MAIN(TestMneAcqSoak, MNE_TEST_DATA(deliversEverySample), MNE_TEST_DATA(reportsAnInjectedGap), MNE_TEST_DATA(profilesBackend), MNE_TEST(rejectsInvalidReplay), MNE_TEST(refusesBadArguments))
+MNE_TEST_MAIN(TestMneAcqSoak, MNE_TEST_DATA(deliversEverySample), MNE_TEST_DATA(reportsAnInjectedGap), MNE_TEST_DATA(profilesBackend), MNE_TEST(rejectsInvalidReplay), MNE_TEST(rejectsStaleBoardClock), MNE_TEST(refusesBadArguments))

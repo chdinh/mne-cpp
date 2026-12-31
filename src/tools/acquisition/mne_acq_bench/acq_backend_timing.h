@@ -17,7 +17,10 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cmath>
 #include <cstddef>
+#include <limits>
+#include <optional>
 #include <cstdint>
 #include <span>
 
@@ -33,6 +36,24 @@ template<class ClockModel>
 std::int64_t schedule_delay_ns(const ClockModel& clock, std::uint64_t first, std::size_t samples, std::int64_t wakeNs)
 {
     return wakeNs - clock.physicalNs(first + samples);
+}
+
+/**
+ * The BrainFlow synthetic board stamps every sample with host UTC, including within a batch. Reject
+ * timestamps outside the current acquisition. Round the fractional part separately to preserve the
+ * precision of double seconds since 1970 without rounding the whole epoch in nanoseconds.
+ * @since 3.0.0
+ */
+inline std::optional<std::int64_t> board_delay_ns(double timestamp, std::int64_t startNs, std::int64_t wakeNs)
+{
+    constexpr auto ns = 1000000000LL;
+    if (!std::isfinite(timestamp) || timestamp <= 0.0 || timestamp >= std::numeric_limits<std::int64_t>::max() / ns)
+        return std::nullopt;
+    const auto seconds = static_cast<std::int64_t>(timestamp);
+    const auto sent = seconds * ns + std::llround((timestamp - static_cast<double>(seconds)) * ns);
+    if (sent < startNs || sent > wakeNs)
+        return std::nullopt;
+    return wakeNs - sent;
 }
 
 /** Nearest rank of a nonempty sorted duration sample, for a requested 1..1000 per mille. @since 3.0.0 */

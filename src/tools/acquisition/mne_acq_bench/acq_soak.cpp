@@ -845,9 +845,68 @@ private:
     std::uint64_t m_releaseAt = 0;
 };
 
+/** The BrainFlow synthetic board emits random EEG and a deterministic 8-bit package counter. */
+class BoardOracle final : public Oracle
+{
+public:
+    static std::unique_ptr<BoardOracle> open(const StreamInfo& info, SoakResult& result)
+    {
+        const auto timestamp = std::ranges::find(info.channels, StreamChannelKind::Timestamp, &StreamChannelInfo::kind);
+        const auto eeg = std::ranges::count_if(info.channels, [](const auto& ch) {
+            return ch.kind == StreamChannelKind::Eeg && ch.unit == StreamUnit::Volt && ch.scale == 1e-6;
+        });
+        if (info.format != SampleFormat::Float64 || info.sfreq != 250.0 || eeg == 0 ||
+            eeg != std::ranges::count(info.channels, StreamChannelKind::Eeg, &StreamChannelInfo::kind) ||
+            info.channels.front().name != "PACKAGE" || timestamp == info.channels.end() ||
+            timestamp->unit != StreamUnit::Second || timestamp->scale != 1.0) {
+            result.violations.emplace_back("expected BrainFlow synthetic board at 250 Hz with package, microvolt EEG and UTC timestamp rows");
+            return {};
+        }
+        auto oracle = std::make_unique<BoardOracle>();
+        oracle->m_channels = info.channelCount();
+        oracle->m_timestamp = static_cast<std::size_t>(timestamp - info.channels.begin());
+        return oracle;
+    }
+
+    std::uint64_t check(std::uint64_t first, std::size_t n, const std::byte* frames) override
+    {
+        std::uint64_t wrong = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto frame = frames + i * m_channels * sizeof(double);
+            bool valid = sample(frame, 0) == static_cast<double>((first + i) % 256);
+            for (std::size_t c = 1; valid && c < m_channels; ++c)
+                valid = std::isfinite(sample(frame, c));
+            const double stamp = sample(frame, m_timestamp);
+            if (!valid || !(stamp > 0) || stamp < m_last)
+                ++wrong;
+            m_last = stamp;
+        }
+        return wrong;
+    }
+
+    double timestamp(const std::byte* frame) const noexcept
+    {
+        return sample(frame, m_timestamp);
+    }
+
+private:
+    static double sample(const std::byte* frame, std::size_t row) noexcept
+    {
+        double value;
+        std::memcpy(&value, frame + row * sizeof(double), sizeof(double));
+        return value;
+    }
+
+    std::size_t m_channels = 0;
+    std::size_t m_timestamp = 0;
+    double m_last = 0;
+};
+
 /** @return The oracle of @p source for @p info, or nothing after recording why in @p result. */
 std::unique_ptr<Oracle> oracleOf(const std::string& source, const SourcePlan& plan, const StreamInfo& info, SoakResult& result)
 {
+    if (source == "brainflow")
+        return BoardOracle::open(info, result);
     if (source == "lsl") {
         if (info.format != SampleFormat::Float64) {
             result.violations.emplace_back("the LSL stream is not float64");
@@ -871,8 +930,9 @@ std::string fiffUri(const std::string& path, const std::string& query)
 }
 
 /**
- * Profile a new device without the oracle thread or its I/O. Use one blocking acquisition per producer
- * block, even in a backlog. Warm up a block before measuring, then drain separately after stop.
+ * Profile a new device without the oracle thread or its I/O. Use one blocking acquisition per paced
+ * block, even in a backlog. BrainFlow has variable batches, so time one reader sample per board timestamp.
+ * Warm up a block before measuring, then drain separately after stop.
  */
 void profile_backend(SoakResult& result, const SoakSettings& settings)
 {
@@ -893,8 +953,13 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
         errors.push_back("cannot attach benchmark reader: " + reader.error().text());
         return;
     }
-    // Both producers use a 10 ms block rounded to whole samples at the native rate.
-    const auto block = static_cast<std::size_t>(std::max(1.0, std::round(info->sfreq / 100.0)));
+    const bool isBoard = result.source == "brainflow";
+    const auto board = isBoard ? BoardOracle::open(*info, result) : nullptr;
+    if (isBoard && !board)
+        return;
+    const auto backendVersion = device->description().backendVersion;
+    // The paced producers use a 10 ms block rounded to whole samples at the native rate.
+    const auto block = isBoard ? std::size_t{1} : static_cast<std::size_t>(std::max(1.0, std::round(info->sfreq / 100.0)));
     const std::size_t frameBytes = info->frameBytes();
     const auto sampleBytes = bytes_per_sample(info->format);
     const double period = static_cast<double>(block) / info->sfreq;
@@ -905,6 +970,10 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
     const auto patience = std::chrono::ceil<std::chrono::nanoseconds>(std::chrono::duration<double>(std::max(2.0, period * 2.0)));
     std::vector<std::byte> frames(block * frameBytes);
     std::vector<std::int64_t> delays(static_cast<std::size_t>(std::ceil(settings.seconds / period)) + 32);
+    const auto utc_now = [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    };
+    const auto startUtcNs = utc_now();
     if (const auto started = device->start(); !started.ok()) {
         errors.push_back("cannot start benchmark: " + started.text());
         return;
@@ -913,21 +982,32 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
     std::size_t blocks = 0;
     const auto read = [&](std::chrono::nanoseconds timeout, bool timed) {
         auto view = reader->acquire(block, timeout, block);
-        const auto wake = Clock::now();
+        const auto wakeNs = isBoard ? utc_now() : std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
         if (!view) {
             errors.push_back("benchmark acquire: " + view.error().text());
             return false;
         }
         const bool contiguous = view->firstSample() == next && view->sampleCount() == block;
-        if (timed) {
-            const auto wakeNs = std::chrono::duration_cast<std::chrono::nanoseconds>(wake.time_since_epoch()).count();
+        if (timed && !isBoard)
             delays[blocks] = schedule_delay_ns(view->clock(), view->firstSample(), view->sampleCount(), wakeNs);
-        }
         gather(*view, sampleBytes, frames.data());
         const auto released = reader->release(*view);
         if (!released.ok() || !contiguous) {
             errors.emplace_back("lost or overwritten block in the measured backend");
             return false;
+        }
+        if (board) {
+            const auto delay = board_delay_ns(board->timestamp(frames.data()), startUtcNs, wakeNs);
+            if (!delay) {
+                errors.emplace_back("BrainFlow UTC timestamp lies outside this acquisition. Check the host clock and board runtime.");
+                return false;
+            }
+            if (board->check(next, block, frames.data()) != 0) {
+                errors.emplace_back("invalid BrainFlow package counter, timestamp or sample value");
+                return false;
+            }
+            if (timed)
+                delays[blocks] = *delay;
         }
         if (timed && delays[blocks] < 0) {
             errors.emplace_back("block delivered before its nominal end on the stream clock");
@@ -966,7 +1046,7 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
     }
     const auto received = reader->stats();
     device->close();
-    if (received.overruns || received.lost || next != stats.committed || stats.commits * block != stats.committed)
+    if (received.overruns || received.lost || next != stats.committed || stats.commits == 0 || stats.commits > stats.committed || (!isBoard && stats.commits * block != stats.committed))
         errors.emplace_back("benchmark reader and device commit counts disagree or samples were lost");
     if (blocks == 0 || seconds <= 0.0) {
         errors.emplace_back("no timed backend blocks");
@@ -988,6 +1068,8 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
                                 {"blocks", blocks},
                                 {"samples", samples},
                                 {"committed", stats.committed},
+                                {"producer_commits", stats.commits},
+                                {"backend_version", backendVersion},
                                 {"warmup_samples", block},
                                 {"drained_samples", next - beforeDrain},
                                 {"lost", received.lost},
@@ -999,7 +1081,7 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
                                 {"allocation_scope", allocationScope},
                                 {"allocations", allocationCount},
                                 {"allocations_per_block", static_cast<double>(allocationCount) / static_cast<double>(blocks)},
-                                {"schedule_to_wake", JSONObject{{"count", blocks}, {"min_us", static_cast<double>(delays.front()) / 1000.0}, {"p50_us", percentile_us(delays, 500)}, {"p99_us", percentile_us(delays, 990)}, {"p999_us", percentile_us(delays, 999)}, {"max_us", static_cast<double>(delays.back()) / 1000.0}}}};
+                                {isBoard ? "timestamp_to_wake" : "schedule_to_wake", JSONObject{{"count", blocks}, {"min_us", static_cast<double>(delays.front()) / 1000.0}, {"p50_us", percentile_us(delays, 500)}, {"p99_us", percentile_us(delays, 990)}, {"p999_us", percentile_us(delays, 999)}, {"max_us", static_cast<double>(delays.back()) / 1000.0}}}};
     if (!cpuStart || !cpuEnd || *cpuEnd < *cpuStart) {
         errors.emplace_back("process CPU clock unavailable or went backwards");
     } else {
@@ -1025,7 +1107,13 @@ SoakResult runSource(const std::string& source, const SoakSettings& settings)
     // 2 s), so synthetic:// and fiff:// gap runs are paced at about 20-33 kS/s, where that takes 2-3.5 s; a gate
     // holds them at whole blocks of 64. The LSL outlet stays at 1 kHz and runs to the hold point as fast as lsl://
     // takes its samples.
-    if (source == "synthetic") {
+    if (source == "brainflow") {
+        // Board -1 is BrainFlow's software generator. Never probe or prepare a physical board.
+        plan.uri = "brainflow://-1";
+        plan.rate = 250.0;
+        plan.block = 1;
+        SoakRun(result, plan, settings).run({}, oracle);
+    } else if (source == "synthetic") {
         const std::string params = gap ? "eeg=4&stim=0&sfreq=32768&block=64&seed=7" : "eeg=64&sfreq=1000&seed=7";
         plan.uri = "synthetic://?" + params;
         plan.referenceUri = plan.uri + "&realtime=0";
@@ -1115,6 +1203,8 @@ std::vector<SoakResult> runSoak(const SoakSettings& settings)
     static_cast<void>(register_fiff_scheme()); // the backends register only when a program asks
 #endif
     static_cast<void>(register_lsl_scheme());
+    if (std::ranges::find(settings.sources, "brainflow") != settings.sources.end())
+        static_cast<void>(register_brainflow_scheme());
     std::vector<SoakResult> results;
     results.reserve(settings.sources.size());
     for (const std::string& source : settings.sources) {

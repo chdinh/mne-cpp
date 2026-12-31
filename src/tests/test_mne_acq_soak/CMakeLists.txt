@@ -16,6 +16,13 @@ if(TARGET mne_acq_bench)
     add_dependencies(${PROJECT_NAME} mne_acq_bench)
 endif()
 
+# Exercise the BrainFlow data path without a vendor installation. The existing synthetic
+# board double has a deliberately historical UTC clock.
+if(TARGET brainflow_stub)
+    add_dependencies(${PROJECT_NAME} brainflow_stub)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE BRAINFLOW_STUB="$<TARGET_FILE:brainflow_stub>")
+endif()
+
 # About 30 s of paced runs (a loaded runner may take several times as long); serial, so the lsl:// run's discovery and the pacing share the machine with no other test
 mne_add_test(${PROJECT_NAME}
     LABELS integration

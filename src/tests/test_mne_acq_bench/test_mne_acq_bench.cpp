@@ -38,6 +38,7 @@
 #include <array>
 #include <cstddef>
 #include <cmath>
+#include <limits>
 #include <thread>
 #include <chrono>
 #include <map>
@@ -340,6 +341,16 @@ void TestMneAcqBench::verifiesBackendTiming()
     // Sample 0 at 5 s plus one 3-sample block at 250 Hz gives a 5.012 s deadline.
     MNE_COMPARE(acqbench::schedule_delay_ns(Clock{}, 9007199254740993ULL, 3, 5012123456), std::int64_t{123456});
     MNE_COMPARE(acqbench::schedule_delay_ns(Clock{}, 9007199254740993ULL, 3, 5011999999), std::int64_t{-1});
+    // A sub-microsecond delay at modern UTC epochs cannot be resolved by converting the epoch
+    // to nanoseconds in double precision before subtracting.
+    constexpr auto utc = 1700000000000000000LL;
+    const auto age = acqbench::board_delay_ns(1700000000.125, utc, utc + 125000179);
+    MNE_VERIFY(age.has_value());
+    MNE_COMPARE(*age, std::int64_t{179});
+    MNE_VERIFY(!acqbench::board_delay_ns(1699999999.9, utc, utc + 200000000));
+    MNE_VERIFY(!acqbench::board_delay_ns(1700000000.25, utc, utc + 200000000));
+    MNE_VERIFY(!acqbench::board_delay_ns(std::numeric_limits<double>::quiet_NaN(), utc, utc + 200000000));
+    MNE_VERIFY(!acqbench::board_delay_ns(1e20, utc, utc + 200000000));
     std::array<std::int64_t, 1000> ns;
     for (std::size_t i = 0; i < ns.size(); ++i)
         ns[i] = static_cast<std::int64_t>(i + 1) * 1000 + 500;
