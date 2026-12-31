@@ -1149,6 +1149,37 @@ def reject_nonfinite(value: str) -> NoReturn:
     raise ValueError(f"{value} is not valid JSON")
 
 
+def check_progress(stderr: str) -> None:
+    """Check requested progress without treating ordinary diagnostic lines as events."""
+    fractions = []
+    for line in stderr.splitlines():
+        if not line.lstrip().startswith("{"):
+            continue
+        event = json.loads(line, parse_constant=reject_nonfinite)
+        if not isinstance(event, dict) or event.get("type") != "progress":
+            raise ValueError("unexpected structured event on standard error")
+        fraction = event.get("progress")
+        if (type(fraction) not in (int, float) or not 0 <= fraction <= 1 or event.get("total") != 1
+                or not isinstance(event.get("message"), str) or (fractions and fraction < fractions[-1])):
+            raise ValueError("invalid or decreasing progress")
+        fractions.append(fraction)
+    if not fractions or fractions[0] != 0 or fractions[-1] != 1:
+        raise ValueError(f"expected progress from 0 to 1, received {fractions[:8]}")
+
+
+def check_usage_error(path: Path, work: Path) -> None:
+    """A rejected option must not prompt, write a result or claim success."""
+    run = subprocess.run([str(path.resolve()), "--json", "--mne-invalid-option"], cwd=work,
+                         stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=TIMEOUT_S, check=False)
+    if run.returncode <= 0 or run.stdout.strip():
+        raise ValueError("invalid option must fail with empty stdout")
+    error = json.loads(run.stderr, parse_constant=reject_nonfinite)
+    if (not isinstance(error, dict) or error.get("type") != "error" or error.get("code") != "usage"
+            or error.get("exit_code") != run.returncode or not isinstance(error.get("message"), str)
+            or not error["message"].strip()):
+        raise ValueError("expected a structured usage error with matching exit code")
+
+
 def check_results(tools: StructuredTools, meta: Any) -> Dict[str, List[str]]:
     """Check both directions so losing --json and adding it without a case both fail."""
     failures: Dict[str, List[str]] = {}
@@ -1163,11 +1194,14 @@ def check_results(tools: StructuredTools, meta: Any) -> Dict[str, List[str]]:
                 failures[name] = ["add a --json invocation to result_cases()"]
                 continue
             try:
-                run = subprocess.run([str(path.resolve()), "--json", *cases[name]], cwd=work, capture_output=True,
+                check_usage_error(path, work)
+                run = subprocess.run([str(path.resolve()), "--json", "--progress", "json", *cases[name]],
+                                     cwd=work, stdin=subprocess.DEVNULL, capture_output=True,
                                      encoding="utf-8", timeout=TIMEOUT_S, check=False)
                 if run.returncode:
                     failures[name] = [f"--json exited with {run.returncode}: {run.stderr.strip()[-300:]}"]
                     continue
+                check_progress(run.stderr)
                 result = json.loads(run.stdout, parse_constant=reject_nonfinite)
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
                 failures[name] = [f"--json failed: {error}"]
@@ -1211,6 +1245,9 @@ def main() -> int:
         executable = path.stem if os.name == "nt" else path.name
         try:
             run = subprocess.run([str(path), "--describe-json"], capture_output=True, text=True, timeout=TIMEOUT_S, check=False)
+        except (OSError, UnicodeError) as error:
+            failures[executable] = [f"cannot read --describe-json: {error}"]
+            continue
         except subprocess.TimeoutExpired:
             failures[executable] = [f"--describe-json did not finish within {TIMEOUT_S} s"]
             continue
@@ -1225,6 +1262,8 @@ def main() -> int:
         problems = check_description(description, executable, args.version, meta)
         if problems:
             failures[executable] = problems
+        elif args.check_results and not description["progress"]:
+            failures[executable] = ["every CLI must support --progress json"]
         elif args.check_results and not description["json_result"]:
             failures[executable] = ["every CLI must provide --json and a result_schema"]
         elif description.get("json_result"):
@@ -1234,7 +1273,7 @@ def main() -> int:
     if args.check_results and not failures:
         failures.update(check_results(structured, meta))
         if not failures:
-            print(f"Validated {len(structured)} --json results against their schemas")
+            print(f"Validated {len(structured)} --json results against their schemas, progress streams and usage errors")
     for executable, problems in sorted(failures.items()):
         print(f"{executable}:")
         for problem in problems:

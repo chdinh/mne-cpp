@@ -110,11 +110,13 @@ int main(int argc, char* argv[])
             std::println("{}", JSONDocument(parser.describe_json("mne_surf2bem", PROGRAM_VERSION)).to_json());
             return 0;
         }
-        if (std::string_view(arg) == "--json") {
+        if (std::string_view(arg) == "--json" || std::string_view(arg) == "--progress") {
             // Keep the order-dependent grouping of repeated --surf / --tri options.
             parser.process(argc, argv, "mne_surf2bem", PROGRAM_VERSION);
-            messages.emplace();
-            Log::set_level(Log::Level::Warning);
+            if (parser.json_output()) {
+                messages.emplace();
+                Log::set_level(Log::Level::Warning);
+            }
             break;
         }
     }

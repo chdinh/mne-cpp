@@ -145,11 +145,20 @@ int main(int argc, char* argv[])
     auto parser = describing_parser();
     for (int i = 1; i < argc; ++i) {
         const std::string_view option(argv[i]);
-        if (option == "--describe-json" || option == "--json") {
+        if (option == "--describe-json" || option == "--json" || option == "--progress") {
             parser.process(argc, argv, "mne_dipole_fit", MNE_CPP_VERSION);
             // The original parser owns all fitting options, including repeated projections.
-            std::move(argv + i + 1, argv + argc + 1, argv + i);
-            --argc;
+            int kept = 1;
+            for (int j = 1; j < argc; ++j) {
+                const std::string_view flag(argv[j]);
+                if (flag == "--progress") {
+                    ++j; // mode validated by process()
+                } else if (flag != "--json") {
+                    argv[kept++] = argv[j];
+                }
+            }
+            argc = kept;
+            argv[argc] = nullptr;
             break;
         }
     }

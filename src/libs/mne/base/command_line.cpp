@@ -235,6 +235,7 @@ struct CommandLineParser::Data
     JSONObject m_resultSchema;
     bool m_json = false;
     bool m_progress = false;
+    bool m_automaticProgress = false;
     bool m_describe = false;
     std::vector<CommandLineOption> m_options;
     std::vector<Positional> m_positionalHelp;
@@ -323,6 +324,10 @@ void CommandLineParser::add_json_option(JSONObject result_schema)
     if (add_option({{"json"}, "Writes the result as JSON to standard output, errors as JSON to standard error.", {}, {}})) {
         m_data->m_json = true;
         m_data->m_resultSchema = std::move(result_schema);
+        if (!m_data->m_progress) {
+            add_progress_option();
+            m_data->m_automaticProgress = m_data->m_progress;
+        }
     }
 }
 
@@ -330,6 +335,11 @@ void CommandLineParser::add_json_option(JSONObject result_schema)
 
 void CommandLineParser::add_progress_option()
 {
+    // Tools reporting their own stages own the full sequence, in either registration order.
+    m_data->m_automaticProgress = false;
+    if (m_data->m_progress) {
+        return;
+    }
     if (add_option({{"progress"}, "How progress is reported: text, json (JSON lines on standard error) or none.", "mode", "text", CommandLineValueInfo::one_of({"text", "json", "none"})})) {
         m_data->m_progress = true;
     }
@@ -406,7 +416,14 @@ bool CommandLineParser::parse(int argc, const char* const* argv)
 
 void CommandLineParser::process(int argc, const char* const* argv, std::string_view name, std::string_view version)
 {
-    const bool parsed = parse(argc, argv);
+    bool parsed = parse(argc, argv);
+    if (parsed && m_data->m_progress && is_set("progress")) {
+        const auto mode = value("progress");
+        if (mode != "json" && mode != "text" && mode != "none") {
+            m_data->m_error = "Choose --progress text, json or none.";
+            parsed = false;
+        }
+    }
     // The description is asked for whatever else the command line holds
     const std::span<const char* const> given(argv, static_cast<std::size_t>(std::max(argc, 0)));
     if (m_data->m_describe || std::ranges::any_of(given.subspan(given.empty() ? 0 : 1), [](const char* arg) {
@@ -436,6 +453,9 @@ void CommandLineParser::process(int argc, const char* const* argv, std::string_v
     if (json_output()) {
         // Results that Log prints would interleave with the JSON on standard output
         Log::set_level(Log::Level::Warning);
+    }
+    if (m_data->m_automaticProgress && is_set("progress")) {
+        progress(0.0, std::format("Starting {}", name));
     }
 }
 
@@ -633,6 +653,9 @@ std::string CommandLineParser::progress_mode() const
 
 void CommandLineParser::print_result(const JSONObject& result) const
 {
+    if (m_data->m_automaticProgress && is_set("progress")) {
+        progress(1.0, "Result ready");
+    }
     if (!json_output()) {
         return;
     }

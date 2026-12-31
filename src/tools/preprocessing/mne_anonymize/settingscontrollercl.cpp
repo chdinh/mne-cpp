@@ -31,6 +31,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <format>
@@ -252,6 +253,11 @@ int SettingsControllerCl::parseInputs(const std::vector<std::string>& arguments)
         m_sProgramName = fileName(mne::path_from_utf8(arguments.front()));
     }
     if (!m_parser.parse(expandCompactedOptions(arguments))) {
+        if (std::ranges::find(arguments, "--json") != arguments.end()) {
+            const mne::JSONObject error{{"type", "error"}, {"code", "usage"}, {"message", m_parser.error_text()}, {"exit_code", 1}};
+            std::println(stderr, "{}", mne::JSONDocument(error).to_json(mne::JSONDocument::Compact));
+            std::exit(1);
+        }
         std::println(stderr, "{}: {}", m_sAppName, m_parser.error_text());
         std::exit(1);
     }
@@ -270,6 +276,13 @@ int SettingsControllerCl::parseInputs(const std::vector<std::string>& arguments)
         std::exit(0);
     }
 
+    if (m_parser.is_set("progress")) {
+        const auto mode = m_parser.value("progress");
+        if (mode != "json" && mode != "text" && mode != "none") {
+            failUsage("Choose --progress text, json or none.");
+        }
+        m_parser.progress(0.0, "Starting mne_anonymize");
+    }
     if (m_parser.json_output()) {
         mne::Log::set_level(mne::Log::Level::Warning);
         if (!m_parser.is_set("in")) {

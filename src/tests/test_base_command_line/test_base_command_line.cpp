@@ -325,6 +325,9 @@ void TestBaseCommandLine::reportsJsonResultsErrorsAndProgress()
 {
     CommandLineParser parser = makeParser();
     parser.add_json_option();
+    MNE_VERIFY(parser.parse(std::vector<std::string>{"tool", "--json", "--progress", "json"}));
+    MNE_COMPARE(parser.progress_mode(), std::string("json"));
+    MNE_VERIFY(parser.describe_json("tool", "3.0.0")["progress"].to_bool());
     parser.add_progress_option();
     MNE_VERIFY(parser.parse(std::vector<std::string>{"tool"}));
     MNE_VERIFY(!parser.json_output());

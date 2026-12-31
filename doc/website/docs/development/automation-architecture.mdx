@@ -470,12 +470,15 @@ with the tool's name, version, description, `effects`, whether it writes a `--js
 result or `--progress json` lines, and its options and positional arguments as a JSON
 Schema 2020-12 object (types, defaults, choices, ranges, required ones; `x-option` or
 `x-positional` say how each is spelled, `x-path` whether a path is read or written).
-A tool
-declares types with `CommandLineValueInfo`, its effects with `set_effects()` (a tool
-that declares none counts as one that writes files), `--json` with `add_json_option()`
-and its result schema, and `--progress` with `add_progress_option()`; `print_result()`,
-`fail()` (a JSON error with the code of the reader's `ErrorCode` or `usage`) and
-`progress()` write them. All 87 command-line tools in the Windows validation run returned results matching their declared schemas.
+A tool declares types with `CommandLineValueInfo` and effects with `set_effects()`.
+Clients treat a tool without declared effects as a file writer.
+Pass the result schema to `add_json_option()` to register both `--json` and `--progress`.
+With `--json --progress json`, `process()` reports the start and `print_result()` reports
+readiness on standard error. Standard output contains just the result. For longer tasks,
+call `add_progress_option()` and use `progress()` to report the actual stages from 0 to 1.
+Use `fail()` to return a structured error carrying the reader's `ErrorCode` or `usage`.
+
+All 87 command-line tools in the Windows validation run returned results matching their declared schemas.
 For example, forward averaging returns normalized weights and reports whether it combined
 gradients. The conversion checks also read back the exported MAT arrays to verify the
 samples, sampling frequency and epoch times. Run the validator against your installation to discover the supported commands.

@@ -59,6 +59,10 @@ MNESurf2BemSettings::MNESurf2BemSettings(int* argc, char** argv)
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string& arg = args[i];
 
+        if (arg == "--progress" && i + 1 < args.size()) {
+            ++i; // mode already validated by CommandLineParser
+            continue;
+        }
         if (arg == "--json")
             continue;
         if (arg == "--help" || arg == "-h") {

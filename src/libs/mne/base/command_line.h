@@ -192,7 +192,8 @@ public:
     /**
      * Adds --json: the tool writes its result as one JSON object on standard output (print_result()) instead of
      * text, and its errors as JSON on standard error (fail()). process() keeps Log's results off standard output
-     * while --json is given.
+     * while --json is given. With an explicit --progress mode, process() reports the start and print_result()
+     * reports readiness. Call add_progress_option() for tools that report their own stages instead.
      *
      * @param[in] result_schema     The JSON Schema of the result; empty for an object without one.
      *
