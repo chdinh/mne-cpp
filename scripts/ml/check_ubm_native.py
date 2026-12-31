@@ -201,14 +201,18 @@ def check_scan(scan, model, package, x, names, types, start, expected):
             or final["host"]["compute"]["count"] != 2 or final["sfreq_hz"] != 200
             or any(final[k] for k in ("discontinuities", "dropped", "failed", "reported_lost_samples"))):
         raise ValueError(f"Incomplete headless UBM observation: {final}")
-    last = final["latest"]
-    np.testing.assert_array_equal([last[k] for k in ("begin_sample", "anchor_sample", "end_sample",
-                                                     "block_end_sample", "block_delay_samples", "predicted")],
-                                  [start + 200, anchor, start + 1800, start + 1800, 0,
-                                   1 + expected[-1].argmax()])
-    np.testing.assert_allclose(last["scores"], expected[-1], atol=.01, rtol=5e-4)
-    print(f"Scan drained both windows, final condition {last['predicted']} at {anchor}, "
-          f"max score difference {np.max(abs(last['scores'] - expected[-1])):.6g}")
+    rows = final["decisions"]
+    if final["omitted"] or len(rows) != len(expected) or rows[-1] != final["latest"]:
+        raise ValueError("Incomplete or inconsistent headless decision sequence.")
+    for i, (decision, scores) in enumerate(zip(rows, expected, strict=True)):
+        begin = start + i * 200
+        np.testing.assert_array_equal([decision[k] for k in ("begin_sample", "anchor_sample", "end_sample",
+                                                             "block_end_sample", "block_delay_samples", "predicted")],
+                                      [begin, begin + 400, begin + 1600, begin + 1600, 0, 1 + scores.argmax()])
+        np.testing.assert_allclose(decision["scores"], scores, atol=.01, rtol=5e-4)
+    error = np.max(np.abs(np.array([row["scores"] for row in rows]) - expected))
+    print(f"Scan drained both windows, final condition {rows[-1]['predicted']} at {anchor}, "
+          f"max score difference {error:.6g}")
 
 
 def verify(args, device):

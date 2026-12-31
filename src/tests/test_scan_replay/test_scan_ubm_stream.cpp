@@ -246,6 +246,25 @@ void TestScanUBMStream::fitsNativeProbe()
     MNE_VERIFY(negative.latest);
     MNE_COMPARE(negative.latest->window.sample, 34200);
     MNE_COMPARE(negative.latest->predicted, 7);
+    MNE_VERIFY(negative.decisions.empty());
+    const auto batch = (*sink)->report(true);
+    MNE_COMPARE(batch.decisions.size(), 3U);
+    MNE_COMPARE(batch.omitted, 0U);
+    MNE_VERIFY(batch.decisions.front().scores == positive.latest->scores);
+    MNE_VERIFY(batch.decisions.back().scores == negative.latest->scores);
+    const auto summary = scan_ubm_status_json(batch);
+    MNE_VERIFY(summary["decisions"][2] == summary["latest"]);
+    for (int i = 0; i < 256; ++i) {
+        MNE_VERIFY((*sink)->push({9600U + static_cast<std::uint64_t>(i) * 800, 800}, held.first(1600)));
+        (*sink)->drain();
+    }
+    const auto rolled = (*sink)->report(true);
+    MNE_COMPARE(rolled.omitted, 3U);
+    MNE_COMPARE(rolled.decisions.size(), 256U);
+    for (std::size_t i = 0; i < rolled.decisions.size(); ++i)
+        MNE_COMPARE(rolled.decisions[i].window.sample, 35000 + 800 * static_cast<std::int64_t>(i));
+    (*sink)->reset();
+    MNE_VERIFY((*sink)->report(true).decisions.empty());
     MNE_VERIFY(std::abs(positive.latest->scores[1] + negative.latest->scores[1]) < 1e-10);
 }
 

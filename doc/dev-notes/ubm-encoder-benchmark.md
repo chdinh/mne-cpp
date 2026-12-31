@@ -342,8 +342,8 @@ Add `--scan out/Release/bin/mne_scan` to the native check above. The driver expo
 training-only probe and ordered SI statistics to a private temporary directory. MNE-Python
 writes two overlapping held-out contexts as a 1,800-sample double-precision FIFF stream
 beginning at the exclusive training boundary. The checker opens the default project, replays
-the stream at 200 Hz and compares the final decision after shutdown with NumPy. It requires
-both jobs, an inactive live observer, no loss, no interruption, no output files, the correct
+the stream at 200 Hz and compares every retained decision after shutdown with NumPy. It requires
+both jobs in order, zero omitted predictions, an inactive live observer, no loss, no interruption, no output files, the correct
 condition order, exact original sample indices and the event check's unchanged score tolerances.
 Use `--device eeg --save-calibration native.json` only if you intend to retain the fitted
 parameters locally. Existing files are refused. Keep calibration packages out of version control.

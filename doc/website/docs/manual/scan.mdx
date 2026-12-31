@@ -539,7 +539,14 @@ Run it separately from recording, remote control and offline replay.
 
 Read the last `result` line and check the exit code and `interrupted` flag. At shutdown the live
 status becomes inactive. The separate `ubm_final` report includes the last completed decision
-after pending work finishes. A normal run fails on missing decisions, lost samples, invalidated
+after pending work finishes. For a lossless observation, `ubm_final.decisions` gives the last
+256 predictions or fewer in chronological order. Each entry has the same fields as `latest`.
+The final entry equals `latest`. Check `omitted` before treating this list as the entire run.
+It counts successful earlier windows outside the list. `dropped` counts windows that never
+entered the worker queue. The list is withheld if any part of the run lost data, skipped
+a window or failed inference.
+
+A normal run fails on missing decisions, lost samples, invalidated
 contexts, dropped windows or inference errors. Check the sample clock, input length and counters
 before interpreting results. A successful short run can still have a backlog. Inspect the host
 timings before attempting longer runs.

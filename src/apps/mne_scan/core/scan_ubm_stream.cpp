@@ -168,7 +168,11 @@ struct ScanUBMStream::State
     DurationHistogram queueWait;
     DurationHistogram compute;
     DurationHistogram fromReady;
-    std::optional<Decision> latest;
+    // A worker moves each score vector into a bounded slot. The producer
+    // never touches these slots or waits for the control thread to read them.
+    std::array<Decision, 256> history{};
+    std::uint64_t successful = 0;
+    const Decision* latest = nullptr;
     Issue lastIssue = Issue::None;
     std::uint64_t publishedGaps = 0;
     std::uint64_t publishedDrops = 0;
@@ -264,7 +268,13 @@ struct ScanUBMStream::State
                 fromReady.record(CycleClock::to_nanoseconds(finish - job.ready));
                 failed += !decision;
                 lastIssue = decision ? Issue::None : decision.error();
-                latest = decision ? std::optional(std::move(*decision)) : std::nullopt;
+                latest = nullptr;
+                if (decision) {
+                    auto& slot = history[successful % history.size()];
+                    slot = std::move(*decision);
+                    ++successful;
+                    latest = &slot;
+                }
                 publishedGaps = job.gaps;
                 publishedDrops = job.drops;
             }
@@ -651,7 +661,7 @@ void ScanUBMStream::drain()
     }
 }
 
-ScanUBMStream::Report ScanUBMStream::report() const
+ScanUBMStream::Report ScanUBMStream::report(bool includeDecisions) const
 {
     auto& s = *m_state;
     std::lock_guard lock(s.control);
@@ -687,7 +697,15 @@ ScanUBMStream::Report ScanUBMStream::report() const
     result.stale = result.issue != Report::Issue::None;
     if (!result.stale) {
         result.issue = s.lastIssue;
-        result.latest = s.latest;
+        if (s.latest)
+            result.latest = *s.latest;
+        if (includeDecisions && s.latest && !result.discontinuities && !result.reportedLostSamples && !result.dropped && !result.failed) {
+            const auto kept = std::min<std::uint64_t>(s.successful, s.history.size());
+            result.omitted = s.successful - kept;
+            result.decisions.reserve(static_cast<std::size_t>(kept));
+            for (auto i = result.omitted; i < s.successful; ++i)
+                result.decisions.push_back(s.history[i % s.history.size()]);
+        }
     }
     const auto ids = s.probe.conditionIds();
     result.conditionIds.assign(ids.begin(), ids.end());

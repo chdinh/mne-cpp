@@ -1877,7 +1877,7 @@ void ScanSession::finish_run_locked(const std::string& why)
                 break;
         }
         m_ubm->drain();
-        m_ubmFinal = m_ubm->report();
+        m_ubmFinal = m_ubm->report(true);
         m_ubm.reset();
     }
     if (!m_options.output_dir.empty()) {
@@ -2423,19 +2423,27 @@ JSONObject mne::scan_ubm_status_json(const ScanUBMStream::Report& report)
         }
         return result;
     }
-    const auto& decision = *report.latest;
-    JSONArray scores;
-    for (const double value : decision.scores) {
-        scores.append(value);
-    }
+    const auto as_json = [](const ScanUBMStream::Decision& decision) {
+        JSONArray scores;
+        for (const double value : decision.scores)
+            scores.append(value);
+        return JSONObject{{"begin_sample", decision.window.begin},
+                          {"anchor_sample", decision.window.sample},
+                          {"end_sample", decision.window.end},
+                          {"block_end_sample", decision.blockEnd},
+                          {"block_delay_samples", decision.blockDelaySamples()},
+                          {"predicted", decision.predicted},
+                          {"scores", std::move(scores)}};
+    };
     result["state"] = "available";
-    result["latest"] = JSONObject{{"begin_sample", decision.window.begin},
-                                  {"anchor_sample", decision.window.sample},
-                                  {"end_sample", decision.window.end},
-                                  {"block_end_sample", decision.blockEnd},
-                                  {"block_delay_samples", decision.blockDelaySamples()},
-                                  {"predicted", decision.predicted},
-                                  {"scores", std::move(scores)}};
+    result["latest"] = as_json(*report.latest);
+    if (!report.decisions.empty()) {
+        JSONArray rows;
+        for (const auto& decision : report.decisions)
+            rows.append(as_json(decision));
+        result["decisions"] = std::move(rows);
+        result["omitted"] = static_cast<std::int64_t>(report.omitted);
+    }
     return result;
 }
 

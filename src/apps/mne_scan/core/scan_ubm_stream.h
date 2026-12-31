@@ -144,6 +144,8 @@ public:
         DurationSummary compute;   /**< Worker inference and scoring. */
         DurationSummary fromReady; /**< Completing push() entry to scoring finish, including scaling, copy and queue wait. */
         std::optional<Decision> latest;
+        std::vector<Decision> decisions; /**< Optional chronological tail of a lossless observation, at most 256 windows. */
+        std::uint64_t omitted = 0;       /**< Earlier valid windows outside that tail, distinct from drops. */
     };
 
     /** Bind this native-rate recipe to the exact ordered training calibration. @since 3.0.0 */
@@ -219,9 +221,11 @@ public:
      * Control thread only. A gap or dropped window hides all older decisions. For attached readers,
      * a committed overwrite of unread samples or a metadata change does the same before poll()
      * catches up. The reader reports the exact loss at the next successful read.
+     * @param[in] includeDecisions Include the bounded history for a lossless run. Use after drain()
+     *            to check every retained prediction. Any loss, discontinuity or failed job suppresses history.
      * @since 3.0.0
      */
-    [[nodiscard]] Report report() const;
+    [[nodiscard]] Report report(bool includeDecisions = false) const;
 
 private:
     struct State;
