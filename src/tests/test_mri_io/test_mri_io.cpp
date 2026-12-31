@@ -638,6 +638,18 @@ void TestMriIO::testMghInvalidFile()
     }
     ok = MGHReader::read(badVersion, vol, trans);
     MNE_VERIFY(!ok);
+
+    const auto valid = createSyntheticMgh(4, 4, 3, MRI_UCHAR, true);
+    for (int offset : {4, 8, 12, 16, 30}) {
+        auto malformed = valid;
+        malformed.replace(offset, 4, 4, '\0');
+        MNE_VERIFY(writeToFile(badVersion, malformed));
+        MNE_VERIFY(!MGHReader::read(badVersion, vol, trans));
+    }
+    auto truncated = valid;
+    truncated[19] = 2;
+    MNE_VERIFY(writeToFile(badVersion, truncated));
+    MNE_VERIFY(!MGHReader::read(badVersion, vol, trans));
 }
 
 //=============================================================================================================
@@ -1018,8 +1030,29 @@ void TestMriIO::testCorFifWriteReadSynthetic()
     MNE_VERIFY(ok);
     MNE_COMPARE(vol.slices.size(), 3);
 
+    // Scanner axes are +X, +Y, +Z while tkregister axes are -X, -Z, +Y.
+    // Compare the composed transform at every voxel of this translated, anisotropic grid.
+    BigEndianBytes geometry;
+    geometry << 1.5f << 2.0f << 2.5f << 1.0f << 0.0f << 0.0f << 0.0f << 1.0f << 0.0f << 0.0f << 0.0f << 1.0f << 10.0f << -20.0f << 30.0f;
+    mghData.replace(30, geometry.bytes().size(), geometry.bytes());
+    MNE_VERIFY(writeToFile(mghPath, mghData));
+    MNE_VERIFY(MGHReader::read(mghPath, vol, trans));
+    MNE_COMPARE(trans.size(), 1);
+    const Matrix4f scanner = trans.front().trans * vol.computeVox2RasTkr();
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            for (int k = 0; k < 3; ++k) {
+                const Vector4f pos = scanner * Vector4f(static_cast<float>(i), static_cast<float>(j), static_cast<float>(k), 1);
+                const Vector4f expected(0.007f + static_cast<float>(i) * 0.0015f, -0.024f + static_cast<float>(j) * 0.002f, 0.02625f + static_cast<float>(k) * 0.0025f, 1);
+                MNE_VERIFY((pos - expected).cwiseAbs().maxCoeff() < 1e-8f);
+            }
+
     // Write to COR.fif
     std::string corPath = mne::utf8_from_path(m_tempDir.path()) + "/COR_synth.fif";
+    auto truncated = vol.slices;
+    truncated.back().pixels.pop_back();
+    MNE_VERIFY(!CORFIFFWriter::write(corPath, truncated, trans));
+    MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(corPath)));
     ok = CORFIFFWriter::write(corPath, vol.slices, trans);
     MNE_VERIFY(ok);
     MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(corPath)));

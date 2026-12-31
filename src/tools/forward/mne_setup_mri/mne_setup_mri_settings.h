@@ -91,7 +91,14 @@ public:
      */
     bool verbose() const;
 
+    /** @return The parser for structured results. @since 3.0.0 */
+    const mne::CommandLineParser& commandLine() const
+    {
+        return m_parser;
+    }
+
 private:
+    mne::CommandLineParser m_parser;
     std::string m_sSubject;      /**< Subject name. */
     std::string m_sSubjectsDir;  /**< Subjects directory path. */
     mne::StringList m_slMriSets; /**< MRI set names to process. */

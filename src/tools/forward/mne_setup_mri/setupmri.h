@@ -22,6 +22,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include <mne/base/base.h>
 #include <mne/core/core.h>
 #include <mne/mri/mri.h>
 
@@ -94,7 +95,7 @@ private:
      *
      * @return true on success.
      */
-    bool processMriSet(const std::string& mriName);
+    bool processMriSet(const std::string& mriName, mne::JSONArray& files);
 
     //=========================================================================================================
 

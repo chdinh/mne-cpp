@@ -24,7 +24,8 @@ mne_setup_mri [options]
 |---|---|
 | `--subject <subject>` | Subject name. Defaults to `SUBJECT` environment variable. |
 | `--subjects-dir <dir>` | Subjects directory. Defaults to `SUBJECTS_DIR` environment variable. |
-| `--mri <name>` | MRI set name to process (can be specified multiple times; default: T1 brain) |
+| `--mri <name>` | MRI set, explicit .mgh or .mgz file, or path to a COR directory. Repeat for multiple sets. The default processes T1 and brain. |
+| `--json` | Report each output, source, dimensions, pixel spacing and first and last slice origins in MRI surface RAS (metres). |
 | `--overwrite` | Overwrite existing data |
 | `--verbose` | Verbose output |
 

@@ -33,7 +33,9 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <chrono>
 #include <filesystem>
+#include <utility>
 #include <format>
 #include <string>
 #include <system_error>
@@ -163,84 +165,66 @@ int SetupMri::run()
 
     // Process each MRI set
     const StringList mriSets = m_settings.mriSets();
+    JSONArray files;
     for (const std::string& mriName : mriSets) {
         Log::info("-----------------------------------------------------------------------------------------------");
         Log::info("Setting up {}...", mriName);
 
-        if (!processMriSet(mriName)) {
+        if (!processMriSet(mriName, files)) {
             return 1;
         }
     }
 
     Log::info("-----------------------------------------------------------------------------------------------");
     Log::info("\nComplete.\n");
+    m_settings.commandLine().print_result(JSONObject{{"files", files}, {"subject", m_settings.subject()}});
     return 0;
 }
 
 //=============================================================================================================
 
-bool SetupMri::processMriSet(const std::string& mriName)
+bool SetupMri::processMriSet(const std::string& mriName, JSONArray& files)
 {
     std::string mriDir = m_settings.subjectsDir() + "/" + m_settings.subject() + "/mri";
 
     // Determine paths, handling absolute paths with '/'
     // Ported from the shell script logic: if mri name contains '/', use as-is
-    std::string thisDir;
-    std::string thisMgz;
-    std::string neuromagDir;
-
-    if (mriName.find('/') != std::string::npos) {
-        std::error_code ec;
-        const std::filesystem::path absolute = std::filesystem::absolute(path_from_utf8(mriName), ec).lexically_normal();
-        thisDir = utf8_from_path(absolute);
-        thisMgz = thisDir + ".mgz";
-        neuromagDir = utf8_from_path(absolute.parent_path()) + "/" + utf8_from_path(absolute.filename()) + "-neuromag";
-    } else {
-        thisDir = mriDir + "/" + mriName;
-        thisMgz = mriDir + "/" + mriName + ".mgz";
-        neuromagDir = mriDir + "/" + mriName + "-neuromag";
+    auto path = path_from_utf8(mriName);
+    if (path.filename().empty() || path.filename() == "." || path.filename() == "..") {
+        Log::critical("Expected a volume or COR directory name after --mri.");
+        return false;
     }
-
-    // Check that MRI data exists (either directory or .mgz file)
-    bool mgzExists = fileExists(thisMgz);
-    if (!dirExists(thisDir) && !mgzExists) {
-        // Also try .mgh extension
-        std::string thisMgh = thisMgz;
-        for (std::size_t pos = thisMgh.find(".mgz"); pos != std::string::npos; pos = thisMgh.find(".mgz", pos + 4))
-            thisMgh.replace(pos, 4, ".mgh");
-        if (fileExists(thisMgh)) {
-            thisMgz = thisMgh;
-            mgzExists = true;
-        } else {
-            Log::critical("Could not find the MRI data for {}", mriName);
-            Log::critical("  Looked for directory: {}", thisDir);
-            Log::critical("  Looked for file: {}", thisMgz);
+    if (!path.has_parent_path()) {
+        path = path_from_utf8(mriDir) / path;
+    } else {
+        std::error_code ec;
+        path = std::filesystem::absolute(path, ec).lexically_normal();
+        if (ec) {
+            Log::critical("Cannot resolve MRI input {}: {}", mriName, ec.message());
             return false;
         }
     }
+    const bool explicitVolume = path.extension() == ".mgz" || path.extension() == ".mgh";
+    const std::string supplied = utf8_from_path(path);
+    if (explicitVolume)
+        path.replace_extension();
+    const std::string thisDir = utf8_from_path(path);
+    const std::string neuromagDir = thisDir + "-neuromag";
+    std::string thisMgz = explicitVolume ? supplied : thisDir + ".mgz";
+    if (!explicitVolume && !fileExists(thisMgz) && !dirExists(thisDir))
+        thisMgz = thisDir + ".mgh";
+    const bool mgzExists = fileExists(thisMgz);
+    if (!mgzExists && (explicitVolume || !dirExists(thisDir))) {
+        Log::critical("Could not find the MRI data for {}. Checked {}.", mriName, thisMgz);
+        return false;
+    }
 
-    // Check for existing output
     if (dirExists(neuromagDir) && !m_settings.overwrite()) {
         Log::critical("Destination directory {} already exists.", neuromagDir);
         Log::critical("Use --overwrite option to overwrite existing data.");
         return false;
     }
 
-    // Create directory structure
-    // Ported from shell script: mkdir -p $neuromag_dir/sets, $neuromag_dir/slices
-    std::string setsDir = neuromagDir + "/sets";
-    std::string slicesDir = neuromagDir + "/slices";
-
-    if (!makePath(setsDir)) {
-        Log::critical("Could not create sets directory {}", setsDir);
-        return false;
-    }
-    if (!makePath(slicesDir)) {
-        Log::critical("Could not create slices directory {}", slicesDir);
-        return false;
-    }
-
-    // Read MRI data and create COR.fif
     std::vector<MRISlice> slices;
     std::vector<mne::Transform> additionalTrans;
 
@@ -255,46 +239,99 @@ bool SetupMri::processMriSet(const std::string& mriName)
             Log::critical("Failed to read MGZ/MGH file {}", thisMgz);
             return false;
         }
-        slices = volData.slices;
+        if (volData.nframes != 1) {
+            Log::critical("{} contains {} frames. Select one anatomical volume before exporting COR.", thisMgz, volData.nframes);
+            return false;
+        }
+        slices = std::move(volData.slices);
     } else {
         // COR slices path — use mne::FreeSurferCORReader
         Log::info("Reading COR files from {}...", thisDir);
-
-        // Create symbolic links (like the shell script does)
-        const StringList corFiles = listFiles(thisDir, {"COR-*"});
-        for (const std::string& corFile : corFiles) {
-            std::string src = std::format("{}/{}", thisDir, corFile);
-            std::string dst = std::format("{}/{}", slicesDir, corFile);
-            removeFile(dst);
-            std::error_code ec;
-            std::filesystem::create_symlink(path_from_utf8(src), path_from_utf8(dst), ec);
-#ifdef _WIN32
-            // Windows can deny symbolic links without Developer Mode. The subject's slices normally
-            // share a volume, so a hard link can expose the same bytes without duplicating the scan.
-            if (ec && std::filesystem::is_regular_file(path_from_utf8(src))) {
-                std::filesystem::create_hard_link(path_from_utf8(src), path_from_utf8(dst), ec);
-            }
-#endif
-            if (ec) {
-                Log::warning("Could not link {} to {}: {}", dst, src, ec.message());
-            }
-        }
 
         if (!FreeSurferCORReader::read(thisDir, slices, m_settings.verbose())) {
             Log::critical("Failed to read COR slices from {}", thisDir);
             return false;
         }
     }
+    if (slices.empty()) {
+        Log::critical("No MRI slices in {}.", mriName);
+        return false;
+    }
+    std::string setsDir = neuromagDir + "/sets";
+    std::string slicesDir = neuromagDir + "/slices";
+
+    if (!makePath(setsDir)) {
+        Log::critical("Could not create sets directory {}", setsDir);
+        return false;
+    }
+    if (!makePath(slicesDir)) {
+        Log::critical("Could not create slices directory {}", slicesDir);
+        return false;
+    }
+
+    // Link validated slices using absolute source paths so relative subject directories work.
+
+    if (!mgzExists) {
+        const StringList corFiles = listFiles(thisDir, {"COR-*"});
+        for (const std::string& corFile : corFiles) {
+            std::error_code ec;
+            const auto fullPath = std::filesystem::absolute(path_from_utf8(thisDir) / path_from_utf8(corFile), ec);
+            if (ec) {
+                Log::critical("Cannot resolve {} in {}.", corFile, thisDir);
+                return false;
+            }
+            const auto src = utf8_from_path(fullPath);
+            std::string dst = std::format("{}/{}", slicesDir, corFile);
+            removeFile(dst);
+            std::filesystem::create_symlink(path_from_utf8(src), path_from_utf8(dst), ec);
+#ifdef _WIN32
+            // Windows can deny symbolic links without Developer Mode. The subject's slices normally
+            // share a volume, so a hard link can expose the same bytes without duplicating the scan.
+            if (ec) {
+                std::filesystem::create_hard_link(path_from_utf8(src), path_from_utf8(dst), ec);
+            }
+#endif
+            if (ec) {
+                Log::critical("Could not link {} to {}: {}", dst, src, ec.message());
+                return false;
+            }
+        }
+    }
 
     // Write COR.fif — use mne::CORFIFFWriter
     std::string corFifPath = setsDir + "/COR.fif";
-    removeFile(corFifPath);
-
-    Log::info("Creating {}...", corFifPath);
-    if (!CORFIFFWriter::write(corFifPath, slices, additionalTrans)) {
-        Log::critical("Failed to write {}", corFifPath);
+    // Stage alongside the final file so a read, write or rename failure preserves a previous valid set.
+    const auto staging = path_from_utf8(setsDir) / std::format(".cor-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+    std::error_code ec;
+    if (!std::filesystem::create_directory(staging, ec)) {
+        Log::critical("Cannot stage {}: {}", corFifPath, ec.message());
         return false;
     }
+    const auto temporary = staging / "COR.fif";
+    const bool written = CORFIFFWriter::write(utf8_from_path(temporary), slices, additionalTrans);
+    if (written)
+        std::filesystem::rename(temporary, path_from_utf8(corFifPath), ec);
+    std::error_code cleanup;
+    if (!written || ec) {
+        std::filesystem::remove(temporary, cleanup);
+        std::filesystem::remove(staging, cleanup);
+        Log::critical("Failed to write {}: {}", corFifPath, written ? ec.message() : "invalid MRI data or output");
+        return false;
+    }
+    std::filesystem::remove(staging, cleanup);
+    const auto origin = [](const MRISlice& slice) {
+        return JSONArray{slice.trans.trans(0, 3), slice.trans.trans(1, 3), slice.trans.trans(2, 3)};
+    };
+    const auto& first = slices.front();
+    files += JSONObject{{"file", corFifPath}, {"source", mgzExists ? thisMgz : thisDir}, {"format", !mgzExists ? "COR" : thisMgz.ends_with(".mgz") ? "MGZ"
+                                                                                                                                                   : "MGH"},
+                        {"width", first.width},
+                        {"height", first.height},
+                        {"depth", static_cast<int>(slices.size())},
+                        {"pixel_size_m", JSONArray{first.dimx, first.dimy}},
+                        {"fiff_coord_frame", first.trans.to},
+                        {"first_origin_m", origin(first)},
+                        {"last_origin_m", origin(slices.back())}};
     Log::info("Created {}", corFifPath);
 
     return true;

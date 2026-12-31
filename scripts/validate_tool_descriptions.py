@@ -218,6 +218,10 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     (work / "magnes.txt").write_text("".join(f"{i + 1}e-12 -{2 * i + 1}e-12\n" for i in range(10)))
     (work / "refpos.txt").write_text("R1 10 0 20\nR2 0 10 25\nA 0 0 0\nB 100 0 0\nC 0 100 0\n")
     (work / "megpos.txt").write_text("C -95 8 -4\nA 5 8 -4\nB 5 108 -4\n")
+    setup_mri = work / "anatomy/mini/mri"
+    setup_mri.mkdir(parents=True)
+    for volume in ("T1.mgz", "brain.mgh"):
+        shutil.copyfile(tests / "test_mne_setup_mri/data" / volume, setup_mri / volume)
     setup_bem = work / "head-models/tiny/bem"
     setup_bem.mkdir(parents=True)
     shutil.copyfile(tests / "test_mne_surf2bem/data/head_numbered.tri", setup_bem / "inner_skull.tri")
@@ -321,6 +325,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_setup_mri": ["--subjects-dir", "anatomy", "--subject", "mini", "--mri", "T1.mgz", "--mri", "brain.mgh"],
         "mne_setup_forward_model": ["--subjects-dir", "head-models", "--subject", "tiny", "--homog",
                                     "--brainc", "0.33", "--ico", "1", "--nosol"],
         "mne_insert_4D_comp": ["--in", raw, "--ref", "magnes.txt", "--refpos", "refpos.txt",
@@ -469,6 +474,7 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_setup_mri": {"subject": "mini"},
         "mne_setup_forward_model": {"files": ["head-models/tiny/bem/tiny-80-bem.fif",
                                               "head-models/tiny/bem/tiny-inner_skull-80.pnt",
                                               "head-models/tiny/bem/tiny-inner_skull-80.surf"],
@@ -539,6 +545,32 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_setup_mri":
+        if len(result["files"]) != 2:
+            return "both requested MRI sets must be returned"
+        for index, volume in enumerate(result["files"]):
+            # NiBabel get_vox2ras_tkr, applied to voxel (0,0,k) for k = 0 and k = 4.
+            if (volume["format"] != ("MGZ", "MGH")[index] or volume["fiff_coord_frame"] != 5
+                    or (volume["width"], volume["height"], volume["depth"]) != (8, 6, 5)
+                    or any(abs(d - 0.002) > 1e-9 for d in volume["pixel_size_m"])
+                    or any(abs(c - d) > 1e-8 for c, d in zip(volume["first_origin_m"], (0.008, -0.005, 0.006)))
+                    or any(abs(c - d) > 1e-8 for c, d in zip(volume["last_origin_m"], (0.008, 0.003, 0.006)))):
+                return "MRI dimensions or slice positions differ from NiBabel surface RAS"
+            buf, pos, voxels = (work / volume["file"]).read_bytes(), 0, bytearray()
+            while pos + 16 <= len(buf):
+                kind, dtype, size, jump = struct.unpack_from(">4i", buf, pos)
+                pos += 16
+                if size < 0 or pos + size > len(buf):
+                    return "invalid MRI FIFF tag length"
+                if kind == 2006:
+                    voxels.extend(buf[pos:pos + size])
+                if jump == -1:
+                    break
+                pos += size
+            expected_voxels = bytes(i + 8*j + 3*k if index == 0 else 200-i-j-k
+                                    for k in range(5) for j in range(6) for i in range(8))
+            if voxels != expected_voxels:
+                return "MRI voxel values or ordering changed"
     if name == "mne_setup_forward_model":
         layer = result["layers"][0]
         if (len(result["layers"]) != 1 or layer["id"] != 1 or layer["vertices"] != 42 or layer["triangles"] != 80

@@ -23,6 +23,7 @@
 //=============================================================================================================
 
 #include <cstdlib>
+#include <utility>
 #include <string>
 
 //=============================================================================================================
@@ -53,10 +54,10 @@ MNESetupMriSettings::MNESetupMriSettings(int* argc, char** argv)
     parser.add_option({{"subject"}, "Subject name (defaults to $SUBJECT environment variable).", "subject", ""});
 
     // --subjects-dir
-    parser.add_option({{"subjects-dir"}, "Subjects directory (defaults to $SUBJECTS_DIR environment variable).", "dir", ""});
+    parser.add_option({{"subjects-dir"}, "Subjects directory (defaults to $SUBJECTS_DIR environment variable).", "dir", "", CommandLineValueInfo::input_file()});
 
     // --mri
-    parser.add_option({{"mri"}, "MRI set name to process (can be specified multiple times, default: T1 brain).", "name", ""});
+    parser.add_option({{"mri"}, "MRI set name to process (can be specified multiple times, default: T1 brain).", "name", "", CommandLineValueInfo{.type = CommandLineType::String, .choices = {}, .repeatable = true}});
 
     // --overwrite
     parser.add_option({{"overwrite"}, "Overwrite existing data.", "", ""});
@@ -64,6 +65,12 @@ MNESetupMriSettings::MNESetupMriSettings(int* argc, char** argv)
     // --verbose
     parser.add_option({{"verbose"}, "Enable verbose output.", "", ""});
 
+    const JSONObject text{{"type", "string"}};
+    const JSONObject integer{{"type", "integer"}};
+    const JSONObject point{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"minItems", 3}, {"maxItems", 3}, {"x-unit", "m"}};
+    const JSONObject volume{{"type", "object"}, {"properties", JSONObject{{"file", text}, {"source", text}, {"format", text}, {"width", integer}, {"height", integer}, {"depth", integer}, {"fiff_coord_frame", integer}, {"first_origin_m", point}, {"last_origin_m", point}, {"pixel_size_m", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"minItems", 2}, {"maxItems", 2}, {"x-unit", "m"}}}}}, {"required", JSONArray{"file", "source", "format", "width", "height", "depth", "fiff_coord_frame", "first_origin_m", "last_origin_m", "pixel_size_m"}}};
+    parser.add_json_option(JSONObject{{"type", "object"}, {"properties", JSONObject{{"files", JSONObject{{"type", "array"}, {"minItems", 1}, {"items", volume}}}, {"subject", text}}}, {"required", JSONArray{"files", "subject"}}});
+    parser.set_effects({"write_file"});
     parser.process(*argc, argv, "mne_setup_mri", MNE_CPP_VERSION);
 
     const auto envValue = [](const char* name) {
@@ -97,6 +104,7 @@ MNESetupMriSettings::MNESetupMriSettings(int* argc, char** argv)
 
     // Verbose
     m_bVerbose = parser.is_set("verbose");
+    m_parser = std::move(parser);
 }
 
 //=============================================================================================================

@@ -42,6 +42,13 @@
 #include <Eigen/Core>
 
 //=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <cmath>
+#include <limits>
+
+//=============================================================================================================
 // USED NAMESPACES
 //=============================================================================================================
 
@@ -78,6 +85,27 @@ bool CORFIFFWriter::write(const std::string& fileName,
     //   /FIFFB_MRI
     //
 
+    if (slices.empty())
+        return false;
+    // Validate before opening a destination. Each FIFF tag has a signed 32-bit byte count.
+    for (const auto& slice : slices) {
+        const int bytes = slice.pixelFormat == FIFFV_MRI_PIXEL_BYTE ? 1 : slice.pixelFormat == FIFFV_MRI_PIXEL_WORD ? 2
+            : slice.pixelFormat == FIFFV_MRI_PIXEL_FLOAT                                                            ? 4
+                                                                                                                    : 0;
+        if (bytes == 0 || slice.width <= 0 || slice.height <= 0 || slice.width > std::numeric_limits<fiff_int_t>::max() / bytes / slice.height ||
+            slice.width != slices.front().width || slice.height != slices.front().height ||
+            !(slice.dimx > 0) || !(slice.dimy > 0) || !std::isfinite(slice.dimx) || !std::isfinite(slice.dimy)) {
+            Log::critical("Invalid MRI slice dimensions, pixel spacing or encoding for {}.", fileName);
+            return false;
+        }
+        const auto count = static_cast<std::size_t>(slice.width * slice.height);
+        const auto actual = bytes == 1 ? slice.pixels.size() : bytes == 2 ? slice.pixelsWord.size()
+                                                                          : slice.pixelsFloat.size();
+        if (count != actual) {
+            Log::critical("Expected {} pixels per slice for {}, got {}.", count, fileName, actual);
+            return false;
+        }
+    }
     auto stream = FIFFStream::start_file(fileName);
 
     if (!stream) {

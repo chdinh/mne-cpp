@@ -29,8 +29,13 @@
 
 #include "mne_setup_mri_settings.h"
 #include "setupmri.h"
-
 #include <mne/base/base.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -62,5 +67,18 @@ int main(int argc, char* argv[])
     MNESetupMriSettings settings(&argc, argv);
     SetupMri setupMri(settings);
 
-    return setupMri.run();
+    const auto& parser = settings.commandLine();
+    if (!parser.json_output())
+        return setupMri.run();
+    mne::LogCapture messages;
+    mne::Log::set_level(mne::Log::Level::Warning);
+    if (setupMri.run() == 0)
+        return 0;
+    std::string diagnostic;
+    for (const auto& entry : messages.entries()) {
+        if (!diagnostic.empty())
+            diagnostic += " ";
+        diagnostic += entry.message;
+    }
+    return parser.fail("mri", diagnostic.empty() ? "MRI conversion failed." : diagnostic);
 }

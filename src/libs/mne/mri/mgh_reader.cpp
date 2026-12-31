@@ -47,6 +47,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -90,7 +91,11 @@ bool MGHReader::read(const std::string& mgzFile,
                      const std::string& subjectMriDir,
                      bool verbose)
 {
-    volData.fileName = mgzFile;
+    // A header without RAS fields must not inherit geometry from a prior volume.
+    const std::string fileName = mgzFile;
+    volData = MRIVolume();
+    volData.fileName = fileName;
+    additionalTrans.clear();
 
     // Step 1: Get raw (decompressed) bytes
     const bool isCompressed = mne::to_lower(mgzFile).ends_with(".mgz");
@@ -110,6 +115,12 @@ bool MGHReader::read(const std::string& mgzFile,
         return false;
     }
 
+    for (const float spacing : {volData.xsize, volData.ysize, volData.zsize}) {
+        if (!std::isfinite(spacing) || spacing <= 0.0f) {
+            Log::critical("MGH voxel sizes must be finite and positive.");
+            return false;
+        }
+    }
     // Step 3: Build the voxel -> surface RAS transform
     Matrix4f vox2ras = volData.computeVox2RasTkr();
     volData.voxelSurfRasT = mne::Transform(
@@ -122,14 +133,25 @@ bool MGHReader::read(const std::string& mgzFile,
         }
     }
 
-    // Surface RAS -> scanner RAS: a shift by the volume centre (MNE-C mne_mri_add_transforms).
-    additionalTrans.push_back(mne::Transform(FIFFV_COORD_MRI, FIFFV_MNE_COORD_RAS, Matrix3f::Identity(), Vector3f(volData.c_ras / 1000.0f)));
+    // Both voxel transforms map the grid centre to their respective RAS origins plus c_ras
+    // for scanner RAS. Compose the orientations explicitly to avoid cancellation at the centre.
+    // tkregister voxel axes are -X, -Z, +Y. Scanner axes need not share this orientation.
+    Matrix3f orientation;
+    orientation.col(0) = -volData.x_ras;
+    orientation.col(1) = volData.z_ras;
+    orientation.col(2) = -volData.y_ras;
+    const Transform scanner(FIFFV_COORD_MRI, FIFFV_MNE_COORD_RAS, orientation, Vector3f(volData.c_ras / 1000.0f));
+    if (!scanner.trans.allFinite() || !scanner.invtrans.allFinite() || !vox2ras.allFinite() || !volData.voxelSurfRasT.invtrans.allFinite()) {
+        Log::critical("Invalid MGH scanner or voxel geometry.");
+        return false;
+    }
 
     // Step 4: Read voxel data
     if (!readVoxelData(*fileData, volData)) {
         return false;
     }
 
+    additionalTrans.push_back(scanner);
     // Step 5: Parse footer (optional)
     parseFooter(*fileData, volData, additionalTrans, subjectMriDir, verbose);
 
@@ -171,6 +193,10 @@ bool MGHReader::parseHeader(const std::vector<std::byte>& data, MRIVolume& volDa
         return false;
     }
 
+    if (width <= 0 || height <= 0 || depth <= 0 || nframes <= 0) {
+        Log::critical("MGH dimensions and frame count must be positive.");
+        return false;
+    }
     volData.version = version;
     volData.width = width;
     volData.height = height;
@@ -226,14 +252,18 @@ bool MGHReader::readVoxelData(const std::vector<std::byte>& data, MRIVolume& vol
         return false;
     }
 
+    // Bound the products by the actual payload before allocating or decoding the first frame.
+    std::size_t available = (data.size() - MRI_MGH_DATA_OFFSET) / static_cast<std::size_t>(bpv);
+    for (const int count : {volData.width, volData.height, volData.depth, volData.nframes}) {
+        if (static_cast<std::size_t>(count) > available) {
+            Log::critical("MGHReader::readVoxelData - File too small for declared dimensions and frames");
+            return false;
+        }
+        available /= static_cast<std::size_t>(count);
+    }
     const std::size_t nPixels = static_cast<std::size_t>(volData.width) * static_cast<std::size_t>(volData.height);
     const std::size_t nslice = static_cast<std::size_t>(volData.depth);
     const std::size_t frameSize = nPixels * nslice * static_cast<std::size_t>(bpv);
-    if (data.size() < MRI_MGH_DATA_OFFSET + frameSize) {
-        Log::critical("MGHReader::readVoxelData - File too small for expected data size");
-        return false;
-    }
-
     mne::MemoryByteStream stream({data.begin() + MRI_MGH_DATA_OFFSET, data.begin() + std::ptrdiff_t(MRI_MGH_DATA_OFFSET + frameSize)});
     volData.slices.resize(nslice);
 
@@ -312,7 +342,7 @@ bool MGHReader::parseFooter(const std::vector<std::byte>& data,
     }
 
     const std::size_t frameSize = static_cast<std::size_t>(volData.width) * static_cast<std::size_t>(volData.height) * static_cast<std::size_t>(volData.depth) * static_cast<std::size_t>(bpv);
-    const std::size_t footerPos = MRI_MGH_DATA_OFFSET + frameSize;
+    const std::size_t footerPos = MRI_MGH_DATA_OFFSET + frameSize * static_cast<std::size_t>(volData.nframes);
 
     // Scan parameters take 5 x float32; without them there is no footer
     constexpr std::size_t kScanParamBytes = 5 * sizeof(float);

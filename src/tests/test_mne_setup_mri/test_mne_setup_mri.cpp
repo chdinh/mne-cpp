@@ -477,6 +477,13 @@ void TestMneSetupMri::testVolumeFixtures()
     MNE_COMPARE(run({"--subjects-dir", subjectsDir, "--subject", "small", "--mri", elsewhere + "/vol"}), 0);
     MNE_COMPARE(corFifSlices(elsewhere + "/vol-neuromag/sets/COR.fif"), t1);
 
+    // A named file, including its suffix, resolves against the subject MRI directory.
+    MNE_COMPARE(run({"--subjects-dir", subjectsDir, "--subject", "small", "--mri", "brain.mgh", "--overwrite"}), 0);
+    MNE_COMPARE(corFifSlices(mriDir + "/brain-neuromag/sets/COR.fif"), brain);
+    MNE_VERIFY(mne::test::write_file(mriDir + "/brain.mgh", "missing header"));
+    MNE_VERIFY(run({"--subjects-dir", subjectsDir, "--subject", "small", "--mri", "brain.mgh", "--overwrite"}) != 0);
+    MNE_COMPARE(corFifSlices(mriDir + "/brain-neuromag/sets/COR.fif"), brain);
+
     // An existing destination is kept without --overwrite
     MNE_VERIFY(run({"--subjects-dir", subjectsDir, "--subject", "small", "--mri", "T1"}) != 0);
     MNE_VERIFY(m_sLastOutput.contains("already exists"));
