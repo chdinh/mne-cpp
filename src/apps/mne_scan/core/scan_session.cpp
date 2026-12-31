@@ -3247,6 +3247,7 @@ EngineExpected<ApplicationInstance> ScanSession::open_control_channel(std::uint1
     options.version = m_options.version;
     options.port = port;
     options.agents_may_act = m_options.agents_act;
+    options.agent_audit = m_options.agent_audit;
     // The policy and the consent switch, and the grant the operator remembered for MNE Scan (D67): it covers what the
     // grant of a session does, but stimulation
     const AgentGrant grant = read_agent_grant(user_settings_file(), policy_files(), m_options.application);

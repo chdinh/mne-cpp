@@ -308,7 +308,9 @@ struct ControlServer::Impl
     void serve(const std::shared_ptr<Connection>& connection);
     std::optional<JSONObject> handle(Connection& connection, std::string_view line);
     JSONObject hello(Connection& connection, const JSONValue& id, const JSONObject& params);
-    std::optional<JSONObject> invoke(Connection& connection, const ControlClientInfo& client, const JSONValue& id, bool notification,
+    std::optional<JSONObject> dispatch(Connection& connection, const ControlClientInfo& client, const AgentGrant& access,
+                                       const JSONValue& id, bool notification, std::string_view method, const JSONObject& params);
+    std::optional<JSONObject> invoke(const AgentGrant& access, const ControlClientInfo& client, const JSONValue& id, bool notification,
                                      std::string_view method, const JSONObject& params);
     std::size_t publish(std::string_view topic, const JSONObject& params);
     [[nodiscard]] AgentGrant current_grant() const;
@@ -427,7 +429,26 @@ std::optional<JSONObject> ControlServer::Impl::handle(Connection& connection, st
         }
         client = connection.info;
     }
-    client.may_act = client.kind == ControlClientKind::Operator || current_grant().may_act();
+    const AgentGrant access = current_grant();
+    client.may_act = client.kind == ControlClientKind::Operator || access.may_act();
+    if (client.kind != ControlClientKind::Agent || !options.agent_audit) {
+        return dispatch(connection, client, access, id, notification, method, params);
+    }
+    if (!options.agent_audit(client, access, method, params, {})) {
+        return notification ? std::nullopt : std::optional<JSONObject>(error_message(id, {"audit_unavailable", "the agent call could not be logged", "ask the operator to check the audit log"}));
+    }
+    // Even for a notification, keep the outcome until it has been logged.
+    auto response = dispatch(connection, client, access, id, false, method, params);
+    const std::string outcome = response->contains("error") ? command_error_of((*response)["error"].to_object()).code : "ok";
+    options.agent_audit(client, access, method, params, outcome);
+    return notification ? std::nullopt : std::move(response);
+}
+
+//=============================================================================================================
+
+std::optional<JSONObject> ControlServer::Impl::dispatch(Connection& connection, const ControlClientInfo& client, const AgentGrant& access,
+                                                        const JSONValue& id, bool notification, std::string_view method, const JSONObject& params)
+{
     JSONValue result;
     if (method == "control.registry") {
         result = registry.to_json();
@@ -472,7 +493,7 @@ std::optional<JSONObject> ControlServer::Impl::handle(Connection& connection, st
         }
         result = current_grant().to_json();
     } else {
-        return invoke(connection, client, id, notification, method, params);
+        return invoke(access, client, id, notification, method, params);
     }
     if (notification) {
         return std::nullopt;
@@ -513,7 +534,7 @@ JSONObject ControlServer::Impl::hello(Connection& connection, const JSONValue& i
 
 //=============================================================================================================
 
-std::optional<JSONObject> ControlServer::Impl::invoke(Connection& /*connection*/, const ControlClientInfo& client, const JSONValue& id, bool notification,
+std::optional<JSONObject> ControlServer::Impl::invoke(const AgentGrant& access, const ControlClientInfo& client, const JSONValue& id, bool notification,
                                                       std::string_view method, const JSONObject& params)
 {
     const std::optional<CommandEntry> entry = registry.find(method);
@@ -528,7 +549,7 @@ std::optional<JSONObject> ControlServer::Impl::invoke(Connection& /*connection*/
     const bool reads = entry->kind == CommandKind::Parameter && !params.contains("value");
     const std::uint32_t effects = reads ? std::uint32_t{EffectObserve} : entry->effects;
     const bool changes = (effects & ~std::uint32_t{EffectObserve}) != 0;
-    const ControlCaller caller{.client = client, .grant = current_grant(), .method = std::string(method), .params = changes ? params : JSONObject{}, .trace_id = changes ? nextTrace.fetch_add(1, std::memory_order_relaxed) : 0};
+    const ControlCaller caller{.client = client, .grant = access, .method = std::string(method), .params = changes ? params : JSONObject{}, .trace_id = changes ? nextTrace.fetch_add(1, std::memory_order_relaxed) : 0};
     // Refused by the policy or the consent switch, an agent does not even observe (D67)
     if ((changes || caller.grant.refused) && client.kind == ControlClientKind::Agent) {
         if (std::optional<CommandError> refused = agent_refusal(method, effects, caller.grant)) {
