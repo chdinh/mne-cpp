@@ -377,18 +377,16 @@ CommandOutcome decode_recording(const JSONObject& params, std::string& bytes)
     if (!train) {
         return std::unexpected(analyze_error_of(train.error()));
     }
+    const auto calibration = mne::detail::ubm_sensor_calibration(*train, raw->info);
+    if (!calibration) {
+        return std::unexpected(invalid_decode(calibration.error().what()));
+    }
+    const auto& channels = *calibration;
     JSONArray sensors;
     if (mapRequested) {
-        const auto& locations = train->positions;
-        if (locations.frame() != FIFFV_MNE_COORD_MNI_TAL || locations.size() != count) {
-            return std::unexpected(invalid_decode("The map requires a position for each sensor in MNI305."));
-        }
-        for (int i = 0; i < count; ++i) {
-            const auto& xyz = locations.rr();
-            if (!std::isfinite(xyz(i, 0)) || !std::isfinite(xyz(i, 1)) || !std::isfinite(xyz(i, 2))) {
-                return std::unexpected(invalid_decode(std::format("Missing MNI305 position for {}. Check the recording geometry and device-to-head transform.", train->channelNames[i])));
-            }
-            sensors.append(JSONObject{{"name", train->channelNames[i]}, {"position_m", JSONArray{xyz(i, 0), xyz(i, 1), xyz(i, 2)}}});
+        for (const auto& channel : channels) {
+            const auto& xyz = channel["mni305"];
+            sensors.append(JSONObject{{"name", channel["name"]}, {"position_m", JSONArray{xyz[0], xyz[1], xyz[2]}}});
         }
     }
     const auto trainRows = encode_events(*encoder, *train, training, rate);
@@ -399,14 +397,13 @@ CommandOutcome decode_recording(const JSONObject& params, std::string& bytes)
     if (!test) {
         return std::unexpected(analyze_error_of(test.error()));
     }
+    if (const auto checked = mne::detail::ubm_sensor_calibration(*test, raw->info, &channels); !checked) {
+        return std::unexpected(invalid_decode(checked.error().what()));
+    }
     JSONArray maps;
     const auto heldRows = encode_events(*encoder, *test, held, rate, feature, mapRequested ? &maps : nullptr);
     if (!heldRows) {
         return std::unexpected(heldRows.error());
-    }
-    JSONArray channels;
-    for (int i = 0; i < count; ++i) {
-        channels.append(JSONObject{{"name", train->channelNames[i]}, {"median", train->center(i)}, {"iqr_scale", train->scale(i)}});
     }
     const auto features = mne::detail::ubm_event_features(*encoder, channels);
     const auto split = [&](const JSONArray& rows) {
@@ -442,7 +439,7 @@ CommandEntry mne::analyze_ubm_decode_command()
     auto entry = analyze_ubm_probe_command();
     entry.id = "analyze.ubm.decode";
     entry.label = "Decode events from a recording";
-    entry.description = "Encodes disjoint 8 s EEG or MEG contexts with a local ONNX encoder, pools the first second after each event, fits on training only and exports the frozen probe. Set map_feature to a zero-based embedding index for held-out sensor maps in MNI305 metres. Original sample clock with exclusive interval ends.";
+    entry.description = "Encodes disjoint 8 s EEG or MEG contexts with a local ONNX encoder, pools the first second after each event, fits on training only and exports the frozen probe. Bind ordered MNI305 geometry to the probe. Set map_feature to a zero-based embedding index for held-out sensor maps in MNI305 metres. Original sample clock with exclusive interval ends.";
     const JSONObject sample{{"type", "integer"}, {"minimum", 0}, {"maximum", std::int64_t{2147483648}}};
     const JSONObject condition{{"type", "integer"}, {"minimum", 0}, {"maximum", std::numeric_limits<int>::max()}};
     const auto event = required_object(JSONObject{{"sample", sample}, {"condition_id", condition}});
@@ -455,7 +452,7 @@ CommandEntry mne::analyze_ubm_decode_command()
     entry.params = analyze_object_schema(JSONObject{{"map_feature", mapFeature}, {"raw", text}, {"model", text}, {"training", interval}, {"held_out", interval}, {"condition_ids", properties["condition_ids"]}, {"shrinkage", properties["shrinkage"]}, {"file", properties["file"]}, {"overwrite", properties["overwrite"]}},
                                          {"raw", "model", "training", "held_out", "condition_ids", "file"});
     auto result = entry.result["properties"].to_object();
-    result.insert("channels", array_schema(required_object(JSONObject{{"name", text}, {"median", number}, {"iqr_scale", number}}), 1, 306));
+    result.insert("channels", array_schema(required_object(JSONObject{{"name", text}, {"median", number}, {"iqr_scale", number}, {"mni305", array_schema(number, 3, 8)}}), 1, 306));
     result.insert("sfreq", number);
     result.insert("first_sample", sample);
     result.insert("last_sample", sample);

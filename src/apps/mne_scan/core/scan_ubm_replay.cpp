@@ -166,6 +166,9 @@ std::expected<RawReplay, CommandError> prepare_replay(const RawPaths& paths, con
     if (!segment) {
         return invalid(segment.error().what());
     }
+    if (const auto checked = mne::detail::ubm_sensor_calibration(*segment, raw->info, &channels); !checked) {
+        return invalid(checked.error().what());
+    }
     if (paths.stride && (segment->sfreq != ScanUBMWindow::modelRate || segment->data.cols() != modelSamples)) {
         return invalid("Prepared interval differs from the expected 200 Hz model clock.");
     }
@@ -393,7 +396,13 @@ ReplaySchemas replay_schemas(bool fromRaw, bool sliding = false)
     clock.insert("first_sample", sample);
     clock.insert("last_sample", sample);
     clock.insert("sfreq", JSONObject{{"type", "number"}, {"exclusiveMinimum", 0}});
-    const auto channel = required_object(JSONObject{{"name", text}, {"median", number}, {"iqr_scale", JSONObject{{"type", "number"}, {"exclusiveMinimum", 0}}}});
+    auto channel = required_object(JSONObject{{"name", text}, {"median", number}, {"iqr_scale", JSONObject{{"type", "number"}, {"exclusiveMinimum", 0}}}});
+    auto sensorFields = channel["properties"].to_object();
+    sensorFields.insert("mni305", array_of(number, 3, 8));
+    channel["properties"] = sensorFields;
+    if (fromRaw) {
+        channel["required"] = JSONArray::from_string_list(sensorFields.keys());
+    }
     const auto anchor = required_object(JSONObject{{"sample", sample}, {"condition_id", condition}});
     auto row = required_object(JSONObject{{"begin", sample}, {"end", sample}, {"sample", sample}, {"condition_id", condition}, {"embedding", array_of(number, 1, 768)}});
     auto properties = row["properties"].to_object();

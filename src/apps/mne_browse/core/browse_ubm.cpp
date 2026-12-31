@@ -173,6 +173,9 @@ Expected<JSONObject> BrowseSession::extract_ubm_windows(const JSONObject& params
     if (!segment) {
         return std::unexpected(segment.error());
     }
+    if (const auto checked = detail::ubm_sensor_calibration(*segment, m_raw->info, &channels); !checked) {
+        return std::unexpected(checked.error());
+    }
     const auto positions = segment->channelPositions(1);
     JSONArray windows;
     JSONArray decisions;

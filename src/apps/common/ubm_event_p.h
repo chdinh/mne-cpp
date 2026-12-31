@@ -17,8 +17,10 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "ubm_geometry_p.h"
 #include "ubm_pool_p.h"
 #include <mne/base/base.h>
+#include <mne/core/core.h>
 #include <mne/dsp/dsp.h>
 #include <mne/ml/ml.h>
 #include <mne/ml/universal_brain_encoder.h>
@@ -28,12 +30,80 @@
 //=============================================================================================================
 
 #include <array>
+#include <cmath>
+#include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mne::detail
 {
-/** Bind the pooling recipe to the ordered training medians and IQRs. @since 3.0.0 */
+/**
+ * Export or verify the exact ordered spatial inputs to the encoder. The low-level
+ * preprocessor supports missing-position sentinels. An offline probe tied to a
+ * particular recording requires an actual finite position for every sensor.
+ * @since 3.0.0
+ */
+inline Expected<JSONArray> ubm_sensor_calibration(const UniversalBrainRecording& recording, const Info& info, const JSONArray* frozen = nullptr)
+{
+    const bool meg = recording.device == UniversalBrainDevice::Meg;
+    const auto count = std::ssize(recording.channelNames);
+    const auto selected = UniversalBrainPreprocessor(recording.device).picks(info);
+    const auto& features = recording.channelFeatures;
+    const auto& positions = recording.positions;
+    if (!count || std::ssize(selected) != count || positions.frame() != FIFFV_MNE_COORD_MNI_TAL || positions.size() != count ||
+        features.rows() != count || features.cols() != (meg ? 8 : 3) || recording.center.size() != count || recording.scale.size() != count ||
+        (frozen && std::ssize(*frozen) != count)) {
+        return fail(ErrorCode::InvalidArgument, "Expected one MNI305 position and calibration per selected UBM channel.");
+    }
+    std::vector<UBMSensor> current, expected;
+    for (std::size_t i = 0; i < selected.size(); ++i) {
+        const auto& ch = info.chs[selected[i]];
+        const auto& name = recording.channelNames[i];
+        if (ch.ch_name != name || (!meg && ch.unit != FIFF_UNIT_V) ||
+            (meg && (features(i, 6) != (ch.unit == FIFF_UNIT_T ? 1.0f : 0.0f) || features(i, 7) != (ch.unit == FIFF_UNIT_T_M ? 1.0f : 0.0f)))) {
+            return fail(ErrorCode::InvalidArgument, "Check channel order and SI units (V, T or T/m) at {}.", name);
+        }
+        auto& sensor = current.emplace_back(UBMSensor{name, {}});
+        for (int j = 0; j < features.cols(); ++j) {
+            const double value = features(i, j);
+            if (j < 3 && (!std::isfinite(positions.rr()(i, j)) || value != positions.rr()(i, j))) {
+                return fail(ErrorCode::InvalidArgument, "Missing or inconsistent MNI305 position for {}. Check the montage and device-to-head transform.", name);
+            }
+            sensor.features.push_back(value);
+        }
+        if (frozen) {
+            const auto& row = (*frozen)[i];
+            const auto& values = row["mni305"].to_array();
+            if (values.size() != sensor.features.size()) {
+                return fail(ErrorCode::InvalidArgument, "Missing MNI305 features for {}. Regenerate the report and probe with Analyze.", name);
+            }
+            auto& target = expected.emplace_back(UBMSensor{row["name"].to_std_string(), {}});
+            for (const auto& value : values) {
+                if (!value.is_number()) {
+                    return fail(ErrorCode::InvalidArgument, "Expected numeric MNI305 features for {}.", name);
+                }
+                target.features.push_back(value.to_double());
+            }
+        }
+    }
+    if (const auto error = ubm_geometry_error(current, meg, expected); !error.empty()) {
+        return fail(ErrorCode::InvalidArgument, "{}", error);
+    }
+    JSONArray channels;
+    if (!frozen) {
+        for (std::size_t i = 0; i < current.size(); ++i) {
+            JSONArray values;
+            for (const auto value : current[i].features) {
+                values.append(value);
+            }
+            channels.append(JSONObject{{"name", current[i].name}, {"median", recording.center(i)}, {"iqr_scale", recording.scale(i)}, {"mni305", std::move(values)}});
+        }
+    }
+    return channels;
+}
+
+/** Bind the pooling recipe to the ordered training medians, IQRs and spatial features. @since 3.0.0 */
 inline std::string ubm_event_recipe(const JSONArray& channels)
 {
     return "mne-cpp.ubm-event-mean/1:" + to_hex(SHA256::hash(JSONDocument(channels).to_json(JSONDocument::Compact)));

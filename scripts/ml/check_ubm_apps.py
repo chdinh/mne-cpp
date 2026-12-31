@@ -49,6 +49,13 @@ def reference(report, device, size, weights, sliding, stride):
     require(raw.ch_names == [c['name'] for c in report['channels']], 'Channel order differs')
     # Use only the reference processor's spatial features; never scale held-out samples with its whole-file statistics.
     positions = load_processor(weights, device=device)(path, starts=[0.0], duration=8.0)['channel_positions']
+    # The frozen input includes MEG directions and exact one-hot types, even when no map is requested.
+    calibrated = np.asarray([c['mni305'] for c in report['channels']])
+    expected = positions.numpy()[0]
+    np.testing.assert_allclose(calibrated[:, :3], expected[:, :3], atol=2e-7, rtol=0)
+    if device == 'meg':
+        np.testing.assert_allclose(calibrated[:, 3:6], expected[:, 3:6], atol=1e-6, rtol=0)
+        np.testing.assert_array_equal(calibrated[:, 6:], expected[:, 6:])
     encoder = export.build_encoder(size, device, weights)
     sensor_map = report['sensor_map']
     require(sensor_map['frame'] == 'MNI305' and sensor_map['feature'] == 0, 'Wrong sensor frame or feature')

@@ -1499,6 +1499,19 @@ The `-seed33.onnx` export exercises the pipeline, not pretrained decoding accura
    encoder sees the full context, so this is not causal one-second decoding. The frozen probe records
    the full training boundary and a feature identifier tied to the channel calibration.
 
+The training calibration includes `channels[].mni305` even if you omit the map. The first three
+numbers are X, Y and Z in metres. MEG adds three direction cosines followed by magnetometer and
+gradiometer indicators. Gradiometers use the coil x axis and magnetometers the z axis.
+Positions follow the device-to-head and fsaverage transforms for MEG. EEG starts in head coordinates.
+Directions rotate without translation. Co-located MEG channels are valid when direction or type differs.
+
+Scan raw replay and Browse extraction compare each sensor with the calibration before inference.
+Allow 0.2 micrometres per coordinate and 0.000001 per direction component for float32 frame changes.
+Names, order and sensor types must match exactly. If a location is missing or the montage or
+transforms have changed, check the original recording. Regenerate the report and probe together
+if you have an older report without these spatial features. Preserve the full numeric precision
+of the report when passing it between applications.
+
 ### Inspect a sensor map
 
 To inspect a feature in the window, open **Workspace → Foundation models → Decode events from a recording**.

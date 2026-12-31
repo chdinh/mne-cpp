@@ -63,7 +63,7 @@ JSONObject window(int begin, int sample, int end, double x, double y)
 }
 
 /** Write one EEG channel on the nonzero clock of the extraction example. @since 3.0.0 */
-bool write_eeg_recording(const std::filesystem::path& path, const std::vector<float>& data)
+bool write_eeg_recording(const std::filesystem::path& path, const std::vector<float>& data, float height = 0.1f)
 {
     Info info;
     info.nchan = 1;
@@ -71,6 +71,10 @@ bool write_eeg_recording(const std::filesystem::path& path, const std::vector<fl
     info.lowpass = 250;
     info.ch_names.push_back("Cz");
     info.chs.push_back(mne::detail::make_channel("Cz", "eeg", 0));
+    // A known head-frame point. The command example carries its MNE-Python
+    // fsaverage-trans.fif transform in MNI305 metres, rounded to 1e-8 m.
+    info.chs.front().chpos.r0.setZero();
+    info.chs.front().chpos.r0[2] = height;
     FIFFRawWriter writer;
     RawWriterOptions options;
     options.firstSample = 500;
@@ -192,6 +196,20 @@ public:
         const auto disabled = app.run(entry->id, params);
         MNE_VERIFY(!disabled && disabled.error().code == "disabled");
 
+#ifdef MNE_UBM_TEST_DATA
+        // Same label, samples and calibration. Moving the electrode by 1 mm must
+        // fail before the test encoder (which ignores position) can score the file.
+        const auto shifted = m_dir.file_path("shifted_raw.fif");
+        MNE_VERIFY(write_eeg_recording(shifted, std::vector<float>(40000, 0.0f), 0.101f));
+        MNE_VERIFY(app.run("browse.open", JSONObject{{"file", utf8_from_path(shifted)}}));
+        auto moved = params;
+        auto calibration = params["decode"].to_object();
+        calibration["recording_id"] = utf8_from_path(shifted);
+        moved["decode"] = calibration;
+        moved["model"] = MNE_UBM_TEST_DATA "test_only_eeg_moments.onnx";
+        const auto mismatch = app.run(entry->id, moved);
+        MNE_VERIFY(!mismatch && mismatch.error().code == "invalid_params" && mismatch.error().message.contains("MNI305"));
+#endif
         const auto path = m_dir.file_path("synthetic_raw.fif");
         MNE_VERIFY(write_eeg_recording(path, std::vector<float>(40000, 0.0f)));
         MNE_VERIFY(app.run("browse.open", JSONObject{{"file", utf8_from_path(path)}}));

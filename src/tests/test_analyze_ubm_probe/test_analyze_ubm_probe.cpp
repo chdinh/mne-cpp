@@ -24,6 +24,7 @@
 #include <mne/base/temporary_directory.h>
 #include <mne/engine/command_registry.h>
 #include <mne/engine/command_schema.h>
+#include <mne/io/raw_reader.h>
 #include <mne/ml/decoding/universal_brain_probe_p.h>
 
 //=============================================================================================================
@@ -36,7 +37,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace mne;
@@ -169,6 +173,112 @@ public:
         MNE_VERIFY(!std::filesystem::exists(file.parent_path()));
     }
 
+    void sensorGeometry()
+    {
+        using mne::detail::UBMSensor;
+        using mne::detail::ubm_geometry_error;
+        // A co-located planar pair and magnetometer. The two planar axes differ.
+        std::vector<UBMSensor> trio{{"A", {0.04, 0.01, 0.1, 1, 0, 0, 0, 1}},
+                                    {"B", {0.04, 0.01, 0.1, 0, 1, 0, 0, 1}},
+                                    {"C", {0.04, 0.01, 0.1, 0, 0, 1, 1, 0}}};
+        MNE_VERIFY(ubm_geometry_error(trio, true).empty());
+        auto other = trio;
+        other[0].features[0] += 1e-8;
+        other[0].features[4] += 1e-7;
+        MNE_VERIFY(ubm_geometry_error(trio, true, other).empty());
+        other[0].features[4] += 2e-6;
+        MNE_VERIFY(!ubm_geometry_error(trio, true, other).empty());
+        other = trio;
+        other[0].features[2] += 3e-7;
+        MNE_VERIFY(!ubm_geometry_error(trio, true, other).empty());
+        other = trio;
+        std::swap(other[0], other[1]);
+        MNE_VERIFY(!ubm_geometry_error(trio, true, other).empty());
+        other = trio;
+        other[0].name = "B";
+        MNE_VERIFY(!ubm_geometry_error(other, true).empty());
+        other = trio;
+        other[0].features = other[1].features;
+        MNE_VERIFY(!ubm_geometry_error(other, true).empty());
+        other = trio;
+        other[0].features[3] = -1;
+        MNE_VERIFY(!ubm_geometry_error(trio, true, other).empty());
+        other[0].features[3] = 0;
+        MNE_VERIFY(!ubm_geometry_error(other, true).empty());
+        other = trio;
+        other[0].features[6] = 1;
+        MNE_VERIFY(!ubm_geometry_error(other, true).empty());
+        other = trio;
+        other[1].features[1] = std::numeric_limits<double>::quiet_NaN();
+        MNE_VERIFY(!ubm_geometry_error(trio, true, other).empty());
+        other[1].features.clear();
+        MNE_VERIFY(!ubm_geometry_error(other, true).empty());
+        const UBMSensor eeg[]{{"Cz", {0.00187331, -0.03445842, 0.05854544}}, {"Fz", {0.00187331, -0.03445842, 0.05854544}}};
+        MNE_VERIFY(!ubm_geometry_error(eeg, false).empty());
+        MNE_VERIFY(ubm_geometry_error(std::span(eeg).first(1), false).empty());
+    }
+
+    void sampleSensorGeometry()
+    {
+        using mne::detail::ubm_sensor_calibration;
+        const auto path = resource_path("data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif");
+        if (!std::filesystem::is_regular_file(path)) {
+            MNE_SKIP("MNE sample recording unavailable");
+        }
+        const auto raw = read_raw(path);
+        MNE_VERIFY(raw);
+        for (const auto device : {UniversalBrainDevice::Eeg, UniversalBrainDevice::Meg}) {
+            const bool meg = device == UniversalBrainDevice::Meg;
+            UniversalBrainRecording recording;
+            recording.device = device;
+            const UniversalBrainPreprocessor processor(device);
+            const auto picks = processor.picks(raw->info);
+            MNE_COMPARE(picks.size(), meg ? 306u : 60u);
+            for (const auto index : picks) {
+                recording.channelNames.push_back(raw->info.chs[index].ch_name);
+            }
+            recording.center.setZero(std::ssize(picks));
+            recording.scale.setOnes(std::ssize(picks));
+            const auto features = processor.channelFeatures(raw->info, processor.fsaverageHeadToMni305(), recording.positions);
+            MNE_VERIFY(features);
+            recording.channelFeatures = *features;
+            const auto rows = ubm_sensor_calibration(recording, raw->info);
+            MNE_VERIFY2(rows, rows.error().what());
+            const auto roundtrip = JSONDocument::from_json(JSONDocument(*rows).to_json()).array();
+            MNE_VERIFY(ubm_sensor_calibration(recording, raw->info, &roundtrip));
+            // MNE-Python 1.13.2 transform chain: dev_head_t (MEG), fsaverage-trans.fif.
+            // Rotate the gradiometer x and magnetometer z axes without translating them.
+            const double expected[3][8]{
+                {-0.104379544, 0.000755055, -0.054367747, 0.112214890, -0.106428895, -0.987968010, 0, 1},
+                {-0.104379544, 0.000755055, -0.054367747, -0.142071671, -0.985768898, 0.089982283, 0, 1},
+                {-0.104379544, 0.000755055, -0.054367747, -0.983485391, 0.130264846, -0.125738824, 1, 0}};
+            const double eeg[]{-0.035872508, 0.072428449, 0.037903649};
+            const std::string_view names[]{"MEG 0113", "MEG 0112", "MEG 0111"};
+            for (std::size_t i = 0; i < (meg ? 3u : 1u); ++i) {
+                const auto& row = roundtrip[i];
+                MNE_VERIFY(row["name"].to_string() == (meg ? names[i] : std::string_view("EEG 001")));
+                const auto& values = row["mni305"].to_array();
+                MNE_COMPARE(values.size(), meg ? 8u : 3u);
+                for (std::size_t j = 0; j < values.size(); ++j) {
+                    const double error = std::abs(values[j].to_double() - (meg ? expected[i][j] : eeg[j]));
+                    MNE_VERIFY(error <= (j < 3 ? 2e-7 : j < 6 ? 1e-6
+                                                              : 0));
+                }
+            }
+            auto moved = roundtrip;
+            auto replaced = moved[0].to_object();
+            replaced["mni305"] = roundtrip[1]["mni305"];
+            moved[0] = replaced;
+            MNE_VERIFY(mne::detail::ubm_event_recipe(moved) != mne::detail::ubm_event_recipe(roundtrip));
+            MNE_VERIFY(!ubm_sensor_calibration(recording, raw->info, &moved));
+            replaced.remove("mni305");
+            moved[0] = replaced;
+            MNE_VERIFY(!ubm_sensor_calibration(recording, raw->info, &moved));
+            recording.positions = PositionSet(recording.positions.rr(), FIFFV_COORD_HEAD);
+            MNE_VERIFY(!ubm_sensor_calibration(recording, raw->info, &roundtrip));
+        }
+    }
+
     void eventPooling()
     {
         // Two channels with two features each. Neither channel's surrounding context contributes.
@@ -281,6 +391,7 @@ public:
                 double sum = 0;
                 for (std::size_t j = 0; j < values.size(); ++j) {
                     MNE_VERIFY(map["sensors"][j]["name"] == (*decoded)["channels"][j]["name"]);
+                    MNE_VERIFY(map["sensors"][j]["position_m"] == (*decoded)["channels"][j]["mni305"]);
                     sum += values[j].to_double();
                     if (values[j].to_double() > values[peak].to_double()) {
                         peak = j;
@@ -419,4 +530,4 @@ private:
     JSONObject m_example;
 };
 
-MNE_TEST_MAIN(TestAnalyzeUBMProbe, MNE_TEST(heldOutDecisions), MNE_TEST(invalidInputs), MNE_TEST(eventPooling), MNE_TEST(recordingIntervals), MNE_TEST(closedFormReplay), MNE_TEST(sampleDecoding), MNE_TEST(overwritePermission))
+MNE_TEST_MAIN(TestAnalyzeUBMProbe, MNE_TEST(heldOutDecisions), MNE_TEST(invalidInputs), MNE_TEST(sensorGeometry), MNE_TEST(sampleSensorGeometry), MNE_TEST(eventPooling), MNE_TEST(recordingIntervals), MNE_TEST(closedFormReplay), MNE_TEST(sampleDecoding), MNE_TEST(overwritePermission))
