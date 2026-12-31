@@ -154,6 +154,79 @@ def normalized(values):
     return centered / lengths
 
 
+def compare_embeddings(data, params, baseline, targets, groups):
+    """Score only supplied vectors, with the envelope decoder's exact gallery and sensor support."""
+    from scipy.spatial.distance import cdist
+
+    spec = data["retrieval"]
+    models = data["embeddings"]
+    if not isinstance(models, dict) or not models or not set(models) <= {"contrastive", "hierarchical"}:
+        raise ValueError("Supply contrastive or hierarchical embeddings, or both")
+    left = params["warmup"] + max(0, params["first_lag"])
+    right = baseline["window_samples"] + min(0, params["last_lag"])
+    sensor_times = [dict(begin=q["begin"] + left, end=q["begin"] + right) for q in spec["queries"]]
+    clips = [dict(utterance=c["utterance"], source_audio=c["source_audio"]) for c in spec["gallery"]]
+    metadata = dict(training=spec["training"], training_listener=spec["training_listener"],
+                    test_listener=spec["test_listener"], channels=data["training"]["channels"],
+                    sfreq=data["sfreq"], unit=data["unit"])
+
+    def checked_matrix(rows, identities, dimensions):
+        if len(rows) != len(identities):
+            raise ValueError("Match each speech embedding to exactly one candidate or observation")
+        for row, expected in zip(rows, identities):
+            if (set(row) != {*expected, "vector"} or any(type(row[k]) is not int or row[k] != v
+                                                        for k, v in expected.items())):
+                raise ValueError("Check ordered gallery sources and original embedding sensor intervals")
+            if any(type(x) not in (int, float) for x in row["vector"]):
+                raise ValueError("Supply real embedding components")
+        values = np.asarray([row["vector"] for row in rows], dtype=float)
+        if values.shape != (len(rows), dimensions) or not np.isfinite(values).all() or not values.any(axis=1).all():
+            raise ValueError("Use finite, nonzero speech embeddings of equal dimension")
+        return values / np.max(np.abs(values), axis=1, keepdims=True)
+
+    result = {}
+    for kind, supplied in models.items():
+        if (set(supplied) != {*metadata, "model", "gallery", "queries"}
+                or any(supplied[k] != v for k, v in metadata.items())
+                or type(supplied["sfreq"]) not in (int, float)):
+            raise ValueError("Match the speech calibration, listeners, channels, rate and units")
+        for key in ("training_listener", "test_listener"):
+            identifier(supplied[key])
+        for value in supplied["training"].values():
+            identifier(value)
+        model = supplied["model"]
+        text = ("name", "revision", "preprocessing")
+        if (set(model) != {*text, "weights_sha256"}
+                or not all(isinstance(model[k], str) and model[k].strip() and len(model[k].encode()) <= 1024 for k in text)
+                or not isinstance(model["weights_sha256"], str) or len(model["weights_sha256"]) != 64
+                or not set(model["weights_sha256"]) <= set("0123456789abcdef")):
+            raise ValueError("Pin the external model, revision, preprocessing and weights_sha256")
+        dimensions = len(supplied["gallery"][0]["vector"])
+        if not 2 <= dimensions <= 4096 or dimensions * len(clips) * len(sensor_times) > 16777216:
+            raise ValueError("Check speech embedding dimensions and comparison size")
+        gallery = checked_matrix(supplied["gallery"], clips, dimensions)
+        neural = checked_matrix(supplied["queries"], sensor_times, dimensions)
+        scores = 1. - cdist(neural, gallery, metric="cosine")
+        truth = scores[np.arange(len(targets)), targets]
+        ranks = np.sum(scores >= truth[:, None] - 1e-12, axis=1)
+        winners = [int(np.argmax(row)) if np.count_nonzero(row >= row.max()-1e-12) == 1 else None for row in scores]
+        comparison = dict(model=model, dimensions=dimensions, ranks=ranks.tolist(), target_cosines=truth.tolist(),
+                          retrieved_utterances=[clips[i]["utterance"] if i is not None else None for i in winners])
+        for group, indices in groups.items():
+            comparison[group] = None
+            if indices:
+                one = float(np.mean(ranks[indices] == 1))
+                top = float(np.mean(ranks[indices] <= spec["k"]))
+                comparison[group] = dict(trials=len(indices), top1=one, topK=top,
+                                         top1_minus_envelope=one-baseline[group]["top1"],
+                                         topK_minus_envelope=top-baseline[group]["topK"])
+        if "transcripts" in data:
+            labels = dict(gallery=data["transcripts"]["gallery"])
+            comparison["transcript_errors"] = transcripts(labels, targets, winners, groups)["retrieved"]
+        result[kind] = comparison
+    return result
+
+
 def reference(data, params):
     """Solve augmented ridge regression, then rank each observation without adjacent sensor context."""
     train, test, spec = data["training"], data["held_out"], data["retrieval"]
@@ -250,32 +323,44 @@ def reference(data, params):
         if len(data["transcripts"]["gallery"]) != pool:
             raise ValueError("Provide one reference transcript per candidate")
         result["transcript_errors"] = transcripts(data["transcripts"], targets, winners, groups)
+    if "embeddings" in data:
+        result["external_embeddings"] = compare_embeddings(data, params, result["retrieval"], targets, groups)
     return result
 
 
-def intervals(retrieval, draws, seed):
-    """Resample complete held-out source recordings within each speaker group."""
+def intervals(retrieval, draws, seed, baseline=None):
+    """Resample complete sources with the same draw for paired model contrasts."""
     if draws < 1 or seed < 0:
         raise ValueError("Use positive bootstrap draws and a nonnegative seed")
     spec = retrieval["manifest"]
     gallery = {row["utterance"]: row for row in spec["gallery"]}
+    ranks = np.asarray(retrieval["ranks"])
+    hits = np.stack((ranks == 1, ranks <= spec["k"]), axis=1).astype(int)
+    names = ["top1_95", "topK_95"]
+    if baseline is not None:
+        if baseline["manifest"] != spec or len(baseline["ranks"]) != len(ranks):
+            raise ValueError("Use exactly the same observations and gallery for paired retrieval scores")
+        original = np.asarray(baseline["ranks"])
+        difference = hits - np.stack((original == 1, original <= spec["k"]), axis=1)
+        hits = np.column_stack((hits, difference))
+        names.extend(["top1_minus_envelope_95", "topK_minus_envelope_95"])
     by_source = {name: {} for name in GROUPS}
-    for query, rank in zip(spec["queries"], retrieval["ranks"], strict=True):
+    for query, values in zip(spec["queries"], hits, strict=True):
         item = gallery[query["utterance"]]
         group = GROUPS[item["speaker"] != spec["training"]["speaker"]]
-        by_source[group].setdefault(item["source_audio"], []).append(rank)
+        by_source[group].setdefault(item["source_audio"], []).append(values)
     rng = np.random.default_rng(seed)
     result = {}
     for group, records in by_source.items():
-        row = result[group] = dict(sources=len(records), top1_95=None, topK_95=None)
+        row = result[group] = dict(sources=len(records), **dict.fromkeys(names))
         if len(records) < 2:
             continue
-        totals = np.array([[len(r), r.count(1), sum(v <= spec["k"] for v in r)] for r in records.values()])
+        totals = np.array([[len(rows), *np.sum(rows, axis=0)] for rows in records.values()])
         values = []
         for _ in range(draws):
-            n, hits, hits_k = totals[rng.integers(len(records), size=len(records))].sum(axis=0)
-            values.append([hits / n, hits_k / n])
-        row["top1_95"], row["topK_95"] = np.percentile(values, [2.5, 97.5], axis=0).T.tolist()
+            sample = totals[rng.integers(len(records), size=len(records))].sum(axis=0)
+            values.append(sample[1:] / sample[0])
+        row.update(zip(names, np.percentile(values, [2.5, 97.5], axis=0).T.tolist()))
     return result
 
 
@@ -285,6 +370,7 @@ if __name__ == "__main__":
     source.add_argument("--input", type=Path, help="Aligned JSON, default synthetic fixture")
     source.add_argument("--raw", type=Path, help="Local recording with a stimulus channel")
     parser.add_argument("--plan", type=Path, help="Measured calibration and utterance playback plan for --raw")
+    parser.add_argument("--embeddings", type=Path, help="Local frozen contrastive or hierarchical speech vectors for the same split")
     parser.add_argument("--first-lag", type=int, default=1)
     parser.add_argument("--last-lag", type=int, default=1)
     parser.add_argument("--warmup", type=int, default=1)
@@ -305,6 +391,10 @@ if __name__ == "__main__":
             data = from_recording(args.raw, plan, args.plan.parent, params)
         else:
             data = json.loads((args.input or EXAMPLE).read_text(encoding="utf-8"))
+        if args.embeddings:
+            if "embeddings" in data:
+                parser.error("Choose either embedded comparisons or --embeddings")
+            data["embeddings"] = json.loads(args.embeddings.read_text(encoding="utf-8"))
         expected = reference(data, params)
         if args.prepare:
             payload = json.dumps(data, allow_nan=False).encode("utf-8")
@@ -325,6 +415,11 @@ if __name__ == "__main__":
                        source_bootstrap=intervals(retrieval, args.draws, args.seed))
         if "transcript_errors" in expected:
             summary["transcript_errors"] = result["transcript_errors"]
+        if "external_embeddings" in expected:
+            summary["external_embeddings"] = {
+                name: dict(scores, source_bootstrap=intervals(dict(scores, manifest=retrieval["manifest"]), args.draws, args.seed, retrieval))
+                for name, scores in result["external_embeddings"].items()
+            }
         print(json.dumps(summary, indent=2, allow_nan=False))
     except (OSError, KeyError, TypeError, IndexError, ValueError, RuntimeError, OverflowError, AssertionError) as error:
         parser.error(str(error))

@@ -95,6 +95,43 @@ class SpeechRetrievalTest(unittest.TestCase):
         verify(changed["retrieval"], result["retrieval"])
         self.assertEqual(changed["transcript_errors"], result["transcript_errors"])
 
+    def test_frozen_embeddings_against_envelope_and_transcripts(self):
+        models = json.loads(EXAMPLE.with_name("speech-embedding-vectors.json").read_text(encoding="utf-8"))
+        self.data["embeddings"] = models
+        models["hierarchical"] = json.loads(json.dumps(models["contrastive"]))
+        models["hierarchical"]["queries"][0]["vector"] = [3.e-250, 4.e-250]
+        comparison = reference(self.data, self.params)
+        for kind in models:
+            scores = comparison["external_embeddings"][kind]
+            self.assertEqual(scores["ranks"], [2, 2, 1, 3])
+            self.assertEqual(scores["retrieved_utterances"], [21, None, 21, 20])
+            np.testing.assert_allclose(scores["target_cosines"], [.6, 2**-.5, 1., -1.], rtol=0, atol=1e-14)
+            self.assertEqual(scores["within_speaker"]["top1_minus_envelope"], -.5)
+            self.assertEqual(scores["within_speaker"]["topK_minus_envelope"], .5)
+            self.assertEqual(scores["cross_speaker"]["topK_minus_envelope"], -.5)
+            self.assertEqual(scores["transcript_errors"]["within_speaker"]["wer"], 1.5)
+            self.assertEqual(scores["transcript_errors"]["within_speaker"]["per"], 1.)
+            self.assertNotIn('"vector":', json.dumps(scores))
+            paired = intervals(dict(scores, manifest=self.spec), 500, 349, comparison["retrieval"])
+            self.assertIsNone(paired["within_speaker"]["top1_minus_envelope_95"])
+            self.assertEqual(paired["cross_speaker"]["top1_minus_envelope_95"], [-1., 1.])
+            self.assertEqual(paired["cross_speaker"]["topK_minus_envelope_95"], [-1., 0.])
+        self.assertEqual(comparison["retrieval"]["ranks"], [1, 3, 2, 1])
+
+    def test_frozen_embeddings_require_matching_trials_and_model(self):
+        path = EXAMPLE.with_name("speech-embedding-vectors.json")
+        for field, change in (("model", dict(weights_sha256="wrong")), ("training", dict(source_audio=7)),
+                              ("gallery", dict(utterance=21)), ("gallery", dict(source_audio=9)),
+                              ("queries", dict(end=26005)), ("queries", dict(begin=26001)),
+                              ("queries", dict(utterance=20)), ("queries", dict(vector=[0., 0.])),
+                              ("queries", dict(vector=[np.nan, 1.])), ("queries", dict(vector=[0., 1., 2.]))):
+            models = json.loads(path.read_text(encoding="utf-8"))
+            row = models["contrastive"][field]
+            (row[0] if isinstance(row, list) else row).update(change)
+            self.data["embeddings"] = models
+            with self.subTest(field=field, change=change), self.assertRaises(ValueError):
+                reference(self.data, self.params)
+
     def test_tied_winner_and_missing_hypothesis(self):
         gallery = self.data["held_out"]["candidates"]
         gallery[1] = gallery[0]

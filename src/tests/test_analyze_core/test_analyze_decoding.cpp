@@ -267,6 +267,63 @@ public:
         reject(input);
     }
 
+    void speechEmbeddings()
+    {
+        Decoder decoder;
+        auto input = read_fixture("speech-retrieval.json");
+        auto models = read_fixture("speech-embedding-vectors.json");
+        const auto vectors = models["contrastive"].to_object();
+        auto scaled = vectors;
+        auto queries = vectors["queries"].to_array();
+        auto first = queries[0].to_object();
+        first.insert("vector", JSONArray{3e250, 4e250});
+        queries.replace(0, first);
+        scaled.insert("queries", queries);
+        models.insert("hierarchical", scaled);
+        input.insert("embeddings", models);
+        const auto job = decoder.speech(input);
+        MNE_VERIFY2(job.state == viz::JobState::Done, job.error_message);
+        MNE_VERIFY(job.result["retrieval"]["ranks"].to_array() == (JSONArray{1, 3, 2, 1}));
+        for (const auto* name : {"contrastive", "hierarchical"}) {
+            const auto& scores = job.result["external_embeddings"][name];
+            // Candidate axes are x, y and -x. For query (3,4), y wins with cosine .8 and x ranks second.
+            // Query (1,1) ties at the maximum. Neither a gallery-order winner nor a top-1 hit is valid.
+            MNE_VERIFY(scores["ranks"].to_array() == (JSONArray{2, 2, 1, 3}));
+            MNE_VERIFY(scores["retrieved_utterances"].to_array() == (JSONArray{21, nullptr, 21, 20}));
+            MNE_VERIFY(std::abs(scores["target_cosines"][0].to_double() - 0.6) < 1e-14);
+            MNE_VERIFY(std::abs(scores["target_cosines"][1].to_double() - std::sqrt(0.5)) < 1e-14);
+            MNE_VERIFY(scores["within_speaker"]["top1_minus_envelope"].to_double() == -0.5);
+            MNE_VERIFY(scores["within_speaker"]["topK_minus_envelope"].to_double() == 0.5);
+            MNE_VERIFY(scores["cross_speaker"]["topK"].to_double() == 0.5);
+            MNE_VERIFY(scores["transcript_errors"]["within_speaker"]["wer"].to_double() == 1.5);
+        }
+        const auto reject = [&](const JSONObject& invalid) {
+            input.insert("embeddings", JSONObject{{"contrastive", invalid}});
+            const auto failed = decoder.speech(input);
+            MNE_VERIFY(failed.state == viz::JobState::Failed && failed.error == "invalid_params");
+        };
+        for (const auto& change : JSONObject{{"begin", 26001}, {"end", 26007}, {"utterance", 20}, {"vector", JSONArray{0, 0}}}) {
+            auto invalid = vectors;
+            auto rows = vectors["queries"].to_array();
+            auto row = rows[0].to_object();
+            row.insert(change.key(), change.value());
+            rows.replace(0, row);
+            invalid.insert("queries", rows);
+            reject(invalid);
+        }
+        for (const auto& change : JSONObject{{"training_listener", 2}, {"test_listener", 1}, {"channels", JSONArray{"Pz"}}, {"sfreq", 20}, {"unit", "T"}}) {
+            auto invalid = vectors;
+            invalid.insert(change.key(), change.value());
+            reject(invalid);
+        }
+        auto invalid = vectors;
+        auto gallery = vectors["gallery"].to_array();
+        const auto wrong = gallery[1];
+        gallery.replace(0, wrong);
+        invalid.insert("gallery", gallery);
+        reject(invalid);
+    }
+
     void attentionClock()
     {
         Decoder decoder;
@@ -305,4 +362,4 @@ public:
 };
 } // namespace
 
-MNE_TEST_MAIN(TestAnalyzeDecoding, MNE_TEST(eegImages), MNE_TEST(imageScores), MNE_TEST(utterances), MNE_TEST(attentionClock))
+MNE_TEST_MAIN(TestAnalyzeDecoding, MNE_TEST(eegImages), MNE_TEST(imageScores), MNE_TEST(utterances), MNE_TEST(speechEmbeddings), MNE_TEST(attentionClock))

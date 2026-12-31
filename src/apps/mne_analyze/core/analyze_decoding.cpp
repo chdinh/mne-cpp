@@ -48,6 +48,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -693,8 +694,99 @@ CommandOutcome evaluate_transcripts(const JSONValue& input, const detail::Speech
     return result;
 }
 
+CommandOutcome rank_speech_embeddings(const JSONValue& input, const JSONValue& split, const JSONObject& timing, std::size_t length,
+                                      const detail::SpeechRetrieval& baseline, const JSONValue& transcripts)
+{
+    const auto& model = input["model"];
+    const auto sha = model["weights_sha256"].to_string();
+    const auto text = [](const JSONValue& value) {
+        const auto label = value.to_string();
+        return label.size() <= 1024 && label.find_first_not_of(" \t\n\r") != std::string_view::npos;
+    };
+    if (model.to_object().size() != 4 || !text(model["name"]) || !text(model["revision"]) || !text(model["preprocessing"]) || sha.size() != 64 || sha.find_first_not_of("0123456789abcdef") != std::string_view::npos) {
+        return invalid_data("Identify the frozen speech model by name, revision, preprocessing and lowercase weights_sha256.");
+    }
+    const auto& training = input["training"];
+    if (input.to_object().size() != 9 || training.to_object().size() != 3 || input["channels"] != timing["channels"] || input["unit"] != timing["unit"] || !input["sfreq"].is_number() || input["sfreq"].to_double() != timing["sfreq"].to_double() || !input["training_listener"].is_integer() || input["training_listener"] != split["training_listener"] || !input["test_listener"].is_integer() || input["test_listener"] != split["test_listener"]) {
+        return invalid_data("Use the same listeners, ordered sensor channels, units and sample rate for embeddings and envelope retrieval.");
+    }
+    for (const auto* key : {"utterance", "source_audio", "speaker"}) {
+        if (!training[key].is_integer() || training[key] != split["training"][key]) {
+            return invalid_data("Match the embedding calibration utterance, source recording and speaker to the envelope model.");
+        }
+    }
+    const auto& gallery = input["gallery"].to_array();
+    const auto& queries = input["queries"].to_array();
+    const auto dimensions = gallery[0]["vector"].to_array().size();
+    if (gallery.size() != split["gallery"].to_array().size() || queries.size() != baseline.trials.size() ||
+        dimensions < 2 || dimensions > 4096 || dimensions > 16777216 / gallery.size() / queries.size()) {
+        return invalid_data("Match every gallery item and query with 2–4096 features. Limit candidates × trials × dimensions to 16777216.");
+    }
+    const auto left = timing["warmup"].to_integer() + std::max(0, timing["first_lag"].to_int());
+    const auto right = static_cast<std::int64_t>(length) + std::min(0, timing["last_lag"].to_int());
+    for (std::size_t i = 0; i < gallery.size(); ++i) {
+        const auto& row = gallery[i];
+        if (row.to_object().size() != 3 || !row["utterance"].is_integer() || row["utterance"] != split["gallery"][i]["utterance"] || !row["source_audio"].is_integer() || row["source_audio"] != split["gallery"][i]["source_audio"] || !valid_samples(row["vector"].to_array(), dimensions)) {
+            return invalid_data("Match every speech vector to the ordered gallery by utterance and source_audio. Use finite components.");
+        }
+    }
+    for (std::size_t i = 0; i < queries.size(); ++i) {
+        const auto& row = queries[i];
+        const auto begin = split["queries"][i]["begin"].to_integer();
+        if (row.to_object().size() != 3 || !row["begin"].is_integer() || row["begin"].to_integer() != begin + left || !row["end"].is_integer() || row["end"].to_integer() != begin + right || !valid_samples(row["vector"].to_array(), dimensions)) {
+            return invalid_data(std::format("Neural embedding {} needs sensor interval [{}, {}) and a finite vector without target labels.", i + 1, begin + left, begin + right));
+        }
+    }
+    const auto matrix = [dimensions](const JSONArray& rows) {
+        Matrix<double> values(dimensions, rows.size());
+        for (std::size_t col = 0; col < rows.size(); ++col) {
+            const auto& vector = rows[col]["vector"].to_array();
+            for (std::size_t d = 0; d < dimensions; ++d) {
+                values[d, col] = vector[d].to_double();
+            }
+        }
+        return values;
+    };
+    auto speech = matrix(gallery);
+    auto neural = matrix(queries);
+    const auto scores = detail::retrieve_speech_embeddings(baseline, speech.view(), neural.view(), static_cast<std::size_t>(split["k"].to_integer()));
+    if (!scores) {
+        return invalid_data(scores.error().what());
+    }
+    JSONArray ranks;
+    JSONArray cosines;
+    JSONArray winners;
+    for (const auto& trial : scores->trials) {
+        ranks.append(trial.rank);
+        cosines.append(trial.targetSimilarity);
+        winners.append(trial.winner ? gallery[*trial.winner]["utterance"] : JSONValue(nullptr));
+    }
+    JSONObject result{{"model", model}, {"dimensions", dimensions}, {"retrieved_utterances", winners}, {"ranks", ranks}, {"target_cosines", cosines}};
+    for (std::size_t i = 0; i < 2; ++i) {
+        const auto& group = scores->speakers[i];
+        const auto& reference = baseline.speakers[i];
+        const auto key = i == 0 ? "within_speaker" : "cross_speaker";
+        if (!group.trials) {
+            result.insert(key, nullptr);
+            continue;
+        }
+        const auto n = static_cast<double>(group.trials);
+        const auto one = static_cast<double>(group.top1) / n;
+        const auto top = static_cast<double>(group.topK) / n;
+        result.insert(key, JSONObject{{"trials", group.trials}, {"top1", one}, {"topK", top}, {"top1_minus_envelope", one - static_cast<double>(reference.top1) / n}, {"topK_minus_envelope", top - static_cast<double>(reference.topK) / n}});
+    }
+    if (!transcripts.is_undefined()) {
+        const auto errors = evaluate_transcripts(JSONObject{{"gallery", transcripts["gallery"]}}, *scores, gallery.size());
+        if (!errors) {
+            return std::unexpected(errors.error());
+        }
+        result.insert("transcript_errors", (*errors)["retrieved"]);
+    }
+    return result;
+}
+
 CommandOutcome rank_speech(const JSONValue& input, const JSONArray& candidates, const detail::SpeechEnvelopeDecoder::Prediction& decoded,
-                           const Block& test, JSONObject result, const JSONValue& transcripts)
+                           const Block& test, JSONObject result, const JSONValue& transcripts, const JSONValue& embeddings)
 {
     const auto& gallery = input["gallery"].to_array();
     const auto& trials = input["queries"].to_array();
@@ -750,7 +842,7 @@ CommandOutcome rank_speech(const JSONValue& input, const JSONArray& candidates, 
     JSONArray winners;
     for (const auto& trial : scores->trials) {
         ranks.append(trial.rank);
-        correlations.append(trial.targetCorrelation);
+        correlations.append(trial.targetSimilarity);
         winners.append(trial.winner ? JSONValue(items[*trial.winner].utterance) : JSONValue(nullptr));
     }
     if (!transcripts.is_undefined()) {
@@ -759,6 +851,23 @@ CommandOutcome rank_speech(const JSONValue& input, const JSONArray& candidates, 
             return std::unexpected(comparisons.error());
         }
         result.insert("transcript_errors", *comparisons);
+    }
+    if (!embeddings.is_undefined()) {
+        const auto& models = embeddings.to_object();
+        if (models.empty() || models.size() != static_cast<std::size_t>(models.contains("contrastive") + models.contains("hierarchical"))) {
+            return invalid_data("Provide supplied embeddings for contrastive or hierarchical retrieval, or both.");
+        }
+        JSONObject comparisons;
+        for (const auto* name : {"contrastive", "hierarchical"}) {
+            if (models.contains(name)) {
+                const auto ranked = rank_speech_embeddings(models[name], input, result, length, *scores, transcripts);
+                if (!ranked) {
+                    return std::unexpected(ranked.error());
+                }
+                comparisons.insert(name, *ranked);
+            }
+        }
+        result.insert("external_embeddings", comparisons);
     }
     const auto group = [](const detail::SpeechRetrieval::Group& values) -> JSONValue {
         if (!values.trials) {
@@ -1050,7 +1159,7 @@ CommandOutcome decode_speech(const JSONObject& input, const JSONObject& params, 
     const auto& heldOut = input["held_out"];
     const auto unit = input["unit"].to_string();
     const bool retrieval = input.contains("retrieval");
-    const auto fields = 5u + input.contains("attention") + input.contains("audio_clock") + retrieval + (retrieval && input.contains("transcripts"));
+    const auto fields = 5u + input.contains("attention") + input.contains("audio_clock") + retrieval + (retrieval && input.contains("transcripts")) + (retrieval && input.contains("embeddings"));
     if (retrieval && input.contains("attention")) {
         return invalid_data("Select either a retrieval gallery or attention intervals in one envelope job.");
     }
@@ -1132,7 +1241,7 @@ CommandOutcome decode_speech(const JSONObject& input, const JSONObject& params, 
         result.insert("audio_clock", clocks);
     }
     if (retrieval) {
-        return rank_speech(input["retrieval"], candidates, *decoded, *test, std::move(result), input["transcripts"]);
+        return rank_speech(input["retrieval"], candidates, *decoded, *test, std::move(result), input["transcripts"], input["embeddings"]);
     }
     const auto firstCandidate = numbers(candidates[0].to_array());
     const auto secondCandidate = numbers(candidates[1].to_array());
@@ -1187,7 +1296,7 @@ void AnalyzeCommands::register_decoding_commands()
             entry.id = "analyze.decode.speech_envelope";
             entry.label = "Reconstruct speech envelope";
             entry.description = "Offline backward ridge model on separate training and held-out sensor blocks. Compare aligned envelopes, correct measured clock drift with speech-pcm-1 or synthesize paired audio with speech-synthesis-1. Positive lags use future samples.";
-            entry.result = analyze_result_schema("{job, label}; result: reconstructed envelope, original [begin, end), lookahead_s, correlations and candidate A, B or null. Optional audio_clock checks alignment and drift. The PCM schema returns corrected attention scores, audio_sources with drift and training means. Optional attention intervals replace the global choice with balanced accuracy, counts and control correlations by duration. Alternatively retrieval ranks candidate utterances by envelope correlation, separating seen and unseen speakers. The synthesis schema returns unclipped neural_audio and prior_audio, audio_sfreq in Hz and [audio_begin, audio_end).");
+            entry.result = analyze_result_schema("{job, label}; result: reconstructed envelope, original [begin, end), lookahead_s, correlations and candidate A, B or null. Optional audio_clock checks alignment and drift. The PCM schema returns corrected attention scores, audio_sources with drift and training means. Optional attention intervals replace the global choice with balanced accuracy, counts and control correlations by duration. Alternatively retrieval ranks candidate utterances by envelope correlation, separating seen and unseen speakers. Optional embeddings compare supplied contrastive or hierarchical vectors against this baseline on the same trials. The synthesis schema returns unclipped neural_audio and prior_audio, audio_sfreq in Hz and [audio_begin, audio_end).");
             entry.params = analyze_object_schema(JSONObject{{"file", file}, {"first_lag", integer("First lag", -16383, 16383)}, {"last_lag", integer("Last lag", -16383, 16383)}, {"warmup", integer("Warmup", 0, 16383)}, {"ridge", JSONObject{{"type", "number"}, {"title", "Ridge penalty"}, {"description", "Positive penalty in squared sensor units."}, {"exclusiveMinimum", 0}}}},
                                                  {"file", "first_lag", "last_lag", "ridge"});
             entry.examples = {JSONObject{{"file", "speech-envelope.json"}, {"first_lag", -1}, {"last_lag", 1}, {"warmup", 2}, {"ridge", 2e-12}}};

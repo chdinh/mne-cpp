@@ -1695,6 +1695,47 @@ Intervals are unavailable for fewer than two sources. Treat these as descriptive
 for this listener pairing, without inferring uncertainty across listeners or comparing
 overlapping speaker groups as independent samples.
 
+#### Compare frozen speech embeddings on the same trials
+
+Use `--embeddings` to compare supplied neural and speech vectors with the envelope decoder.
+The following example uses hand-constructed axes and a placeholder hash. It tests ranking
+and alignment only. It provides no evidence of learned decoding or intelligibility.
+
+```sh
+python scripts/ml/check_speech_retrieval.py --mcp /path/to/mne_mcp \
+  --embeddings src/tests/workflows/mne-analyze/speech-embedding-vectors.json
+```
+
+For your own data, combine the option with `--input` or with `--raw` and `--plan`.
+To run through Analyze directly, put the contents of the sidecar under `embeddings`
+in the aligned retrieval JSON, or generate that file with `--prepare` and a new private
+directory. Use the same lag and warmup parameters during preparation and decoding.
+
+The sidecar accepts `contrastive`, `hierarchical`, or both. For each comparison provide
+the following fields as in the example file.
+
+- In `model`, identify the frozen encoder by `name`, `revision`, `preprocessing` and the
+  lowercase SHA-256 of its weights in `weights_sha256`. Analyze scores vectors locally.
+  It does not load weights or verify their provenance. Audit training exposure separately,
+  including pretraining, and keep held-out labels out of the embedding prediction process.
+- Match `training`, `training_listener`, `test_listener`, ordered `channels`, `unit` and
+  `sfreq` to the envelope job. In `gallery`, give a speech `vector` per candidate with the
+  corresponding `utterance` and `source_audio` in the same order.
+- In `queries`, give each neural `vector` with its exact original sensor `begin` and
+  exclusive `end`, omitting target labels. For a query starting at sample B with L samples,
+  use `B + warmup + max(0, first_lag)` through `B + L + min(0, last_lag)` (exclusive).
+  The first example query starts at 26000 and uses sensor samples [26002, 26006).
+- Use finite, nonzero vectors with 2–4096 components in the same feature space.
+  Limit candidates × queries × components to 16,777,216 per comparison.
+
+In `external_embeddings`, inspect cosine similarities, ranks, winning utterances and
+top-1 and top-k differences from the envelope baseline by speaker group. Positive
+differences favor the supplied vectors. An exact tie for first leaves the winner empty
+and counts as silence for transcript scoring. In the example the first target cosine is
+0.6, the second query ties and the ranks are 2, 2, 1 and 3. The checker uses SciPy for
+independent cosine distances. The 95% intervals for differences use the same draw of
+source recordings for each supplied model and its paired envelope baseline.
+
 #### Retrieve clips from one listener's recording
 
 For a single listener with a stimulus channel, supply `--raw` and `--plan` instead of `--input`.

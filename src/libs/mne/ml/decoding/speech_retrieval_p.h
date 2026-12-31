@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    Classical speech retrieval from held-out ridge envelope reconstructions.
+ * @brief    Speech retrieval from held-out ridge envelopes or supplied paired embeddings.
  */
 
 #ifndef ML_DECODING_SPEECH_RETRIEVAL_P_H
@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
@@ -67,12 +68,34 @@ struct SpeechRetrieval
         std::size_t target;
         std::optional<std::size_t> winner;
         std::size_t rank;
-        double targetCorrelation;
+        double targetSimilarity;
         bool crossSpeaker;
     };
 
     std::array<Group, 2> speakers;
     std::vector<Trial> trials;
+
+    /** Apply one conservative tie and ranking convention across the fixed gallery. @since 3.0.0 */
+    void append(std::span<const double> scores, std::size_t target, bool crossSpeaker, std::size_t k)
+    {
+        const auto truth = scores[target];
+        const auto best = std::ranges::max(scores);
+        std::size_t rank = 0;
+        std::optional<std::size_t> winner;
+        bool tied = false;
+        for (std::size_t i = 0; i < scores.size(); ++i) {
+            rank += scores[i] >= truth - 1e-12;
+            if (scores[i] >= best - 1e-12) {
+                tied = winner.has_value();
+                winner = i;
+            }
+        }
+        trials.push_back({target, tied ? std::nullopt : winner, rank, truth, crossSpeaker});
+        auto& group = speakers[crossSpeaker ? 1 : 0];
+        ++group.trials;
+        group.top1 += rank == 1;
+        group.topK += rank <= k;
+    }
 };
 
 /**
@@ -122,24 +145,63 @@ struct SpeechRetrieval
             }
             scores[i] = *r;
         }
-        const auto truth = scores[target->second];
-        const auto best = std::ranges::max(scores);
-        std::size_t rank = 0;
-        std::optional<std::size_t> winner;
-        bool tied = false;
-        for (std::size_t i = 0; i < scores.size(); ++i) {
-            rank += scores[i] >= truth - 1e-12;
-            if (scores[i] >= best - 1e-12) {
-                tied = winner.has_value();
-                winner = i;
+        result.append(scores, target->second, gallery[target->second].speaker != training.speaker, k);
+    }
+    return result;
+}
+
+/**
+ * Compare fixed neural and speech vectors for the exact trials validated by retrieve_speech.
+ * Columns correspond to gallery items and observations, respectively. Normalize in place
+ * after rescaling to avoid overflow or underflow, without subtracting a feature mean.
+ * @since 3.0.0
+ */
+[[nodiscard]] inline Expected<SpeechRetrieval> retrieve_speech_embeddings(const SpeechRetrieval& baseline, MatrixView<double> gallery,
+                                                                          MatrixView<double> queries, std::size_t k)
+{
+    const auto dimensions = gallery.extent(0);
+    if (dimensions < 2 || queries.extent(0) != dimensions || gallery.extent(1) < 2 || !k || k > gallery.extent(1) || baseline.trials.empty() || queries.extent(1) != baseline.trials.size()) {
+        return fail(ErrorCode::InvalidArgument, "Match every candidate and query to the same speech embedding space");
+    }
+    for (auto matrix : {gallery, queries}) {
+        for (std::size_t col = 0; col < matrix.extent(1); ++col) {
+            double scale = 0;
+            for (std::size_t d = 0; d < dimensions; ++d) {
+                if (!std::isfinite(matrix[d, col])) {
+                    return fail(ErrorCode::InvalidArgument, "Speech embeddings require finite components");
+                }
+                scale = std::max(scale, std::abs(matrix[d, col]));
+            }
+            if (!scale) {
+                return fail(ErrorCode::InvalidArgument, "A zero speech embedding has no defined cosine. Check the supplied model output");
+            }
+            double sum = 0;
+            for (std::size_t d = 0; d < dimensions; ++d) {
+                matrix[d, col] /= scale;
+                sum += matrix[d, col] * matrix[d, col];
+            }
+            const auto norm = std::sqrt(sum);
+            for (std::size_t d = 0; d < dimensions; ++d) {
+                matrix[d, col] /= norm;
             }
         }
-        const bool crossSpeaker = gallery[target->second].speaker != training.speaker;
-        result.trials.push_back({target->second, tied ? std::nullopt : winner, rank, truth, crossSpeaker});
-        auto& group = result.speakers[crossSpeaker ? 1 : 0];
-        ++group.trials;
-        group.top1 += rank == 1;
-        group.topK += rank <= k;
+    }
+    SpeechRetrieval result;
+    result.trials.reserve(baseline.trials.size());
+    std::vector<double> scores(gallery.extent(1));
+    for (std::size_t q = 0; q < baseline.trials.size(); ++q) {
+        const auto& trial = baseline.trials[q];
+        if (trial.target >= scores.size()) {
+            return fail(ErrorCode::InvalidArgument, "Missing speech embedding for a held-out query target");
+        }
+        for (std::size_t i = 0; i < scores.size(); ++i) {
+            double cosine = 0;
+            for (std::size_t d = 0; d < dimensions; ++d) {
+                cosine += gallery[d, i] * queries[d, q];
+            }
+            scores[i] = std::clamp(cosine, -1.0, 1.0);
+        }
+        result.append(scores, trial.target, trial.crossSpeaker, k);
     }
     return result;
 }

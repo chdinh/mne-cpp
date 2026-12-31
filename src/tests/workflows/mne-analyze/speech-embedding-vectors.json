@@ -1,0 +1,27 @@
+{
+  "contrastive": {
+    "model": {
+      "name": "Synthetic axes",
+      "revision": "1",
+      "preprocessing": "Analytic two-dimensional vectors only",
+      "weights_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "training": {"utterance": 10, "source_audio": 4, "speaker": 0},
+    "training_listener": 1,
+    "test_listener": 2,
+    "channels": ["Cz"],
+    "sfreq": 10,
+    "unit": "V",
+    "gallery": [
+      {"utterance": 20, "source_audio": 7, "vector": [1, 0]},
+      {"utterance": 21, "source_audio": 7, "vector": [0, 1]},
+      {"utterance": 22, "source_audio": 8, "vector": [-1, 0]}
+    ],
+    "queries": [
+      {"begin": 26002, "end": 26006, "vector": [3, 4]},
+      {"begin": 26008, "end": 26012, "vector": [1, 1]},
+      {"begin": 26014, "end": 26018, "vector": [0, 1]},
+      {"begin": 26020, "end": 26024, "vector": [1, 0]}
+    ]
+  }
+}
