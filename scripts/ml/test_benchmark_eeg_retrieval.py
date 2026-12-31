@@ -6,6 +6,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -42,6 +43,32 @@ class TestEEGRetrieval(unittest.TestCase):
                     np.savez(path, **{**data, key: invalid})
                     with self.assertRaises(ValueError):
                         bench.load(path)
+
+    def test_relabelled_epoch_across_participants(self):
+        data = bench.load(FIXTURE)
+        held = np.flatnonzero(data["held_out"])
+        second = dict(data, participant=2, eeg=data["eeg"] * .73)
+        second["eeg"][held[-1]] = data["eeg"][held[0]]
+        self.assertEqual(second["eeg"][held[-1], 0, 1], 0)
+        second["eeg"][held[-1], 0, 1] = -0.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "subject.npz"
+            np.savez(path, **second)
+            with patch.object(bench, "native", return_value={}) as native, patch.object(bench, "compare"):
+                with self.assertRaisesRegex(ValueError, "Repeated sensor trial"):
+                    bench.benchmark(FIXTURE, [FIXTURE, path], 3, 42)
+                self.assertEqual(native.call_count, 2)  # both splits for the first person only
+
+    def test_trial_order_and_flat_traces(self):
+        seen = set()
+        flat = np.zeros((2, 4))
+        trial = np.array([[-0., 1., 2., 3.], [1., -1., 0., 1.]])
+        hashes = bench.check_sensor_trials(["Oz", "Cz"], [flat, trial, trial], seen)
+        self.assertEqual(hashes[1], hashes[2])
+        self.assertTrue(np.signbit(trial[0, 0]))
+        bench.check_sensor_trials(["Oz", "Cz"], [flat, -trial], seen)
+        with self.assertRaisesRegex(ValueError, "Repeated sensor trial"):
+            bench.check_sensor_trials(["Cz", "Oz"], [trial[::-1]], seen)
 
     def test_rank_ties_and_repeated_queries(self):
         table = bench.rank_table(np.zeros((3, 3)), np.array([77, 9, 15]))

@@ -16,9 +16,11 @@ import numpy as np
 if __package__:
     from .check_speech_pcm import from_recording, reference, selected_digest, verify
     from .run_decoding import run
+    from .sensor_trials import check_sensor_trials
 else:
     from check_speech_pcm import from_recording, reference, selected_digest, verify
     from run_decoding import run
+    from sensor_trials import check_sensor_trials
 
 
 def sha256(path):
@@ -64,6 +66,16 @@ def summarize(listeners, draws, seed):
     return results
 
 
+def scored_windows(samples, begin, attention, params):
+    """Yield the uncentered sensor support of each complete lagged attention decision."""
+    left = params["warmup"] + max(0, params["first_lag"])
+    right = min(0, params["last_lag"])
+    for size in attention["window_samples"]:
+        for row in attention["intervals"]:
+            for t in range(row["begin"] - begin, row["end"] - begin - size + 1, size):
+                yield samples[:, t + left:t + size + right]
+
+
 def benchmark(study, program, draws, seed):
     """Verify all per-listener outputs before aggregation, withholding raw measurements from the report."""
     specification = json.loads(study.read_text(encoding="utf-8"))
@@ -86,11 +98,15 @@ def benchmark(study, program, draws, seed):
         expected = reference(data, params)
         person = data["listener"]
         held = data["held_out"]
-        sensors = hashlib.sha256(np.asarray(held["data"], dtype="<f8")).hexdigest()
-        if person in people or sensors in recordings:
+        raw_digest = sha256(raw)
+        samples = np.asarray(held["data"], dtype="<f8")
+        sensors = hashlib.sha256(samples).hexdigest()
+        if person in people or raw_digest in recordings or sensors in recordings:
             raise ValueError("Use one distinct held-out recording per independent listener")
         people.add(person)
-        recordings.add(sensors)
+        recordings.update((sensors, raw_digest))
+        windows = scored_windows(samples, held["begin"], data["attention"], params)
+        check_sensor_trials(held["channels"], windows, recordings)
         protocol = {k: data[k] for k in ("sfreq", "unit", "max_drift_ppm")}
         protocol.update(channels=held["channels"], window_samples=data["attention"]["window_samples"],
                         recorded_cues="cues" in plan)
@@ -113,7 +129,7 @@ def benchmark(study, program, draws, seed):
         else:
             result = json.loads((study.parent / row["result"]).read_text(encoding="utf-8"))
         verify(result, expected)
-        report["listeners"].append(dict(listener=person, plan_sha256=sha256(plan_path),
+        report["listeners"].append(dict(listener=person, plan_sha256=sha256(plan_path), recording_sha256=raw_digest,
                                          held_out_sensor_sha256=sensors, selected_pcm_sha256=digests,
                                          training_begin=data["training"]["begin"], training_end=result["training_end"],
                                          begin=result["begin"], end=result["end"], audio_sources=result["audio_sources"],

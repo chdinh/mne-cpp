@@ -144,11 +144,23 @@ class Embeddings(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sensor"):
             self.evaluate()
 
+    def test_partial_reuse_despite_one_distinct_trial(self):
+        spec = bench.load(self.study)
+        second = bench.load(EXAMPLE)
+        second["participant"] += 1
+        second["trials"][-1]["data"][0][0] += 1e-6
+        (self.root / "second.json").write_bytes(bench.encode(second))
+        spec["participants"].append(dict(input="second.json", reference="other.json"))
+        self.study.write_bytes(bench.encode(spec))
+        with self.assertRaisesRegex(ValueError, "Repeated sensor trial"):
+            self.evaluate()
+
     def test_two_people_with_common_gallery_but_distinct_recordings(self):
         spec = bench.load(self.study)
         second = bench.load(EXAMPLE)
         second["participant"] += 1
-        second["trials"][-1]["data"][0][0] *= -1.
+        for row in second["trials"]:
+            row["data"][0][0] += 1.7e-7
         (self.root / "second.json").write_bytes(bench.encode(second))
         ref = bench.load(Path(spec["participants"][0]["reference"]))
         ref["participant"] = second["participant"]

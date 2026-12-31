@@ -3,6 +3,7 @@
 #   Christoph Dinh <christoph.dinh@mne-cpp.org>
 """Paired listener uncertainty, cue alignment and source separation for speech decoding."""
 
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -11,7 +12,7 @@ import unittest
 import mne
 import numpy as np
 
-from scripts.ml.benchmark_speech_attention import benchmark, summarize
+from scripts.ml.benchmark_speech_attention import benchmark, scored_windows, summarize
 from scripts.ml.check_speech_pcm import from_recording, reference, synthetic
 
 
@@ -71,6 +72,8 @@ class AttentionBenchmarkTest(unittest.TestCase):
     def test_preflight_and_report(self):
         report = benchmark(self.study, None, 100, 349)
         self.assertEqual(len(report["listeners"]), 2)
+        self.assertEqual(report["listeners"][0]["recording_sha256"],
+                         hashlib.sha256((self.root / "0_raw.fif").read_bytes()).hexdigest())
         self.assertEqual([r["window_samples"] for r in report["cohort"]], [50, 100])
         self.assertTrue(report["protocol"]["recorded_cues"])
         self.assertNotIn("pcm16_le", json.dumps(report, allow_nan=False))
@@ -80,6 +83,28 @@ class AttentionBenchmarkTest(unittest.TestCase):
         scores["attention"][0]["attended_r"] += 0.1
         save(result, scores)
         with self.assertRaises(AssertionError):
+            benchmark(self.study, None, 100, 349)
+
+    def test_window_samples_cover_exact_lag_support(self):
+        samples = np.arange(25)[None, :]
+        labels = dict(intervals=[dict(begin=204, end=224)], window_samples=[9])
+        for first, last in ((-3, -1), (-1, 3), (1, 2)):
+            params = dict(first_lag=first, last_lag=last, warmup=1)
+            windows = list(scored_windows(samples, 200, labels, params))
+            self.assertEqual(len(windows), 2)
+            for block, window in zip((4, 13), windows):
+                times = range(block + 1 + max(0, -first), block + 9 - max(0, last))
+                used = sorted({t + lag for t in times for lag in range(first, last + 1)})
+                np.testing.assert_array_equal(window[0], used)
+
+    def test_one_repeated_scored_window_without_padding(self):
+        path = self.root / "1_raw.fif"
+        raw = mne.io.read_raw_fif(path, preload=True, verbose=False)
+        with mne.io.read_raw_fif(self.root / "0_raw.fif", verbose=False) as first:
+            # At lags -1..3 and warmup 2, the first 50-sample window reads 502:550 only.
+            raw[:2, 502:550] = first.get_data(picks=[0, 1], start=502, stop=550)
+        raw.save(path, fmt="double", overwrite=True, verbose=False)
+        with self.assertRaisesRegex(ValueError, "Repeated sensor trial"):
             benchmark(self.study, None, 100, 349)
 
     def test_wrong_cue_and_relabelled_sources(self):

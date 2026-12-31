@@ -17,10 +17,12 @@ if __package__:
     from .check_speech_retrieval import (GROUPS, identifier, normalized, recording_inputs, reference,
                                          transcripts, verify)
     from .run_decoding import run
+    from .sensor_trials import check_sensor_trials
 else:
     from check_speech_retrieval import (GROUPS, identifier, normalized, recording_inputs, reference,
                                         transcripts, verify)
     from run_decoding import run
+    from sensor_trials import check_sensor_trials
 
 
 def load(path):
@@ -61,10 +63,11 @@ def listener(folder, entry, params, protocol, people, recordings):
     if person in people:
         raise ValueError("Each independent listener can occur in only one pair")
     people.add(person)
-    for key in ("training_sha256", "held_out_sha256"):
-        if inputs[key] in recordings:
+    raw_digest = digest(raw)
+    for signature in (raw_digest, inputs["training_sha256"], inputs["held_out_sha256"]):
+        if signature in recordings:
             raise ValueError("Repeated sensor data across recordings or splits")
-        recordings.add(inputs[key])
+        recordings.add(signature)
     common = dict(unit=data["unit"], sfreq=data["sfreq"], channels=plan["channels"],
                   max_drift_ppm=plan["max_drift_ppm"], window_samples=plan["window_samples"],
                   k=spec["k"], training=spec["training"], gallery=spec["gallery"], audio=inputs["audio"],
@@ -73,12 +76,16 @@ def listener(folder, entry, params, protocol, people, recordings):
     if protocol and common != protocol:
         raise ValueError("Match sensors, sampling, training clip, gallery, speakers, k and query counts across listeners")
     protocol.update(common)
-    record = dict(listener=person, plan_sha256=digest(path), recording_sha256=digest(raw),
+    support = [query_support(q, common["window_samples"], params) for q in spec["queries"]]
+    begin = plan["held_out"]["begin"]
+    windows = (inputs["raw_held"][:, left-begin:right-begin] for left, right in (q["sensors"] for q in support))
+    check_sensor_trials(plan["channels"], windows, recordings)
+    record = dict(listener=person, plan_sha256=digest(path), recording_sha256=raw_digest,
                   training_sha256=inputs["training_sha256"], held_out_sha256=inputs["held_out_sha256"],
                   calibration=[plan["training"]["begin"], plan["training"]["end"]],
                   evaluation=[plan["held_out"]["begin"], plan["held_out"]["end"]], queries=spec["queries"],
                   audio_clocks=inputs["clocks"],
-                  support=[query_support(q, common["window_samples"], params) for q in spec["queries"]])
+                  support=support)
     return data, inputs, record
 
 

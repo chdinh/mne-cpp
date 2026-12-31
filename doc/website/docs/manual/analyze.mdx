@@ -1419,8 +1419,10 @@ python scripts/ml/benchmark_speech_attention.py study.json --mcp /path/to/mne_mc
 For previously completed jobs, supply the saved result path in each listener's `result`
 field and use `--saved` instead of `--mcp`. Use matching channels, units, sampling rates,
 cue checks, window sizes and drift bounds. The driver checks every envelope and score
-independently, rejects duplicate held-out sensor arrays and records the sample intervals
-and source hashes. Keep the report private.
+independently and records sample intervals, raw recording hashes and source hashes.
+Use a separate recording per listener. The driver checks for copied sensor samples
+over the exact lag support of each complete decision window, excluding unused padding.
+Keep the report private.
 
 Each listener contributes equal weight regardless of window count. The report includes
 balanced accuracy, arithmetic means of the matched-window correlations, and paired differences
@@ -1757,6 +1759,9 @@ python scripts/ml/benchmark_speech_retrieval.py pairs.json --mcp /path/to/mne_mc
 
 Each listener is tested twice, once with their own calibration and once with the partner's.
 Only the training listener contributes sensor means, target mean and regression weights.
+Use independent recordings. The driver rejects repeated files, repeated sensor blocks
+and exact copies of nonconstant scored sensor windows across listeners. This check uses
+the original sensor values before centering, even when query order or clocks differ.
 A second run of each comparison circularly shifts all sensors together by half a clip inside
 each observation. This timing control can retain periodic structure. Interpret it alongside
 the random-ranking chance level.
@@ -1911,6 +1916,13 @@ The local benchmark uses the same native ridge decoder and checks its results ag
 NumPy solve. It reads one participant per file. Use the same candidate IDs, concept IDs, fixed gallery
 descriptors, channel order, sampling rate, epoch timing and penalty across participants. Use only
 data you have permission to process. No recordings or models are downloaded.
+
+Keep each person's repetitions together. The retrieval and embedding benchmarks reject
+exact copies of nonconstant held-out sensor epochs across participants, even after
+reordering trials or changing trial IDs. If a match occurs, check the original event
+onsets, epoch extraction and participant assignments before pooling. A clean check
+cannot establish independence. Reprocessed copies may differ numerically, so verify
+participant identity against your study records.
 
 From a release build with tests enabled, build the benchmark target explicitly. This example uses
 the synthetic image-split file above. On Windows, use `out/Release/bin/bench_eeg_retrieval.exe` as

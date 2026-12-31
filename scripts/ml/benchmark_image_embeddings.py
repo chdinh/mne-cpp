@@ -16,9 +16,11 @@ import scipy
 if __package__:
     from .check_image_reconstruction import evaluate, reference, triplet, verify
     from .run_decoding import run
+    from .sensor_trials import check_sensor_trials
 else:
     from check_image_reconstruction import evaluate, reference, triplet, verify
     from run_decoding import run
+    from sensor_trials import check_sensor_trials
 
 
 ARMS = ("neural", "prior", "shuffled")
@@ -76,9 +78,8 @@ def freeze(study, folder, program):
         if protocol and common != protocol:
             raise ValueError("Separate splits, acquisition clocks, window lengths and reconstruction parameters")
         protocol.update(common)
-        sensor = np.asarray([row["data"] for row in held], dtype="<f8")[:, np.argsort(doc["channels"])]
-        sensor[sensor == 0] = 0.  # Canonicalize signed zero and ignore trial and channel ordering.
-        signature = fingerprint(sorted(hashlib.sha256(np.ascontiguousarray(trial)).hexdigest() for trial in sensor))
+        hashes = check_sensor_trials(doc["channels"], (row["data"] for row in held), recordings)
+        signature = fingerprint(sorted(value.hex() for value in hashes))
         if signature in recordings:
             raise ValueError("Held-out sensor data occurs under multiple participant IDs")
         recordings.add(signature)

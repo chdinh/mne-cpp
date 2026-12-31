@@ -262,6 +262,17 @@ class PairedRetrieval(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "utterance IDs"):
             self.evaluate()
 
+    def test_one_repeated_query_after_warmup_and_lag(self):
+        path = self.root / "b_raw.fif"
+        raw = mne.io.read_raw_fif(path, preload=True, verbose=False)
+        with mne.io.read_raw_fif(self.root / "test_raw.fif", verbose=False) as first:
+            # Reuse A's first scored query for B's second, preserving B's clock and stimuli.
+            raw[0, 152:160] = first.get_data(picks=[0], start=142, stop=150).ravel()
+        raw.save(path, fmt="double", overwrite=True, verbose=False)
+        with patch.object(bench, "run") as native, self.assertRaisesRegex(ValueError, "Repeated sensor trial"):
+            bench.benchmark(self.study, "native", 100, 349)
+        native.assert_not_called()
+
     def test_repeated_recording_under_a_different_id(self):
         other = dict(bench.load(self.root / "a.json"), listener=6)
         save(self.root / "b.json", other)

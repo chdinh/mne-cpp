@@ -21,6 +21,12 @@ import zipfile
 
 import numpy as np
 
+if __package__:
+    from .sensor_trials import check_sensor_trials
+else:
+    from sensor_trials import check_sensor_trials
+
+
 METRICS = ("top1", "top5", "median_rank")
 SPLITS = ("image", "concept")
 MODES = ("single", "averaged")
@@ -266,9 +272,10 @@ def cohort_summary(controls, draws, seed):
     return result
 
 
-def held_out_fingerprint(data):
+def held_out_fingerprint(data, seen=None):
     """Trial reordering or new training data cannot create an independent held-out participant."""
-    hashes = [hashlib.sha256(data["eeg"][i]).digest() for i in np.flatnonzero(data["held_out"])]
+    trials = (data["eeg"][i] for i in np.flatnonzero(data["held_out"]))
+    hashes = check_sensor_trials(data["channels"], trials, set() if seen is None else seen)
     return hashlib.sha256(b"".join(sorted(hashes))).digest()
 
 
@@ -287,7 +294,7 @@ def benchmark(program, inputs, draws, seed):
         participant = data["participant"]
         require(participant not in participants, f"Duplicate participant {participant}")
         participants.add(participant)
-        fingerprint = held_out_fingerprint(data)
+        fingerprint = held_out_fingerprint(data, recordings)
         require(fingerprint not in recordings, "Identical held-out EEG cannot count as independent participants")
         recordings.add(fingerprint)
         current = {"participant": participant, "input_sha256": sha256(path)}
