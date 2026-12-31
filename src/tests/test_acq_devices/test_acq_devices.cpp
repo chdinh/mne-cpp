@@ -3209,6 +3209,43 @@ void TestAcqDevices::testBrainFlowReadsTheBoard()
     MNE_COMPARE(clock.source, ClockSource::Device);
     const double utc = static_cast<double>(clock.physicalNs(50) + clock.utcOffsetNs) * 1e-9;
     MNE_VERIFY2(std::abs(utc - (1.7e9 + 50.0 / 250.0)) < 1e-5, std::format("{}", utc).c_str());
+    device->close();
+
+    // Consume a single frame, then require a full ring. The next 32-frame packet has to split
+    // after its first frame, preserving row pitch, payload order and the marker in the remainder.
+    auto burst = AcquisitionDevice::open("brainflow://-1?library=" BRAINFLOW_STUB "&other_info=burst");
+    MNE_VERIFY(burst);
+    auto gate = burst->stream().reader(StreamReader::ReadMode::Lossless, gating);
+    MNE_VERIFY(gate);
+    const auto capacity = burst->stream().stats().capacitySamples;
+    MNE_COMPARE(capacity, std::uint64_t{1024});
+    MNE_VERIFY(burst->start().ok());
+    auto one = gate->acquire(1, 5s, 1);
+    MNE_VERIFY(one);
+    MNE_VERIFY(gate->release(*one).ok());
+    std::uint64_t next = 1;
+    for (const std::size_t size : {1024u, 31u}) {
+        auto view = gate->acquire(size, 5s, size);
+        MNE_VERIFY2(view, view ? "" : view.error().text());
+        MNE_COMPARE(view->firstSample(), next);
+        MNE_COMPARE(view->sampleCount(), size);
+        MNE_COMPARE(view->events().size(), std::size_t{1});
+        MNE_COMPARE(view->events()[0].sample, next + 29);
+        MNE_COMPARE(view->events()[0].code, 7);
+        for (std::size_t p = 0; p < view->partCount(); ++p) {
+            const auto part = view->part(p);
+            for (std::size_t i = 0; i < part.samples; ++i, ++next) {
+                double eeg, timestamp;
+                std::memcpy(&eeg, part.at(4, i), sizeof(double));
+                std::memcpy(&timestamp, part.at(10, i), sizeof(double));
+                MNE_COMPARE(eeg, 4.0 + static_cast<double>(next) / 1000.0);
+                MNE_COMPARE(timestamp, 1.7e9 + static_cast<double>(next) / 250.0);
+            }
+        }
+        MNE_VERIFY(gate->release(*view).ok());
+    }
+    MNE_VERIFY(burst->stop().ok());
+    MNE_COMPARE(gate->stats().lost, std::uint64_t{0});
 }
 
 //=============================================================================================================

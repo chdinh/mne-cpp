@@ -30,6 +30,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -94,6 +95,8 @@ public:
 
     /**
      * Writes @p samples samples; row r of sample s is data[s * sampleStride + r * rowStride].
+     * If a gating reader leaves less space than a batch, publish the prefix that fits. This lets a
+     * reader waiting for a full ring advance even when the gate falls inside a board packet.
      *
      * @param[in] data           The samples.
      * @param[in] samples        Samples to write.
@@ -105,17 +108,28 @@ public:
     template<typename Stopping>
     StreamError write(const double* data, std::size_t samples, std::size_t sampleStride, std::size_t rowStride, Stopping stopping)
     {
-        StreamExpected<SampleBlockWriter> view = StreamError(StreamErrorCode::Timeout);
-        while (!view && view.error() == StreamErrorCode::Timeout) {
-            if (stopping()) {
+        std::size_t done = 0;
+        while (done < samples) {
+            if (stopping())
                 return StreamError(StreamErrorCode::DeviceStopped);
+            std::size_t count = samples - done;
+            auto view = m_writer->beginWrite(count, std::chrono::milliseconds(2));
+            if (!view && view.error() == StreamErrorCode::Timeout) {
+                count = std::min(count, m_writer->space());
+                if (count == 0)
+                    continue;
+                view = m_writer->beginWrite(count, std::chrono::nanoseconds::zero());
             }
-            view = m_writer->beginWrite(samples, std::chrono::milliseconds(2)); // a gating reader may hold the space
+            if (!view) {
+                if (view.error() == StreamErrorCode::Timeout)
+                    continue;
+                return view.error();
+            }
+            if (auto error = commit(*view, data + done * sampleStride, count, sampleStride, rowStride); !error.ok())
+                return error;
+            done += count;
         }
-        if (!view) {
-            return view.error();
-        }
-        return commit(*view, data, samples, sampleStride, rowStride);
+        return {};
     }
 
 private:

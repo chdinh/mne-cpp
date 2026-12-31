@@ -149,7 +149,9 @@ STUB_EXPORT int get_board_data_count(int preset, int* count, int /*board*/, cons
         return kBoardNotReady;
     }
     const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now().time_since_epoch() - std::chrono::steady_clock::duration(g_started);
-    g_buffered = static_cast<int>(elapsed.count() * kRate) - g_sample;
+    // The gate test forces a 32-frame board packet across a one-frame opening in the ring.
+    const bool burst = std::string_view(json).contains(R"("other_info":"burst")");
+    g_buffered = burst ? 32 : static_cast<int>(elapsed.count() * kRate) - g_sample;
     *count = g_buffered;
     return kOk;
 }
@@ -173,7 +175,7 @@ STUB_EXPORT int get_board_data(int count, int preset, double* data, int /*board*
         at(8) = 36.6;
         at(9) = 95.0;
         at(10) = 1.7e9 + g_sample / 250.0;
-        at(11) = g_sample == 30 ? 7.0 : 0.0;
+        at(11) = g_sample == 30 || (g_sample == 1054 && std::string_view(json).contains(R"("other_info":"burst")")) ? 7.0 : 0.0;
     }
     g_buffered -= count;
     return kOk;
