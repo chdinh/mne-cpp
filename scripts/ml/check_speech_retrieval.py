@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026 MNE-CPP Authors
+#   Christoph Dinh <christoph.dinh@mne-cpp.org>
+"""Independently verify lagged speech retrieval, transcript errors and source-cluster intervals."""
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+if __package__:
+    from .check_speech_pcm import verify
+    from .run_decoding import run
+    from .score_speech_listening import edits
+else:
+    from check_speech_pcm import verify
+    from run_decoding import run
+    from score_speech_listening import edits
+
+
+EXAMPLE = Path(__file__).resolve().parents[2] / "src/tests/workflows/mne-analyze/speech-retrieval.json"
+GROUPS = ("within_speaker", "cross_speaker")
+
+
+def identifier(value):
+    if type(value) is not int or not 0 <= value < 2**32:
+        raise ValueError("Use unsigned 32-bit listener, utterance, sound source, speaker and token IDs")
+    return value
+
+
+def transcripts(data, targets, winners, groups):
+    """Sum edits over each group before dividing, retaining the full deletion cost for abstentions."""
+    gallery = data["gallery"]
+    if set(data) not in ({"gallery"}, {"gallery", "neural_only", "language_only", "combined"}):
+        raise ValueError("Provide all three transcript controls or none")
+    for mode, rows in data.items():
+        if mode != "gallery" and len(rows) != len(targets):
+            raise ValueError("Use one prediction per query")
+        for row in rows:
+            if set(row) != {"phonemes", "words"}:
+                raise ValueError("Supply both phonemes and words")
+            for seq in row.values():
+                if not isinstance(seq, list) or len(seq) > 2048 or (not seq and mode == "gallery"):
+                    raise ValueError("Require nonempty reference tokens and at most 2048 tokens per sequence")
+                for token in seq:
+                    identifier(token)
+    silence = dict(phonemes=[], words=[])
+    predictions = {"retrieved": [gallery[w] if w is not None else silence for w in winners]}
+    predictions.update({name: rows for name, rows in data.items() if name != "gallery"})
+    result = {}
+    for mode, rows in predictions.items():
+        remaining = 16777216
+        totals = result[mode] = {}
+        for group, indices in groups.items():
+            total = {}
+            for key, name, rate in (("phonemes", "phoneme_edits", "per"), ("words", "word_edits", "wer")):
+                total[key] = total[name] = 0
+                for i in indices:
+                    truth, guess = gallery[targets[i]][key], rows[i][key]
+                    remaining -= len(truth) * len(guess)
+                    if remaining < 0:
+                        raise ValueError("Token alignment exceeds the per-comparison work limit")
+                    total[key] += len(truth)
+                    total[name] += edits(truth, guess)
+                if total[key]:
+                    total[rate] = total[name] / total[key]
+            totals[group] = total if indices else None
+    return result
+
+
+def normalized(values):
+    centered = values - values.mean(axis=1, keepdims=True)
+    lengths = np.linalg.norm(centered, axis=1, keepdims=True)
+    if not np.isfinite(lengths).all() or (lengths == 0).any() or (np.ptp(values, axis=1) == 0).any():
+        raise ValueError("Undefined correlation for constant or nonfinite signals")
+    return centered / lengths
+
+
+def reference(data, params):
+    """Solve augmented ridge regression, then rank each observation without adjacent sensor context."""
+    train, test, spec = data["training"], data["held_out"], data["retrieval"]
+    rate, channels = data["sfreq"], train["channels"]
+    first, last, warm = (params[k] for k in ("first_lag", "last_lag", "warmup"))
+    if (data["schema"] != "mne-analyze/speech-envelope-1" or data["unit"] not in ("V", "T", "T/m")
+            or not np.isfinite(rate) or rate <= 0 or channels != test["channels"] or not 1 <= len(channels) <= 128
+            or len(set(channels)) != len(channels) or not all(isinstance(c, str) and c for c in channels)):
+        raise ValueError("Check common sensor names, physical units and sampling rate")
+    if (not all(type(v) is int for v in (first, last, warm)) or not -16383 <= first <= last <= 16383
+            or not 0 <= warm <= 16383 or (last-first+1) * len(channels) > 256
+            or not np.isfinite(params["ridge"]) or params["ridge"] <= 0):
+        raise ValueError("Use up to 256 channel-lag pairs, valid warmup and a positive ridge penalty")
+    start = warm + max(0, -first)
+    stop = max(0, last)
+
+    def design(block):
+        values = np.asarray(block["data"], float)
+        if (type(block["begin"]) is not int or block["begin"] < 0 or values.ndim != 2 or not np.isfinite(values).all()
+                or values.shape[0] != len(channels) or not start+stop+2 <= values.shape[1] <= 16384):
+            raise ValueError("Require a finite, nonnegative-clock block with complete lag windows")
+        windows = np.arange(start, values.shape[1]-stop)[:, None] + np.arange(first, last+1)
+        return values[:, windows].transpose(1, 0, 2).reshape(len(windows), -1)
+
+    x, z = design(train), design(test)
+    y = np.asarray(train["envelope"], float)
+    if y.shape != (len(train["data"][0]),) or not np.isfinite(y).all() or train["begin"] + len(y) > test["begin"]:
+        raise ValueError("Separate the calibration block and provide one finite training target per sample")
+    penalty = np.eye(x.shape[1]) * np.sqrt(params["ridge"])
+    weights = np.linalg.lstsq(np.vstack([x, penalty]),
+                              np.r_[y[start:start+len(x)], np.zeros(len(penalty))], rcond=None)[0]
+    envelope = z @ weights
+    begin = test["begin"] + start
+    result = dict(training_end=train["begin"] + len(y), begin=begin, end=begin + len(z), sfreq=rate, channels=channels,
+                  unit=data["unit"], lookahead_s=max(0, last)/rate, envelope=envelope.tolist(), **params)
+    if "audio_clock" in data:
+        result["audio_clock"] = {}
+        for name in ("training", "held_out"):
+            pairs = data["audio_clock"][name]
+            if not all(len(pair) == 2 and type(pair[0]) is int for pair in pairs):
+                raise ValueError("Require integer sensor samples and times in seconds")
+            sample = np.array([a - data[name]["begin"] for a, _ in pairs])
+            time = np.array([b for _, b in pairs])
+            error = time * rate - sample
+            if (len(sample) < 2 or sample[0] != 0 or sample[-1] != len(data[name]["data"][0])-1
+                    or not (np.diff(sample) > 0).all() or not (np.diff(time) > 0).all()
+                    or not (np.abs(error) < 0.5).all()):
+                raise ValueError("Clock anchors must cover each block in order with under half a sample of error")
+            result["audio_clock"][name] = dict(anchors=len(pairs), offset_samples=float(error[0]),
+                                              max_error_samples=float(np.max(np.abs(error))),
+                                              drift_ppm=float((error[-1] - error[0]) / sample[-1] * 1e6))
+    gallery, queries, k = spec["gallery"], spec["queries"], spec["k"]
+    pool, samples = len(gallery), len(test["data"][0])
+    candidates = np.asarray(test["candidates"], float)
+    if (not queries or pool < 2 or type(k) is not int or not 1 <= k <= pool or samples*pool > 16777216
+            or candidates.ndim != 2 or candidates.shape[0] != pool or candidates.shape[1] < start+stop+3
+            or not np.isfinite(candidates).all()):
+        raise ValueError("Require a common gallery with three or more valid samples per candidate and a valid k")
+    for item in [spec["training"], *gallery]:
+        for key in ("utterance", "source_audio", "speaker"):
+            identifier(item[key])
+    ids = {row["utterance"]: i for i, row in enumerate(gallery)}
+    if (len(ids) != pool or spec["training"]["utterance"] in ids
+            or spec["training"]["source_audio"] in {row["source_audio"] for row in gallery}):
+        raise ValueError("Require unique utterance IDs and hold out the entire calibration recording")
+    length = candidates.shape[1]
+    count = length - start - stop
+    groups = {name: [] for name in GROUPS}
+    targets, segments = [], []
+    end = test["begin"]
+    for i, query in enumerate(queries):
+        offset = query["begin"]
+        if (type(offset) is not int or not end <= offset <= test["begin"] + samples - length
+                or identifier(query["utterance"]) not in ids):
+            raise ValueError("Require distinct complete ordered observations with known utterance IDs")
+        end = offset + length
+        target = ids[query["utterance"]]
+        groups[GROUPS[gallery[target]["speaker"] != spec["training"]["speaker"]]].append(i)
+        targets.append(target)
+        frame = offset - test["begin"]
+        segments.append(envelope[frame:frame+count])
+    scores = normalized(np.stack(segments)) @ normalized(candidates[:, start:start+count]).T
+    truth = scores[np.arange(len(queries)), targets]
+    ranks = np.sum(scores >= truth[:, None] - 1e-12, axis=1)
+    winners = [int(np.argmax(row)) if np.count_nonzero(row >= row.max()-1e-12) == 1 else None for row in scores]
+    result["retrieval"] = dict(manifest=spec, candidate_count=pool, window_samples=length,
+                               same_listener=identifier(spec["training_listener"]) == identifier(spec["test_listener"]),
+                               retrieved_utterances=[gallery[w]["utterance"] if w is not None else None for w in winners],
+                               ranks=ranks.tolist(), target_correlations=truth.tolist(), chance_top1=1/pool, chance_topK=k/pool)
+    for group, indices in groups.items():
+        result["retrieval"][group] = (dict(trials=len(indices), top1=float(np.mean(ranks[indices] == 1)),
+                                           topK=float(np.mean(ranks[indices] <= k))) if indices else None)
+    if "transcripts" in data:
+        if len(data["transcripts"]["gallery"]) != pool:
+            raise ValueError("Provide one reference transcript per candidate")
+        result["transcript_errors"] = transcripts(data["transcripts"], targets, winners, groups)
+    return result
+
+
+def intervals(retrieval, draws, seed):
+    """Resample complete held-out source recordings within each speaker group."""
+    if draws < 1 or seed < 0:
+        raise ValueError("Use positive bootstrap draws and a nonnegative seed")
+    spec = retrieval["manifest"]
+    gallery = {row["utterance"]: row for row in spec["gallery"]}
+    by_source = {name: {} for name in GROUPS}
+    for query, rank in zip(spec["queries"], retrieval["ranks"], strict=True):
+        item = gallery[query["utterance"]]
+        group = GROUPS[item["speaker"] != spec["training"]["speaker"]]
+        by_source[group].setdefault(item["source_audio"], []).append(rank)
+    rng = np.random.default_rng(seed)
+    result = {}
+    for group, records in by_source.items():
+        row = result[group] = dict(sources=len(records), top1_95=None, topK_95=None)
+        if len(records) < 2:
+            continue
+        totals = np.array([[len(r), r.count(1), sum(v <= spec["k"] for v in r)] for r in records.values()])
+        values = []
+        for _ in range(draws):
+            n, hits, hits_k = totals[rng.integers(len(records), size=len(records))].sum(axis=0)
+            values.append([hits / n, hits_k / n])
+        row["top1_95"], row["topK_95"] = np.percentile(values, [2.5, 97.5], axis=0).T.tolist()
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, default=EXAMPLE, help="Aligned JSON, default synthetic fixture")
+    parser.add_argument("--first-lag", type=int, default=1)
+    parser.add_argument("--last-lag", type=int, default=1)
+    parser.add_argument("--warmup", type=int, default=1)
+    parser.add_argument("--ridge", type=float, default=2e-12)
+    parser.add_argument("--draws", type=int, default=2000)
+    parser.add_argument("--seed", type=int, default=349)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--mcp", type=Path, help="Local mne_mcp beside mne_analyze")
+    mode.add_argument("--result", type=Path, help="Saved app.job result")
+    args = parser.parse_args()
+    try:
+        data = json.loads(args.input.read_text(encoding="utf-8"))
+        params = dict(first_lag=args.first_lag, last_lag=args.last_lag, warmup=args.warmup, ridge=args.ridge)
+        expected = reference(data, params)
+        if args.mcp:
+            result = run(args.mcp.resolve(strict=True), data, params, "analyze.decode.speech_envelope")
+        else:
+            result = json.loads(args.result.read_text(encoding="utf-8"))
+        verify(result, expected)
+        retrieval = result["retrieval"]
+        summary = {k: retrieval[k] for k in (*GROUPS, "same_listener", "candidate_count", "chance_top1", "chance_topK")}
+        summary.update(k=data["retrieval"]["k"], draws=args.draws, seed=args.seed, reviewed=False,
+                       source_bootstrap=intervals(retrieval, args.draws, args.seed))
+        if "transcript_errors" in expected:
+            summary["transcript_errors"] = result["transcript_errors"]
+        print(json.dumps(summary, indent=2, allow_nan=False))
+    except (OSError, KeyError, TypeError, IndexError, ValueError, RuntimeError, OverflowError, AssertionError) as error:
+        parser.error(str(error))

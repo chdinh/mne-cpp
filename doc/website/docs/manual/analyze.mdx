@@ -1527,6 +1527,22 @@ Here the four synthetic queries rank 1, 3, 2 and 1 among three candidates. The t
 are 1/2 for the calibration speaker and 2/2 for unseen speakers. These small synthetic counts
 test the arithmetic only.
 
+Run the independent NumPy and transcript check against the live native command.
+
+```sh
+python scripts/ml/check_speech_retrieval.py --mcp /path/to/mne_mcp
+```
+
+For local data add `--input` with the aligned manifest, plus `--first-lag`, `--last-lag`,
+`--warmup` and `--ridge`. To verify a saved job use `--result` in place of `--mcp`.
+The check fits an augmented least-squares system, trims lags inside every query, compares
+all reconstructed samples, correlations, ranks and transcript errors, then reports top-1
+and top-k intervals. Within each speaker group the 95% percentile bootstrap resamples
+whole source recordings, retaining all repetitions (2,000 draws, seed 349 by default).
+Intervals are unavailable for fewer than two sources. Treat these as descriptive results
+for this listener pairing, without inferring uncertainty across listeners or comparing
+overlapping speaker groups as independent samples.
+
 #### Score phoneme and word sequences
 
 The same fixture supplies an optional `transcripts` object. Its `gallery` contains one reference
