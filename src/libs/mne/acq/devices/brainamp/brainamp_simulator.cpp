@@ -103,6 +103,11 @@ public:
         return {};
     }
 
+    ClockModel simulationClock() const override
+    {
+        return m_session.stream().clock();
+    }
+
     void stop() override
     {
         m_reader = StreamReader();
@@ -114,7 +119,7 @@ public:
         const std::size_t width = m_setup.channels.size() + 1;
         const double bitsPerVolt = m_simulation.gain / brainAmpVoltsPerBit(m_setup.resolution);
         while (m_filled < m_setup.points) {
-            auto view = m_reader.acquire(1, std::chrono::nanoseconds(0), m_setup.points - m_filled);
+            auto view = m_reader.acquire(1, m_simulation.readWait, m_setup.points - m_filled);
             if (!view) {
                 if (view.error() == StreamErrorCode::Timeout) {
                     return false;

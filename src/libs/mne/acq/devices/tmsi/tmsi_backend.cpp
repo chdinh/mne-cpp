@@ -105,6 +105,8 @@ StreamExpected<Config> parseConfig(const DeviceURI& uri)
     c.simulation.exg = static_cast<std::size_t>(*exg);
     c.simulation.seed = static_cast<std::uint64_t>(*seed);
     c.simulation.realtime = *realtime;
+    // Wake on generator commits instead of repeatedly polling the simulated transport.
+    c.simulation.readWait = std::chrono::milliseconds(20);
     c.simulation.duration = *duration;
     c.simulation.gain = *gain;
     c.thread = std::move(*thread);
@@ -225,14 +227,19 @@ public:
             return e;
         }
         m_trigger.reset();
-        const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
         ClockModel clock;
-        clock.sfreq = m_rate;
+        if (m_config.simulate) {
+            // The synthetic session has already started. Use its sample zero, even on restart.
+            clock = m_transport->simulationClock();
+        } else {
+            const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
+            clock.sfreq = m_rate;
+            clock.anchorHostNs = now;
+            clock.utcOffsetNs =
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - now;
+            clock.source = ClockSource::Nominal;
+        }
         clock.anchorSample = m_writer->writePosition();
-        clock.anchorHostNs = now;
-        clock.utcOffsetNs =
-            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - now;
-        clock.source = ClockSource::Nominal;
         m_writer->setClock(clock);
 
         m_stop.store(false, std::memory_order_relaxed);

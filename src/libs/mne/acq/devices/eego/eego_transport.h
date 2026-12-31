@@ -24,7 +24,8 @@
 // INCLUDES
 //=============================================================================================================
 
-#include "../../stream_error.h"
+#include <mne/acq/clock_model.h>
+#include <mne/acq/stream_error.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -81,6 +82,12 @@ class EegoTransport
 public:
     virtual ~EegoTransport() = default;
 
+    /** @return The nested synthetic session's time base after start(), or an empty model on hardware. */
+    [[nodiscard]] virtual ClockModel simulationClock() const
+    {
+        return {};
+    }
+
     /** @return The amplifier type and serial number, e.g. "EE225 000123". */
     [[nodiscard]] virtual std::string description() const = 0;
 
@@ -108,7 +115,7 @@ public:
     virtual void stop() = 0;
 
     /**
-     * Reads the buffered samples.
+     * Reads the buffered samples, optionally waiting on a simulator transfer.
      *
      * @return Whole samples of channels(), interleaved, valid until the next read() or stop(); empty if none is
      *         buffered yet. EndOfStream when a simulated session ends, DeviceIo when the amplifier fails.
@@ -132,8 +139,9 @@ struct EegoSimulation
     std::size_t bipolar = 24;   /**< Bipolar inputs. */
     std::uint64_t seed = 0;
     bool realtime = true;
-    double duration = 0.0; /**< Seconds; 0 runs until stopped. */
-    double gain = 1.0;     /**< Amplitude factor of the simulated signal. */
+    double duration = 0.0;                 /**< Seconds; 0 runs until stopped. */
+    double gain = 1.0;                     /**< Amplitude factor of the simulated signal. */
+    std::chrono::milliseconds readWait{0}; /**< Optional simulator wait for the next transfer. Zero polls. */
 };
 
 /**

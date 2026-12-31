@@ -104,6 +104,11 @@ public:
         return {};
     }
 
+    ClockModel simulationClock() const override
+    {
+        return m_session.stream().clock();
+    }
+
     void stop() override
     {
         m_reader = StreamReader();

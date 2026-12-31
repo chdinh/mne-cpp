@@ -24,7 +24,8 @@
 // INCLUDES
 //=============================================================================================================
 
-#include "../../stream_error.h"
+#include <mne/acq/clock_model.h>
+#include <mne/acq/stream_error.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -88,6 +89,12 @@ class GUSBampTransport
 {
 public:
     virtual ~GUSBampTransport() = default;
+
+    /** @return The nested synthetic session's time base after start(), or an empty model on hardware. */
+    [[nodiscard]] virtual ClockModel simulationClock() const
+    {
+        return {};
+    }
 
     /** @return The serial numbers of the opened units, master first. */
     [[nodiscard]] virtual std::vector<std::string> serials() const = 0;

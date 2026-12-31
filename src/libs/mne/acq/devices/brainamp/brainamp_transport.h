@@ -23,13 +23,15 @@
 // INCLUDES
 //=============================================================================================================
 
-#include "../../stream_error.h"
+#include <mne/acq/clock_model.h>
+#include <mne/acq/stream_error.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -105,6 +107,12 @@ class BrainAmpTransport
 public:
     virtual ~BrainAmpTransport() = default;
 
+    /** @return The nested synthetic session's time base after start(), or an empty model on hardware. */
+    [[nodiscard]] virtual ClockModel simulationClock() const
+    {
+        return {};
+    }
+
     /** @return The adapter and driver version, e.g. "USB adapter, driver 1.08.0001". */
     [[nodiscard]] virtual std::string description() const = 0;
 
@@ -124,7 +132,7 @@ public:
     virtual void stop() = 0;
 
     /**
-     * Reads one block without waiting.
+     * Reads one block without waiting unless a simulator wait was configured.
      *
      * @param[out] block   setup.points * (channels + 1) values.
      *
@@ -140,8 +148,9 @@ struct BrainAmpSimulation
     std::size_t amplifiers = 1;
     std::uint64_t seed = 0;
     bool realtime = true;
-    double duration = 0.0; /**< Seconds; 0 runs until stopped. */
-    double gain = 1.0;     /**< Amplitude factor of the simulated signal. */
+    double duration = 0.0;                 /**< Seconds; 0 runs until stopped. */
+    double gain = 1.0;                     /**< Amplitude factor of the simulated signal. */
+    std::chrono::milliseconds readWait{0}; /**< Optional simulator wait for the next transfer. Zero polls. */
 };
 
 /**

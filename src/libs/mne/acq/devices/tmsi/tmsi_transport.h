@@ -23,7 +23,8 @@
 // INCLUDES
 //=============================================================================================================
 
-#include "../../stream_error.h"
+#include <mne/acq/clock_model.h>
+#include <mne/acq/stream_error.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -102,6 +103,12 @@ class TMSiTransport
 public:
     virtual ~TMSiTransport() = default;
 
+    /** @return The nested synthetic session's time base after start(), or an empty model on hardware. */
+    [[nodiscard]] virtual ClockModel simulationClock() const
+    {
+        return {};
+    }
+
     /** @return The device and its serial number, e.g. "Refa 1234567". */
     [[nodiscard]] virtual std::string description() const = 0;
 
@@ -121,7 +128,7 @@ public:
     virtual void stop() = 0;
 
     /**
-     * Reads the buffered samples without waiting.
+     * Reads the buffered samples without waiting unless a simulator wait was configured.
      *
      * @param[out] frames   Room for whole samples of all channels.
      *
@@ -146,8 +153,9 @@ struct TMSiSimulation
     std::size_t exg = 64; /**< ExG inputs; four bipolar and four auxiliary inputs, the digital word and the test ramp follow. */
     std::uint64_t seed = 0;
     bool realtime = true;
-    double duration = 0.0; /**< Seconds; 0 runs until stopped. */
-    double gain = 1.0;     /**< Amplitude factor of the simulated signal. */
+    double duration = 0.0;                 /**< Seconds; 0 runs until stopped. */
+    double gain = 1.0;                     /**< Amplitude factor of the simulated signal. */
+    std::chrono::milliseconds readWait{0}; /**< Optional simulator wait for the next transfer. Zero polls. */
 };
 
 /**

@@ -135,6 +135,11 @@ public:
         return {};
     }
 
+    ClockModel simulationClock() const override
+    {
+        return m_session.stream().clock();
+    }
+
     void stop() override
     {
         m_reader = StreamReader();
@@ -144,7 +149,7 @@ public:
     StreamExpected<std::size_t> read(std::span<std::int32_t> frames) override
     {
         const std::size_t width = m_channels.size();
-        auto view = m_reader.acquire(1, std::chrono::nanoseconds(0), frames.size() / width);
+        auto view = m_reader.acquire(1, m_simulation.readWait, frames.size() / width);
         if (!view) {
             if (view.error() == StreamErrorCode::Timeout) {
                 return std::size_t(0);
