@@ -910,11 +910,23 @@ void TestToolConversionExtended::testCtf2FiffErrors()
 void TestToolConversionExtended::testConvertCtfMarkersMatchesReadRawCtf()
 {
     // The events of the read_raw_ctf annotations of synth.ds: trial * samples per trial + pre-trigger + time * sfreq
-    MNE_COMPARE(runTool("mne_convert_ctf_markers", {"--ds", dataPath("synth.ds"), "--out", outPath("ctf-eve.txt")}), 0);
+    std::string json;
+    MNE_COMPARE(runTool("mne_convert_ctf_markers", {"--ds", dataPath("synth.ds"), "--out", outPath("ctf-eve.txt"), "--json"}, &json), 0);
+    const auto result = mne::JSONDocument::from_json(json).object();
+    MNE_COMPARE(result["sfreq_hz"].to_double(), 600.0);
+    MNE_COMPARE(result["pretrigger_samples"].to_int(), 2);
+    MNE_COMPARE(result["samples_per_trial"].to_int(), 8);
+    MNE_COMPARE(result["file"].to_std_string(), outPath("ctf-eve.txt"));
+    const auto samples = result["event_samples"].to_array();
+    const auto ids = result["event_ids"].to_array();
     const std::vector<std::array<int, 2>> events = readEventText(outPath("ctf-eve.txt"));
     const mne::JSONArray expected = m_oracle["ctf_markers"].to_object()["events"].to_array();
+    MNE_COMPARE(samples.size(), expected.size());
+    MNE_COMPARE(ids.size(), expected.size());
     MNE_COMPARE(static_cast<std::size_t>(events.size()), expected.size());
     for (std::size_t i = 0; i < expected.size(); ++i) {
+        MNE_COMPARE(samples[i].to_int(), expected[i].to_array()[0].to_int());
+        MNE_COMPARE(ids[i].to_int(), expected[i].to_array()[1].to_int());
         MNE_COMPARE(events[static_cast<std::size_t>(i)][0], expected[i].to_array()[0].to_int());
         MNE_COMPARE(events[static_cast<std::size_t>(i)][1], expected[i].to_array()[1].to_int());
     }
@@ -923,6 +935,15 @@ void TestToolConversionExtended::testConvertCtfMarkersMatchesReadRawCtf()
     MNE_COMPARE(runTool("mne_convert_ctf_markers", {"--markers", dataPath("synth.ds/MarkerFile.mrk"), "--ds", dataPath("synth.ds") + "/", "--out", outPath("ctf-eve2.txt")}),
                 0);
     MNE_VERIFY(readEventText(outPath("ctf-eve2.txt")) == events);
+
+    // Protect both the marker source and the timing metadata. Never use a
+    // tracked fixture as the attempted output, even on an expected failure.
+    const auto original = mne::test::read_file(dataPath("synth.ds/MarkerFile.mrk"));
+    MNE_VERIFY(original);
+    const auto marker = outPath("preserve.mrk");
+    MNE_VERIFY(writeText(marker, *original));
+    MNE_COMPARE(runTool("mne_convert_ctf_markers", {"--markers", marker, "--ds", dataPath("synth.ds"), "--out", marker}), 1);
+    MNE_VERIFY(mne::test::read_file(marker) == original);
 }
 
 void TestToolConversionExtended::testConvertCtfMarkersSfreqAndErrors()
@@ -1351,6 +1372,15 @@ void TestToolConversionExtended::testConvertLspcovErrors()
     MNE_VERIFY(writeText(outPath("empty.lsp"), "; nothing\n"));
     MNE_VERIFY(writeText(outPath("text.fif"), "not a FIFF file"));
     const std::string x = outPath("x.fif");
+    const auto covariance = mne::test::read_file(dataPath("lspcov.lsp"));
+    MNE_VERIFY(covariance);
+    const auto source = outPath("keep.lsp");
+    MNE_VERIFY(writeText(source, *covariance));
+    MNE_COMPARE(runTool("mne_convert_lspcov", {"--lspcov", source, "--meas", meas, "--outasc", source}), 1);
+    MNE_VERIFY(mne::test::read_file(source) == covariance);
+    const auto shared = outPath("same-cov.fif");
+    MNE_COMPARE(runTool("mne_convert_lspcov", {"--lspcov", source, "--meas", meas, "--out", shared, "--outasc", shared}), 1);
+    MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(shared)));
     MNE_COMPARE(runTool("mne_convert_lspcov", {"--meas", meas, "--out", x}), 1);
     MNE_COMPARE(runTool("mne_convert_lspcov", {"--lspcov", dataPath("lspcov.lsp"), "--out", x}), 1);
     MNE_COMPARE(runTool("mne_convert_lspcov", {"--lspcov", dataPath("lspcov.lsp"), "--meas", meas}), 1);
