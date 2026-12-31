@@ -79,6 +79,10 @@ check("kit stim", raw.info["chs"][161]["kind"] == FIFF.FIFFV_STIM_CH)
 raw = mne.io.read_raw_fif(out("tufts_raw.fif"), preload=True, verbose="error")
 tufts = oracle["tufts"]
 check("tufts names", raw.ch_names == tufts["names"])
+check("tufts head frame", all(d["coord_frame"] == FIFF.FIFFV_COORD_HEAD for d in raw.info["dig"]))
+check("tufts fiducials", [d["ident"] for d in raw.info["dig"] if d["kind"] == FIFF.FIFFV_POINT_CARDINAL] ==
+      [FIFF.FIFFV_POINT_NASION, FIFF.FIFFV_POINT_LPA, FIFF.FIFFV_POINT_RPA])
+check("tufts EEG channel", [d["ident"] for d in raw.info["dig"] if d["kind"] == FIFF.FIFFV_POINT_EEG] == [4])
 check("tufts sfreq", raw.info["sfreq"] == tufts["sfreq"])
 check("tufts data", close(raw.get_data(), tufts["data"]))
 check("tufts dig", close([d["r"] for d in raw.info["dig"]], tufts["positions"], rtol=0, atol=1e-7))

@@ -1038,6 +1038,9 @@ void TestToolConversionExtended::testTufts2FiffMatchesOracle()
         MNE_VERIFY((ch.chpos.r0.cast<double>() - positions.row(k).transpose()).norm() < 1e-7);
         const DigPoint& dig = info.dig[static_cast<std::size_t>(k)];
         MNE_COMPARE(dig.kind, k < 3 ? FIFFV_POINT_CARDINAL : FIFFV_POINT_EEG);
+        constexpr int ids[] = {FIFFV_POINT_NASION, FIFFV_POINT_LPA, FIFFV_POINT_RPA, 4};
+        MNE_COMPARE(dig.ident, ids[k]);
+        MNE_COMPARE(dig.coord_frame, FIFFV_COORD_HEAD);
         MNE_VERIFY((Vector3d(dig.r[0], dig.r[1], dig.r[2]) - positions.row(k).transpose()).norm() < 1e-7);
     }
 }
@@ -1068,8 +1071,15 @@ void TestToolConversionExtended::testTufts2FiffDefaultsAndErrors()
     bytes[8] = 0;
     bytes[9] = 0;
     MNE_VERIFY(writeText(outPath("noperiod.tufts"), bytes));
-    MNE_COMPARE(runTool("mne_tufts2fiff", {"--raw", outPath("noperiod.tufts"), "--cal", outPath("missing.cal"), "--elp", outPath("missing.elp"), "--out", outPath("tufts3_raw.fif")}),
-                0);
+    MNE_COMPARE(runTool("mne_tufts2fiff", {"--raw", outPath("noperiod.tufts"), "--out", outPath("tufts3_raw.fif")}), 0);
+    for (const std::string option : {"--cal", "--elp", "--sfreq"}) {
+        MNE_COMPARE(runTool("mne_tufts2fiff", {"--raw", dataPath("synth.tufts"), option, option == "--sfreq" ? "nan" : outPath("missing.file"), "--out", outPath("bad-tufts.fif")}), 1);
+    }
+    MNE_VERIFY(writeText(outPath("short.tufts"), std::string_view(*header).substr(0, header->size() - 1)));
+    MNE_COMPARE(runTool("mne_tufts2fiff", {"--raw", outPath("short.tufts"), "--out", outPath("bad-tufts.fif")}), 1);
+    MNE_VERIFY(writeText(outPath("short.cal"), "1e-6\n2e-6\n"));
+    MNE_COMPARE(runTool("mne_tufts2fiff", {"--raw", dataPath("synth.tufts"), "--cal", outPath("short.cal"), "--out", outPath("bad-tufts.fif")}), 1);
+    MNE_VERIFY(!std::filesystem::exists(m_tempDir.file_path("bad-tufts.fif")));
     readRawData(outPath("tufts3_raw.fif"), info);
     MNE_COMPARE(info.sfreq, 250.0f);
 

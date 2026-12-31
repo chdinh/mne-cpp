@@ -27,12 +27,17 @@ mne_tufts2fiff [options]
 | `--elp <file>` | Electrode position file |
 | `--out <file>` | Output FIFF file **(required)** |
 | `--sfreq <Hz>` | Override sampling frequency |
+| `--json` | Report output file, channel and sample counts, sampling frequency in Hz and its source, calibration and digitization counts. |
 | `--help` | Print help |
 | `--version` | Print version |
 
 ## Description
 
 This utility reads Tufts University raw EEG data format and converts it to FIFF. The samples are stored as read, with the calibration factors (when provided) as the calibration of each channel, so FIFF readers return calibrated data. Electrode positions are written as channel locations and digitization points.
+
+Provide one nonzero calibration factor per channel in volts per A/D unit. Each electrode row gives the channel name and three Cartesian head coordinates in millimetres. The converter recognises `Nz`, `Nas` or `Nasion`, `LPA` and `RPA` by name. Other channel locations become EEG points identified by their one-based channel number.
+
+Use `--sfreq` to override the header. If the sampling period is zero and you omit the override, the converter uses 250 Hz and reports `default` as the frequency source.
 
 ### Example
 

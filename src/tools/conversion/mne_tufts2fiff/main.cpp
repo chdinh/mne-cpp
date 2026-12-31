@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <limits>
@@ -63,12 +64,13 @@ struct TuftsHeader
     std::int32_t nSamples;
     float sFreq;
     std::int32_t dataOffset;
+    bool defaultRate = false;
 };
 
 //=============================================================================================================
 
 /**
- * Reads little-endian values from a file; reads past the end give 0 and seeks past the end stay at the end.
+ * Reads the little-endian Tufts header and data, tracking incomplete reads.
  */
 class TuftsLittleEndianReader
 {
@@ -83,21 +85,33 @@ public:
         return m_stream != nullptr;
     }
 
+    bool failed() const
+    {
+        return m_failed;
+    }
+    std::uint64_t size() const
+    {
+        return m_stream->size();
+    }
+
     void seek(std::uint64_t position)
     {
         if (!m_stream->seek(position))
-            m_stream->seek(m_stream->size());
+            m_failed = true;
     }
 
     template<typename T>
     T read()
     {
         T value{};
-        return m_stream->read_little_endian(value) ? value : T{};
+        if (!m_stream->read_little_endian(value))
+            m_failed = true;
+        return value;
     }
 
 private:
     std::unique_ptr<mne::FileByteStream> m_stream;
+    bool m_failed = false;
 };
 
 //=============================================================================================================
@@ -108,8 +122,8 @@ static std::optional<float> tuftsToFloat(std::string_view text)
     const std::optional<double> value = mne::to_double(text);
     if (!value)
         return std::nullopt;
-    if (std::isinf(*value) || std::isnan(*value))
-        return static_cast<float>(*value);
+    if (!std::isfinite(*value))
+        return std::nullopt;
     if (std::abs(*value) > static_cast<double>(std::numeric_limits<float>::max()))
         return std::nullopt;
     const float result = static_cast<float>(*value);
@@ -131,12 +145,19 @@ static bool readTuftsHeader(TuftsLittleEndianReader& in, TuftsHeader& header)
 
     // Sampling frequency (typically stored as period in ms)
     const std::int16_t periodMs = in.read<std::int16_t>();
+    if (in.failed() || header.nChannels <= 0 || header.nSamples <= 0 || periodMs < 0)
+        return false;
+    header.defaultRate = periodMs == 0;
     if (periodMs > 0)
         header.sFreq = 1000.0f / periodMs;
     else
         header.sFreq = 250.0f; // default
 
     header.dataOffset = 512; // typical header size
+
+    const auto bytes = static_cast<std::uint64_t>(header.nChannels) * header.nSamples * sizeof(std::int16_t);
+    if (bytes + header.dataOffset > in.size())
+        return false;
 
     Log::info("Tufts header: {} channels, {} samples, {:.1f} Hz", header.nChannels, header.nSamples, header.sFreq);
     return true;
@@ -160,14 +181,17 @@ static bool readElpFile(const std::string& filename, MatrixX3f& positions, Strin
             continue;
         const std::vector<std::string_view> parts = mne::split_whitespace(line);
         if (parts.size() >= 4) {
+            const auto x = tuftsToFloat(parts[1]);
+            const auto y = tuftsToFloat(parts[2]);
+            const auto z = tuftsToFloat(parts[3]);
+            if (!x || !y || !z)
+                return false;
             names.emplace_back(parts[0]);
-            // Positions are typically in spherical or Cartesian coords (mm)
-            float x = tuftsToFloat(parts[1]).value_or(0.0f) * 0.001f;
-            float y = tuftsToFloat(parts[2]).value_or(0.0f) * 0.001f;
-            float z = tuftsToFloat(parts[3]).value_or(0.0f) * 0.001f;
-            posVec.emplace_back(x, y, z);
+            posVec.emplace_back(*x * 0.001f, *y * 0.001f, *z * 0.001f);
         }
     }
+    if (in.bad() || posVec.empty())
+        return false;
     positions.resize(std::ssize(posVec), 3);
     for (int i = 0; i < std::ssize(posVec); i++) {
         positions.row(i) = posVec[i].transpose();
@@ -195,6 +219,8 @@ static bool readCalibration(const std::string& filename, VectorXf& cals)
         if (val && *val != 0.0f)
             calVec.push_back(*val);
     }
+    if (in.bad() || calVec.empty())
+        return false;
     cals.resize(std::ssize(calVec));
     for (int i = 0; i < std::ssize(calVec); i++)
         cals(i) = calVec[i];
@@ -209,11 +235,24 @@ int main(int argc, char* argv[])
     CommandLineParser parser("Convert Tufts University EEG data to FIFF format.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"raw"}, "Tufts raw data file.", "file", {}});
-    parser.add_option({{"cal"}, "Calibration file.", "file", {}});
-    parser.add_option({{"elp"}, "Electrode position file.", "file", {}});
-    parser.add_option({{"out"}, "Output FIFF file.", "file", {}});
-    parser.add_option({{"sfreq"}, "Override sampling frequency.", "Hz", {}});
+    parser.add_option({{"raw"}, "Tufts raw data file.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"cal"}, "Calibration file.", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"elp"}, "Electrode position file.", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"out"}, "Output FIFF file.", "file", {}, CommandLineValueInfo::output_file(true)});
+    parser.add_option({{"sfreq"}, "Override sampling frequency.", "Hz", {}, CommandLineValueInfo::number(0)});
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"file", JSONObject{{"type", "string"}}},
+                                                  {"channels", JSONObject{{"type", "integer"}}},
+                                                  {"samples", JSONObject{{"type", "integer"}}},
+                                                  {"sfreq_hz", JSONObject{{"type", "number"}, {"x-unit", "Hz"}, {"exclusiveMinimum", 0}}},
+                                                  {"sfreq_source", JSONObject{{"type", "string"}}},
+                                                  {"calibrated_channels", JSONObject{{"type", "integer"}}},
+                                                  {"digitization_points", JSONObject{{"type", "integer"}}},
+                                                  {"fiducials", JSONObject{{"type", "integer"}}}}},
+                                      {"required", JSONArray{"file", "channels", "samples", "sfreq_hz", "sfreq_source", "calibrated_channels", "digitization_points", "fiducials"}}});
+    parser.set_effects({"write_file"});
+
     parser.process(argc, argv, "mne_tufts2fiff", PROGRAM_VERSION);
 
     const std::string rawFile = parser.value("raw");
@@ -223,12 +262,18 @@ int main(int argc, char* argv[])
     float sfreqOverride = parser.is_set("sfreq") ? tuftsToFloat(parser.value("sfreq")).value_or(0.0f) : 0.0f;
 
     if (rawFile.empty()) {
-        Log::critical("Raw data file (--raw) is required.");
-        return 1;
+        return parser.fail("usage", "Raw data file (--raw) is required.");
     }
     if (outFile.empty()) {
-        Log::critical("Output file (--out) is required.");
-        return 1;
+        return parser.fail("usage", "Output file (--out) is required.");
+    }
+
+    if (parser.is_set("sfreq") && (!(sfreqOverride > 0) || static_cast<double>(sfreqOverride) * 10 > std::numeric_limits<int>::max()))
+        return parser.fail("usage", "Supply a positive, finite sampling frequency in Hz.");
+    std::error_code fileError;
+    for (const auto& source : {rawFile, calFile, elpFile}) {
+        if (!source.empty() && std::filesystem::equivalent(path_from_utf8(source), path_from_utf8(outFile), fileError))
+            return parser.fail("usage", "Choose an output path distinct from the recording, calibration and electrode files.");
     }
 
     //
@@ -236,14 +281,12 @@ int main(int argc, char* argv[])
     //
     TuftsLittleEndianReader raw(rawFile);
     if (!raw.isOpen()) {
-        Log::critical("Cannot open raw file: {}", rawFile);
-        return 1;
+        return parser.fail("io", std::format("Cannot open raw file: {}", rawFile));
     }
 
     TuftsHeader header;
     if (!readTuftsHeader(raw, header)) {
-        Log::critical("Failed to read Tufts header.");
-        return 1;
+        return parser.fail("format", "Invalid Tufts header or incomplete recording.");
     }
 
     if (sfreqOverride > 0.0f)
@@ -251,16 +294,14 @@ int main(int argc, char* argv[])
 
     // Read calibration if provided
     VectorXf cals;
-    if (!calFile.empty()) {
-        readCalibration(calFile, cals);
-    }
+    if (!calFile.empty() && (!readCalibration(calFile, cals) || cals.size() != header.nChannels))
+        return parser.fail("format", std::format("Expected one finite nonzero calibration per channel in {}.", calFile));
 
     // Read electrode positions if provided
     MatrixX3f elpPositions;
     StringList elpNames;
-    if (!elpFile.empty()) {
-        readElpFile(elpFile, elpPositions, elpNames);
-    }
+    if (!elpFile.empty() && (!readElpFile(elpFile, elpPositions, elpNames) || elpPositions.rows() != header.nChannels))
+        return parser.fail("format", std::format("Expected one named head position in millimetres per channel in {}.", elpFile));
 
     //
     // Create channel info
@@ -298,14 +339,6 @@ int main(int argc, char* argv[])
     //
     raw.seek(static_cast<std::uint64_t>(header.dataOffset));
     int nSamples = header.nSamples;
-    MatrixXf data(nch, nSamples);
-
-    for (int s = 0; s < nSamples; s++) {
-        for (int c = 0; c < nch; c++) {
-            data(c, s) = static_cast<float>(raw.read<std::int16_t>());
-        }
-    }
-
     // The samples stay in A/D units; readers apply the calibration of each channel (ch.cal) as with any raw FIFF file
     //
     // Write FIFF output: measurement info, digitization points and 10 s raw buffers of samples x channels
@@ -317,14 +350,27 @@ int main(int argc, char* argv[])
     for (const ChannelInfo& ch : chs)
         info.ch_names.push_back(ch.ch_name);
 
+    // Channel rows are not FIFF cardinal IDs. Identify fiducials by label.
+    int fiducialCount = 0;
+    bool seen[4] = {};
     // Digitization points (if electrode positions provided)
     if (elpPositions.rows() > 0) {
         std::vector<DigPoint> points;
         points.reserve(static_cast<std::size_t>(elpPositions.rows()));
         for (int k = 0; k < elpPositions.rows(); k++) {
             DigPoint dig;
-            dig.kind = (k < 3) ? FIFFV_POINT_CARDINAL : FIFFV_POINT_EEG;
-            dig.ident = (k < 3) ? (k + 1) : (k - 2);
+            const auto name = mne::to_lower(elpNames[k]);
+            const int id = (name == "nz" || name == "nasion" || name == "nas") ? FIFFV_POINT_NASION : name == "lpa" ? FIFFV_POINT_LPA
+                : name == "rpa"                                                                                     ? FIFFV_POINT_RPA
+                                                                                                                    : 0;
+            if (id != 0) {
+                if (seen[id])
+                    return parser.fail("format", std::format("Duplicate fiducial {} in {}.", elpNames[k], elpFile));
+                seen[id] = true;
+                ++fiducialCount;
+            }
+            dig.kind = id != 0 ? FIFFV_POINT_CARDINAL : FIFFV_POINT_EEG;
+            dig.ident = id != 0 ? id : k + 1;
             dig.r[0] = elpPositions(k, 0);
             dig.r[1] = elpPositions(k, 1);
             dig.r[2] = elpPositions(k, 2);
@@ -337,18 +383,34 @@ int main(int argc, char* argv[])
     Eigen::RowVectorXd writeCals;
     auto stream = FIFFStream::start_writing_raw(mne::path_from_utf8(outFile), info, writeCals);
     if (!stream) {
-        Log::critical("Cannot create output FIFF file.");
-        return 1;
+        return parser.fail("io", std::format("Cannot create output FIFF file: {}", outFile));
     }
 
-    const int bufSize = std::max(1, static_cast<int>(10.0f * header.sFreq));
-    for (int start = 0; start < nSamples; start += bufSize) {
-        const int end = std::min(start + bufSize, nSamples);
-        stream->write_raw_buffer(data.block(0, start, nch, end - start).cast<double>());
+    const int bufSize = std::clamp(static_cast<int>(10.0 * header.sFreq), 1, 10000);
+    MatrixXd data(nch, std::min(bufSize, nSamples));
+    for (int start = 0; start < nSamples;) {
+        const int count = std::min(bufSize, nSamples - start);
+        for (int s = 0; s < count; ++s) {
+            for (int c = 0; c < nch; ++c)
+                data(c, s) = raw.read<std::int16_t>();
+        }
+        if (raw.failed())
+            return parser.fail("io", std::format("Incomplete Tufts data at sample {}.", start));
+        if (!stream->write_raw_buffer(data.leftCols(count)))
+            return parser.fail("io", std::format("Cannot write {} at sample {}.", outFile, start));
+        start += count;
     }
     stream->finish_writing_raw();
 
     Log::info("Wrote FIFF: {} channels, {} samples at {:.1f} Hz to {}", nch, nSamples, header.sFreq, outFile);
 
+    parser.print_result(JSONObject{{"file", outFile},
+                                   {"channels", nch},
+                                   {"samples", nSamples},
+                                   {"sfreq_hz", header.sFreq},
+                                   {"sfreq_source", parser.is_set("sfreq") ? "override" : (header.defaultRate ? "default" : "header")},
+                                   {"calibrated_channels", static_cast<int>(cals.size())},
+                                   {"digitization_points", static_cast<int>(info.dig.size())},
+                                   {"fiducials", fiducialCount}});
     return 0;
 }
