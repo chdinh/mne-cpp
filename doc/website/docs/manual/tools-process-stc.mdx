@@ -22,10 +22,11 @@ mne_process_stc [options]
 | Option | Description |
 |---|---|
 | `--in <file>` | Input STC file |
+| `--json` | Print output files, vertex and sample counts, timing in seconds, absolute peak and whether normalization was applied. |
 | `--out <file>` | Output binary STC file |
-| `--outasc <file>` | Output ASCII file |
+| `--outasc <file>` | Output ASCII file with vertex ID, zero-based sample index and value |
 | `--scaleby <factor>` | Multiply values by this factor |
-| `--scaleto <value>` | Scale data so that the maximum equals this value |
+| `--scaleto <value>` | Set the absolute peak after applying `--scaleby`. A zero signal stays zero. |
 | `--help` | Print help |
 | `--version` | Print version |
 

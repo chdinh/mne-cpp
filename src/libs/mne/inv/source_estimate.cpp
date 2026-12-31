@@ -204,18 +204,33 @@ Expected<SourceEstimate> SourceEstimate::read(const std::filesystem::path& path)
     }
     stc.tmin /= 1000.0f;
     stc.tstep /= 1000.0f;
+    // Bound allocations by the available bytes, before trusting counts in a truncated or damaged file.
+    std::error_code fileError;
+    const auto bytes = std::filesystem::file_size(path, fileError);
+    if (fileError)
+        return fail(ErrorCode::Io, "cannot get the size of {}", file);
+    if (bytes < 12 + 4ULL * nVertices)
+        return fail(ErrorCode::Format, "{} ends inside its vertex list", file);
     stc.vertices.reserve(nVertices);
     for (std::uint32_t i = 0; i < nVertices; ++i) {
         std::int32_t vertex = 0;
         if (!readBig(in, vertex)) {
             return fail(ErrorCode::Format, "{} ends inside its vertex list", file);
         }
+        if (vertex < 0)
+            return fail(ErrorCode::Format, "{} contains a negative vertex number", file);
         stc.vertices.emplace_back(vertex);
     }
     std::uint32_t nTimes = 0;
     if (!readBig(in, nTimes)) {
         return fail(ErrorCode::Format, "{} ends before its number of time points", file);
     }
+    const auto headerSize = 16 + 4ULL * nVertices;
+    const auto samples = static_cast<std::uint64_t>(nVertices) * nTimes;
+    if (bytes < headerSize || samples > (bytes - headerSize) / 4)
+        return fail(ErrorCode::Format, "{} ends inside its data", file);
+    if (samples * 4 != bytes - headerSize)
+        return fail(ErrorCode::Format, "{} has trailing bytes after its data", file);
     stc.data.resize(static_cast<Index>(nVertices), static_cast<Index>(nTimes));
     for (Index i = 0; i < stc.data.size(); ++i) {
         float value = 0.0f;

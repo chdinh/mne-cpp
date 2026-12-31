@@ -656,6 +656,12 @@ void TestToolInverseEstimates::testAverageEstimates()
     reject("1 a.stc\n1 missing.stc\n", "missing.stc");
     reject("1 a.stc\n1 short.stc\n", "dimension");
     reject("1 a.stc\n-1 b.stc\n", "zero");
+    MNE_VERIFY(writeEstimate("wrong vertices", "time,79,82\n-0.1,2,-4\n0,6,8\n"));
+    MNE_VERIFY(writeEstimate("shifted", "time,79,81\n0,2,-4\n0.1,6,8\n"));
+    MNE_VERIFY(writeEstimate("step", "time,79,81\n-0.1,2,-4\n0.1,6,8\n"));
+    reject("1 a.stc\n1 wrong vertices.stc\n", "vertex order");
+    reject("1 a.stc\n1 shifted.stc\n", "time axis");
+    reject("1 a.stc\n1 step.stc\n", "time axis");
 
     MNE_VERIFY(mne::test::write_file(scratch("weights.txt"), "# (a + 3b) / 4\n1 a.stc\n3 b.stc\n"));
     const auto result = average("mean.stc");
@@ -689,6 +695,14 @@ void TestToolInverseEstimates::testProcessStcScaling()
         MNE_VERIFY(!std::filesystem::exists(m_scratch.file_path("invalid.stc")));
         MNE_VERIFY(!std::filesystem::exists(m_scratch.file_path("invalid.txt")));
     }
+
+    // A small nonzero estimate must still be normalized.
+    MNE_VERIFY(writeEstimate("tiny", "time,79,81\n0,-4e-15,2e-15\n"));
+    const auto tiny = run("mne_process_stc", {"--in", "tiny.stc", "--scaleto", "6", "--out", "normalized.stc"});
+    MNE_VERIFY2(tiny.exitCode == 0, tiny.output);
+    const auto normalized = readStc(scratch("normalized.stc"));
+    MNE_COMPARE(normalized.data(0, 0), -6.0);
+    MNE_COMPARE(normalized.data(1, 0), 3.0);
 
     // Zeroing before normalization must not introduce NaNs or drop vertices.
     const auto result = run("mne_process_stc", base + mne::StringList{"--scaleby", "0", "--scaleto", "5", "--out", "zero.stc"});

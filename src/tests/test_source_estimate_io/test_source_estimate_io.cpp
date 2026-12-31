@@ -328,6 +328,16 @@ public:
         MNE_VERIFY(stcError(20).find("ends inside its vertex list") != std::string::npos);
         MNE_VERIFY(stcError(28).find("ends before its number of time points") != std::string::npos);
 
+        // Corrupt counts must fail before attempting to allocate billions of vertices or samples.
+        for (const int offset : {8, 28}) {
+            auto broken = mne::read_file_bytes(dir + "/py-lh.stc").value();
+            std::fill_n(broken.begin() + offset, 4, std::byte{0xff});
+            const auto corrupt = tmp.file_path("bad-count.stc");
+            MNE_VERIFY(mne::write_file_bytes(corrupt, broken));
+            const auto result = SourceEstimate::read(corrupt);
+            MNE_VERIFY(!result && result.error().code == mne::ErrorCode::Format);
+        }
+
         const auto wError = [&](std::int64_t size) {
             const auto w = SourceEstimate::read_w(cut(dir + "/pyw-rh.w", std::format("cut{}-rh.w", size), size));
             return w ? std::string() : std::string(w.error().what());

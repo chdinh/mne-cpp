@@ -7,7 +7,7 @@ sidebar_label: mne_average_estimates
 
 ## Overview
 
-`mne_average_estimates` computes a weighted average of STC source estimate files. It reads a description file listing weight–path pairs, loads each STC, and produces a normalized weighted average.
+`mne_average_estimates` computes a weighted average of STC source estimate files. It reads a description file listing weight–path pairs, loads each STC, and produces a normalized weighted average. Inputs must use identical vertex IDs in the same order, matching hemispheres, the same first sample time and the same sampling interval. Paths may contain spaces and are resolved from the working directory.
 
 This is a C++ port of the original MNE-C tool by Matti Hämäläinen.
 
@@ -22,6 +22,7 @@ mne_average_estimates [options]
 | Option | Description |
 |---|---|
 | `--desc <file>` | Description file listing `<weight> <stc-path>` pairs (one per line) |
+| `--json` | Print the file, input count, weight sum, vertex and sample counts, first time and time step in seconds. |
 | `--out <file>` | Output STC file path |
 | `--help` | Print help |
 | `--version` | Print version |

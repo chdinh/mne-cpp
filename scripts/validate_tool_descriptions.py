@@ -226,10 +226,18 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     (work / "aliases.txt").write_text("EEG 001:Cz\n", encoding="utf-8")
     (work / "tetra.smf").write_text("v 0 0 0\nv 10 0 0\nv 0 20 0\nv 0 0 30\n"
                                     "f 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n", encoding="utf-8")
+    stc = (tests / "test_source_estimate_io/data/py-lh.stc").read_bytes()
+    (work / "first-lh.stc").write_bytes(stc)
+    (work / "second input-lh.stc").write_bytes(stc[:32] + struct.pack(">16f", *[-x for x in struct.unpack(">16f", stc[32:])]))
+    (work / "weights.txt").write_text("1 first-lh.stc\n3 second input-lh.stc\n", encoding="utf-8")
     (work / "points.txt").write_text("0.01 -0.02 0.03\n", encoding="utf-8")
     (work / "empty.mna").write_text('{"mna_version":"1.0","name":"empty","pipeline":[]}', encoding="utf-8")
     return {
         "mne_add_to_meas_info": ["--add", str(preproc / "meas_add.fif"), "--dest", "add-raw.fif"],
+        "mne_average_estimates": ["--desc", "weights.txt", "--out", "weighted-lh.stc"],
+        "mne_make_uniform_stc": ["--src", str(forward / "fwd-src.fif"), "--val", "2.5", "--out", "uniform.stc"],
+        "mne_process_stc": ["--in", "first-lh.stc", "--scaleby", "-2", "--out", "scaled-lh.stc",
+                            "--outasc", "scaled.txt"],
         "mne_add_patch_info": ["--src", "tiny-oct-2-src.fif", "--out", "patched-src.fif"],
         "mne_annot2labels": ["--subjects_dir", "subjects", "--subject", "tiny", "--outdir", "labels"],
         "mne_add_triggers": ["--raw", str(preproc / "run1_raw.fif"), "--trg", "triggers.txt", "--out", "trigger-raw.fif"],
@@ -398,6 +406,10 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         "mne_toggle_skips": {"file": "skip-raw.fif", "disabled": 1, "enabled": 0},
         "mne_average_forward_solutions": {"file": "weighted-fwd.fif", "weights": [0.25, 0.75], **lead_field},
         "mne_forward_solution": {"file": "sphere-fwd.fif", **lead_field},
+        "mne_average_estimates": {"file": "weighted-lh.stc", "inputs": 2, "vertices": 4, "samples": 4, "weight_sum": 4},
+        "mne_make_uniform_stc": {"file": "uniform.stc", "value": 2.5, "samples": 1, "vertices": 8, "hemisphere": "all",
+                                 "tmin_s": 0, "tstep_s": 1},
+        "mne_process_stc": {"files": ["scaled-lh.stc", "scaled.txt"], "vertices": 4, "samples": 4, "normalized": False},
         "mne_add_patch_info": {"file": "patched-src.fif", "surfaces": 2, "vertices": 1284, "patches": 36,
                                "min_vertices_per_patch": 30, "max_vertices_per_patch": 45},
         "mne_annot2labels": {"subject": "tiny", "annotation": "aparc", "fiff_coord_frame": 5, "labels": 8},
@@ -429,6 +441,22 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_make_uniform_stc":
+        if output.read_bytes() != struct.pack(">ff10i8f", 0, 1000, 8, *range(8), 1, *([2.5]*8)):
+            return "uniform estimate differs in source order, timing or values"
+    if name in ("mne_average_estimates", "mne_process_stc"):
+        source = (work / "first-lh.stc").read_bytes()
+        scale = -0.5 if name == "mne_average_estimates" else -2
+        samples = [scale*x for x in struct.unpack(">16f", source[32:])]
+        binary = work / (result["file"] if name == "mne_average_estimates" else result["files"][0])
+        if binary.read_bytes() != source[:32] + struct.pack(">16f", *samples):
+            return "weighted or scaled estimate changed time, vertex IDs or sample values"
+        if not math.isclose(result["tmin_s"], -0.1, rel_tol=1e-7) or not math.isclose(result["tstep_s"], 0.004, rel_tol=1e-7):
+            return "source estimate timing in seconds differs from the MNE-Python input"
+        if name == "mne_process_stc":
+            rows = [list(map(float, row.split())) for row in output.read_text().splitlines()]
+            if rows != [[v, t, samples[4*t+i]] for i, v in enumerate([3, 17, 42, 1000]) for t in range(4)]:
+                return "ASCII vertex numbers, sample indices or data differ from the scaled source estimate"
     if name == "mne_add_patch_info":
         # mne.add_source_space_distances(tiny_oct_2, dist_limit=0.0), both hemispheres.
         if not math.isclose(result["max_distance_m"], 0.022859408, rel_tol=2e-7):
