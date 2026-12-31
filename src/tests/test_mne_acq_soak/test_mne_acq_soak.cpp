@@ -237,6 +237,7 @@ void TestMneAcqSoak::profilesBackend_data()
     mne::test::add_column<std::string>("source");
     mne::test::new_row("synthetic") << std::string("synthetic");
     mne::test::new_row("fiff") << std::string("fiff");
+    mne::test::new_row("lsl") << std::string("lsl");
 }
 
 void TestMneAcqSoak::profilesBackend()
@@ -245,8 +246,11 @@ void TestMneAcqSoak::profilesBackend()
     const bool replay = source == "fiff";
     if (replay && !std::filesystem::exists(mne::path_from_utf8(fixture())))
         MNE_SKIP("MNE-CPP test data not found");
-    // Keep the 98% floor enabled and give the paced source the full short-soak interval.
-    mne::StringList arguments{"--json", "--backend", source, "--machine-id", "test-bench", "--paced-seconds", std::format("{}", kSeconds)};
+    // Keep the 98% floor enabled. LSL delivers socket bursts and needs a longer interval
+    // to measure throughput across a full cycle of queueing and catch-up under load.
+    const bool loopback = source == "lsl";
+    const double duration = loopback ? 12.0 : kSeconds;
+    mne::StringList arguments{"--json", "--backend", source, "--machine-id", "test-bench", "--paced-seconds", std::format("{}", duration)};
     if (replay)
         arguments.insert(arguments.end(), {"--fiff", fixture()});
     const BenchRun bench = runBench(arguments);
@@ -263,27 +267,40 @@ void TestMneAcqSoak::profilesBackend()
     MNE_COMPARE(count(run, "mismatched"), std::int64_t{0});
     MNE_COMPARE(count(run, "committed"), count(run, "samples"));
     // read_raw_fif reports 376 float32 channels at this fractional rate. Synthetic adds one stimulus row.
-    const std::int64_t channels = replay ? 376 : 65;
-    const std::int64_t block = replay ? 3 : 10;
+    MNE_VERIFY(run.value("seconds").to_double() >= duration);
+    const std::int64_t channels = loopback ? 8 : replay ? 376
+                                                        : 65;
+    const std::int64_t block = loopback ? 1 : replay ? 3
+                                                     : 10;
+    const std::int64_t width = loopback ? 8 : 4;
     MNE_COMPARE(count(run, "channels"), channels);
     MNE_COMPARE(run.value("nominal_rate").to_double(), replay ? 300.3074951171875 : 1000.0);
     const auto measured = run.value("backend").to_object();
     const auto blocks = count(measured, "blocks");
     const auto samples = blocks * block;
-    const auto bytes = samples * channels * 4;
+    const auto bytes = samples * channels * width;
     MNE_VERIFY(blocks > 0);
     MNE_COMPARE(count(measured, "block_samples"), block);
     MNE_COMPARE(count(measured, "warmup_samples"), block);
     MNE_COMPARE(count(measured, "samples"), samples);
     MNE_COMPARE(count(measured, "committed"), block + samples + count(measured, "drained_samples"));
-    MNE_COMPARE(count(measured, "producer_commits") * block, count(measured, "committed"));
+    if (loopback) {
+        MNE_COMPARE(count(measured, "pushed"), count(measured, "committed"));
+        MNE_VERIFY(count(measured, "producer_commits") > 0);
+        MNE_VERIFY(count(measured, "producer_commits") <= count(measured, "committed"));
+        MNE_VERIFY(measured.value("process_scope").to_std_string().contains("outlet"));
+        MNE_VERIFY(!measured.contains("schedule_to_wake"));
+    } else {
+        MNE_COMPARE(count(measured, "producer_commits") * block, count(measured, "committed"));
+        MNE_VERIFY(!measured.contains("push_to_wake"));
+    }
     MNE_VERIFY(!measured.contains("timestamp_to_wake"));
-    MNE_COMPARE(count(measured, "frame_bytes"), channels * 4);
+    MNE_COMPARE(count(measured, "frame_bytes"), channels * width);
     MNE_COMPARE(count(measured, "processed_bytes"), bytes);
     MNE_COMPARE(count(measured, "lost"), std::int64_t{0});
     MNE_COMPARE(count(measured, "overruns"), std::int64_t{0});
     const auto seconds = measured.value("seconds").to_double();
-    MNE_VERIFY(seconds >= kSeconds);
+    MNE_VERIFY(seconds >= duration);
     MNE_VERIFY(std::abs(measured.value("rate").to_double() * seconds - samples) < 1e-8);
     MNE_VERIFY(std::abs(measured.value("bytes_per_second").to_double() * seconds - bytes) < 1e-6);
     const auto cpu = measured.value("cpu_seconds").to_double(-1);
@@ -292,7 +309,7 @@ void TestMneAcqSoak::profilesBackend()
     MNE_VERIFY(!measured.value("allocation_scope").to_std_string().empty());
     MNE_VERIFY(count(measured, "allocations") >= 0);
     MNE_VERIFY(std::abs(measured.value("allocations_per_block").to_double(-1) * blocks - count(measured, "allocations")) < 1e-9);
-    const auto wake = measured.value("schedule_to_wake").to_object();
+    const auto wake = measured.value(loopback ? "push_to_wake" : "schedule_to_wake").to_object();
     MNE_COMPARE(count(wake, "count"), blocks);
     double previous = 0;
     for (const char* key : {"min_us", "p50_us", "p99_us", "p999_us", "max_us"}) {
@@ -349,8 +366,8 @@ void TestMneAcqSoak::rejectsStaleBoardClock()
 void TestMneAcqSoak::refusesBadArguments()
 {
     const std::array<std::pair<mne::StringList, std::string>, 17> cases{{
-        {{"--backend", "brainflow://cyton"}, "--backend needs synthetic, fiff or brainflow"},
-        {{"--backend", "lsl"}, "--backend needs synthetic, fiff or brainflow"},
+        {{"--backend", "brainflow://cyton"}, "--backend needs synthetic, fiff, brainflow or lsl"},
+        {{"--backend", "nothing"}, "--backend needs synthetic, fiff, brainflow or lsl"},
         {{"--backend", "synthetic", "--soak", "synthetic"}, "--backend excludes"},
         {{"--backend", "fiff"}, "--backend fiff needs --fiff"},
         {{"--backend", "synthetic", "--paced-seconds", "86401"}, "--backend needs --paced-seconds"},

@@ -300,11 +300,12 @@ public:
         for (std::size_t i = 0; i < n; ++i) {
             const double head = sample(i, 0);
             const double index = std::floor(head / static_cast<double>(m_channels));
-            bool consistent = index >= 0.0 && index * static_cast<double>(m_channels) == head;
+            bool consistent = index >= 0.0 && index < static_cast<double>(std::numeric_limits<std::uint64_t>::max()) &&
+                index * static_cast<double>(m_channels) == head;
             for (std::size_t c = 1; consistent && c < m_channels; ++c) {
                 consistent = sample(i, c) == index * static_cast<double>(m_channels) + static_cast<double>(c);
             }
-            const auto payload = static_cast<std::uint64_t>(index);
+            const auto payload = consistent ? static_cast<std::uint64_t>(index) : 0;
             if (!consistent || payload < m_next) { // corrupted, repeated or out of order
                 ++wrong;
                 continue;
@@ -439,10 +440,22 @@ public:
     LslFeed& operator=(LslFeed&&) = delete;
 
     /** Starts pushing into @p stream's source, from when lsl:// streams from the outlet. */
-    void start(const SampleStream& stream)
+    void start(const SampleStream& stream, bool measure = false)
     {
         m_stream = stream;
+        if (measure) {
+            // The producer can lead the ring by at most kInFlight samples. Preserve the push time
+            // of every retained sample without changing its payload or allocating during streaming.
+            m_history = stream.stats().capacitySamples + kInFlight;
+            m_sent = std::make_unique<std::atomic<std::int64_t>[]>(m_history);
+        }
         m_thread = std::thread([this] { run(); });
+    }
+
+    /** Timestamp immediately before the outlet push, for a measured sample still retained in the ring. */
+    std::int64_t sentNs(std::uint64_t sample) const noexcept
+    {
+        return m_sent[sample % m_history].load(std::memory_order_acquire);
     }
 
     /** Stops pushing; pushed() and seconds() are final afterwards. */
@@ -502,11 +515,11 @@ private:
             }
             std::this_thread::sleep_for(1ms);
         }
-        m_connected.store(true, std::memory_order_release);
         const std::size_t chunk = std::max<std::size_t>(1, static_cast<std::size_t>(m_rate / 500.0)); // 2 ms
         std::vector<std::vector<double>> samples;
         samples.reserve(std::max(chunk, kBurst));
         const Clock::time_point first = Clock::now();
+        m_connected.store(true, std::memory_order_release);
         Clock::time_point start = first; // of the pacing: sample s is due at start + s / rate
         bool held = false;
         std::uint64_t next = 0;
@@ -527,11 +540,17 @@ private:
                 std::this_thread::sleep_until(start + std::chrono::duration_cast<Clock::duration>(due));
             }
             n = static_cast<std::size_t>(std::min<std::uint64_t>(n, m_stream.stats().committed + kInFlight - next));
-            samples.resize(n, std::vector<double>(m_channels));
+            if (samples.size() != n)
+                samples.resize(n, std::vector<double>(m_channels));
             for (std::size_t s = 0; s < n; ++s) {
                 for (std::size_t c = 0; c < m_channels; ++c) {
                     samples[s][c] = static_cast<double>((next + s) * m_channels + c);
                 }
+            }
+            if (m_sent) {
+                const auto stamp = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
+                for (std::size_t s = 0; s < n; ++s)
+                    m_sent[(next + s) % m_history].store(stamp, std::memory_order_release);
             }
             m_outlet.push_chunk_double(samples);
             next += n;
@@ -541,6 +560,8 @@ private:
     }
 
     LSLStreamOutlet m_outlet;
+    std::size_t m_history = 0;
+    std::unique_ptr<std::atomic<std::int64_t>[]> m_sent;
     std::size_t m_channels;
     double m_rate;
     SampleStream m_stream;
@@ -639,8 +660,10 @@ public:
             violate("cannot start: " + started.text());
             return;
         }
-        const Clock::time_point start = Clock::now();
         const bool fed = hooks.afterStart(stream);
+        // Discovery and inlet connection are setup. Give the LSL outlet the full requested
+        // interval of active pushes, which is also the denominator of its reported rate.
+        const Clock::time_point start = Clock::now();
         bool injected = false;
         double until = m_settings.seconds;
         while (fed && m_result.violations.empty()) {
@@ -936,20 +959,31 @@ std::string fiffUri(const std::string& path, const std::string& query)
 
 /**
  * Profile a new device without the oracle thread or its I/O. Use one blocking acquisition per paced
- * block, even in a backlog. BrainFlow has variable batches, so time one reader sample per board timestamp.
+ * block, even in a backlog. BrainFlow and LSL batch variably, so time one reader sample per device
+ * timestamp or outlet push. For LSL the whole process includes the loopback outlet.
  * Warm up a block before measuring, then drain separately after stop.
  */
 void profile_backend(SoakResult& result, const SoakSettings& settings)
 {
     auto& errors = result.violations;
-    auto device = AcquisitionDevice::open(result.uri);
+    std::optional<LslFeed> feed;
+    std::optional<PayloadOracle> payload;
+    std::string uri = result.uri;
+    if (result.source == "lsl") {
+        const auto name = uniqueName();
+        uri = "lsl://" + name + "?timeout=10";
+        feed.emplace(name, result.channels, result.nominalRate);
+        payload.emplace(result.channels);
+    }
+    auto device = AcquisitionDevice::open(uri);
     if (!device) {
         errors.push_back("cannot reopen backend: " + device.error().text());
         return;
     }
     const SampleStream stream = device->stream();
     const auto info = stream.info();
-    if (!(info->sfreq > 0) || info->sfreq != result.nominalRate || info->channelCount() != result.channels) {
+    if (!(info->sfreq > 0) || info->sfreq != result.nominalRate || info->channelCount() != result.channels ||
+        (feed && info->format != SampleFormat::Float64)) {
         errors.emplace_back("stream metadata changed after verification");
         return;
     }
@@ -964,7 +998,8 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
         return;
     const auto backendVersion = device->description().backendVersion;
     // The paced producers use a 10 ms block rounded to whole samples at the native rate.
-    const auto block = isBoard ? std::size_t{1} : static_cast<std::size_t>(std::max(1.0, std::round(info->sfreq / 100.0)));
+    const bool perSample = isBoard || feed.has_value();
+    const auto block = perSample ? std::size_t{1} : static_cast<std::size_t>(std::max(1.0, std::round(info->sfreq / 100.0)));
     const std::size_t frameBytes = info->frameBytes();
     const auto sampleBytes = bytes_per_sample(info->format);
     const double period = static_cast<double>(block) / info->sfreq;
@@ -974,7 +1009,7 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
     }
     const auto patience = std::chrono::ceil<std::chrono::nanoseconds>(std::chrono::duration<double>(std::max(2.0, period * 2.0)));
     std::vector<std::byte> frames(block * frameBytes);
-    std::vector<std::int64_t> delays(static_cast<std::size_t>(std::ceil(settings.seconds / period)) + 32);
+    std::vector<std::int64_t> delays(static_cast<std::size_t>(std::ceil(settings.seconds / period)) + stream.stats().capacitySamples);
     const auto utc_now = [] {
         return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     };
@@ -983,6 +1018,8 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
         errors.push_back("cannot start benchmark: " + started.text());
         return;
     }
+    if (feed)
+        feed->start(stream, true);
     std::uint64_t next = 0;
     std::size_t blocks = 0;
     const auto read = [&](std::chrono::nanoseconds timeout, bool timed) {
@@ -993,8 +1030,12 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
             return false;
         }
         const bool contiguous = view->firstSample() == next && view->sampleCount() == block;
-        if (timed && !isBoard)
+        if (timed && !perSample)
             delays[blocks] = schedule_delay_ns(view->clock(), view->firstSample(), view->sampleCount(), wakeNs);
+        if (timed && feed) {
+            const auto sent = feed->sentNs(view->firstSample());
+            delays[blocks] = sent == 0 ? -1 : wakeNs - sent;
+        }
         gather(*view, sampleBytes, frames.data());
         const auto released = reader->release(*view);
         if (!released.ok() || !contiguous) {
@@ -1014,14 +1055,20 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
             if (timed)
                 delays[blocks] = *delay;
         }
+        if (payload && (payload->check(next, block, frames.data()) != 0 || payload->payloadLost().value_or(0) != 0)) {
+            errors.emplace_back("LSL payload skipped, repeated or corrupted in measured run");
+            return false;
+        }
         if (timed && delays[blocks] < 0) {
-            errors.emplace_back("block delivered before its nominal end on the stream clock");
+            errors.emplace_back(feed ? "LSL push timestamp missing or after wake" : "block delivered before its nominal end on the stream clock");
             return false;
         }
         next += block;
         return true;
     };
-    if (!read(patience, false)) {
+    if (!read(feed ? 10s : patience, false)) {
+        if (feed)
+            feed->stop();
         static_cast<void>(device->stop());
         return;
     }
@@ -1040,18 +1087,27 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
     const auto allocationCount = scope.stop();
     const double seconds = secondsSince(start);
     const auto cpuEnd = process_cpu_seconds();
+    const auto beforeDrain = next;
+    if (feed) {
+        feed->stop();
+        if (!feed->consumed())
+            errors.emplace_back("LSL inlet disconnected before the last push");
+        while (errors.empty() && next < feed->pushed() && read(patience, false)) {
+        }
+    }
     const auto stopped = device->stop();
     if (!stopped.ok())
         errors.push_back("benchmark stop: " + stopped.text());
     if (const auto last = device->lastError(); !last.ok())
         errors.push_back("backend failed during measurement: " + last.text());
     const auto stats = stream.stats();
-    const auto beforeDrain = next;
+    if (feed && feed->pushed() != stats.committed)
+        errors.emplace_back("LSL push count differs from the measured device commit count");
     while (errors.empty() && next < stats.committed && read(0ns, false)) {
     }
     const auto received = reader->stats();
     device->close();
-    if (received.overruns || received.lost || next != stats.committed || stats.commits == 0 || stats.commits > stats.committed || (!isBoard && stats.commits * block != stats.committed))
+    if (received.overruns || received.lost || next != stats.committed || stats.commits == 0 || stats.commits > stats.committed || (!perSample && stats.commits * block != stats.committed))
         errors.emplace_back("benchmark reader and device commit counts disagree or samples were lost");
     if (blocks == 0 || seconds <= 0.0) {
         errors.emplace_back("no timed backend blocks");
@@ -1075,6 +1131,7 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
                                 {"committed", stats.committed},
                                 {"producer_commits", stats.commits},
                                 {"backend_version", backendVersion},
+                                {"process_scope", feed ? "device, reader and loopback outlet" : "device and reader"},
                                 {"warmup_samples", block},
                                 {"drained_samples", next - beforeDrain},
                                 {"lost", received.lost},
@@ -1086,7 +1143,11 @@ void profile_backend(SoakResult& result, const SoakSettings& settings)
                                 {"allocation_scope", allocationScope},
                                 {"allocations", allocationCount},
                                 {"allocations_per_block", static_cast<double>(allocationCount) / static_cast<double>(blocks)},
-                                {isBoard ? "timestamp_to_wake" : "schedule_to_wake", JSONObject{{"count", blocks}, {"min_us", static_cast<double>(delays.front()) / 1000.0}, {"p50_us", percentile_us(delays, 500)}, {"p99_us", percentile_us(delays, 990)}, {"p999_us", percentile_us(delays, 999)}, {"max_us", static_cast<double>(delays.back()) / 1000.0}}}};
+                                {feed ? "push_to_wake" : isBoard ? "timestamp_to_wake"
+                                                                 : "schedule_to_wake",
+                                 JSONObject{{"count", blocks}, {"min_us", static_cast<double>(delays.front()) / 1000.0}, {"p50_us", percentile_us(delays, 500)}, {"p99_us", percentile_us(delays, 990)}, {"p999_us", percentile_us(delays, 999)}, {"max_us", static_cast<double>(delays.back()) / 1000.0}}}};
+    if (feed)
+        result.backend.insert("pushed", feed->pushed());
     if (!cpuStart || !cpuEnd || *cpuEnd < *cpuStart) {
         errors.emplace_back("process CPU clock unavailable or went backwards");
     } else {

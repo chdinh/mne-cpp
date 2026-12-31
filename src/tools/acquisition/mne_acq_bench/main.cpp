@@ -943,9 +943,9 @@ JSONObject result_schema()
                           {"properties", JSONObject{{"count", count}, {"min_us", micros}, {"p50_us", micros}, {"p99_us", micros}, {"p999_us", micros}, {"max_us", micros}}},
                           {"required", JSONArray{"count", "min_us", "p50_us", "p99_us", "p999_us", "max_us"}}};
     const JSONObject backend{{"type", "object"},
-                             {"properties", JSONObject{{"seconds", seconds}, {"block_samples", count}, {"blocks", count}, {"samples", count}, {"committed", count}, {"warmup_samples", count}, {"drained_samples", count}, {"lost", count}, {"overruns", count}, {"rate", hz}, {"frame_bytes", count}, {"processed_bytes", count}, {"bytes_per_second", JSONObject{{"type", "number"}, {"x-unit", "B/s"}}}, {"allocation_scope", text}, {"allocations", count}, {"allocations_per_block", number}, {"schedule_to_wake", wake}, {"timestamp_to_wake", wake}, {"producer_commits", count}, {"backend_version", text}, {"cpu_seconds", seconds}, {"cpu_seconds_per_gb", JSONObject{{"type", "number"}, {"x-unit", "s/GB"}}}}},
-                             {"required", JSONArray{"seconds", "block_samples", "blocks", "samples", "committed", "warmup_samples", "drained_samples", "lost", "overruns", "rate", "frame_bytes", "processed_bytes", "bytes_per_second", "allocation_scope", "allocations", "allocations_per_block", "producer_commits", "backend_version"}},
-                             {"oneOf", JSONArray{JSONObject{{"required", JSONArray{"schedule_to_wake"}}}, JSONObject{{"required", JSONArray{"timestamp_to_wake"}}}}}};
+                             {"properties", JSONObject{{"seconds", seconds}, {"block_samples", count}, {"blocks", count}, {"samples", count}, {"committed", count}, {"warmup_samples", count}, {"drained_samples", count}, {"lost", count}, {"overruns", count}, {"rate", hz}, {"frame_bytes", count}, {"processed_bytes", count}, {"bytes_per_second", JSONObject{{"type", "number"}, {"x-unit", "B/s"}}}, {"allocation_scope", text}, {"allocations", count}, {"allocations_per_block", number}, {"schedule_to_wake", wake}, {"timestamp_to_wake", wake}, {"push_to_wake", wake}, {"pushed", count}, {"process_scope", text}, {"producer_commits", count}, {"backend_version", text}, {"cpu_seconds", seconds}, {"cpu_seconds_per_gb", JSONObject{{"type", "number"}, {"x-unit", "s/GB"}}}}},
+                             {"required", JSONArray{"seconds", "block_samples", "blocks", "samples", "committed", "warmup_samples", "drained_samples", "lost", "overruns", "rate", "frame_bytes", "processed_bytes", "bytes_per_second", "allocation_scope", "allocations", "allocations_per_block", "producer_commits", "backend_version", "process_scope"}},
+                             {"oneOf", JSONArray{JSONObject{{"required", JSONArray{"schedule_to_wake"}}}, JSONObject{{"required", JSONArray{"timestamp_to_wake"}}}, JSONObject{{"required", JSONArray{"push_to_wake", "pushed"}}}}}};
     const JSONObject run{{"type", "object"},
                          {"properties", JSONObject{{"source", text}, {"uri", text}, {"backend_version", text}, {"backend", backend}, {"warnings", violations}, {"gap_run", flag}, {"channels", count}, {"nominal_rate", hz}, {"rate", hz}, {"seconds", seconds}, {"committed", count}, {"samples", count}, {"blocks", count}, {"lost", count}, {"reported", count}, {"unreported", count}, {"upstream", count}, {"gaps", count}, {"index_skipped", count}, {"requested_gap", count}, {"injected", count}, {"mismatched", count}, {"overruns", count}, {"passed", flag}, {"violations", violations}}},
                          {"required", JSONArray{"source", "uri", "gap_run", "channels", "nominal_rate", "rate", "seconds", "committed", "samples", "blocks", "lost", "reported", "unreported", "upstream", "gaps", "index_skipped", "requested_gap", "injected", "mismatched", "overruns", "passed", "violations"}}};
@@ -1042,13 +1042,18 @@ int soak_mode(const acqbench::SoakSettings& soak, const CommandLineParser& parse
                          r.violations.empty() ? "passed" : "FAILED");
             if (!r.backend.empty()) {
                 const bool board = r.backend.contains("timestamp_to_wake");
-                const auto timing = r.backend.value(board ? "timestamp_to_wake" : "schedule_to_wake").to_object();
+                const bool lsl = r.backend.contains("push_to_wake");
+                const auto timing = r.backend.value(lsl ? "push_to_wake" : board ? "timestamp_to_wake"
+                                                                                 : "schedule_to_wake")
+                                        .to_object();
                 std::println("    {:.1f} samples/s per channel | {:.3f} MB/s | {:.3f} CPU s/GB | {:.4f} allocations/block ({})",
                              r.backend.value("rate").to_double(), r.backend.value("bytes_per_second").to_double() / 1e6,
                              r.backend.value("cpu_seconds_per_gb").to_double(), r.backend.value("allocations_per_block").to_double(),
                              r.backend.value("allocation_scope").to_std_string());
                 std::println("    {} to reader wake, {} blocks | p50 {:.2f} us | p99 {:.2f} us | p99.9 {:.2f} us",
-                             board ? "board UTC timestamp" : "nominal block end", timing.value("count").to_integer(), timing.value("p50_us").to_double(), timing.value("p99_us").to_double(),
+                             lsl ? "loopback outlet push" : board ? "board UTC timestamp"
+                                                                  : "nominal block end",
+                             timing.value("count").to_integer(), timing.value("p50_us").to_double(), timing.value("p99_us").to_double(),
                              timing.value("p999_us").to_double());
             }
             for (const auto& warning : r.warnings)
@@ -1149,9 +1154,10 @@ int main(int argc, char* argv[])
                        {}});
     parser.add_option({{"backend"},
                        "Verify samples against a reference, then reopen each paced device for a separate --paced-seconds "
-                       "run. Comma-separated sources: synthetic, fiff, brainflow (synthetic board -1 only, requires "
+                       "run. Comma-separated sources: synthetic, fiff, lsl, brainflow (synthetic board -1 only, requires "
                        "BrainFlow 5). Reports payload throughput, CPU, linked C++ allocations and time to reader wake "
-                       "from the nominal block end or the BrainFlow UTC timestamp (one sample per reader block). "
+                       "from the nominal block end, BrainFlow UTC timestamp or loopback LSL push. BrainFlow and LSL "
+                       "read one sample per block. LSL process costs include the outlet. "
                        "Use --machine-id for comparable reports. Each pass takes the requested duration.",
                        "sources",
                        {}});
@@ -1266,9 +1272,9 @@ int main(int argc, char* argv[])
         soak.profile = profile;
         soak.sources = splitList(parser.value(profile ? "backend" : "soak"));
         if (profile && (soak.sources.empty() || !std::ranges::all_of(soak.sources, [](const auto& source) {
-                            return source == "synthetic" || source == "fiff" || source == "brainflow";
+                            return source == "synthetic" || source == "fiff" || source == "brainflow" || source == "lsl";
                         })))
-            return parser.fail("usage", "--backend needs synthetic, fiff or brainflow (comma-separated)");
+            return parser.fail("usage", "--backend needs synthetic, fiff, brainflow or lsl (comma-separated)");
         if (soak.sources == std::vector<std::string>{"all"}) {
             soak.sources = {"synthetic", "fiff", "lsl"};
         }
