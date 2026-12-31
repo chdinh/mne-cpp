@@ -51,8 +51,8 @@ public:
     /** Start with an empty gauge. @since 3.0.0 */
     explicit ScanAlphaView(const viz::Theme& theme);
 
-    /** Apply a published alpha summary. Repeated versions never extend freshness. @since 3.0.0 */
-    void set_result(const JSONObject& summary, std::int64_t now_ms);
+    /** Check freshness at receipt using the request and receipt times on the UI clock. @since 3.0.0 */
+    void set_result(const JSONObject& summary, std::int64_t requested_ms, std::int64_t received_ms);
 
     /** Withdraw the score after one second without an update. @since 3.0.0 */
     void expire(std::int64_t now_ms);

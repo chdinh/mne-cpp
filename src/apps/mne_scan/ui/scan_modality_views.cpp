@@ -1595,14 +1595,14 @@ void ScanAlphaView::clear(std::string status)
 
 void ScanAlphaView::expire(std::int64_t now_ms)
 {
-    if (!m_summary.empty() && (now_ms < m_updated || now_ms - m_updated >= 1000)) {
+    if (!m_summary.empty() && (now_ms < m_updated || static_cast<std::uint64_t>(now_ms) - static_cast<std::uint64_t>(m_updated) >= 1000)) {
         clear("stale");
     }
 }
 
 //=============================================================================================================
 
-void ScanAlphaView::set_result(const JSONObject& summary, std::int64_t now_ms)
+void ScanAlphaView::set_result(const JSONObject& summary, std::int64_t requested_ms, std::int64_t received_ms)
 {
     if (summary["status"].to_string() != "feedback") {
         clear(summary["status"].to_std_string());
@@ -1620,13 +1620,26 @@ void ScanAlphaView::set_result(const JSONObject& summary, std::int64_t now_ms)
     // Account for time already elapsed before the service answered. Round up to milliseconds
     // and measure from the request to avoid extending the deadline by the round trip.
     const auto age = summary["age_ns"].to_integer();
-    if ((summary.contains("age_ns") && !summary["age_ns"].is_integer()) || age < 0 || age >= 1'000'000'000 || version < m_version) {
+    if ((summary.contains("age_ns") && !summary["age_ns"].is_integer()) || age < 0 || age >= 1'000'000'000 ||
+        version < m_version || requested_ms < 0 || received_ms < requested_ms) {
+        m_version = std::max(m_version, version);
         clear("stale");
-    } else if (version == m_version) {
-        expire(now_ms);
+        return;
+    }
+    const auto age_ms = (age + 999'999) / 1'000'000;
+    if (received_ms - requested_ms >= 1000 - age_ms) {
+        m_version = version;
+        clear("stale");
+        return;
+    }
+    const auto updated = requested_ms - age_ms;
+    if (version == m_version) {
+        // A later poll can shorten the deadline but cannot revive a withdrawn score.
+        m_updated = std::min(m_updated, updated);
+        expire(received_ms);
     } else {
         m_version = version;
-        m_updated = now_ms - (age + 999'999) / 1'000'000;
+        m_updated = updated;
         m_summary = summary;
         m_status = "feedback";
         changed();

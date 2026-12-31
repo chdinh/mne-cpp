@@ -77,6 +77,10 @@ additional samples in the block that completed the update. Divide it by `sfreq` 
 update, including earlier hops in that block. `age_ns` measures time from publication to the service
 query. A backwards cycle counter suppresses the affected timing and blanks feedback. These estimates
 exclude transmission to the operator window, rendering and physical display latency.
+The operator window also checks the time spent waiting for the reply. It rounds the
+reported age up to whole milliseconds and clears the gauge if that age plus the
+request round trip reaches one second. A repeat of the same version cannot restore
+an expired score.
 
 ## Differences to the 2.x plugins
 

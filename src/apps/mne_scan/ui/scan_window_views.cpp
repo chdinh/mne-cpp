@@ -255,9 +255,9 @@ void ScanWindow::refresh_alpha(std::int64_t now_ms)
     m_lastAlpha = now_ms;
     call("observe.result", JSONObject{{"node", result_node("alpha")}, {"name", "alpha"}}, [this, now_ms](const JSONValue& result) {
             // A setup change can replace the tile while the request is in flight.
-            if (m_lastAlpha == now_ms && m_now - now_ms < 1000 && m_serviceState == "running") {
+            if (m_lastAlpha == now_ms && m_serviceState == "running") {
                 if (const auto view = m_views.find("alpha"); view != m_views.end() && view->second->kind() == "alpha") {
-                    static_cast<ScanAlphaView&>(*view->second).set_result(result["summary"].to_object(), now_ms);
+                    static_cast<ScanAlphaView&>(*view->second).set_result(result["summary"].to_object(), now_ms, m_now);
                 }
             } }, true);
 }
