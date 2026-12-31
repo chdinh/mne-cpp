@@ -18,22 +18,20 @@
 //=============================================================================================================
 
 #include <mne/math/linalg_kernels.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -60,8 +58,6 @@ namespace mne::detail
  */
 class ASR
 {
-    static_assert(!Eigen::MatrixXd::IsRowMajor);
-
 public:
     static constexpr int version = 1;
 
@@ -81,9 +77,9 @@ public:
     {
         std::int64_t first;
         Status status;
-        Eigen::MatrixXd raw;
-        Eigen::Index rejected = 0;
-        std::optional<Eigen::MatrixXd> reconstruction = {}; /**< Present only for Reconstructed. */
+        Matrix<double> raw;
+        std::size_t rejected = 0;
+        std::optional<Matrix<double>> reconstruction = {}; /**< Present only for Reconstructed. */
     };
 
     /**
@@ -97,26 +93,34 @@ public:
      * in the same spatial direction; this is not a universal EEG threshold. Larger cutoffs reject less.
      * @since 3.0.0
      */
-    ASR(const Eigen::Ref<const Eigen::MatrixXd>& clean, int window, double cutoff)
+    ASR(MatrixView<const double> clean, int window, double cutoff)
     : m_dCutoff(cutoff)
     {
-        if (clean.rows() < 2 || clean.rows() > 64 || window < 2 || window > 4096 || clean.cols() < window ||
-            clean.cols() <= clean.rows() || !clean.allFinite() || !std::isfinite(cutoff) || cutoff <= 1.0) {
+        const auto channels = clean.extent(0);
+        const auto samples = clean.extent(1);
+        if (channels < 2 || channels > 64 || window < 2 || window > 4096 || samples < static_cast<std::size_t>(window) ||
+            samples <= channels || !std::isfinite(cutoff) || cutoff <= 1.0) {
             throw std::invalid_argument("Invalid ASR calibration or settings");
         }
-        m_vecMean = clean.rowwise().mean();
-        const Eigen::MatrixXd centered = clean.colwise() - m_vecMean;
-        m_matCov = (centered * centered.transpose()) / static_cast<double>(clean.cols());
-        if (!m_matCov.allFinite()) {
+        m_vecMean = Vector<double>(channels);
+        for (std::size_t i = 0; i < samples; ++i) {
+            for (std::size_t row = 0; row < channels; ++row) {
+                m_vecMean[row] += clean[row, i];
+            }
+        }
+        for (double& value : m_vecMean.view()) {
+            value /= static_cast<double>(samples);
+        }
+        m_matCov = calibrationCovariance(centered(clean));
+        if (!finite(m_matCov)) {
             throw std::invalid_argument("Non-finite ASR covariance");
         }
-        Vector<double> values(static_cast<std::size_t>(clean.rows()));
-        Matrix<double> vectors(values.size(), values.size());
-        if (!linalg::eigh(MatrixView<const double>(m_matCov.data(), values.size(), values.size()), values.view(), vectors.view()) ||
-            values[0] <= 1e-8 * values[values.size() - 1]) {
+        Vector<double> values(channels);
+        Matrix<double> vectors(channels, channels);
+        if (!linalg::eigh(m_matCov.view(), values.view(), vectors.view()) || values[0] <= 1e-8 * values[channels - 1]) {
             throw std::invalid_argument("ASR needs full-rank calibration with condition number below 1e8");
         }
-        m_matWindow = Eigen::MatrixXd::Zero(clean.rows(), window);
+        m_matWindow = Matrix<double>(channels, static_cast<std::size_t>(window));
     }
 
     /**
@@ -126,33 +130,39 @@ public:
      * Overlapping blocks or malformed input throw without advancing the stream. Call reset() at end of run.
      * @since 3.0.0
      */
-    [[nodiscard]] std::vector<Result> process(std::int64_t first, const Eigen::Ref<const Eigen::MatrixXd>& block)
+    [[nodiscard]] std::vector<Result> process(std::int64_t first, MatrixView<const double> block)
     {
-        if (block.rows() != m_matWindow.rows() || first < 0 || block.cols() - 1 > std::numeric_limits<std::int64_t>::max() - first ||
-            (block.cols() > 0 && first <= m_iLast)) {
+        const auto channels = block.extent(0);
+        const auto samples = block.extent(1);
+        if (channels != m_matWindow.extent(0) || first < 0 ||
+            (samples > 0 && (first <= m_iLast || samples - 1 > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max() - first)))) {
             throw std::invalid_argument("Invalid ASR block or sample number");
         }
         std::vector<Result> results;
-        if (block.cols() > 0 && m_iLast >= 0 && first - 1 != m_iLast) {
+        if (samples > 0 && m_iLast >= 0 && first - 1 != m_iLast) {
             if (auto tail = reset()) {
                 results.push_back(std::move(*tail));
             }
-            results.push_back({first, Status::Gap, Eigen::MatrixXd(block.rows(), 0)});
+            results.push_back({first, Status::Gap, Matrix<double>(channels, 0)});
         }
-        for (Eigen::Index i = 0; i < block.cols(); ++i) {
-            if (!block.col(i).allFinite()) {
+        for (std::size_t i = 0; i < samples; ++i) {
+            const auto sample = first + static_cast<std::int64_t>(i);
+            const auto* column = block.data_handle() + i * channels;
+            if (!finite(MatrixView<const double>(column, channels, 1))) {
                 if (auto tail = reset()) {
                     results.push_back(std::move(*tail));
                 }
-                results.push_back({first + i, Status::InvalidSample, block.col(i)});
+                Matrix<double> raw(channels, 1);
+                std::copy_n(column, channels, raw.data_handle());
+                results.push_back({sample, Status::InvalidSample, std::move(raw)});
             } else {
-                m_matWindow.col(m_iUsed++) = block.col(i);
-                if (m_iUsed == m_matWindow.cols()) {
-                    results.push_back(evaluate(first + i - (m_iUsed - 1)));
+                std::copy_n(column, channels, m_matWindow.data_handle() + m_iUsed * channels);
+                if (++m_iUsed == m_matWindow.extent(1)) {
+                    results.push_back(evaluate(sample - static_cast<std::int64_t>(m_iUsed - 1)));
                     m_iUsed = 0;
                 }
             }
-            m_iLast = first + i;
+            m_iLast = sample;
         }
         return results;
     }
@@ -162,7 +172,9 @@ public:
     {
         std::optional<Result> tail;
         if (m_iUsed > 0) {
-            tail = Result{m_iLast - (m_iUsed - 1), Status::Incomplete, m_matWindow.leftCols(m_iUsed)};
+            Matrix<double> raw(m_matWindow.extent(0), m_iUsed);
+            std::copy_n(m_matWindow.data_handle(), raw.size(), raw.data_handle());
+            tail = Result{m_iLast - static_cast<std::int64_t>(m_iUsed - 1), Status::Incomplete, std::move(raw)};
         }
         m_iLast = -1;
         m_iUsed = 0;
@@ -170,60 +182,103 @@ public:
     }
 
 private:
+    static bool finite(MatrixView<const double> input)
+    {
+        return std::ranges::all_of(std::span(input.data_handle(), input.size()), [](double value) { return std::isfinite(value); });
+    }
+
+    Matrix<double> centered(MatrixView<const double> data) const
+    {
+        Matrix<double> signal(data.extent(0), data.extent(1));
+        for (std::size_t i = 0; i < data.extent(1); ++i) {
+            for (std::size_t row = 0; row < data.extent(0); ++row) {
+                signal[row, i] = data[row, i] - m_vecMean[row];
+            }
+        }
+        return signal;
+    }
+
+    static Matrix<double> calibrationCovariance(const Matrix<double>& signal)
+    {
+        // Exploit symmetry without making a second copy of the complete calibration.
+        const auto channels = signal.extent(0);
+        Matrix<double> moment(channels, channels);
+        if (!linalg::symmetric_matrix_rank_k_update(1.0 / static_cast<double>(signal.extent(1)), signal.view(), moment.view(), linalg::lower_triangle)) {
+            throw std::logic_error("Invalid ASR second moment shape");
+        }
+        for (std::size_t j = 0; j < channels; ++j) {
+            for (std::size_t i = j + 1; i < channels; ++i) {
+                moment[j, i] = moment[i, j];
+            }
+        }
+        return moment;
+    }
+
     Result evaluate(std::int64_t first) const
     {
         Result result{first, Status::NumericalFailure, m_matWindow};
         // Keep offsets relative to calibration: subtracting each window's mean would hide sustained steps.
-        const Eigen::MatrixXd signal = m_matWindow.colwise() - m_vecMean;
-        const Eigen::MatrixXd moment = (signal * signal.transpose()) / static_cast<double>(signal.cols());
-        if (!moment.allFinite()) {
+        const auto signal = centered(m_matWindow);
+        // The worker window is bounded, so use the dense product here.
+        const auto moment = signal * signal.T() / static_cast<double>(signal.extent(1));
+        if (!finite(moment)) {
             return result;
         }
-        Vector<double> values(static_cast<std::size_t>(signal.rows()));
-        Eigen::MatrixXd vectors(signal.rows(), signal.rows());
-        if (!linalg::eigh(MatrixView<const double>(moment.data(), values.size(), values.size()), values.view(),
-                          MatrixView<double>(vectors.data(), values.size(), values.size()))) {
+        const auto channels = signal.extent(0);
+        Vector<double> values(channels);
+        Matrix<double> vectors(channels, channels);
+        if (!linalg::eigh(moment.view(), values.view(), vectors.view())) {
             return result;
         }
-        Eigen::MatrixXd kept(signal.rows(), signal.rows());
-        Eigen::Index count = 0;
-        for (Eigen::Index i = 0; i < signal.rows(); ++i) {
-            const auto direction = vectors.col(i);
-            const double baseline = direction.dot(m_matCov * direction);
+        const auto projectedCov = m_matCov * vectors;
+        std::array<std::size_t, 64> kept{};
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < channels; ++i) {
+            const VectorView<const double> direction(vectors.data_handle() + i * channels, channels);
+            const VectorView<const double> projected(projectedCov.data_handle() + i * channels, channels);
+            const double baseline = linalg::dot(direction, projected);
             if (!std::isfinite(baseline) || baseline <= 0.0) {
                 return result;
             }
-            if (std::sqrt(std::max(0.0, values[static_cast<std::size_t>(i)])) <= m_dCutoff * std::sqrt(baseline)) {
-                kept.col(count++) = direction;
+            if (std::sqrt(std::max(0.0, values[i])) <= m_dCutoff * std::sqrt(baseline)) {
+                kept[count++] = i;
             }
         }
-        result.rejected = signal.rows() - count;
-        if (count == signal.rows() || count == 0) {
+        result.rejected = channels - count;
+        if (count == channels || count == 0) {
             result.status = count == 0 ? Status::NoRetainedDirection : Status::WithinThreshold;
             return result;
         }
         // For calibration mixing M M^T = C and retained axes V, ASR's M (V^T M)^+ V^T equals
         // C V (V^T C V)^-1 V^T. Solve the positive definite system, not an orthogonal zeroing of bad PCs.
-        const auto axes = kept.leftCols(count);
-        const Eigen::MatrixXd cross = m_matCov * axes;
-        const Eigen::MatrixXd gram = axes.transpose() * cross;
-        Matrix<double> lower(static_cast<std::size_t>(count), static_cast<std::size_t>(count));
-        if (!linalg::cholesky(MatrixView<const double>(gram.data(), count, count), lower.view())) {
+        Matrix<double> axesT(count, channels), cross(channels, count);
+        for (std::size_t j = 0; j < count; ++j) {
+            for (std::size_t i = 0; i < channels; ++i) {
+                axesT[j, i] = vectors[i, kept[j]];
+                cross[i, j] = projectedCov[i, kept[j]];
+            }
+        }
+        const auto gram = axesT * cross;
+        Matrix<double> lower(count, count);
+        if (!linalg::cholesky(gram.view(), lower.view())) {
             return result;
         }
         // For Gram = L L^T, whiten each side separately with L, then multiply.
-        const auto solve = [&lower](const Eigen::MatrixXd& rhs, Eigen::MatrixXd& solution) {
+        const auto solve = [&lower](const Matrix<double>& rhs, Matrix<double>& solution) {
             return linalg::triangular_matrix_matrix_left_solve(lower.view(), linalg::lower_triangle, linalg::explicit_diagonal,
-                                                               MatrixView<const double>(rhs.data(), rhs.rows(), rhs.cols()),
-                                                               MatrixView<double>(solution.data(), solution.rows(), solution.cols()));
+                                                               rhs.view(), solution.view());
         };
-        Eigen::MatrixXd mixing(count, signal.rows()), projected(count, signal.cols());
-        if (!solve(cross.transpose(), mixing) || !solve(axes.transpose() * signal, projected)) {
+        Matrix<double> mixing(count, channels), projected(count, signal.extent(1));
+        if (!solve(cross.T(), mixing) || !solve(axesT * signal, projected)) {
             return result;
         }
-        Eigen::MatrixXd estimate = mixing.transpose() * projected;
-        estimate.colwise() += m_vecMean;
-        if (estimate.allFinite()) {
+        auto estimate = mixing.T() * projected;
+        for (std::size_t j = 0; j < estimate.extent(1); ++j) {
+            for (std::size_t i = 0; i < channels; ++i) {
+                estimate[i, j] += m_vecMean[i];
+            }
+        }
+        if (finite(estimate)) {
             result.status = Status::Reconstructed;
             result.reconstruction = std::move(estimate);
         }
@@ -231,10 +286,10 @@ private:
     }
 
     double m_dCutoff;
-    Eigen::VectorXd m_vecMean;
-    Eigen::MatrixXd m_matCov;
-    Eigen::MatrixXd m_matWindow;
-    Eigen::Index m_iUsed = 0;
+    Vector<double> m_vecMean;
+    Matrix<double> m_matCov;
+    Matrix<double> m_matWindow;
+    std::size_t m_iUsed = 0;
     std::int64_t m_iLast = -1;
 };
 

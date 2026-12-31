@@ -218,6 +218,28 @@ injects a simulated press 25 ms into each flagged response row, **not** a measur
 host times are simulated. No EEG waveforms, pictures, downloads, participant display or hardware are required.
 This checks timing and event handling, not visual decoding accuracy or physical display onset.
 
+## Evaluate artifact reconstruction on a worker
+
+Keep a separate copy of the input EEG before experimenting with the private
+artifact subspace reconstruction (ASR) kernel. It fits a frozen covariance
+to reviewed clean EEG, then processes disjoint windows. It allocates and
+solves an eigenproblem on each window. Keep this work off the acquisition
+callback. Scan does not apply the kernel automatically.
+
+`test_dsp_asr` checks the result against a NumPy mixing-matrix pseudoinverse.
+Temporal orthogonality separates the injected waveform from the original
+activity. The table reports relative Frobenius norms for the affected windows.
+
+| Synthetic EEG | Remaining artifact amplitude | Distortion of clean activity | Maximum wait for a window |
+|---|---:|---:|---:|
+| Three channels, one burst | 0.564% | 20.792% | 63 samples |
+| Five correlated channels, two bursts | 0.388% | 62.826% | 31 samples |
+
+At 256 Hz these waits are 246.094 ms and 121.094 ms before processing and
+transport. Even strong suppression can remove much of the desired signal.
+Inspect the original alongside any estimate and measure both effects on
+held-out data before considering this method for a workflow.
+
 ## Tests
 
 | Test | Covers |
