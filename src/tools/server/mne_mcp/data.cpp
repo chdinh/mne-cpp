@@ -257,44 +257,52 @@ std::expected<void, CommandError> read_bids_sidecars(Recording& recording, const
     if (!stem.ends_with("_meg") && !stem.ends_with("_eeg") && !stem.ends_with("_ieeg")) {
         return {};
     }
-    const auto prefix = stem.substr(0, stem.rfind('_'));
-    JSONArray names;
-    for (const auto& name : {stem + ".json", prefix + "_channels.tsv", prefix + "_events.tsv"}) {
-        const auto path = recording.file.parent_path() / path_from_utf8(name);
-        std::error_code error;
-        if (fs::symlink_status(path, error).type() == fs::file_type::not_found) {
-            continue;
+    const auto files = BIDSDataset::sidecars(root, recording.file);
+    if (!files) {
+        return invalid(files.error().what());
+    }
+    auto paths = files->recording_json;
+    for (const auto& table : {files->channels, files->events}) {
+        if (!table.empty()) {
+            paths.push_back(table);
         }
-        if (error || permitted({root}, path) != path || !recording.remember(path)) {
+    }
+    JSONArray names;
+    JSONObject metadata;
+    for (const auto& path : paths) {
+        if (permitted({root}, path) != path || !recording.remember(path)) {
             return refused("A BIDS sidecar is unavailable.", "Use regular files inside the selected dataset without links.");
         }
         if (recording.dependencies.back().bytes > 1024 * 1024) {
             return invalid("A BIDS sidecar exceeds the 1 MiB inspection limit. Open the raw file directly to inspect its header alone.");
         }
-        names.append(name);
-        if (name.ends_with(".tsv")) {
-            if (const auto result = read_bids_table(recording, path, name.ends_with("_channels.tsv")); !result) {
+        names.append(utf8_from_path(path.lexically_relative(root)));
+        if (path == files->channels || path == files->events) {
+            if (const auto result = read_bids_table(recording, path, path == files->channels); !result) {
                 return result;
             }
             continue;
         }
         std::ifstream input(path, std::ios::binary);
         const std::string json{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-        const auto metadata = JSONDocument::from_json(json);
-        if (!metadata.is_object()) {
+        const auto doc = JSONDocument::from_json(json);
+        if (!doc.is_object()) {
             return invalid("The recording's BIDS JSON sidecar is not a JSON object.");
         }
-        const auto& rate = metadata["SamplingFrequency"];
-        if (!rate.is_undefined() && (!rate.is_number() || !std::isfinite(rate.to_double()) || static_cast<float>(rate.to_double()) != recording.raw.info.sfreq)) {
-            return invalid("BIDS SamplingFrequency disagrees with the recording. Check that the selected file and sidecars belong together.");
+        for (const auto& [key, value] : doc.object()) {
+            metadata.insert(key, value);
         }
-        const auto& line = metadata["PowerLineFrequency"];
-        if (!line.is_undefined() && line.to_string() != "n/a") {
-            if (!line.is_number() || !std::isfinite(line.to_double()) || line.to_double() <= 0.0) {
-                return invalid("BIDS PowerLineFrequency must be a positive number in Hz or n/a.");
-            }
-            recording.bids.insert("power_line_frequency_hz", line);
+    }
+    const auto rate = metadata.value("SamplingFrequency");
+    if (!rate.is_undefined() && rate.to_string() != "n/a" && (!rate.is_number() || !std::isfinite(rate.to_double()) || static_cast<float>(rate.to_double()) != recording.raw.info.sfreq)) {
+        return invalid("BIDS SamplingFrequency disagrees with the recording. Check that the selected file and sidecars belong together.");
+    }
+    const auto line = metadata.value("PowerLineFrequency");
+    if (!line.is_undefined() && line.to_string() != "n/a") {
+        if (!line.is_number() || !std::isfinite(line.to_double()) || line.to_double() <= 0.0) {
+            return invalid("BIDS PowerLineFrequency must be a positive number in Hz or n/a.");
         }
+        recording.bids.insert("power_line_frequency_hz", line);
     }
     if (!names.empty()) {
         recording.bids.insert("sidecars", names);
@@ -365,8 +373,8 @@ MCPData::State::State(const Roots& readRoots, const Roots& writeRoots)
     for (const auto* key : {"channel_info", "bads", "annotations", "markers", "projectors", "digitization"}) {
         details.insert(key, array);
     }
-    details.insert("bids", JSONObject{{"type", "object"}, {"description", "Adjacent BIDS sidecars when supplied. Event sample is absolute, sample_offset and onset_s start at the first stored sample."}});
-    add("inspect", "Inspect channel metadata, bads, annotations, markers, projectors, digitization and adjacent BIDS sidecars.",
+    details.insert("bids", JSONObject{{"type", "object"}, {"description", "Inherited BIDS sidecars when supplied. Event sample is absolute, sample_offset and onset_s start at the first stored sample."}});
+    add("inspect", "Inspect channel metadata, bads, annotations, markers, projectors, digitization and inherited BIDS sidecars.",
         object_of(JSONObject{{"handle", handle}}, {"handle"}), details, EffectObserve);
     add("preview", "Read calibrated samples as recorded. Select up to 64 channels in order, or use the first eight.",
         object_of(JSONObject{{"handle", handle}, {"start", number_field("Sample offset from recording start, default 0.", 0, 2147483647)}, {"count", number_field("Number of samples, default up to 128.", 1, 4096)}, {"channels", strings}}, {"handle"}),

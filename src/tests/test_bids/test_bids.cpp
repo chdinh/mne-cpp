@@ -150,6 +150,7 @@ public:
     void testWriteSidecarsPerDatatype();
     void testWriteMegCoordinates();
     void testDatasetReadsRecordingsFromSidecars();
+    void testInheritedRecordingMetadata();
 
     // BIDSPath setter/getter coverage
     void testPathSettersGetters();
@@ -1178,6 +1179,47 @@ void TestBids::testWriteMegCoordinates()
 
 //=============================================================================================================
 
+void TestBids::testInheritedRecordingMetadata()
+{
+    mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const auto root = std::filesystem::path(dir.path());
+    const BIDSPath data(root, "01", "visit", "rest", "meg", "meg", ".fif");
+    MNE_VERIFY(data.mkdirs());
+    MNE_VERIFY(mne::write_text_file(data.file_path(), {}).has_value());
+    const auto subject = root / "sub-01";
+    const auto session = subject / "ses-visit";
+    const auto metadata = data.sidecar_json_path().file_path();
+    const auto rows = session / "sub-01_ses-visit_task-rest_events.tsv";
+    MNE_VERIFY(mne::write_text_file(root / "task-rest_meg.json", R"({"PowerLineFrequency":50,"SamplingFrequency":1000,"RecordingDuration":12.5})").has_value());
+    MNE_VERIFY(mne::write_text_file(subject / "sub-01_meg.json", R"({"PowerLineFrequency":60,"DigitizedHeadPoints":true})").has_value());
+    MNE_VERIFY(mne::write_text_file(metadata, R"({"SamplingFrequency":500})").has_value());
+    MNE_VERIFY(mne::write_text_file(root / "task-other_meg.json", R"({"SamplingFrequency":999})").has_value());
+    MNE_VERIFY(mne::write_text_file(root / "task-rest_run-01_meg.json", R"({"SamplingFrequency":888})").has_value());
+    MNE_VERIFY(mne::write_text_file(root / "task-rest_events.tsv", "onset\tduration\n1\t0\n2\t0\n").has_value());
+    MNE_VERIFY(mne::write_text_file(rows, "onset\tduration\n0.25\t0\n").has_value());
+    const auto paths = BIDSDataset::sidecars(root, data.file_path());
+    MNE_VERIFY(paths);
+    MNE_COMPARE(paths->recording_json, (std::vector<std::filesystem::path>{root / "task-rest_meg.json", subject / "sub-01_meg.json", metadata}));
+    MNE_COMPARE(paths->events, rows);
+    const auto single = BIDSDataset::read_recording(data);
+    MNE_COMPARE(single.sfreq.value_or(-1), 500.0);
+    MNE_COMPARE(single.duration.value_or(-1), 12.5);
+    MNE_COMPARE(single.line_freq.value_or(-1), 60.0);
+    MNE_COMPARE(single.events.value_or(-1), 1);
+    MNE_VERIFY(single.digitized.value_or(false));
+    const auto all = BIDSDataset::read(root);
+    MNE_VERIFY(all);
+    MNE_COMPARE(all->recordings().size(), std::size_t{1});
+    MNE_COMPARE(all->recordings().front().line_freq.value_or(-1), 60.0);
+    MNE_VERIFY(!BIDSDataset::sidecars(subject, root / "sub-02" / "sub-02_task-rest_meg.fif"));
+    MNE_VERIFY(mne::write_text_file(data.directory() / "sub-01_meg.json", "{}").has_value());
+    MNE_VERIFY(!BIDSDataset::sidecars(root, data.file_path()));
+    MNE_VERIFY(!BIDSDataset::read(root));
+}
+
+//=============================================================================================================
+
 void TestBids::testDatasetReadsRecordingsFromSidecars()
 {
     // A recording of a planar gradiometer, a magnetometer, a bad EEG channel and a trigger, with two events
@@ -1558,4 +1600,4 @@ void TestBids::testBidsGlobalBuildInfo()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestBids, MNE_TEST(testPathConstruction), MNE_TEST(testPathSidecarDerivation), MNE_TEST(testChannelsReadTsv), MNE_TEST(testChannelsWriteRoundTrip), MNE_TEST(testElectrodesReadTsv), MNE_TEST(testElectrodesWriteRoundTrip), MNE_TEST(testEventsReadTsv), MNE_TEST(testEventsWriteRoundTrip), MNE_TEST(testCoordinateSystemReadJson), MNE_TEST(testCoordinateSystemWriteRoundTrip), MNE_TEST(testDatasetDescriptionRead), MNE_TEST(testDatasetDescriptionWriteRoundTrip), MNE_TEST(testSidecarsReportUnreadableFiles), MNE_TEST(testReadBrainVision), MNE_TEST(testReadEdf), MNE_TEST(testWriteRoundTrip), MNE_TEST(testBrainVisionReaderMatchesPython), MNE_TEST(testBrainVisionReaderVariants), MNE_TEST(testWriteFromInfoAndReadRejects), MNE_TEST(testWriteSidecarsPerDatatype), MNE_TEST(testWriteMegCoordinates), MNE_TEST(testDatasetReadsRecordingsFromSidecars), MNE_TEST(testPathSettersGetters), MNE_TEST(testPathValidation), MNE_TEST(testPathEquality), MNE_TEST(testBidsGlobalBuildInfo))
+MNE_TEST_MAIN(TestBids, MNE_TEST(testPathConstruction), MNE_TEST(testPathSidecarDerivation), MNE_TEST(testChannelsReadTsv), MNE_TEST(testChannelsWriteRoundTrip), MNE_TEST(testElectrodesReadTsv), MNE_TEST(testElectrodesWriteRoundTrip), MNE_TEST(testEventsReadTsv), MNE_TEST(testEventsWriteRoundTrip), MNE_TEST(testCoordinateSystemReadJson), MNE_TEST(testCoordinateSystemWriteRoundTrip), MNE_TEST(testDatasetDescriptionRead), MNE_TEST(testDatasetDescriptionWriteRoundTrip), MNE_TEST(testSidecarsReportUnreadableFiles), MNE_TEST(testReadBrainVision), MNE_TEST(testReadEdf), MNE_TEST(testWriteRoundTrip), MNE_TEST(testBrainVisionReaderMatchesPython), MNE_TEST(testBrainVisionReaderVariants), MNE_TEST(testWriteFromInfoAndReadRejects), MNE_TEST(testWriteSidecarsPerDatatype), MNE_TEST(testWriteMegCoordinates), MNE_TEST(testDatasetReadsRecordingsFromSidecars), MNE_TEST(testInheritedRecordingMetadata), MNE_TEST(testPathSettersGetters), MNE_TEST(testPathValidation), MNE_TEST(testPathEquality), MNE_TEST(testBidsGlobalBuildInfo))

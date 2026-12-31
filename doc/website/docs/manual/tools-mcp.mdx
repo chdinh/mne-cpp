@@ -283,7 +283,7 @@ Call `mne_data` with each of these JSON objects in order, replacing `raw-1` with
 
 - **Open** a single raw FIFF, EDF, BDF or BrainVision header. To select a recording in BIDS, supply the dataset
   folder as `file` and the relative path of its recording as `recording`. The gateway checks the dataset
-  description and reads adjacent sidecars for `_meg`, `_eeg` and `_ieeg` recordings. Linked FIFF parts are refused
+  description and reads inherited sidecars for `_meg`, `_eeg` and `_ieeg` recordings. Linked FIFF parts are refused
   to avoid presenting one part as a complete recording. BrainVision data and marker files must also be in
   authorized folders. The gateway rejects links and parent navigation.
 - **Inspect** the sampling frequency in Hz, inclusive first and last sample numbers, channel names, FIFF unit
@@ -294,9 +294,12 @@ Call `mne_data` with each of these JSON objects in order, replacing `raw-1` with
     `bids.recording_bads` preserves the header list. A conflicting sampling rate or channel order stops the open.
   - In `bids.events`, `onset_s` and `sample_offset` start at the first stored sample. The absolute `sample`
     includes the file's first sample number. For example, an offset of 10 in a file starting at 13900
-    gives sample 13910. Raw annotations remain separate. The gateway reads exact neighbouring sidecars
-    up to 1 MiB each and up to 10000 event rows. It does not apply metadata inherited from other folders.
-    Opening a raw file directly skips sidecar inspection.
+    gives sample 13910. Raw annotations remain separate.
+  - Following the [BIDS inheritance principle](https://bids-specification.readthedocs.io/en/stable/common-principles.html#the-inheritance-principle),
+    JSON keys nearer the recording override matching keys from parent folders. The nearest matching table
+    supplies all rows. Two matching files of the same kind at one level are ambiguous and stop the open.
+    The gateway reads up to 1 MiB per sidecar and up to 10000 event rows. Open a raw file directly to skip
+    sidecar inspection.
 - **Preview** calibrated samples as recorded. `start` is a zero-based sample offset into the file. The result
   includes absolute first and last sample numbers and a row of values per requested channel, in order. Physical
   channels use SI units and stimulus channels contain trigger codes. The default window covers up to 128 samples

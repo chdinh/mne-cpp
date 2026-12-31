@@ -785,6 +785,29 @@ void TestMneMcp::readsLocalRecordings()
     std::ofstream(channels) << "name\ttype\tunits\tstatus\nMEG 0112\tMEGGRADPLANAR\tT/m\tbad\n";
     MNE_COMPARE(error_code(call(openBids)), std::string("invalid_params"));
 
+    // Metadata can be shared across subjects or tasks. Use the nearest whole table and merge JSON keys.
+    const auto subject = readable.file_path("sub-02");
+    const auto folder = subject / "meg";
+    MNE_VERIFY(fs::create_directories(folder));
+    MNE_VERIFY(fs::copy_file(source, folder / "sub-02_task-rest_meg.fif"));
+    std::ofstream(readable.file_path("task-rest_meg.json")) << R"({"SamplingFrequency":1000,"PowerLineFrequency":50})";
+    std::ofstream(subject / "sub-02_meg.json") << R"({"PowerLineFrequency":60})";
+    std::ofstream(folder / "sub-02_task-rest_meg.json") << R"({"SamplingFrequency":300.3074951171875})";
+    std::ofstream(readable.file_path("task-rest_events.tsv")) << "onset\tduration\n0\t0\n";
+    std::ofstream(subject / "sub-02_task-rest_events.tsv") << "onset\tduration\n0.03329920219306465\t0\n";
+    const JSONObject inherited{{"action", "open"}, {"file", utf8_from_path(readable.path())}, {"recording", "sub-02/meg/sub-02_task-rest_meg.fif"}};
+    const auto nested = call(inherited);
+    MNE_VERIFY2(!nested["isError"].to_bool(true), text_of(nested).c_str());
+    const JSONObject inspectNested{{"action", "inspect"}, {"handle", nested["structuredContent"]["result"]["handle"]}};
+    const auto inheritedInfo = call(inspectNested)["structuredContent"]["result"]["bids"].to_object();
+    MNE_COMPARE(inheritedInfo["power_line_frequency_hz"].to_int(), 60);
+    MNE_COMPARE(inheritedInfo["events"][0]["sample"].to_int(), 13910);
+    MNE_COMPARE(inheritedInfo["sidecars"].to_array().size(), std::size_t{4});
+    std::ofstream(subject / "sub-02_meg.json") << R"({"PowerLineFrequency":"n/a"})";
+    MNE_COMPARE(error_code(call(inspectNested)), std::string("forbidden"));
+    std::ofstream(folder / "sub-02_meg.json") << "{}";
+    MNE_COMPARE(error_code(call(inherited)), std::string("invalid_params"));
+
     const auto bv = call(JSONObject{{"action", "open"}, {"file", "mnecpp_int16.vhdr"}});
     const auto bvPreview = call(JSONObject{{"action", "preview"}, {"handle", bv["structuredContent"]["result"]["handle"]}, {"channels", JSONArray{"Fp1"}}, {"start", 10}, {"count", 1}});
     MNE_VERIFY(std::abs(bvPreview["structuredContent"]["result"]["data"][0][0].to_double() - 6.52e-5) < 1e-11);

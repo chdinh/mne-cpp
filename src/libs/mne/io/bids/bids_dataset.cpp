@@ -20,6 +20,7 @@
 #include "bids_electrode.h"
 #include <mne/base/byte_stream.h>
 #include <mne/base/json.h>
+#include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 
 //=============================================================================================================
@@ -28,6 +29,7 @@
 
 #include <algorithm>
 #include <array>
+#include <expected>
 #include <iterator>
 #include <set>
 #include <system_error>
@@ -100,13 +102,6 @@ bool skipped(const std::filesystem::recursive_directory_iterator& it)
     return name.starts_with('.') || (it.depth() == 0 && (name == "derivatives" || name == "sourcedata"));
 }
 
-/** @return The JSON object of a file; empty if it cannot be read. */
-JSONObject read_json_object(const std::filesystem::path& path)
-{
-    const Expected<std::string> text = read_text_file(path);
-    return text ? JSONDocument::from_json(*text).object() : JSONObject();
-}
-
 /** @return A number of a sidecar; unset for a missing key, "n/a" or another type. */
 std::optional<double> number_of(const JSONObject& json, std::string_view key)
 {
@@ -114,47 +109,101 @@ std::optional<double> number_of(const JSONObject& json, std::string_view key)
     return value.is_double() || value.is_integer() ? std::optional<double>(value.to_double()) : std::nullopt;
 }
 
-/** @return The entities a candidate sidecar sets, which must all equal the recording's; nothing if one differs. */
-std::optional<int> inherited_entities(const BIDSPath& sidecar, const BIDSPath& data)
+namespace fs = std::filesystem;
+
+// A metadata file can omit any recording entity, including sub- at dataset level.
+// Keep every entity, including keys BIDSPath does not yet expose, to avoid false matches.
+struct MetadataFile
 {
-    const std::array<std::pair<const std::string*, const std::string*>, 10> entities{{{&sidecar.subject(), &data.subject()},
-                                                                                      {&sidecar.session(), &data.session()},
-                                                                                      {&sidecar.task(), &data.task()},
-                                                                                      {&sidecar.acquisition(), &data.acquisition()},
-                                                                                      {&sidecar.run(), &data.run()},
-                                                                                      {&sidecar.processing(), &data.processing()},
-                                                                                      {&sidecar.space(), &data.space()},
-                                                                                      {&sidecar.recording(), &data.recording()},
-                                                                                      {&sidecar.split(), &data.split()},
-                                                                                      {&sidecar.description(), &data.description()}}};
-    int set = 0;
-    for (const auto& [own, wanted] : entities) {
-        if (own->empty()) {
+    fs::path file;
+    std::string type;
+    StringList entities;
+};
+
+using FolderIndex = std::map<fs::path, std::vector<MetadataFile>>;
+
+Expected<void> index_sidecars(const fs::path& folder, std::vector<MetadataFile>& files)
+{
+    std::error_code error;
+    for (fs::directory_iterator it(folder, error); !error && it != fs::directory_iterator{}; it.increment(error)) {
+        const auto& path = it->path();
+        const auto extension = to_lower(utf8_from_path(path.extension()));
+        if (extension != ".json" && extension != ".tsv") {
             continue;
         }
-        if (*own != *wanted) {
-            return std::nullopt;
+        const auto stem = utf8_from_path(path.stem());
+        if (stem.empty() || stem.starts_with('.')) {
+            continue;
         }
-        ++set;
+        auto parts = split(stem, '_');
+        if (parts.empty()) {
+            continue;
+        }
+        const std::string type = parts.back() + extension;
+        parts.pop_back();
+        files.push_back(MetadataFile{path, type, std::move(parts)});
     }
-    return set;
+    if (error) {
+        return fail(ErrorCode::Io, "cannot inspect the BIDS metadata in {}", utf8_from_path(folder));
+    }
+    return {};
 }
 
-/** @return The sidecar of a suffix and extension a data file inherits from its folder; empty for none. */
-std::filesystem::path find_sidecar(const BIDSPath& data, const std::vector<BIDSPath>& folder, std::string_view suffix, std::string_view extension)
+Expected<BIDSSidecars> resolve_sidecars(const fs::path& root, const fs::path& file, FolderIndex& cache)
 {
-    std::filesystem::path best;
-    int most = -1;
-    for (const BIDSPath& candidate : folder) {
-        if (candidate.suffix() != suffix || !iequals(candidate.extension(), extension)) {
-            continue;
+    const auto relative = file.lexically_relative(root);
+    if (root.empty() || relative.empty() || relative.filename().empty() || relative == "." || std::ranges::any_of(relative, [](const fs::path& part) { return part == ".."; })) {
+        return fail(ErrorCode::InvalidArgument, "the recording must be inside the BIDS root");
+    }
+    const auto name = utf8_from_path(file.filename());
+    auto parts = split(name.substr(0, name.find('.')), '_');
+    if (parts.empty() || std::ranges::find(BIDS_ELECTROPHYSIOLOGY_DATATYPES, parts.back()) == BIDS_ELECTROPHYSIOLOGY_DATATYPES.end()) {
+        return fail(ErrorCode::InvalidArgument, "expected a MEG, EEG or iEEG recording name, got {}", name);
+    }
+    const std::string jsonType = parts.back() + ".json";
+    parts.pop_back();
+    BIDSSidecars result;
+    std::vector<fs::path> folders{root};
+    for (const auto& part : relative.parent_path()) {
+        folders.push_back(folders.back() / part);
+    }
+    for (const auto& folder : folders) {
+        auto [it, added] = cache.try_emplace(folder);
+        if (added) {
+            if (const auto indexed = index_sidecars(folder, it->second); !indexed) {
+                return std::unexpected(indexed.error());
+            }
         }
-        if (const std::optional<int> set = inherited_entities(candidate, data); set && *set > most) {
-            most = *set;
-            best = candidate.directory() / candidate.basename();
+        std::map<std::string, fs::path, std::less<>> matches;
+        for (const auto& candidate : it->second) {
+            const auto& type = candidate.type;
+            if (type != jsonType && type != "channels.tsv" && type != "events.tsv" && type != "coordsystem.json" && type != "electrodes.tsv") {
+                continue;
+            }
+            if (!std::ranges::all_of(candidate.entities, [&](const std::string& entity) { return std::ranges::find(parts, entity) != parts.end(); })) {
+                continue;
+            }
+            const auto [prior, unique] = matches.emplace(type, candidate.file);
+            if (!unique) {
+                return fail(ErrorCode::Format, "ambiguous BIDS sidecars for {} at one level: {} and {}", name, utf8_from_path(prior->second.filename()), utf8_from_path(candidate.file.filename()));
+            }
+        }
+        // JSON keys are inherited from the top down. A lower-level table replaces the whole table.
+        for (const auto& [type, path] : matches) {
+            if (type == jsonType) {
+                result.recording_json.push_back(path);
+            } else if (type == "channels.tsv") {
+                result.channels = path;
+            } else if (type == "events.tsv") {
+                result.events = path;
+            } else if (type == "coordsystem.json") {
+                result.coordsystem = path;
+            } else {
+                result.electrodes = path;
+            }
         }
     }
-    return best;
+    return result;
 }
 
 /** @return The files of a folder of a dataset as BIDS paths, the datatype that of the folder. */
@@ -217,13 +266,30 @@ std::map<std::string, std::string, std::less<>> read_scans(const std::filesystem
     return times;
 }
 
-/** Fills a recording from the sidecars it inherits from its folder. */
-void read_sidecars(BIDSRecording& recording, const std::vector<BIDSPath>& folder)
+/** Fills a recording from its inherited JSON keys and closest tables. */
+Expected<void> read_sidecars(BIDSRecording& recording, FolderIndex& cache)
 {
     const BIDSPath& data = recording.path;
-    recording.sidecar = find_sidecar(data, folder, data.suffix(), ".json");
-    if (!recording.sidecar.empty()) {
-        const JSONObject json = read_json_object(recording.sidecar);
+    const auto files = resolve_sidecars(data.root(), data.file_path(), cache);
+    if (!files) {
+        return std::unexpected(files.error());
+    }
+    if (!files->recording_json.empty()) {
+        recording.sidecar = files->recording_json.back();
+        JSONObject json;
+        for (const auto& file : files->recording_json) {
+            const auto text = read_text_file(file);
+            if (!text) {
+                return std::unexpected(text.error());
+            }
+            const auto doc = JSONDocument::from_json(*text);
+            if (!doc.is_object()) {
+                return fail(ErrorCode::Format, "expected a JSON object in BIDS sidecar {}", utf8_from_path(file));
+            }
+            for (const auto& [key, value] : doc.object()) {
+                json.insert(key, value);
+            }
+        }
         recording.sfreq = number_of(json, "SamplingFrequency");
         recording.line_freq = number_of(json, "PowerLineFrequency");
         recording.duration = number_of(json, "RecordingDuration");
@@ -231,7 +297,7 @@ void read_sidecars(BIDSRecording& recording, const std::vector<BIDSPath>& folder
             recording.digitized = json.value("DigitizedHeadPoints").to_bool(false) || json.value("DigitizedLandmarks").to_bool(false);
         }
     }
-    recording.channels = find_sidecar(data, folder, "channels", ".tsv");
+    recording.channels = files->channels;
     if (!recording.channels.empty()) {
         for (const BIDSChannel& channel : BIDSChannel::read_tsv(recording.channels)) {
             const std::string_view type = bids_lookup(kMneTypes, upper(channel.type)).value_or("misc");
@@ -241,17 +307,18 @@ void read_sidecars(BIDSRecording& recording, const std::vector<BIDSPath>& folder
             }
         }
     }
-    recording.events_file = find_sidecar(data, folder, "events", ".tsv");
+    recording.events_file = files->events;
     if (!recording.events_file.empty()) {
         std::vector<std::string> headers;
         recording.events = static_cast<int>(BIDSTSVFile::read_tsv(recording.events_file, headers).size());
     }
-    recording.coordsystem = find_sidecar(data, folder, "coordsystem", ".json");
-    recording.electrodes = find_sidecar(data, folder, "electrodes", ".tsv");
+    recording.coordsystem = files->coordsystem;
+    recording.electrodes = files->electrodes;
     if (data.datatype() != BIDS_DATATYPE_MEG) {
         const std::vector<BIDSElectrode> electrodes = recording.electrodes.empty() ? std::vector<BIDSElectrode>() : BIDSElectrode::read_tsv(recording.electrodes);
         recording.digitized = std::ranges::any_of(electrodes, [](const BIDSElectrode& electrode) { return electrode.x != "n/a" && !electrode.x.empty(); });
     }
+    return {};
 }
 
 /** @return Whether a file of a datatype folder is a data file of MEG, EEG or iEEG. */
@@ -289,6 +356,14 @@ bool BIDSDataset::is_dataset(const std::filesystem::path& folder)
 
 //=============================================================================================================
 
+Expected<BIDSSidecars> BIDSDataset::sidecars(const std::filesystem::path& root, const std::filesystem::path& file)
+{
+    FolderIndex cache;
+    return resolve_sidecars(root, file, cache);
+}
+
+//=============================================================================================================
+
 Expected<BIDSDataset> BIDSDataset::read(const std::filesystem::path& root)
 {
     std::error_code error;
@@ -299,6 +374,7 @@ Expected<BIDSDataset> BIDSDataset::read(const std::filesystem::path& root)
         return fail(ErrorCode::InvalidArgument, "{} is no BIDS dataset: it has neither dataset_description.json nor a sub-* folder", utf8_from_path(root));
     }
     BIDSDataset dataset;
+    FolderIndex cache;
     dataset.m_root = root;
     if (std::filesystem::is_regular_file(root / "dataset_description.json", error)) {
         dataset.m_description = BIDSDatasetDescription::read(root / "dataset_description.json");
@@ -321,7 +397,9 @@ Expected<BIDSDataset> BIDSDataset::read(const std::filesystem::path& root)
                     }
                     BIDSRecording recording;
                     recording.path = file;
-                    read_sidecars(recording, files);
+                    if (const auto result = read_sidecars(recording, cache); !result) {
+                        return std::unexpected(result.error());
+                    }
                     if (const auto found = scans.find(file.datatype() + "/" + file.basename()); found != scans.end() && found->second != "n/a") {
                         recording.acq_time = found->second;
                     }
@@ -340,7 +418,10 @@ BIDSRecording BIDSDataset::read_recording(const BIDSPath& path)
 {
     BIDSRecording recording;
     recording.path = path;
-    read_sidecars(recording, folder_files(path.root(), path.directory()));
+    FolderIndex cache;
+    if (const auto result = read_sidecars(recording, cache); !result) {
+        Log::warning("BIDSDataset: {}", result.error().what());
+    }
     return recording;
 }
 

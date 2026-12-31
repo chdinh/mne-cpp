@@ -43,6 +43,21 @@ namespace mne
 
 //=============================================================================================================
 /**
+ * @brief Metadata files inherited by one BIDS recording, without opening their contents.
+ *
+ * @since 3.0.0
+ */
+struct BIDSSidecars
+{
+    std::vector<std::filesystem::path> recording_json; /**< Recording metadata from root to leaf, later keys override earlier keys. */
+    std::filesystem::path channels;                    /**< Closest channels.tsv, empty if absent. */
+    std::filesystem::path events;                      /**< Closest events.tsv, empty if absent. */
+    std::filesystem::path coordsystem;                 /**< Closest coordsystem.json, empty if absent. */
+    std::filesystem::path electrodes;                  /**< Closest electrodes.tsv, empty if absent. */
+};
+
+//=============================================================================================================
+/**
  * @brief A recording of a BIDS dataset - a data file of MEG, EEG or iEEG - and what its sidecars say about it.
  *
  * Every value comes from the sidecars (the *_meg.json, *_eeg.json or *_ieeg.json, channels.tsv, events.tsv,
@@ -64,7 +79,7 @@ struct IOSHARED_EXPORT BIDSRecording
     std::optional<int> events{};                             /**< Rows of events.tsv; unset without it. */
     std::optional<bool> digitized{};                         /**< MEG: DigitizedHeadPoints or DigitizedLandmarks of the sidecar; EEG, iEEG: electrodes.tsv with positions. */
     std::string acq_time{};                                  /**< The acq_time of the file in scans.tsv; empty if it is not listed. */
-    std::filesystem::path sidecar{};                         /**< The sidecar JSON found; empty for none. */
+    std::filesystem::path sidecar{};                         /**< Closest recording JSON file. Fields also reflect inherited keys. Empty for none. */
     std::filesystem::path channels{};                        /**< The channels.tsv found; empty for none. */
     std::filesystem::path events_file{};                     /**< The events.tsv found; empty for none. */
     std::filesystem::path coordsystem{};                     /**< The coordsystem.json found; empty for none. */
@@ -79,9 +94,9 @@ struct IOSHARED_EXPORT BIDSRecording
  * @brief A BIDS dataset (mne-bids layout: sub-*\/[ses-*\/]\<datatype\>/\*_\<suffix\>.\<ext\>) read without its data
  * files: dataset_description.json, participants.tsv and every recording of MEG, EEG and iEEG with its sidecars.
  *
- * A sidecar is found as BIDS inherits it: the file of the same suffix and extension in the recording's folder whose
- * entities all equal the recording's, the one with the most entities first (so the session's coordsystem.json
- * serves every run). The derived and source data (derivatives/, sourcedata/) and hidden folders are not read, as
+ * Metadata entries must match the recording's entities. Recording JSON keys are inherited from the dataset root
+ * to the recording's folder. The nearest applicable table supplies each kind of tabular metadata. Ambiguous
+ * matches at one level are errors. Derived and source data (derivatives/, sourcedata/) and hidden folders are not read, as
  * mne-bids ignores them.
  *
  * @snippet ex_bids/main.cpp bids_dataset_read
@@ -91,6 +106,20 @@ struct IOSHARED_EXPORT BIDSRecording
 class IOSHARED_EXPORT BIDSDataset
 {
 public:
+    //=========================================================================================================
+    /**
+     * Resolve the recording's sidecars by entity and folder, without opening the metadata or the recording.
+     * Callers with access restrictions must still check each returned path before opening it.
+     *
+     * @param[in] root Dataset root.
+     * @param[in] file Recording path including the root.
+     *
+     * @return Applicable metadata paths, or an error for ambiguous matches at the same level.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] static Expected<BIDSSidecars> sidecars(const std::filesystem::path& root, const std::filesystem::path& file);
+
     //=========================================================================================================
     /**
      * Reads a dataset.
