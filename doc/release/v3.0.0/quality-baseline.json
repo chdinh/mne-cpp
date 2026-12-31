@@ -14,7 +14,7 @@
   },
   "gates": {
     "G1_test_integrity": {
-      "registered": 403,
+      "registered": 404,
       "conditional": 4,
       "unregistered": 1,
       "without_labels": 0,
@@ -31,18 +31,27 @@
       },
       "ci_not_executed": {
         "macos-26": [
+          "test_acq_board_shim",
+          "test_analyze_decoding",
+          "test_analyze_window_source_history",
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
           "test_scan_ubm_stream"
         ],
         "ubuntu-24.04": [
+          "test_acq_board_shim",
+          "test_analyze_decoding",
+          "test_analyze_window_source_history",
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
           "test_scan_ubm_stream"
         ],
         "windows-2025-vs2026": [
+          "test_acq_board_shim",
+          "test_analyze_decoding",
+          "test_analyze_window_source_history",
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
@@ -89,12 +98,12 @@
       }
     },
     "G3_api_documentation": {
-      "public_api_units": 955,
+      "public_api_units": 959,
       "exported_not_registered": 0,
-      "example_eligible": 683,
+      "example_eligible": 687,
       "eligible_backed_percent": 100.0,
-      "snippets": 742,
-      "registered_test_percent": 90.79
+      "snippets": 746,
+      "registered_test_percent": 90.82
     },
     "G4_screenshots": {
       "referenced_images": 134,
@@ -116,7 +125,9 @@
     },
     "G6_parity": {
       "reference": "1.13.2",
-      "unpinned_ci_packages": [],
+      "unpinned_ci_packages": [
+        "\"$package\""
+      ],
       "lock_file": "scripts/parity/reference_lock.json",
       "lock_mismatch": [],
       "inventoried_apis": 455,
@@ -126,17 +137,17 @@
         "missing": 130,
         "not-applicable": 8
       },
-      "claims": 453,
+      "claims": 454,
       "claims_by_evidence": {
         "cross-validated-static": 282,
         "cross-validated-live": 0,
-        "tested": 171,
+        "tested": 172,
         "unverified": 0
       },
       "claims_by_status": {
         "equivalent": 169,
         "exceeds": 0,
-        "implemented": 189,
+        "implemented": 190,
         "partial": 95
       },
       "equivalence_without_static_evidence": [],
@@ -164,7 +175,7 @@
         "with_qt_outside_design": []
       },
       "tools": {
-        "count": 89,
+        "count": 90,
         "with_qt": [
           "acquisition/mne_acq"
         ],

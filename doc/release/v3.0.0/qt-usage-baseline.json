@@ -58,7 +58,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 134,
+      "files": 136,
       "modules": []
     },
     "acq/fiff": {
@@ -146,7 +146,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 128,
+      "files": 129,
       "modules": []
     },
     "math": {
@@ -255,7 +255,7 @@
     "scan_root": "src/tools",
     "kept": {},
     "summary": {
-      "units": 89,
+      "units": 90,
       "with_qt": [
         "acquisition/mne_acq"
       ],
@@ -264,7 +264,7 @@
       "ui_replaceable_tokens": 0,
       "ui_files": 1,
       "non_ui_files": 0,
-      "files": 180
+      "files": 181
     },
     "units": {
       "acquisition/mne_acq": {
@@ -295,6 +295,16 @@
         "modules": []
       },
       "conversion/mne_brain_vision2fiff": {
+        "tokens": 0,
+        "by_category": {},
+        "non_ui_tokens": 0,
+        "ui_replaceable_tokens": 0,
+        "files": 1,
+        "ui_files": 0,
+        "non_ui_files": 0,
+        "modules": []
+      },
+      "conversion/mne_brainflow2fiff": {
         "tokens": 0,
         "by_category": {},
         "non_ui_tokens": 0,
@@ -2275,7 +2285,7 @@
       "test_viz_qt_viewers2": "mne_viz_qt"
     },
     "summary": {
-      "units": 404,
+      "units": 405,
       "with_qt": [
         "test_doc_shots",
         "test_project_resume_layout",
@@ -2314,6 +2324,14 @@
         "qt_test": false,
         "modules": []
       },
+      "test_acq_board_shim": {
+        "tokens": 0,
+        "by_category": {},
+        "files": 1,
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
+      },
       "test_acq_devices": {
         "tokens": 0,
         "by_category": {},
@@ -2333,7 +2351,7 @@
       "test_acq_driver_protocols": {
         "tokens": 0,
         "by_category": {},
-        "files": 1,
+        "files": 3,
         "qt_files": 0,
         "qt_test": false,
         "modules": []
@@ -2445,7 +2463,7 @@
       "test_analyze_core": {
         "tokens": 0,
         "by_category": {},
-        "files": 1,
+        "files": 2,
         "qt_files": 0,
         "qt_test": false,
         "modules": []

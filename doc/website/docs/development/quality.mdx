@@ -21,7 +21,7 @@ Coverage is measured on commit `c321ea77a`.
 | Library branch coverage | 70% | 69.9% |
 | Application line coverage | 70% | 90.8% |
 | Tool line coverage | 85% | 94.2% |
-| Eligible APIs with an executable example | 100% | 100.0% of 683 |
+| Eligible APIs with an executable example | 100% | 100.0% of 687 |
 | Examples without a figure (G11, may only fall) | 0 | 0 of 99 |
 
 ## Less Qt (G13)
@@ -32,7 +32,7 @@ may only fall ([Qt usage report](https://github.com/mne-tools/mne-cpp/tree/stagi
 | Criterion | Current | Status |
 |---|---|---|
 | Libraries Qt-free except `viz_qt` | 22 of 23 libraries Qt-free; 537 Qt tokens in `viz/backends/qt` | met |
-| Command-line tools Qt-free except window code | 1 of 89 tools use Qt (acquisition/mne_acq); 0 Qt tokens in 0 non-window files, 0 std-replaceable tokens in window files | met |
+| Command-line tools Qt-free except window code | 1 of 90 tools use Qt (acquisition/mne_acq); 0 Qt tokens in 0 non-window files, 0 std-replaceable tokens in window files | met |
 | Applications: no Qt in non-UI files | 0 non-UI files with 0 Qt tokens in 0 of 7 applications and MNE Scan plugins; 0 UI files, 0 Qt tokens in all | met |
 | Examples Qt-free | 0 of 99 examples use Qt; 0 Qt tokens | met |
 
@@ -43,7 +43,7 @@ among example-eligible APIs.
 
 | Library | Line | Branch | Tests | Examples |
 |---|---:|---:|---:|---:|
-| `acq` | 92.0% | 71.5% | 17 | 57 / 57 (100%) |
+| `acq` | 92.0% | 71.5% | 18 | 60 / 60 (100%) |
 | `base` | 94.4% | 78.6% | 21 | 42 / 42 (100%) |
 | `channels` | 97.5% | 77.7% | 4 | 14 / 14 (100%) |
 | `connectivity` | 95.1% | 66.1% | 5 | 21 / 21 (100%) |
@@ -53,7 +53,7 @@ among example-eligible APIs.
 | `fs` | 93.3% | 65.8% | 4 | 8 / 8 (100%) |
 | `fwd` | 93.5% | 69.0% | 10 | 25 / 25 (100%) |
 | `inv` | 94.4% | 67.5% | 27 | 44 / 44 (100%) |
-| `io` | 92.4% | 71.0% | 14 | 48 / 48 (100%) |
+| `io` | 92.4% | 71.0% | 14 | 49 / 49 (100%) |
 | `math` | 97.6% | 69.4% | 8 | 12 / 12 (100%) |
 | `ml` | 94.3% | 70.6% | 13 | 36 / 36 (100%) |
 | `mna` | 91.6% | 75.8% | 4 | 20 / 20 (100%) |
@@ -65,13 +65,13 @@ among example-eligible APIs.
 
 ## MNE-Python parity evidence
 
-453 parity claims, by the strongest evidence behind each:
+454 parity claims, by the strongest evidence behind each:
 
 | Evidence | Claims |
 |---|---:|
 | cross-validated-static | 282 |
 | cross-validated-live | 0 |
-| tested | 171 |
+| tested | 172 |
 | unverified | 0 |
 
 Machine-rendered from the [parity matrix](parity-matrix.mdx) (T24.1): 28.9% of 940 in-scope MNE-Python APIs at parity, ratchet floor 28.8%.

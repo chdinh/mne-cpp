@@ -8,6 +8,8 @@
       "3.13"
     ],
     "ci_pip_packages": [
+      "\"$package\"",
+      "\"brainflow==$version\"",
       "bids-validator-deno==3.0.2",
       "brainflow==5.23.0",
       "clang-tidy==22.1.8",
@@ -28,22 +30,24 @@
       "scikit-learn==1.10.0",
       "scipy==1.18.1"
     ],
-    "ci_unpinned_packages": [],
+    "ci_unpinned_packages": [
+      "\"$package\""
+    ],
     "lock_file": "scripts/parity/reference_lock.json",
     "lock_mismatch": []
   },
   "summary": {
-    "claims": 453,
+    "claims": 454,
     "by_evidence": {
       "cross-validated-static": 282,
       "cross-validated-live": 0,
-      "tested": 171,
+      "tested": 172,
       "unverified": 0
     },
     "by_claim": {
       "equivalent": 169,
       "exceeds": 0,
-      "implemented": 189,
+      "implemented": 190,
       "partial": 95
     },
     "equivalence_without_static_evidence": [],
@@ -51,7 +55,7 @@
       "classes": {
         "cross-validated-static": 92,
         "cross-validated-live": 0,
-        "tested": 71,
+        "tested": 72,
         "unverified": 0
       },
       "parity": {
@@ -201,6 +205,7 @@
         "test_acq_stream_recorder",
         "test_crossval_covariance",
         "test_ml_model_trainer",
+        "test_mne_acq_tool",
         "test_mne_compute_raw_inverse",
         "test_mne_launcher",
         "test_pybridge_python_runner"
@@ -238,31 +243,31 @@
     },
     {
       "path": "doc/website/docs/manual/analyze.mdx",
-      "line": 195,
+      "line": 205,
       "text": "MNE-Python within 0.1 %",
       "status": "unsupported"
     },
     {
       "path": "doc/website/docs/manual/analyze.mdx",
-      "line": 801,
+      "line": 840,
       "text": "0.8 % apart); MNE Analyze's are within 2.4 % of MNE-Python",
       "status": "unsupported"
     },
     {
       "path": "doc/website/docs/manual/analyze.mdx",
-      "line": 909,
+      "line": 948,
       "text": "95 % confidence ellipsoid. The defaults are MNE-Python",
       "status": "unsupported"
     },
     {
       "path": "doc/website/docs/manual/analyze.mdx",
-      "line": 994,
+      "line": 1033,
       "text": "48.3 % of the whitened data, as the same model in MNE-Python",
       "status": "unsupported"
     },
     {
       "path": "doc/website/docs/manual/analyze.mdx",
-      "line": 994,
+      "line": 1033,
       "text": "0.3 % of their peak; with MNE-Python",
       "status": "unsupported"
     },
@@ -1174,6 +1179,15 @@
       "test": "test_bids",
       "evidence": "cross-validated-static",
       "tolerance": "1e-07 to 0.001"
+    },
+    {
+      "source": "classes",
+      "mne_cpp": "BIDSSidecars",
+      "python": "mne_bids.BIDSPath.find_matching_sidecar",
+      "claimed": "implemented",
+      "equivalence": null,
+      "test": "test_bids",
+      "evidence": "tested"
     },
     {
       "source": "classes",

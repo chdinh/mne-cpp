@@ -3,37 +3,37 @@
   "generated_by": "scripts/quality/audit_api_evidence.py",
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
-    "exported_classes": 637,
+    "exported_classes": 640,
     "exported_free_functions": 600,
-    "registered_classes": 955,
+    "registered_classes": 959,
     "exported_not_registered": 0,
     "registered_function_modules": 13,
-    "registered_header_only": 305,
+    "registered_header_only": 306,
     "registered_stale": 0,
-    "registered_with_test": 867,
+    "registered_with_test": 871,
     "registered_test_unresolved": 0,
-    "registered_with_example": 686,
+    "registered_with_example": 690,
     "registered_example_not_built": 0,
-    "registered_with_python_equiv": 163,
+    "registered_with_python_equiv": 164,
     "registered_without_api_page": 10,
-    "with_snippet": 742,
-    "public_api_units": 955,
-    "example_eligible": 683,
+    "with_snippet": 746,
+    "public_api_units": 959,
+    "example_eligible": 687,
     "example_exempt": 272,
-    "eligible_backed_by_registry_example": 683,
+    "eligible_backed_by_registry_example": 687,
     "eligible_used_by_some_example": 46,
     "examples_on_disk": 99,
     "examples_built": 99
   },
   "by_library": {
     "acq": {
-      "public": 85,
-      "registered": 85,
-      "with_test": 85,
-      "eligible": 57,
-      "eligible_with_registry_example": 57,
+      "public": 88,
+      "registered": 88,
+      "with_test": 88,
+      "eligible": 60,
+      "eligible_with_registry_example": 60,
       "eligible_used_by_example": 12,
-      "with_snippet": 70
+      "with_snippet": 73
     },
     "base": {
       "public": 46,
@@ -117,13 +117,13 @@
       "with_snippet": 49
     },
     "io": {
-      "public": 69,
-      "registered": 69,
-      "with_test": 51,
-      "eligible": 48,
-      "eligible_with_registry_example": 48,
+      "public": 70,
+      "registered": 70,
+      "with_test": 52,
+      "eligible": 49,
+      "eligible_with_registry_example": 49,
       "eligible_used_by_example": 9,
-      "with_snippet": 52
+      "with_snippet": 53
     },
     "math": {
       "public": 14,
@@ -3261,6 +3261,75 @@
       "python_equiv": null,
       "example_eligible": false,
       "exempt_reason": "registry: Host-time model a device backend publishes with StreamWriter::setClock(); callers read it through SampleStream::clock()."
+    },
+    {
+      "name": "BoardData",
+      "header": "acq/compat/board_shim.h",
+      "library": "acq",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_acq_board_shim",
+      "test_resolves": true,
+      "example": "ex_acq_devices",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_acq_devices/main.cpp#board_shim_usage",
+        "ex_acq_devices/main.cpp#board_shim_usage",
+        "ex_acq_devices/main.cpp#board_shim_usage"
+      ],
+      "api_page": "doc/website/docs/api/acq/board-data.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "BoardShim",
+      "header": "acq/compat/board_shim.h",
+      "library": "acq",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_acq_board_shim",
+      "test_resolves": true,
+      "example": "ex_acq_devices",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_acq_devices/main.cpp#board_shim_usage",
+        "ex_acq_devices/main.cpp#board_shim_usage",
+        "ex_acq_devices/main.cpp#board_shim_usage"
+      ],
+      "api_page": "doc/website/docs/api/acq/board-shim.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "BrainFlowInputParams",
+      "header": "acq/compat/board_shim.h",
+      "library": "acq",
+      "kind": "header-only",
+      "exported": false,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_acq_board_shim",
+      "test_resolves": true,
+      "example": "ex_acq_devices",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_acq_devices/main.cpp#board_shim_usage",
+        "ex_acq_devices/main.cpp#board_shim_usage",
+        "ex_acq_devices/main.cpp#board_shim_usage"
+      ],
+      "api_page": "doc/website/docs/api/acq/brain-flow-input-params.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
     },
     {
       "name": "DeviceBackend",
@@ -14437,6 +14506,7 @@
       "including_examples": [],
       "snippets": [
         "ex_bids/main.cpp#bids_dataset_read",
+        "ex_bids/main.cpp#bids_dataset_read",
         "ex_bids/main.cpp#bids_dataset_read"
       ],
       "api_page": "doc/website/docs/api/io/bids-dataset.mdx",
@@ -14459,10 +14529,34 @@
       "including_examples": [],
       "snippets": [
         "ex_bids/main.cpp#bids_dataset_read",
+        "ex_bids/main.cpp#bids_dataset_read",
         "ex_bids/main.cpp#bids_dataset_read"
       ],
       "api_page": "doc/website/docs/api/io/bids-recording.mdx",
       "python_equiv": "mne_bids.read_raw_bids",
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "BIDSSidecars",
+      "header": "io/bids/bids_dataset.h",
+      "library": "io",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_bids",
+      "test_resolves": true,
+      "example": "ex_bids",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_bids/main.cpp#bids_dataset_read",
+        "ex_bids/main.cpp#bids_dataset_read",
+        "ex_bids/main.cpp#bids_dataset_read"
+      ],
+      "api_page": "doc/website/docs/api/io/bids-sidecars.mdx",
+      "python_equiv": "mne_bids.BIDSPath.find_matching_sidecar",
       "example_eligible": true,
       "exempt_reason": null
     },

@@ -6,8 +6,8 @@ CI evidence: https://github.com/chdinh/mne-cpp/actions/runs/52242053008 (commit 
 
 ## Registration
 
-- Test directories: 404
-- Registered unconditionally: 399
+- Test directories: 405
+- Registered unconditionally: 400
 - Registered behind a CMake condition or early `return()`: 4
 - Not registered: 1
 - Registered without `LABELS`: 0
@@ -18,9 +18,9 @@ CI evidence: https://github.com/chdinh/mne-cpp/actions/runs/52242053008 (commit 
 
 | Platform | Executed | Failures | Skipped | Registered but not executed |
 |---|---:|---:|---:|---|
-| macos-26 | 522 | 0 | 19 | `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream` |
-| ubuntu-24.04 | 522 | 0 | 20 | `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream` |
-| windows-2025-vs2026 | 522 | 0 | 20 | `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream` |
+| macos-26 | 522 | 0 | 19 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream` |
+| ubuntu-24.04 | 522 | 0 | 20 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream` |
+| windows-2025-vs2026 | 522 | 0 | 20 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream` |
 
 ## Run-time requirements (lexical signals)
 
@@ -31,7 +31,7 @@ CI evidence: https://github.com/chdinh/mne-cpp/actions/runs/52242053008 (commit 
 | sample-data | 61 |
 | test-data | 135 |
 | GUI (`QTEST_MAIN`) | 3 |
-| Contains `QSKIP` | 118 |
+| Contains `QSKIP` | 119 |
 
 ## Conditional and unregistered tests
 
