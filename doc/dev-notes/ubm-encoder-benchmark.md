@@ -253,6 +253,32 @@ $env:MNE_CPP_UBM_PARITY_DIR = (Resolve-Path build/dev/ubm_parity).Path
 out/Release/bin/test_ml_ubm_encoder_python.exe --windows-cpu
 ```
 
+### Windows benchmark runner check
+
+The runner uses the CPU by default on Windows and Linux. It reports unavailable load
+averages as `null` in JSON and `n/a` in Markdown. Process peaks use the native working
+set on Windows. The runner records the model hash and checks the requested device,
+model identity, modality, warmup and timed counts. A missing model, backend fallback,
+absent output or invalid measurement now makes the overall command fail. Inspect
+`failures` in `results.json` before using any partial results.
+
+```powershell
+python scripts/ml/benchmark_ubm.py --example out/Release/bin/ex_ubm_encoder.exe --models build/win-rel/ubm_parity --out build/ubm-smoke --sizes xtiny --threads 2 --runs-scale 0.05
+```
+
+On 31 December 2026 a short check during compilation on the Windows i7-8700K
+(63.9 GiB visible, ONNX Runtime CPU, two threads, seed 33, ten warmup calls)
+measured the following batch-one process timings and peak working sets.
+
+| Input | Timed calls | p50 ms | p99 ms | p99.9 ms | Peak MiB |
+|---|---:|---:|---:|---:|---:|
+| EEG | 10 | 692.06 | 855.86 | 855.86 | 277 |
+| MEG | 3 | 2231.37 | 2428.37 | 2428.37 | 1101 |
+
+These small samples exercise the runner and memory reporting. They cannot establish
+tail latency or sustained throughput. Omit `--runs-scale`, `--threads` and `--sizes`
+for the full default CPU matrix. Quiet-machine measurements and power are still open.
+
 ## Reproduce
 
 The generator stages all requested inputs, models and measurements before publishing them. A failed
