@@ -37,7 +37,9 @@
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
-          "test_scan_ubm_stream"
+          "test_scan_ubm_stream",
+          "test_viz_brain_placement_renderers_inflated",
+          "test_viz_brain_placement_renderers_pial"
         ],
         "ubuntu-24.04": [
           "test_acq_board_shim",
@@ -46,7 +48,9 @@
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
-          "test_scan_ubm_stream"
+          "test_scan_ubm_stream",
+          "test_viz_brain_placement_renderers_inflated",
+          "test_viz_brain_placement_renderers_pial"
         ],
         "windows-2025-vs2026": [
           "test_acq_board_shim",
@@ -55,7 +59,9 @@
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
-          "test_scan_ubm_stream"
+          "test_scan_ubm_stream",
+          "test_viz_brain_placement_renderers_inflated",
+          "test_viz_brain_placement_renderers_pial"
         ]
       },
       "ci_failures": 0,

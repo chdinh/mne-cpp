@@ -171,6 +171,7 @@
         "test_mne_flash_bem",
         "test_mne_forward_ops",
         "test_mne_label_python",
+        "test_mne_mcp",
         "test_mne_surf2bem",
         "test_mne_watershed_bem",
         "test_mri_deface",
@@ -303,37 +304,37 @@
     },
     {
       "path": "doc/dev-notes/v3.0.0-requirements.md",
-      "line": 893,
+      "line": 902,
       "text": "parity, 308 partial, 447 missing, 242 out of scope; 17.3 %",
       "status": "unsupported"
     },
     {
       "path": "doc/dev-notes/v3.0.0-requirements.md",
-      "line": 893,
+      "line": 902,
       "text": "parity, 25.9 %",
       "status": "unsupported"
     },
     {
       "path": "doc/dev-notes/v3.0.0-requirements.md",
-      "line": 893,
+      "line": 902,
       "text": "parity, 28.8 %",
       "status": "unsupported"
     },
     {
       "path": "doc/dev-notes/v3.0.0-requirements.md",
-      "line": 893,
+      "line": 902,
       "text": "28.1 %), gap analysis 60.3 % (from 59.4 %); MNE-Python",
       "status": "unsupported"
     },
     {
       "path": "doc/dev-notes/v3.0.0-requirements.md",
-      "line": 896,
+      "line": 905,
       "text": "parity (57.9 %",
       "status": "unsupported"
     },
     {
       "path": "doc/dev-notes/v3.0.0-requirements.md",
-      "line": 957,
+      "line": 966,
       "text": "Parity 243 -> 264 APIs (28.1 %",
       "status": "unsupported"
     }
@@ -367,7 +368,7 @@
       "equivalence": "equivalent",
       "test": "test_fiff_raw_formats_python",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-12 to 1e-06"
+      "tolerance": "1e-14 to 1e-06"
     },
     {
       "source": "classes",
@@ -1148,7 +1149,7 @@
       "equivalence": "equivalent",
       "test": "test_bids",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-07 to 0.001"
+      "tolerance": "1e-25 to 0.001"
     },
     {
       "source": "classes",
@@ -1158,7 +1159,7 @@
       "equivalence": "equivalent",
       "test": "test_bids",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-07 to 0.001"
+      "tolerance": "1e-25 to 0.001"
     },
     {
       "source": "classes",
@@ -1168,7 +1169,7 @@
       "equivalence": "equivalent",
       "test": "test_bids",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-07 to 0.001"
+      "tolerance": "1e-25 to 0.001"
     },
     {
       "source": "classes",
@@ -1178,7 +1179,7 @@
       "equivalence": null,
       "test": "test_bids",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-07 to 0.001"
+      "tolerance": "1e-25 to 0.001"
     },
     {
       "source": "classes",
@@ -3088,7 +3089,7 @@
       "equivalence": "equivalent",
       "test": "test_fiff_raw_formats_python",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-12 to 1e-06"
+      "tolerance": "1e-14 to 1e-06"
     },
     {
       "source": "parity",

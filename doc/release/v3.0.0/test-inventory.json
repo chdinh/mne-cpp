@@ -24,7 +24,7 @@
     "requirements": {
       "freesurfer": 6,
       "python": 18,
-      "sample-data": 61,
+      "sample-data": 62,
       "test-data": 135
     },
     "gui": 3,
@@ -43,7 +43,9 @@
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
-          "test_scan_ubm_stream"
+          "test_scan_ubm_stream",
+          "test_viz_brain_placement_renderers_inflated",
+          "test_viz_brain_placement_renderers_pial"
         ],
         "executed_not_in_inventory": [
           "ex_acq_devices",
@@ -130,7 +132,9 @@
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
-          "test_scan_ubm_stream"
+          "test_scan_ubm_stream",
+          "test_viz_brain_placement_renderers_inflated",
+          "test_viz_brain_placement_renderers_pial"
         ],
         "executed_not_in_inventory": [
           "ex_acq_devices",
@@ -217,7 +221,9 @@
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
-          "test_scan_ubm_stream"
+          "test_scan_ubm_stream",
+          "test_viz_brain_placement_renderers_inflated",
+          "test_viz_brain_placement_renderers_pial"
         ],
         "executed_not_in_inventory": [
           "ex_acq_devices",
@@ -10498,7 +10504,7 @@
         "test-data"
       ],
       "gui": false,
-      "qskip_sites": 11,
+      "qskip_sites": 12,
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
@@ -12362,7 +12368,7 @@
         "test-data"
       ],
       "gui": false,
-      "qskip_sites": 223,
+      "qskip_sites": 224,
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
@@ -12456,7 +12462,7 @@
         "freesurfer"
       ],
       "gui": false,
-      "qskip_sites": 11,
+      "qskip_sites": 13,
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
@@ -12989,14 +12995,22 @@
         "unregistered_reason": null
       },
       "add_test_names": [
-        "test_viz_brain_placement_renderers"
+        "test_viz_brain_placement_renderers",
+        "test_viz_brain_placement_renderers_pial",
+        "test_viz_brain_placement_renderers_inflated"
       ],
+      "test_timeouts": {
+        "test_viz_brain_placement_renderers": 300,
+        "test_viz_brain_placement_renderers_pial": 300,
+        "test_viz_brain_placement_renderers_inflated": 300
+      },
       "labels": [
         "integration",
         "requires-data"
       ],
       "timeout": 300,
       "requirements": [
+        "sample-data",
         "test-data"
       ],
       "gui": false,
@@ -13004,9 +13018,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "run",
-        "ubuntu-24.04": "skipped",
-        "windows-2025-vs2026": "skipped"
+        "macos-26": "absent",
+        "ubuntu-24.04": "absent",
+        "windows-2025-vs2026": "absent"
       },
       "registry_classes": []
     },

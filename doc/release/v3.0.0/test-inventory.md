@@ -18,9 +18,9 @@ CI evidence: https://github.com/chdinh/mne-cpp/actions/runs/52242053008 (commit 
 
 | Platform | Executed | Failures | Skipped | Registered but not executed |
 |---|---:|---:|---:|---|
-| macos-26 | 522 | 0 | 19 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream` |
-| ubuntu-24.04 | 522 | 0 | 20 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream` |
-| windows-2025-vs2026 | 522 | 0 | 20 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream` |
+| macos-26 | 522 | 0 | 19 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream`, `test_viz_brain_placement_renderers_inflated`, `test_viz_brain_placement_renderers_pial` |
+| ubuntu-24.04 | 522 | 0 | 20 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream`, `test_viz_brain_placement_renderers_inflated`, `test_viz_brain_placement_renderers_pial` |
+| windows-2025-vs2026 | 522 | 0 | 20 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream`, `test_viz_brain_placement_renderers_inflated`, `test_viz_brain_placement_renderers_pial` |
 
 ## Run-time requirements (lexical signals)
 
@@ -28,7 +28,7 @@ CI evidence: https://github.com/chdinh/mne-cpp/actions/runs/52242053008 (commit 
 |---|---:|
 | freesurfer | 6 |
 | python | 18 |
-| sample-data | 61 |
+| sample-data | 62 |
 | test-data | 135 |
 | GUI (`QTEST_MAIN`) | 3 |
 | Contains `QSKIP` | 119 |
