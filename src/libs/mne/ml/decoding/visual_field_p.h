@@ -42,6 +42,13 @@ struct VisualTrial
     int code;
 };
 
+/** Half-open BAD or EDGE exclusion relative to the recording start, in samples. @since 3.0.0 */
+struct VisualExclusion
+{
+    std::size_t begin;
+    std::size_t end;
+};
+
 /** Confusion in actual-major order (LL, LR, RL, RR), predictions in original event codes. @since 3.0.0 */
 struct VisualClassification
 {
@@ -74,12 +81,12 @@ struct VisualFieldResult
  * Classify occipital gradiometer patterns (channels by samples in T/m). Train on the first two
  * thirds. Subtract the preceding 100 ms mean from the 80–180 ms mean, both response endpoints
  * included. Shift both windows back 200 ms and train fresh centroids for the pre-stimulus control.
- * The order control uses the previous true label only. Reject overlapping supports and exact ties.
+ * The order control uses the previous true label only. Reject overlapping supports, annotated gaps and exact ties.
  * Secondary centroids give equal training weight to previous-left and previous-right strata within
  * each current class. They use no preceding test labels and require all four training transitions.
  * @since 3.0.0
  */
-[[nodiscard]] inline Expected<VisualFieldResult> decode_visual_trials(MatrixView<const double> meg, double rate, std::span<const VisualTrial> trials)
+[[nodiscard]] inline Expected<VisualFieldResult> decode_visual_trials(MatrixView<const double> meg, double rate, std::span<const VisualTrial> trials, std::span<const VisualExclusion> exclusions = {})
 {
     if (!meg.extent(0) || !(rate >= 100.0 && rate <= 100000.0) || trials.size() < 4) {
         return fail(ErrorCode::InvalidArgument, "Expected MEG at 100–100000 Hz and both visual classes in each chronological split");
@@ -108,6 +115,18 @@ struct VisualFieldResult
         ++(i < result.training ? train : test)[code - 3];
         if (i > 0) {
             ++(i < result.training ? result.trainingTransitions : result.testTransitions)[transition(i)];
+        }
+    }
+    for (const auto& gap : exclusions) {
+        if (gap.begin >= gap.end || gap.end > meg.extent(1)) {
+            return fail(ErrorCode::InvalidArgument, "Invalid visual exclusion interval");
+        }
+        // Trial supports are ordered and disjoint. Find the first whose inclusive last sample is not before the gap.
+        const auto trial = std::ranges::lower_bound(trials, gap.begin, {}, [&](const VisualTrial& item) {
+            return item.onset + result.lastLag;
+        });
+        if (trial != trials.end() && trial->onset - result.controlShift - result.baseline < gap.end) {
+            return fail(ErrorCode::InvalidArgument, "BAD or EDGE annotation intersects visual trial at recording offset {} samples", trial->onset);
         }
     }
     if (!train[0] || !train[1] || !test[0] || !test[1]) {

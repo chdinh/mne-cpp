@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -78,6 +79,11 @@ CommandOutcome visual_field(const std::filesystem::path& path, const viz::JobCon
     if (!info || info->replayFirstSample != raw->first_samp || info->sfreq != raw->info.sfreq || info->channels.size() != raw->info.ch_names.size()) {
         return invalid_visual("The replay clock or sensor count differs from the FIFF header.");
     }
+    const auto trigger = std::ranges::find(info->channels, "STI 014", &StreamChannelInfo::name);
+    if (trigger == info->channels.end() || trigger->kind != StreamChannelKind::Stim) {
+        return invalid_visual("STI 014 must be a stimulus channel.");
+    }
+    const auto stim = static_cast<std::size_t>(trigger - info->channels.begin());
     std::vector<std::size_t> picks;
     JSONArray channels;
     for (int site : sites) {
@@ -92,14 +98,40 @@ CommandOutcome visual_field(const std::filesystem::path& path, const viz::JobCon
             channels.append(name);
         }
     }
+    const auto samples = static_cast<std::size_t>(length);
+    std::vector<detail::VisualExclusion> exclusions;
+    for (const auto& annotation : raw->annotations) {
+        const auto label = to_lower(annotation.description);
+        if (!label.starts_with("bad") && !label.starts_with("edge")) {
+            continue;
+        }
+        if (!annotation.ch_names.empty() && !std::ranges::contains(annotation.ch_names, "STI 014") &&
+            std::ranges::none_of(picks, [&](std::size_t c) { return std::ranges::contains(annotation.ch_names, info->channels[c].name); })) {
+            continue;
+        }
+        // Raw stores onsets in acquisition time. Round the two boundaries separately on that clock.
+        const auto offset = [&](double seconds) {
+            return std::nearbyint(seconds * info->sfreq) - static_cast<double>(first);
+        };
+        const double begin = offset(annotation.onset);
+        const double end = offset(annotation.onset + annotation.duration);
+        if (!std::isfinite(begin) || !std::isfinite(end) || annotation.duration < 0.0) {
+            return invalid_visual("Invalid BAD or EDGE annotation timing.");
+        }
+        const double stop = std::max(begin + 1.0, end);
+        if (begin < static_cast<double>(samples) && stop > 0) {
+            exclusions.push_back({static_cast<std::size_t>(std::max(0.0, begin)), static_cast<std::size_t>(std::min(static_cast<double>(samples), stop))});
+        }
+    }
     StreamReaderOptions options;
     options.gating = true;
     auto reader = stream.reader(StreamReader::ReadMode::Lossless, options);
     if (!reader || !device->start().ok()) {
         return invalid_visual("Could not start lossless FIFF replay.");
     }
-    std::vector<detail::VisualTrial> trials;
-    const auto samples = static_cast<std::size_t>(length);
+    std::vector<detail::VisualTrial> trials, replay;
+    double previous = 0.0;
+    std::size_t checked = 0;
     Matrix<double> meg(picks.size(), samples), block(info->channels.size(), 1024);
     std::size_t written = 0;
     while (written < samples) {
@@ -116,13 +148,28 @@ CommandOutcome visual_field(const std::filesystem::path& path, const viz::JobCon
         for (std::size_t i = 0; i < view->events().size(); ++i) {
             const auto& event = view->events()[i];
             if (event.code == 3 || event.code == 4) {
-                trials.push_back({static_cast<std::size_t>(event.sample), static_cast<int>(event.code)});
+                replay.push_back({static_cast<std::size_t>(event.sample), static_cast<int>(event.code)});
             }
         }
         if (!reader->release(*view).ok() || !valid) {
             return invalid_visual("Lost samples or invalid calibration during FIFF replay.");
         }
         for (std::size_t j = 0; j < count; ++j) {
+            const double code = block[stim, j];
+            if (!std::isfinite(code) || code < 0.0 || code > 2147483647.0 || std::trunc(code) != code) {
+                return invalid_visual("STI 014 must contain finite nonnegative integer trigger codes.");
+            }
+            if (written + j > 0 && code != previous && (code == 3.0 || code == 4.0)) {
+                if (checked >= replay.size() || replay[checked].onset != written + j || replay[checked].code != static_cast<int>(code)) {
+                    return invalid_visual("Visual markers differ from the recorded STI 014 samples.");
+                }
+                // FIFF replay emits every nonzero change. MNE find_events uses increasing transitions by default.
+                if (code > previous) {
+                    trials.push_back(replay[checked]);
+                }
+                ++checked;
+            }
+            previous = code;
             for (std::size_t c = 0; c < picks.size(); ++c) {
                 meg[c, written + j] = block[picks[c], j];
             }
@@ -131,8 +178,11 @@ CommandOutcome visual_field(const std::filesystem::path& path, const viz::JobCon
         job.progress(0.9 * static_cast<double>(written) / static_cast<double>(samples), "Reading visual events and gradiometers");
     }
     device->close();
+    if (checked != replay.size()) {
+        return invalid_visual("Unexpected visual markers in the FIFF replay.");
+    }
     job.progress(0.95, "Comparing held-out responses and controls");
-    const auto scores = detail::decode_visual_trials(meg.view(), info->sfreq, trials);
+    const auto scores = detail::decode_visual_trials(meg.view(), info->sfreq, trials, exclusions);
     if (!scores) {
         return invalid_visual(scores.error().what());
     }

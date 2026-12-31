@@ -977,6 +977,12 @@ click **Decode visual field**. The command `analyze.decode.visual_field` takes t
 It replays the FIFF without a display or acquisition device, using codes 3 (left) and 4 (right) on
 `STI 014`. It requires all 48 left and right occipital Vectorview gradiometers in T/m and accepts
 up to one million contiguous samples. Use the original unfiltered sample recording.
+The command checks each replayed visual marker against the recorded integer trigger samples
+and keeps increasing transitions, following MNE-Python's default `find_events` convention.
+It rejects trials with a BAD or EDGE annotation affecting the selected channels from the start
+of the pre-stimulus control baseline through the last response sample. A zero-duration boundary
+counts at its marked sample. Review the recording and annotations before retrying. Dropping
+events would change the chronological split and previous-label control.
 
 For each sensor, the decoder subtracts the mean of the preceding 100 ms from the mean at 80–180 ms
 after onset. The nearest samples to both response endpoints are included. A separate control shifts
@@ -1014,7 +1020,7 @@ visual onset and label, all channel names and units, the first held-out pattern 
 Replace the example data path with your local file. On Windows append `.exe` to `mne_mcp`.
 
 ```bash
-python scripts/ml/check_visual_field.py --mcp out/Release/bin/mne_mcp --raw resources/data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif
+python scripts/ml/check_visual_field.py --mcp out/Release/bin/mne_mcp --raw resources/data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif --challenge
 ```
 
 ### Identify a steady-state visual response

@@ -18,7 +18,11 @@ import numpy as np
 
 
 def check(raw_path, result):
-    raw = mne.io.read_raw_fif(raw_path, preload=False, verbose=False)
+    with mne.io.read_raw_fif(raw_path, preload=False, verbose=False) as raw:
+        check_recording(raw, result)
+
+
+def check_recording(raw, result):
     rate = raw.info["sfreq"]
     np.testing.assert_equal([result[k] for k in ("sfreq", "first_sample", "samples", "unit")],
                             [rate, raw.first_samp, raw.n_times, "T/m"])
@@ -31,6 +35,11 @@ def check(raw_path, result):
         np.testing.assert_equal(raw.info["chs"][i]["unit"], FIFF.FIFF_UNIT_T_M)
         np.testing.assert_equal(raw.info["chs"][i]["unit_mul"], 0)
 
+    if raw.get_channel_types(picks=["STI 014"]) != ["stim"] or "STI 014" in raw.info["bads"]:
+        raise ValueError("Check STI 014 type and bad channel list")
+    stim = raw.get_data(picks=["STI 014"])[0]
+    if not (np.isfinite(stim).all() and (stim >= 0).all() and (stim < 2**31).all() and (stim == np.floor(stim)).all()):
+        raise ValueError("Require finite nonnegative integer trigger codes")
     events = mne.find_events(raw, stim_channel="STI 014", verbose=False)
     visual = events[np.isin(events[:, 2], [3, 4])]
     np.testing.assert_array_equal(result["event_samples"], visual[:, 0])
@@ -41,6 +50,20 @@ def check(raw_path, result):
     baseline, first, last, shift = np.floor(rate * np.array([0.1, 0.08, 0.18, 0.2]) + 0.5).astype(int)
     np.testing.assert_array_equal([result[k] for k in ("baseline_samples", "first_lag", "last_lag", "control_shift")],
                                   [baseline, first, last, shift])
+    starts = visual[:, 0] - shift - baseline
+    stops = visual[:, 0] + last + 1
+    if starts[0] < raw.first_samp or stops[-1] > raw.last_samp + 1 or (starts[1:] < stops[:-1]).any():
+        raise ValueError("Incomplete or overlapping visual trials")
+    for annotation in raw.annotations:
+        if not annotation["description"].casefold().startswith(("bad", "edge")):
+            continue
+        names = annotation.get("ch_names", ())
+        if names and not set(names).intersection(picks + ["STI 014"]):
+            continue
+        begin = round(annotation["onset"] * rate)
+        end = max(begin + 1, round((annotation["onset"] + annotation["duration"]) * rate))
+        if ((starts < end) & (stops > begin)).any():
+            raise ValueError("BAD or EDGE annotation intersects a visual trial")
     codes = visual[:, 2]
     transitions = 2 * (codes[:-1] - 3) + (codes[1:] - 3)
     train, test = transitions[:split - 1], transitions[split - 1:]
@@ -107,17 +130,53 @@ def analyze(program, raw_path):
             session.close()
 
 
+def challenge(channels, decode):
+    """Check a falling transition and exclusion boundaries without retaining participant measurements."""
+    info = mne.create_info(list(channels) + ["STI 014"], 100, ["grad"] * 48 + ["stim"])
+    traces = np.zeros((49, 330))
+    traces[-1, 2:6] = [9, 9, 3, 3]  # 9 -> 3 must not count as a visual onset.
+    for i, t in enumerate(range(30, 281, 50)):
+        traces[-1, t:t+2] = 3 + i % 2
+        traces[:-1, t+8] = 11e-12 * (-1)**i
+        traces[:-1, t-12] = traces[:-1, t+8] * (-1 if i >= 4 else 1)
+    raw = mne.io.RawArray(traces, info, first_samp=970, verbose=False)
+    with tempfile.TemporaryDirectory(prefix="mne-visual-markers-") as directory:
+        root = Path(directory)
+        path = root / "triggers_raw.fif"
+        raw.save(path, fmt="double", verbose=False)
+        result = decode(path)
+        check(path, result)
+        np.testing.assert_array_equal(result["event_samples"], np.arange(1000, 1251, 50))
+        for label, sample, duration in (("BAD_artifact", 248, 2), ("EDGE boundary", 200, 0)):
+            raw.set_annotations(mne.Annotations([sample / 100], [duration / 100], [label]))
+            path = root / f"marker-{sample}_raw.fif"
+            raw.save(path, fmt="double", verbose=False)
+            try:
+                decode(path)
+            except RuntimeError as error:
+                if "annotation" not in str(error).casefold():
+                    raise
+            else:
+                raise AssertionError(f"Native job accepted {label} at sample {970 + sample}")
+        print("Rejected a BAD interval at the last response sample and an EDGE at the first control sample.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw", required=True, type=Path)
+    parser.add_argument("--challenge", action="store_true", help="Also test falling triggers and exclusion boundaries with --mcp")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--mcp", type=Path, help="Local mne_mcp executable beside mne_analyze")
     source.add_argument("--result", type=Path, help="Completed Analyze job result JSON")
     args = parser.parse_args()
+    if args.challenge and not args.mcp:
+        parser.error("--challenge requires --mcp")
     try:
         path = args.raw.resolve(strict=True)
         result = json.loads(args.result.read_text(encoding="utf-8")) if args.result else analyze(args.mcp.resolve(strict=True), path)
         check(path, result)
+        if args.challenge:
+            challenge(result["channels"], lambda recording: analyze(args.mcp.resolve(strict=True), recording))
     except (OSError, KeyError, ValueError, AssertionError, RuntimeError) as error:
         print(f"Visual-field check failed: {error}", file=sys.stderr)
         return 1

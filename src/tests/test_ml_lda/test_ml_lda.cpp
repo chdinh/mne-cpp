@@ -182,6 +182,17 @@ public:
         MNE_COMPARE(result->response.balancedAccuracy, 1.0);
         MNE_COMPARE(result->before.balancedAccuracy, 0.0);
         MNE_VERIFY(std::abs(result->firstPattern[0] - 1e-12) < 1e-25);
+        const auto clean = [&](std::size_t first, std::size_t end) {
+            const mne::detail::VisualExclusion gap[]{{first, end}};
+            return mne::detail::decode_visual_trials(meg.view(), 100.0, events, gap).has_value();
+        };
+        MNE_VERIFY(!clean(0, 1));     // First training control baseline.
+        MNE_VERIFY(!clean(200, 201)); // Start of first test control baseline.
+        MNE_VERIFY(!clean(248, 249)); // Inclusive last test response sample.
+        MNE_VERIFY(clean(249, 250));  // Adjacent to both supports.
+        MNE_VERIFY(!clean(249, 251)); // Crosses into next trial.
+        MNE_VERIFY(!clean(250, 250)); // Empty interval.
+        MNE_VERIFY(!clean(329, 331)); // Beyond recording.
         events[4].code = 4;
         MNE_VERIFY(!evaluate());
         events[4].code = 3;
