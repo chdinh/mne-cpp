@@ -15,6 +15,7 @@ add_library(mne_mcp_objects OBJECT
     cli_tools.h
     data.cpp
     data.h
+    events.cpp
     instance_hub.cpp
     instance_hub.h
     mcp_server.cpp

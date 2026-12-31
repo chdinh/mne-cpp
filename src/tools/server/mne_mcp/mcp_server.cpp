@@ -356,7 +356,7 @@ void MCPServer::handle_request(const JSONValue& id, const std::string& method, c
             m_legacyVersion = chosen;
             m_legacyApps = supports_browser_view(params["capabilities"]);
         }
-        send_result(id, JSONObject{{"protocolVersion", chosen}, {"capabilities", capabilities()}, {"serverInfo", server_info()}, {"instructions", kInstructions}});
+        send_result(id, JSONObject{{"protocolVersion", chosen}, {"capabilities", capabilities(false)}, {"serverInfo", server_info()}, {"instructions", kInstructions}});
         return;
     }
     const JSONObject meta = params["_meta"].to_object(JSONObject());
@@ -392,7 +392,7 @@ void MCPServer::handle_request(const JSONValue& id, const std::string& method, c
 void MCPServer::serve(const JSONValue& id, const std::string& method, const JSONObject& params)
 {
     if (method == "server/discover") {
-        send_result(id, JSONObject{{"supportedVersions", JSONArray::from_string_list(supported_versions())}, {"capabilities", capabilities()}, {"instructions", kInstructions}, {"ttlMs", kDiscoverTtl}, {"cacheScope", "private"}});
+        send_result(id, JSONObject{{"supportedVersions", JSONArray::from_string_list(supported_versions())}, {"capabilities", capabilities(params["_meta"][kVersionKey].to_string() == kModern)}, {"instructions", kInstructions}, {"ttlMs", kDiscoverTtl}, {"cacheScope", "private"}});
     } else if (method == "ping") {
         send_result(id, JSONObject());
     } else if (method == "skills/list") {
@@ -474,8 +474,10 @@ void MCPServer::serve(const JSONValue& id, const std::string& method, const JSON
             return;
         }
         call_tool(id, params);
-    } else if (method == "resources/read") {
-        if (!params["uri"].is_string()) {
+    } else if (method == "resources/read" ||
+               ((method == "events/list" || method == "events/poll" || method == "events/stream" || method == "events/subscribe" || method == "events/unsubscribe") &&
+                params["_meta"][kVersionKey].to_string() == kModern)) {
+        if (method == "resources/read" && !params["uri"].is_string()) {
             send_error(id, kInvalidParams, "Invalid params: resources/read needs a uri");
             return;
         }
@@ -486,25 +488,28 @@ void MCPServer::serve(const JSONValue& id, const std::string& method, const JSON
             const std::lock_guard lock(m_mutex);
             m_active[key] = cancelled;
         }
-        std::thread thread([this, id, params, cancelled, done, key] {
-            JSONObject result;
-            MCPProtocolError error;
-            const auto read = m_catalog.read(params["uri"].to_string());
-            const bool ok = read.has_value();
-            if (ok) {
-                result = JSONObject{{"contents", *read}, {"ttlMs", std::int64_t{0}}, {"cacheScope", "private"}};
-            } else {
-                error = read.error();
-            }
+        // Reading a session log, like reading a resource, may wait on the control channel.
+        std::thread thread([this, id, method, params, cancelled, done, key] {
+            auto result = [&]() -> std::expected<JSONObject, MCPProtocolError> {
+                if (method != "resources/read") {
+                    return event_result(method, params);
+                }
+                const auto read = m_catalog.read(params["uri"].to_string());
+                if (!read) {
+                    return std::unexpected(read.error());
+                }
+                return JSONObject{{"contents", *read}, {"ttlMs", std::int64_t{0}}, {"cacheScope", "private"}};
+            }();
             {
                 const std::lock_guard lock(m_mutex);
                 m_active.erase(key);
             }
             // A cancelled request gets no answer
             if (!cancelled->load()) {
-                if (ok) {
-                    send_result(id, std::move(result));
+                if (result) {
+                    send_result(id, std::move(*result));
                 } else {
+                    const auto& error = result.error();
                     send_error(id, error.code, error.message, error.data);
                 }
             }
@@ -837,11 +842,15 @@ JSONObject MCPServer::browser_tool(bool view)
 
 //=============================================================================================================
 
-JSONObject MCPServer::capabilities() const
+JSONObject MCPServer::capabilities(bool modern) const
 {
+    JSONObject extensions{{kTasksExtension, JSONObject()}, {kSkillsExtension, JSONObject{}}};
+    if (modern) {
+        extensions.insert("io.modelcontextprotocol/events", JSONObject{});
+    }
     return JSONObject{{"tools", JSONObject{{"listChanged", true}}},
                       {"resources", JSONObject{{"listChanged", true}, {"subscribe", true}}},
-                      {"extensions", JSONObject{{kTasksExtension, JSONObject()}, {kSkillsExtension, JSONObject{}}}}};
+                      {"extensions", extensions}};
 }
 
 //=============================================================================================================

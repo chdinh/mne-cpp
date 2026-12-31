@@ -215,6 +215,7 @@ public:
         m_instance.port = m_server->port();
         m_instance.token = m_server->token();
         m_instance.setup = "fake";
+        m_instance.started = "2026-01-02T03:04:05.000Z";
         std::ignore = write_instance_file(m_instance);
     }
 
@@ -560,6 +561,7 @@ public:
     void readsLocalRecordings();
     void discoversAnalysisSkills();
     void negotiatesBrowserApps();
+    void pollsScanEvents();
     void configuresClients();
     void listsToolsWithoutApplications();
     void checksProtocolVersionsAndMessages();
@@ -761,6 +763,87 @@ void TestMneMcp::readsLocalRecordings()
     MNE_VERIFY(readOnly.start({"mcp", "--no-apps", "--tools-dir", utf8_from_path(empty.path()), "--read-root", utf8_from_path(readable.path())}, true, "mne"));
     MNE_COMPARE(error_code(readOnly.call("mne_data", save)), std::string("forbidden"));
     MNE_COMPARE(readOnly.finish(), 0);
+}
+
+//=============================================================================================================
+
+void TestMneMcp::pollsScanEvents()
+{
+    std::atomic<int> oldest{1};
+    std::atomic<int> last{1};
+    FakeApplication application("mne_scan");
+    MNE_VERIFY(application.ok());
+    auto log = application.registry().find("observe.events");
+    MNE_VERIFY(log);
+    log->handler = [&](const JSONObject& params) -> CommandOutcome {
+        JSONArray events;
+        const int end = last.load();
+        const int limit = params["limit"].to_int();
+        for (int i = std::max(oldest.load(), params["after"].to_int() + 1); i <= end && events.size() < static_cast<std::size_t>(limit); ++i) {
+            events.append(JSONObject{{"sequence", i}, {"kind", "marker"}, {"severity", "info"}, {"sample", 12300 + i}, {"time", "2026-01-02T03:04:06.010Z"}, {"text", "private"}, {"data", JSONObject{{"file", "private.fif"}}}});
+        }
+        return JSONValue(JSONObject{{"last", end}, {"events", events}});
+    };
+    MNE_VERIFY(application.registry().add(*log, true));
+    Gateway gateway;
+    MNE_VERIFY(gateway.start({"--no-cache"}));
+    constexpr auto extension = "io.modelcontextprotocol/events";
+    MNE_VERIFY(gateway.request("server/discover")["result"]["capabilities"]["extensions"][extension].is_object());
+    const auto type = gateway.request("events/list")["result"]["events"][0].to_object();
+    MNE_COMPARE(type["name"].to_string(), std::string_view("scan.event"));
+    MNE_COMPARE(type["delivery"][0].to_string(), std::string_view("poll"));
+    MNE_COMPARE(gateway.request("events/stream")["error"]["code"].to_int(), -32026);
+    MNE_COMPARE(gateway.request("events/poll", JSONObject{{"name", "unknown"}})["error"]["code"].to_int(), -32023);
+    JSONObject options{{"name", "scan.event"}, {"arguments", JSONObject{{"instance", application.id()}}}};
+    const auto poll = [&]() {
+        return gateway.request("events/poll", options);
+    };
+    const auto initial = poll()["result"].to_object();
+    MNE_VERIFY(initial["events"].to_array().empty() && !initial["truncated"].to_bool(true));
+    MNE_VERIFY(initial["cursor"].is_string());
+    options.insert("cursor", nullptr);
+    MNE_COMPARE(poll()["result"]["cursor"].to_std_string(), initial["cursor"].to_std_string());
+    options.insert("cursor", initial["cursor"]);
+    options.insert("maxEvents", 2);
+    last.store(5);
+    const auto first = poll()["result"].to_object();
+    MNE_COMPARE(first["events"].to_array().size(), std::size_t{2});
+    MNE_VERIFY(first["hasMore"].to_bool() && !first["truncated"].to_bool(true));
+    const auto event = first["events"][0].to_object();
+    MNE_COMPARE(event["data"]["sequence"].to_int(), 2);
+    MNE_COMPARE(event["data"]["sample"].to_int(), 12302);
+    MNE_COMPARE(event["timestamp"].to_std_string(), std::string("2026-01-02T03:04:06.010Z"));
+    MNE_VERIFY(!event["data"].to_object().contains("text") && !event["data"].to_object().contains("data"));
+    MNE_COMPARE(poll()["result"]["events"][0]["eventId"].to_std_string(), event["eventId"].to_std_string());
+    options.insert("cursor", first["cursor"]);
+    const auto second = poll()["result"].to_object();
+    MNE_COMPARE(second["events"][1]["data"]["sequence"].to_int(), 5);
+    MNE_VERIFY(!second["hasMore"].to_bool(true));
+    options.insert("cursor", second["cursor"]);
+    oldest.store(8);
+    last.store(9);
+    const auto gap = poll()["result"].to_object();
+    MNE_VERIFY(gap["truncated"].to_bool());
+    MNE_COMPARE(gap["events"][0]["data"]["sequence"].to_int(), 8);
+    options.insert("cursor", gap["cursor"]);
+    options.insert("maxAgeMs", 0);
+    last.store(10);
+    const auto expired = poll()["result"].to_object();
+    MNE_VERIFY(expired["truncated"].to_bool() && expired["events"].to_array().empty());
+    MNE_VERIFY(expired["cursor"].to_string() != gap["cursor"].to_string());
+    options.insert("cursor", "different/session");
+    MNE_VERIFY(poll()["result"]["truncated"].to_bool());
+    options.insert("maxEvents", 0);
+    MNE_COMPARE(poll()["error"]["code"].to_int(), -32602);
+    options.remove("maxEvents");
+    log->handler = [](const JSONObject&) -> CommandOutcome {
+        return std::unexpected(CommandError{"forbidden", "Observation refused", {}});
+    };
+    MNE_VERIFY(application.registry().add(*log, true));
+    MNE_COMPARE(poll()["error"]["code"].to_int(), -32024);
+    const auto legacy = gateway.request("initialize", JSONObject{{"protocolVersion", "2025-11-25"}}, false);
+    MNE_VERIFY(!legacy["result"]["capabilities"]["extensions"].to_object().contains(extension));
+    MNE_COMPARE(gateway.request("events/list", {}, false)["error"]["code"].to_int(), -32601);
 }
 
 //=============================================================================================================
@@ -1548,8 +1631,22 @@ void TestMneMcp::agentControlsTheScanService()
     MNE_VERIFY2(recorded["structuredContent"]["result"]["met"].to_bool(false), text_of(recorded).c_str());
     const JSONObject changed = gateway.call("mne_pipeline", JSONObject{{"action", "set"}, {"node", "filter"}, {"parameter", "h_freq"}, {"value", 30.0}});
     MNE_VERIFY2(!changed["isError"].to_bool(true), text_of(changed).c_str());
+    JSONObject poll{{"name", "scan.event"}, {"arguments", JSONObject{{"instance", id}}}};
+    const auto initial = gateway.request("events/poll", poll)["result"].to_object();
+    MNE_VERIFY(initial["cursor"].is_string() && initial["events"].to_array().empty());
+    poll.insert("cursor", initial["cursor"]);
     const auto marker = gateway.call("mne_acquisition", JSONObject{{"action", "annotate"}, {"label", "agent marker"}});
     MNE_VERIFY(!marker["isError"].to_bool(true));
+    const auto delivery = gateway.request("events/poll", poll)["result"].to_object();
+    MNE_VERIFY(!delivery["truncated"].to_bool(true));
+    const auto added = marker["structuredContent"]["result"].to_object();
+    MNE_VERIFY(added["sample"].to_integer(-1) >= 0);
+    MNE_COMPARE(std::ranges::count_if(delivery["events"].to_array(), [&](const JSONValue& event) {
+                    const auto data = event["data"].to_object();
+                    return data["kind"].to_string() == "marker" && data["sample"] == added["sample"] && data["sequence"] == added["sequence"] &&
+                        event["timestamp"] == added["time"] && !data.contains("text") && !data.contains("data");
+                }),
+                1);
     MNE_COMPARE(gateway.call("mne_pipeline", JSONObject{{"action", "get"}, {"node", "filter"}, {"parameter", "h_freq"}})["structuredContent"]["result"]["value"].to_double(), 30.0);
     // Results come as summaries, never as data
     MNE_VERIFY(gateway.call("mne_observe", JSONObject{{"action", "results"}})["structuredContent"]["result"].to_object().contains("average"));
@@ -2084,4 +2181,4 @@ void TestMneMcp::reportsBrokenToolsAndApplications()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(discoversAnalysisSkills), MNE_TEST(negotiatesBrowserApps), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))
+MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(discoversAnalysisSkills), MNE_TEST(negotiatesBrowserApps), MNE_TEST(pollsScanEvents), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))

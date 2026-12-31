@@ -48,6 +48,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <istream>
@@ -172,7 +173,8 @@ private:
     void notify(const Subscription& subscription, std::string_view method, mne::JSONObject params);
     void reap_workers(bool all);
     void log_call(const mne::JSONObject& entry);
-    [[nodiscard]] mne::JSONObject capabilities() const;
+    [[nodiscard]] mne::JSONObject capabilities(bool modern) const;
+    [[nodiscard]] std::expected<mne::JSONObject, MCPProtocolError> event_result(const std::string& method, const mne::JSONObject& params);
     [[nodiscard]] mne::JSONObject server_info() const;
 
     MCPInstanceHub& m_hub;

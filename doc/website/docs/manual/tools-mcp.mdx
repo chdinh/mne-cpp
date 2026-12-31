@@ -215,6 +215,32 @@ part of each registry is remembered in `<settings>/mcp/<application>.registry.js
 registry export (`mne_scan --headless --registry-json <file>`) when the gateway starts, so the tools are described
 even while the application is not running; without any registry the gateway describes the actions itself.
 
+### Follow Scan with MCP Events
+
+Clients using MCP 2026-07-28 can discover the
+[Events extension](https://modelcontextprotocol.io/extensions/events/overview) in
+`server/discover` and the `scan.event` type in `events/list`.
+Choose a running MNE Scan session with `mne_instances list`. Call `events/poll` with that instance id.
+For example, the following parameters start listening from now.
+
+```json
+{"name":"scan.event","arguments":{"instance":"mne_scan-12345"},"cursor":null,"maxEvents":20}
+```
+
+Save the reply's cursor and pass it back with the same arguments on the next poll. Poll immediately while
+`hasMore` is true. Otherwise wait at least `nextPollMs`. Each batch contains up to 64 events. Use
+`eventId` to deduplicate a replay. A missing cursor starts a new subscription. A stale cursor, gaps in
+the retained log and events skipped by the optional `maxAgeMs` age limit can produce `truncated: true`.
+In that case, recheck current status and keep the new cursor.
+
+Use `data.sample` for timing on the Scan reference stream. A value of −1 means the sample is unknown.
+For a marker on uninterrupted FIFF replay starting at sample 12900, a Scan sample of 600 corresponds
+to sample 13500 on that file's clock. Account for the replay start, any later recording start and
+discontinuities before comparing samples across streams.
+The UTC `timestamp` records when Scan logged the event. The payload includes the instance id, sequence,
+kind and severity. To inspect event text or marker details, request `mne_observe events` separately.
+Polling requires observation access and never starts a service or changes the acquisition.
+
 ### Suggest a change for operator review
 
 An agent with observation access can check a proposed change against a running application's live registry.
