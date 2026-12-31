@@ -258,13 +258,25 @@ void write_label_figure(const SourceEstimate& stc, const std::vector<std::pair<c
 // MAIN
 //=============================================================================================================
 
+#ifdef MNE_INV_EXAMPLE_REPLAY
+int replay_to_sources(const std::string& data);
+#endif
+
 int main(int argc, char* argv[])
 {
     const std::string appDir = utf8_from_path(executable_dir()); // the examples find the data relative to themselves
     CommandLineParser parser;
     parser.add_option({{"data"}, "MNE-CPP test data <dir>.", "dir", appDir + "/../resources/data/mne-cpp-test-data"});
+#ifdef MNE_INV_EXAMPLE_REPLAY
+    parser.add_option({{"replay"}, "Replay visual events from the short FIFF sample and check the left V1 dSPM peak."});
+#endif
     parser.process(argc, argv, "ex_inv_api", MNE_CPP_VERSION);
     const std::string data = parser.value("data");
+#ifdef MNE_INV_EXAMPLE_REPLAY
+    if (parser.is_set("replay")) {
+        return replay_to_sources(data);
+    }
+#endif
     const TemporaryDirectory tmp("ex_inv_api");
     bool ok = tmp.is_valid();
 

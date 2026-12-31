@@ -72,6 +72,18 @@ def _compound(detail: str) -> str:
         """)
 
 
+class ReplayWalkthroughTest(unittest.TestCase):
+    def test_visual_replay_regions(self):
+        regions = doxy2mdx.example_regions(_REPO_ROOT / "src/examples/ex_inv_api/replay.cpp")
+        page = (_REPO_ROOT / "doc/website/docs/manual/inverse.mdx").read_text(encoding="utf-8")
+        walkthrough = page.split("## From replayed signals to sources", 1)[1].split("## Minimum-Norm Estimates", 1)[0]
+        self.assertEqual(walkthrough.count("```"), 6)
+        for key in ("inv_replay_trigger", "inv_replay_inverse", "inv_replay_peak"):
+            code = textwrap.dedent("\n".join(regions[key])).strip()
+            marker = "{/* @snippet ex_inv_api/replay.cpp " + key + " */}"
+            self.assertIn(marker + "\n\n```cpp\n" + code + "\n```", walkthrough)
+
+
 class SnippetRenderingTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(tempfile.mkdtemp())
