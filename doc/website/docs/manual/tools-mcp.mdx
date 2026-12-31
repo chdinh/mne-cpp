@@ -215,6 +215,31 @@ part of each registry is remembered in `<settings>/mcp/<application>.registry.js
 registry export (`mne_scan --headless --registry-json <file>`) when the gateway starts, so the tools are described
 even while the application is not running; without any registry the gateway describes the actions itself.
 
+### Use a device control
+
+Call `mne_device` with `{"action":"controls","device":"source"}` to see the
+current device controls. Use `get` for a status or parameter, `set` for a
+writable parameter and `invoke` for a command. A command lists its positional
+arguments in `arguments.prefixItems`. Omit `arguments` when it takes none.
+
+For example, after the operator grants control and the default setup is
+running on `synthetic://`, this call to `mne_device` injects code 77 at the
+next block boundary.
+
+```json
+{"action":"invoke","device":"source","control":"inject_event","arguments":[77]}
+```
+
+The trigger code must be between 1 and 65535. The returned
+`structuredContent.result.value` is the sample on the synthetic source's
+clock. For streams without a stimulus channel (`stim=0`), Scan logs the
+trigger and records its label and duration as a FIFF annotation. At the
+source sample rate, the recording also carries the code on `STI 101` for
+its duration, with one sample for an instantaneous event. Distinct codes
+that overlap cannot share a single sample. The channel stays zero during
+the overlap and for codes that FIFF single precision would round. Check
+the annotations for those events. Native stimulus channels are preserved.
+
 ### Follow Scan with MCP Events
 
 Clients using MCP 2026-07-28 can discover the

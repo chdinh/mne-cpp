@@ -311,6 +311,10 @@ public:
     [[nodiscard]] EngineExpected<JSONObject> result_summary(std::string_view name) const override;
 
 private:
+    friend class CompiledGraph;
+    /** Attach a lossless, non-gating reader to the signal's own source. */
+    [[nodiscard]] EngineExpected<void> bindEvents(const SampleStream* source);
+
     struct Impl;
     std::unique_ptr<Impl> m_impl;
 };

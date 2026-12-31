@@ -18,6 +18,10 @@
 #include "../common/mne_test.h"
 #include <mne/base/json.h>
 #include <mne/core/annotations.h>
+#include <mne/acq/sample_stream.h>
+#include <mne/acq/stream_info.h>
+#include <mne/engine/nodes/stream_source.h>
+#include <mne/math/matrix.h>
 #include <mne/core/constants.h>
 #include <mne/core/dig_point.h>
 #include <mne/core/dig_point_set.h>
@@ -43,6 +47,7 @@
 //=============================================================================================================
 
 #include <chrono>
+#include <cstring>
 #include <cmath>
 #include <filesystem>
 #include <memory>
@@ -66,6 +71,7 @@ class TestEngineRecordingOutput
 public:
     void initTestCase();
     void recordsTheInputWithAPauseAndAnnotations();
+    void recordsSourceTriggers();
     void startsFromItsSettingsAndItsParameter();
     void refusesWhatItCannotDo();
     void writesTheHeadInfoItIsGiven();
@@ -117,6 +123,64 @@ void TestEngineRecordingOutput::run(CompiledGraph& compiled, int blocks)
     for (int b = 0; b < blocks; ++b) {
         MNE_VERIFY(compiled.acquire(1s));
         MNE_VERIFY(compiled.process());
+    }
+}
+
+//=============================================================================================================
+
+void TestEngineRecordingOutput::recordsSourceTriggers()
+{
+    StreamInfo info;
+    info.name = "triggers";
+    info.sfreq = 200.0;
+    info.format = SampleFormat::Float64;
+    info.channels.push_back(StreamChannelInfo{.name = "EEG 001", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt});
+    auto writer = StreamWriter::create(info);
+    MNE_VERIFY(writer);
+    auto source = std::make_shared<StreamSource>(writer->stream());
+    auto recorder = std::make_shared<RecordingOutput>(RecordingOutput::Settings{});
+    NodeGraph nodes;
+    nodes.add("source", source).add("record", recorder);
+    nodes.connect("source", "record");
+    CompileOptions options;
+    options.block_size = 32;
+    auto graph = CompiledGraph::compile(nodes, options);
+    MNE_VERIFY2(graph, graph ? "" : graph.error().message.c_str());
+    const auto path = m_dir.file_path("triggers_raw.fif");
+    MNE_VERIFY(recorder->start(path.string()));
+    // Publish three graph blocks at once. The first pulse spans a block edge,
+    // a duration of zero still marks a sample, coincident codes have different
+    // lengths, and two adjacent integers differ in Float32 representability.
+    auto data = writer->beginWrite(96, 0ns);
+    MNE_VERIFY(data);
+    MNE_COMPARE(data->partCount(), std::size_t{1});
+    for (std::size_t i = 0; i < 96; ++i) {
+        const double value = static_cast<double>(i) * 1e-6;
+        std::memcpy(data->part(0).at(0, i), &value, sizeof(value));
+    }
+    MNE_VERIFY(writer->pushEvent({31, 3, 77}).ok());
+    MNE_VERIFY(writer->pushEvent({39, 0, 5}).ok());
+    MNE_VERIFY(writer->pushEvent({45, 4, 7}).ok());
+    MNE_VERIFY(writer->pushEvent({45, 2, 8}).ok());
+    MNE_VERIFY(writer->pushEvent({63, 3, 16'777'217}).ok());
+    MNE_VERIFY(writer->pushEvent({70, 1, 16'777'218}).ok());
+    writer->commit(96);
+    run(**graph, 3);
+    MNE_VERIFY(recorder->stop());
+    const auto recorded = read_raw_fif(path);
+    MNE_VERIFY(recorded);
+    MNE_COMPARE(recorded->info.nchan, 2);
+    MNE_COMPARE(recorded->info.ch_names[1], std::string("STI 101"));
+    MNE_COMPARE(recorded->info.chs[1].kind, FIFFV_STIM_CH);
+    Matrix<double> samples(2, 96);
+    MNE_VERIFY(recorded->read_samples(samples.view(), 0));
+    for (std::size_t i = 0; i < 96; ++i) {
+        const double code = i >= 31 && i <= 33 ? 77 : i == 39 ? 5
+            : i >= 47 && i <= 48                              ? 7
+            : i == 70                                         ? 16'777'218
+                                                              : 0;
+        MNE_COMPARE((samples[1, i]), code);
+        MNE_VERIFY(std::abs(samples[0, i] - static_cast<double>(i) * 1e-6) < 1e-11);
     }
 }
 
@@ -365,5 +429,5 @@ void TestEngineRecordingOutput::writesTheHeadInfoItIsGiven()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestEngineRecordingOutput, MNE_TEST(recordsTheInputWithAPauseAndAnnotations), MNE_TEST(startsFromItsSettingsAndItsParameter), MNE_TEST(refusesWhatItCannotDo),
+MNE_TEST_MAIN(TestEngineRecordingOutput, MNE_TEST(recordsTheInputWithAPauseAndAnnotations), MNE_TEST(recordsSourceTriggers), MNE_TEST(startsFromItsSettingsAndItsParameter), MNE_TEST(refusesWhatItCannotDo),
               MNE_TEST(writesTheHeadInfoItIsGiven))

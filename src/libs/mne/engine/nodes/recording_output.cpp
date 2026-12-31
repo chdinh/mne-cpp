@@ -22,6 +22,7 @@
 #include <mne/acq/sample_convert.h>
 #include <mne/acq/sample_stream.h>
 #include <mne/acq/stream_info.h>
+#include <mne/acq/stream_reader.h>
 #include <mne/core/info.h>
 
 //=============================================================================================================
@@ -32,6 +33,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <mutex>
@@ -95,6 +97,81 @@ struct RecordingOutput::Impl
     mutable std::mutex mutex; /**< Everything on the control path. */
     Settings settings;
     std::unique_ptr<StreamWriter> writer; /**< Created by prepare(); written by process(). */
+    SampleStream source;
+    StreamReader triggers;
+    bool addStim = false;
+
+    // Active codes with the latest two distinct end times. When incompatible
+    // codes overlap, no scalar represents them both. Leave only those samples
+    // blank, so a merged or rounded code cannot be mistaken for a real trigger.
+    // Scan records the individual labels and durations as annotations.
+    std::uint64_t end = 0;
+    std::uint64_t conflictEnd = 0;
+    std::int32_t code = 0;
+
+    void pulse(const StreamEvent& event) noexcept MNE_NONBLOCKING
+    {
+        const auto until = event.sample + std::max(event.duration, 1U);
+        if (event.code == code) {
+            end = std::max(end, until);
+        } else if (until >= end) {
+            conflictEnd = end;
+            end = until;
+            code = event.code;
+        } else {
+            conflictEnd = std::max(conflictEnd, until);
+        }
+    }
+
+    /** Fill the interleaved Float64 recording ring, including STI 101, without allocation. */
+    bool copyWithStim(const BlockView& block, const SampleBlockWriter& out) noexcept
+    {
+        const auto count = static_cast<std::size_t>(block.samples());
+        const auto rows = static_cast<std::size_t>(block.channels());
+        const auto first = block.first_sample();
+        const auto last = first + count;
+        const auto initial = triggers.stats();
+        auto at = initial.position;
+        if (at > first) {
+            return false;
+        }
+        while (at < last) {
+            auto batch = triggers.acquire(0, std::chrono::nanoseconds(0), static_cast<std::size_t>(last - at));
+            if (!batch) {
+                return false;
+            }
+            const auto begin = batch->firstSample();
+            const auto stop = begin + batch->sampleCount();
+            if (begin != at || stop <= begin || stop > last) {
+                std::ignore = triggers.release(*batch);
+                return false;
+            }
+            const auto& events = batch->events();
+            if (stop <= first) {
+                for (std::size_t i = 0; i < events.size(); ++i) {
+                    pulse(events[i]);
+                }
+            }
+            std::size_t next = 0;
+            for (auto sample = std::max(begin, first); sample < stop; ++sample) {
+                while (next < events.size() && events[next].sample <= sample) {
+                    pulse(events[next++]);
+                }
+                const auto col = static_cast<std::size_t>(sample - first);
+                const auto split = out.part(0).samples;
+                auto* destination = col < split ? out.part(0).at(0, col) : out.part(1).at(0, col - split);
+                std::memcpy(destination, block.data().data() + col * rows, rows * sizeof(double));
+                const double value = sample >= conflictEnd && sample < end && static_cast<double>(static_cast<float>(code)) == static_cast<double>(code) ? static_cast<double>(code) : 0.0;
+                std::memcpy(destination + rows * sizeof(double), &value, sizeof(value));
+            }
+            if (!triggers.release(*batch).ok() || triggers.stats().eventsLost != initial.eventsLost) {
+                end = conflictEnd = 0;
+                return false;
+            }
+            at = stop;
+        }
+        return true;
+    }
     Eigen::Index channels = 0;
     double sfreq = 0.0;
 
@@ -230,6 +307,21 @@ NodeSpec RecordingOutput::spec() const
 
 //=============================================================================================================
 
+EngineExpected<void> RecordingOutput::bindEvents(const SampleStream* source)
+{
+    Impl& d = *m_impl;
+    if (source ? d.source == *source : !d.source.isValid()) {
+        return {};
+    }
+    if (d.writer) {
+        return engine_error(EngineErrorCode::InvalidGraph, "a different recording source requires a new recording node");
+    }
+    d.source = source ? *source : SampleStream{};
+    return {};
+}
+
+//=============================================================================================================
+
 EngineExpected<std::vector<SignalInfo>> RecordingOutput::prepare(std::span<const SignalInfo> inputs, Eigen::Index max_samples)
 {
     if (inputs.size() != 1) {
@@ -251,7 +343,23 @@ EngineExpected<std::vector<SignalInfo>> RecordingOutput::prepare(std::span<const
             const auto ringSamples = static_cast<std::size_t>(std::llround(std::max(1.0, d.settings.ring_seconds) * input.sfreq));
             options.capacitySamples = std::max({kMinRingSamples, ringSamples, static_cast<std::size_t>(2 * max_samples)});
             options.lockMemory = false;
-            auto writer = StreamWriter::create(ring_info(input), options);
+            auto info = ring_info(input);
+            const auto hasStim = [](const StreamInfo& stream) {
+                return std::ranges::any_of(stream.channels, [](const StreamChannelInfo& ch) { return ch.kind == StreamChannelKind::Stim; });
+            };
+            const auto source = d.source.isValid() ? d.source.info() : nullptr;
+            d.addStim = source && source->sfreq == input.sfreq && !hasStim(*source) && !hasStim(info);
+            if (d.addStim) {
+                // A separate reader only looks at the events. Clip each acquire to
+                // the current block, even if the device has produced more data.
+                auto reader = d.source.reader(StreamReader::ReadMode::Lossless, StreamReaderOptions{.startAtOldest = true});
+                if (!reader) {
+                    return engine_error(EngineErrorCode::Source, std::format("cannot record source triggers: {}", reader.error().text()));
+                }
+                d.triggers = std::move(*reader);
+                info.channels.push_back(StreamChannelInfo{.name = "STI 101", .kind = StreamChannelKind::Stim, .unit = StreamUnit::None});
+            }
+            auto writer = StreamWriter::create(info, options);
             if (!writer) {
                 return engine_error(EngineErrorCode::Failed, std::format("cannot create the recording ring: {}", writer.error().text()));
             }
@@ -288,9 +396,12 @@ BlockResult RecordingOutput::process(std::span<const BlockView> inputs, std::spa
     if (!view) {
         return {};
     }
-    const bool encoded = static_cast<bool>(encode(StridedMatrixRef<const double>::columnMajor(block.data().data(), static_cast<std::size_t>(d.channels), samples), *view));
+    const bool encoded = d.addStim ? d.copyWithStim(block, *view) : static_cast<bool>(encode(StridedMatrixRef<const double>::columnMajor(block.data().data(), static_cast<std::size_t>(d.channels), samples), *view));
     d.offset.store(static_cast<std::int64_t>(block.first_sample()) - static_cast<std::int64_t>(view->firstSample()), std::memory_order_release);
     d.writer->commit(encoded ? view->sampleCount() : 0);
+    if (!encoded) {
+        return std::unexpected(EngineErrorCode::SamplesLost);
+    }
     return {};
 }
 MNE_NONBLOCKING_UNCHECKED_END

@@ -12,6 +12,7 @@ set(SOURCES
 add_executable(${PROJECT_NAME} ${SOURCES})
 
 set(MNE_LIBS_REQUIRED
+  mne_acq
   mne_base
   mne_connectivity
   mne_core
@@ -21,6 +22,7 @@ set(MNE_LIBS_REQUIRED
   mne_fwd
   mne_inv
   mne_io
+  mne_math
   mne_ml
   mne_mna
   mne_mri

@@ -25,6 +25,9 @@
 #include <mne/base/sha256.h>
 #include <mne/base/string_utils.h>
 #include <mne/core/annotations.h>
+#include <mne/core/raw.h>
+#include <mne/io/raw_reader.h>
+#include <mne/math/matrix.h>
 #include <mne/engine/application_instance.h>
 #include <mne/engine/command_registry.h>
 #include <mne/engine/control_channel.h>
@@ -575,6 +578,7 @@ public:
     void choosesAmongSeveralApplications();
     void remembersRegistries();
     void agentControlsTheScanService();
+    void drivesSyntheticControls();
     void describesItselfAndOffersTheTools();
     void refusesToolsWithoutConsent();
     void reportsProgressAndServesTasks();
@@ -1476,6 +1480,17 @@ void TestMneMcp::addressesControlsParametersAndCommands()
     MNE_COMPARE(gateway.call("mne_device", JSONObject{{"action", "get"}, {"device", "amp"}, {"control", "gain"}})["structuredContent"]["command"].to_std_string(),
                 std::string("devices/amp/gain"));
     MNE_COMPARE(application.gain.load(), 4.0);
+    // Even when a command has no arguments, a get must never execute it.
+    std::atomic<int> refreshed{0};
+    MNE_VERIFY(application.registry().add(make_entry("devices/amp/refresh", CommandKind::Command, EffectConfigure, object_schema(JSONObject{}),
+                                                     [&refreshed](const JSONObject&) -> CommandOutcome { return JSONValue(JSONObject{{"value", ++refreshed}}); })));
+    MNE_COMPARE(error_code(gateway.call("mne_device", JSONObject{{"action", "get"}, {"device", "amp"}, {"control", "refresh"}})), std::string("invalid_params"));
+    MNE_COMPARE(refreshed.load(), 0);
+    MNE_COMPARE(gateway.call("mne_device", JSONObject{{"action", "invoke"}, {"device", "amp"}, {"control", "refresh"}})["structuredContent"]["result"]["value"].to_integer(), std::int64_t{1});
+    MNE_COMPARE(gateway.call("mne_device", JSONObject{{"action", "invoke"}, {"device", "amp"}, {"control", "refresh"}, {"arguments", JSONArray{}}})["structuredContent"]["result"]["value"].to_integer(), std::int64_t{2});
+    MNE_COMPARE(error_code(gateway.call("mne_device", JSONObject{{"action", "invoke"}, {"device", "amp"}, {"control", "refresh"}, {"arguments", JSONObject{}}})), std::string("invalid_params"));
+    MNE_COMPARE(refreshed.load(), 2);
+
     // A parameter takes no arguments; set needs a value; both names are needed
     MNE_COMPARE(error_code(gateway.call("mne_device", JSONObject{{"action", "invoke"}, {"device", "amp"}, {"control", "gain"}})), std::string("invalid_params"));
     MNE_COMPARE(error_code(gateway.call("mne_device", JSONObject{{"action", "set"}, {"device", "amp"}, {"control", "gain"}})), std::string("invalid_params"));
@@ -1644,6 +1659,98 @@ void TestMneMcp::remembersRegistries()
         MNE_VERIFY(file.good());
     }
     MNE_COMPARE(run_tool({"--list-tools"}).exit_code, 0);
+}
+
+//=============================================================================================================
+
+void TestMneMcp::drivesSyntheticControls()
+{
+    if (!std::filesystem::exists(executable("mne_scan"))) {
+        MNE_SKIP("mne_scan is not built");
+    }
+    const auto output = m_dir.file_path("synthetic");
+    Gateway gateway;
+    MNE_VERIFY(gateway.start({"--no-tools", "--no-apps", "--poll", "100"}));
+    const auto launch = gateway.call("mne_instances", JSONObject{{"action", "launch"}, {"output", utf8_from_path(output)}});
+    MNE_VERIFY2(!launch["isError"].to_bool(true), text_of(launch).c_str());
+    const auto pid = launch["structuredContent"]["result"]["instance"]["pid"].to_integer();
+    const auto services = find_instances("mne_scan");
+    const auto service = std::ranges::find(services, pid, &ApplicationInstance::pid);
+    MNE_VERIFY(service != services.end());
+    auto window = ControlClient::connect(*service, "window", ControlClientKind::Operator);
+    MNE_VERIFY2(window, window ? "" : window.error().message.c_str());
+
+    const auto project = resources() / "mne_scan" / "setups" / "scan_default.mna";
+    const JSONObject load{{"action", "load"}, {"file", utf8_from_path(project)}, {"uri", "synthetic://?eeg=2&sfreq=200&stim=0&alpha=10&noise=0&interval=0&block=20&realtime=1"}};
+    MNE_COMPARE(error_code(gateway.call("mne_setup", load)), std::string("forbidden"));
+    MNE_VERIFY((*window)->call("control.grant"));
+    const auto loaded = gateway.call("mne_setup", load);
+    MNE_VERIFY2(!loaded["isError"].to_bool(true), text_of(loaded).c_str());
+    const auto controls = gateway.call("mne_device", JSONObject{{"action", "controls"}, {"device", "source"}});
+    const auto& entries = controls["structuredContent"]["result"]["entries"].to_array();
+    MNE_VERIFY2(std::ranges::any_of(entries, [](const auto& entry) {
+                    return entry["id"].to_string() == "devices/source/inject_event" && entry["arguments"]["prefixItems"][0]["type"].to_string() == "integer";
+                }),
+                text_of(controls).c_str());
+    MNE_VERIFY(!gateway.call("mne_acquisition", JSONObject{{"action", "start"}})["isError"].to_bool(true));
+    const auto recording = gateway.call("mne_acquisition", JSONObject{{"action", "record_start"}, {"file", "synthetic_raw.fif"}});
+    MNE_VERIFY2(!recording["isError"].to_bool(true), text_of(recording).c_str());
+    const auto waitFor = [&](std::int64_t samples) {
+        return gateway.call("mne_observe", JSONObject{{"action", "wait"}, {"field", "recording.samples"}, {"at_least", samples}, {"timeout", 30}})["structuredContent"]["result"]["met"].to_bool(false);
+    };
+    MNE_VERIFY(waitFor(160));
+    const auto gain = gateway.call("mne_device", JSONObject{{"action", "set"}, {"device", "source"}, {"control", "gain"}, {"value", 0.0}});
+    MNE_VERIFY2(!gain["isError"].to_bool(true), text_of(gain).c_str());
+    MNE_COMPARE(gateway.call("mne_device", JSONObject{{"action", "get"}, {"device", "source"}, {"control", "gain"}})["structuredContent"]["result"]["value"].to_double(-1.0), 0.0);
+    const auto injected = gateway.call("mne_device", JSONObject{{"action", "invoke"}, {"device", "source"}, {"control", "inject_event"}, {"arguments", JSONArray{77}}});
+    MNE_VERIFY2(!injected["isError"].to_bool(true), text_of(injected).c_str());
+    const auto sample = injected["structuredContent"]["result"]["value"].to_integer(-1);
+    MNE_VERIFY(sample >= 160 && sample % 20 == 0);
+    MNE_VERIFY(waitFor(sample + 160));
+    const auto stopped = gateway.call("mne_acquisition", JSONObject{{"action", "record_stop"}});
+    MNE_VERIFY2(!stopped["isError"].to_bool(true), text_of(stopped).c_str());
+    MNE_VERIFY(!gateway.call("mne_acquisition", JSONObject{{"action", "stop"}})["isError"].to_bool(true));
+    const auto log = gateway.call("mne_observe", JSONObject{{"action", "events"}, {"detail", "full"}});
+    MNE_VERIFY((*window)->call("scan.quit"));
+    MNE_TRY_VERIFY_WITH_TIMEOUT(!process_running(pid), 30000);
+    MNE_COMPARE(gateway.finish(), 0);
+
+    // A stream without a stimulus channel carries triggers on the device event clock.
+    MNE_VERIFY2(std::ranges::any_of(log["structuredContent"]["result"]["events"].to_array(), [&](const auto& event) {
+                    return event["kind"].to_string() == "trigger" && event["sample"].to_integer(-1) == sample && event["data"]["code"].to_integer() == 77;
+                }),
+                text_of(log).c_str());
+    const auto raw = read_raw(path_from_utf8(stopped["structuredContent"]["result"]["file"].to_std_string()));
+    MNE_VERIFY(raw.has_value());
+    MNE_COMPARE(raw->info.sfreq, 200.0F);
+    // The FIFF recorder creates STI 101 for a stream without a stimulus channel.
+    // Five milliseconds correspond to one sample at 200 Hz.
+    MNE_COMPARE(raw->info.nchan, 3);
+    MNE_COMPARE(raw->info.ch_names.back(), std::string("STI 101"));
+    MNE_VERIFY(sample > raw->first_samp && sample < raw->last_samp);
+    Matrix<double> trigger(3, 3);
+    MNE_VERIFY(raw->read_samples(trigger.view(), static_cast<std::size_t>(sample - raw->first_samp - 1)));
+    MNE_COMPARE((trigger[2, 0]), 0.0);
+    MNE_COMPARE((trigger[2, 1]), 77.0);
+    MNE_COMPARE((trigger[2, 2]), 0.0);
+    MNE_COMPARE(std::ranges::count(raw->annotations, "event 77", &Annotation::description), 1);
+    const auto annotation = std::ranges::find(raw->annotations, "event 77", &Annotation::description);
+    MNE_COMPARE(std::llround(annotation->onset * raw->info.sfreq), sample);
+    MNE_COMPARE(std::llround(annotation->duration * raw->info.sfreq), 1LL);
+    // Compare 0.5 s of alpha against 0.5 s after gain zero. The first stored sample
+    // need not be the first acquired sample.
+    Matrix<double> before(3, 100);
+    Matrix<double> after(3, 100);
+    MNE_VERIFY(raw->read_samples(before.view(), 0));
+    MNE_VERIFY(raw->read_samples(after.view(), static_cast<std::size_t>(raw->last_samp - raw->first_samp + 1 - 100)));
+    double peak = 0.0;
+    for (std::size_t i = 0; i < 100; ++i) {
+        peak = std::max(peak, std::abs(before[0, i]));
+        MNE_COMPARE((after[0, i]), 0.0);
+        MNE_COMPARE((after[1, i]), 0.0);
+    }
+    // An 8 µV sine wave at 10 Hz sampled at 200 Hz, with slowly drifting phase.
+    MNE_VERIFY(peak > 7.8e-6 && peak < 8.001e-6);
 }
 
 //=============================================================================================================
@@ -2363,4 +2470,4 @@ void TestMneMcp::reportsBrokenToolsAndApplications()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(discoversAnalysisSkills), MNE_TEST(negotiatesBrowserApps), MNE_TEST(pollsScanEvents), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(runsBatchesWithIndividualPermissions), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))
+MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(discoversAnalysisSkills), MNE_TEST(negotiatesBrowserApps), MNE_TEST(pollsScanEvents), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(drivesSyntheticControls), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(runsBatchesWithIndividualPermissions), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))

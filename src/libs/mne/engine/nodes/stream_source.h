@@ -171,6 +171,10 @@ public:
     [[nodiscard]] std::uint64_t lost_samples() const noexcept override;
 
 private:
+    friend class CompiledGraph;
+    /** Source of event codes on the clock used for this node's blocks. */
+    [[nodiscard]] const SampleStream& eventStream() const noexcept;
+
     struct Impl;
     std::unique_ptr<Impl> m_impl;
 };

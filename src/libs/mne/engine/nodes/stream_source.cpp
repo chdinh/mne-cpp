@@ -266,6 +266,13 @@ BlockResult StreamSource::process(std::span<const BlockView> /*inputs*/, std::sp
 
 //=============================================================================================================
 
+const SampleStream& StreamSource::eventStream() const noexcept
+{
+    return m_impl->stream;
+}
+
+//=============================================================================================================
+
 void StreamSource::reset() noexcept
 {
 }

@@ -41,6 +41,8 @@
 #include "compiled_graph.h"
 
 #include "node_registry.h"
+#include "nodes/recording_output.h"
+#include "nodes/stream_source.h"
 #include <mne/acq/stream_timebase.h>
 #include <mne/base/cycle_clock.h>
 #include <mne/mna/parameter_tree.h>
@@ -1086,6 +1088,14 @@ EngineExpected<std::shared_ptr<CompiledGraph>> CompiledGraph::compile(const Node
     // Prepares a node unless it is prepared for the same inputs and length (it runs in another graph: keeps its state)
     const auto prepare = [&](std::size_t i, const std::vector<SignalInfo>& inputs, Eigen::Index samples) -> EngineExpected<std::vector<SignalInfo>> {
         Node& node = *nodes[i];
+        if (auto* recorder = dynamic_cast<RecordingOutput*>(&node)) {
+            // Use the clock of the branch being recorded, including a non-reference
+            // source in a multi-stream setup. No graph lookup on the block thread.
+            const auto* source = dynamic_cast<const StreamSource*>(nodes[sourceNodes[sourceOf[i]]].get());
+            if (const auto bound = recorder->bindEvents(source ? &source->eventStream() : nullptr); !bound) {
+                return std::unexpected(bound.error());
+            }
+        }
         if (node.m_preparedSamples == samples && node.m_preparedInputs == inputs) {
             return node.m_preparedOutputs;
         }

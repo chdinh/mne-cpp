@@ -28,6 +28,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     mne_fwd
     mne_inv
     mne_io
+    mne_math
     mne_ml
     mne_mna
     mne_mri

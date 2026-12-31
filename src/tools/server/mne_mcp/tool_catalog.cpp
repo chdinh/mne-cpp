@@ -521,7 +521,7 @@ JSONObject tool_json(const ToolSpec& tool, const Known& known)
             if (action == "set") {
                 properties.add("value", JSONObject{{"description", "The new value, as the control's schema says."}}, action);
             } else if (action == "invoke") {
-                properties.add("arguments", JSONObject{{"type", "object"}, {"description", "Arguments of a command control."}}, action);
+                properties.add("arguments", JSONObject{{"type", "array"}, {"description", "Positional arguments in the order shown by mne_device controls. Omit for a command without arguments."}}, action);
             }
             add_result({}, action);
         } else if (spec->kind == ActionKind::Parameter) {
@@ -754,6 +754,9 @@ JSONObject entry_summary(const JSONObject& entry)
     if (const JSONValue& value = entry["params"]["properties"]["value"]; value.is_object()) {
         summary.insert("value", value);
     }
+    if (const auto& args = entry["params"]["properties"]["arguments"]; args.is_object()) {
+        summary.insert("arguments", args);
+    }
     if (entry.contains("when") && !entry["when"].to_string().empty()) {
         summary.insert("when", entry["when"]);
     }
@@ -979,7 +982,32 @@ JSONObject ToolCall::run_addressed(const ActionSpec& spec)
     if (!second) {
         return fail(second.error());
     }
-    m_command = std::format("{}/{}/{}", control ? "devices" : "pipeline", *first, *second);
+    const auto command = std::format("{}/{}/{}", control ? "devices" : "pipeline", *first, *second);
+    if (control) {
+        // A zero-argument command and a read both send {}. Require the current
+        // registry kind to agree with the requested action before dispatching.
+        const auto entries = registry();
+        if (!entries) {
+            return fail(entries.error());
+        }
+        m_command = command;
+        const auto entry = std::ranges::find_if(*entries, [&](const JSONObject& c) { return c["id"].to_string() == command; });
+        if (entry == entries->end()) {
+            return fail(CommandError{"unknown_command", std::format("Unknown control '{}'.", command), "Use mne_device controls to list available controls."});
+        }
+        const auto kind = (*entry)["kind"].to_string();
+        const bool compatible = m_action == "invoke" ? kind == "command" : (kind == "parameter" || (m_action == "get" && kind == "status"));
+        if (!compatible) {
+            return fail(CommandError{"invalid_params", std::format("Cannot {} the {} '{}'.", m_action, kind, command),
+                                     "Use invoke for a command, get for a status, and get or set for a parameter."});
+        }
+    } else {
+        m_command = command;
+        const auto view = resolve();
+        if (!view) {
+            return fail(view.error());
+        }
+    }
     JSONObject params;
     if (m_action == "set") {
         if (!m_arguments.contains("value")) {
@@ -989,12 +1017,14 @@ JSONObject ToolCall::run_addressed(const ActionSpec& spec)
         if (m_arguments.contains("at")) {
             params.insert("at", m_arguments["at"]);
         }
-    } else if (m_action == "invoke") {
-        params.insert("arguments", m_arguments["arguments"].to_object(JSONObject()));
-    }
-    const auto view = resolve();
-    if (!view) {
-        return fail(view.error());
+    } else if (m_action == "invoke" && m_arguments.contains("arguments")) {
+        const auto& arguments = m_arguments["arguments"];
+        if (!arguments.is_array()) {
+            return fail(CommandError{"invalid_params", "Device command arguments must be an array.", "Use mne_device controls to see each argument in order."});
+        }
+        if (!arguments.to_array().empty()) {
+            params.insert("arguments", arguments);
+        }
     }
     return finish(m_hub.call(m_instance, m_command, params, m_options.call_timeout, &m_trace));
 }
