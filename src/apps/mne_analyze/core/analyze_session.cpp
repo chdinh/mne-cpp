@@ -756,30 +756,30 @@ void AnalyzeSession::append_results(std::vector<File>& files)
 
 //=============================================================================================================
 
-bool AnalyzeSession::history_problem(std::string message)
+std::expected<void, std::string> AnalyzeSession::history_problem(std::string message)
 {
     m_subjectNotes.clear();
-    add_subject_note(std::move(message));
+    add_subject_note(message);
     notify(Change::Files);
-    return false;
+    return std::unexpected(std::move(message));
 }
 
 //=============================================================================================================
 
-bool AnalyzeSession::owns_results(const std::vector<File>& files)
+std::expected<void, std::string> AnalyzeSession::owns_results(const std::vector<File>& files)
 {
     for (const auto& saved : files) {
         const auto* open = file(saved.id);
         if (!open || open->content != saved.content || open->subject != saved.subject) {
-            return history_problem(std::format("Cannot undo. {} was closed or replaced. Recompute the branch to continue.", saved.id));
+            return history_problem(std::format("Cannot undo. {} was closed, replaced or reassigned. Restore its original subject or recompute the branch.", saved.id));
         }
     }
-    return true;
+    return {};
 }
 
 //=============================================================================================================
 
-bool AnalyzeSession::restore_results(std::vector<File>& files)
+std::expected<void, std::string> AnalyzeSession::restore_results(std::vector<File>& files)
 {
     for (const auto& saved : files) {
         const auto& path = saved.content->path;
@@ -797,7 +797,7 @@ bool AnalyzeSession::restore_results(std::vector<File>& files)
         }
     }
     append_results(files);
-    return true;
+    return {};
 }
 
 //=============================================================================================================
@@ -1388,10 +1388,10 @@ std::vector<std::weak_ptr<const AnalyzeFileContent>> AnalyzeSession::estimate_in
 
 //=============================================================================================================
 
-bool AnalyzeSession::exchange_estimate(EstimateState& state, bool undo)
+std::expected<void, std::string> AnalyzeSession::exchange_estimate(EstimateState& state, bool undo)
 {
     if (state.undone == undo) {
-        return false;
+        return history_problem("This change has already been applied.");
     }
     const auto current = estimate_inputs(state.estimate);
     if (!std::ranges::equal(current, state.inputs, [](const auto& a, const auto& b) {
@@ -1424,7 +1424,7 @@ bool AnalyzeSession::exchange_estimate(EstimateState& state, bool undo)
     for (const Change change : {Change::Estimate, Change::Labels, Change::Pick, Change::View}) {
         notify(change);
     }
-    return true;
+    return {};
 }
 
 //=============================================================================================================

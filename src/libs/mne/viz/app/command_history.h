@@ -27,6 +27,7 @@
 
 #include <cstddef>
 #include <deque>
+#include <expected>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -92,11 +93,28 @@ public:
      */
     void push(UndoableChange change);
 
+    /** An action that either applies in full or leaves the document unchanged and explains why. @since 3.0.0 */
+    using CheckedAction = std::function<std::expected<void, std::string>()>;
+
+    /**
+     * Records a change whose actions can be refused, e.g. when a required file has been replaced.
+     * Returning an error leaves the change on its original stack for retry. The actions run on the
+     * application's thread and must not edit the history themselves.
+     * @since 3.0.0
+     */
+    void push_checked(std::string command, std::string label, CheckedAction undo, CheckedAction redo);
+
+    /** Like undo(), with an explanation on refusal. The reason is empty on success or an empty stack. @since 3.0.0 */
+    std::optional<std::string> try_undo(std::string& reason);
+
+    /** Like redo(), with an explanation on refusal. The reason is empty on success or an empty stack. @since 3.0.0 */
+    std::optional<std::string> try_redo(std::string& reason);
+
     //=========================================================================================================
     /**
      * Takes the last change back.
      *
-     * @return Its label, or nothing if there is nothing to undo.
+     * @return Its label, or nothing if refused or there is nothing to undo.
      *
      * @since 3.0.0
      */
@@ -106,7 +124,7 @@ public:
     /**
      * Makes the last undone change again.
      *
-     * @return Its label, or nothing if there is nothing to redo.
+     * @return Its label, or nothing if refused or there is nothing to redo.
      *
      * @since 3.0.0
      */
@@ -139,6 +157,7 @@ public:
     void set_listener(std::function<void()> listener);
 
 private:
+    std::optional<std::string> apply(bool undoing, std::string& reason);
     void changed();
 
     mutable std::mutex m_mutex;

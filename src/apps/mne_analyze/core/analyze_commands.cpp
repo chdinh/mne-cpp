@@ -671,24 +671,19 @@ void AnalyzeCommands::register_workflow_commands()
             m_session.set_step("results");
             // Undo and redo swap the estimate shown with the one kept here, with what goes with it
             auto kept = std::make_shared<AnalyzeSession::EstimateState>(std::move(replaced));
-            m_application.history().push(viz::UndoableChange{.command = "analyze.results.apply_inverse",
-                                                             .label = "Compute source estimate",
-                                                             .undo =
-                                                                 [this, kept, stepBefore]() {
-                                                                     if (!m_session.exchange_estimate(*kept, true)) {
-                                                                         return;
-                                                                     }
-                                                                     m_session.set_step(stepBefore);
-                                                                     m_application.session().set_dirty();
-                                                                 },
-                                                             .redo =
-                                                                 [this, kept]() {
-                                                                     if (!m_session.exchange_estimate(*kept, false)) {
-                                                                         return;
-                                                                     }
-                                                                     m_session.set_step("results");
-                                                                     m_application.session().set_dirty();
-                                                                 }});
+            m_application.history().push_checked("analyze.results.apply_inverse", "Compute source estimate", [this, kept, stepBefore]() {
+                    auto restored = m_session.exchange_estimate(*kept, true);
+                    if (restored) {
+                        m_session.set_step(stepBefore);
+                        m_application.session().set_dirty();
+                    }
+                    return restored; }, [this, kept]() {
+                    auto restored = m_session.exchange_estimate(*kept, false);
+                    if (restored) {
+                        m_session.set_step("results");
+                        m_application.session().set_dirty();
+                    }
+                    return restored; });
             m_application.session().set_dirty();
             const AnalyzeEstimate& estimate = *m_session.estimate();
             const std::optional<AnalyzePeak> peak = m_session.peak();
@@ -736,10 +731,7 @@ void AnalyzeCommands::register_workflow_commands()
                 return std::unexpected(error_of(replaced.error(), "analyze.files lists the opened files; an .stc opens with analyze.file.open"));
             }
             auto kept = std::make_shared<AnalyzeSession::EstimateState>(std::move(*replaced));
-            m_application.history().push(viz::UndoableChange{.command = "analyze.results.show_estimate",
-                                                             .label = "Show source estimate",
-                                                             .undo = [this, kept]() { m_session.exchange_estimate(*kept, true); },
-                                                             .redo = [this, kept]() { m_session.exchange_estimate(*kept, false); }});
+            m_application.history().push_checked("analyze.results.show_estimate", "Show source estimate", [this, kept]() { return m_session.exchange_estimate(*kept, true); }, [this, kept]() { return m_session.exchange_estimate(*kept, false); });
             m_application.session().set_dirty();
             const AnalyzeEstimate& estimate = *m_session.estimate();
             const std::optional<AnalyzePeak> peak = m_session.peak();

@@ -271,31 +271,20 @@ viz::JobPlan::Finish AnalyzeCommands::open_recording_result(const std::string& c
         m_session.set_step(output == AnalyzeFileKind::Raw ? "data" : "covariance");
         // Retain the immutable file object so a dependent estimate can recognize the original input
         // on redo. Never attach old processing nodes to replacement bytes at the same path.
-        struct Result
-        {
-            std::vector<AnalyzeSession::File> files;
-            bool undone = false;
-        };
-        auto saved = std::make_shared<Result>();
-        saved->files.push_back(*m_session.file(ids->front()));
-        m_application.history().push(viz::UndoableChange{.command = command,
-                                                         .label = label,
-                                                         .undo =
-                                                             [this, saved, before]() {
-                                                                 if (!saved->undone && m_session.owns_results(saved->files)) {
-                                                                     saved->undone = true;
-                                                                     m_session.close_file(saved->files.front().id);
-                                                                     m_session.select_file(before);
-                                                                     m_application.session().set_dirty();
-                                                                 }
-                                                             },
-                                                         .redo =
-                                                             [this, saved]() {
-                                                                 if (saved->undone && m_session.restore_results(saved->files)) {
-                                                                     saved->undone = false;
-                                                                     m_application.session().set_dirty();
-                                                                 }
-                                                             }});
+        auto saved = std::make_shared<std::vector<AnalyzeSession::File>>(1, *m_session.file(ids->front()));
+        m_application.history().push_checked(command, label, [this, saved, before]() {
+            auto checked = m_session.owns_results(*saved);
+            if (checked) {
+                m_session.close_file(saved->front().id);
+                m_session.select_file(before);
+                m_application.session().set_dirty();
+            }
+            return checked; }, [this, saved]() {
+            auto restored = m_session.restore_results(*saved);
+            if (restored) {
+                m_application.session().set_dirty();
+            }
+            return restored; });
         m_application.session().set_dirty();
         return JSONValue(json);
     };

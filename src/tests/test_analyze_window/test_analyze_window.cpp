@@ -307,13 +307,12 @@ void check_replaced_output(Application& application, AnalyzeSession& session, co
     const auto selected = session.selected_file();
     std::ofstream(output, std::ios::binary | std::ios::app).put('x');
     std::filesystem::last_write_time(output, stamp);
-    CHECK(application.run("edit.redo").has_value());
+    const auto history = application.history().to_json();
+    const auto refused = application.run("edit.redo");
+    CHECK(!refused && refused.error().code == "failed" && refused.error().message.contains("missing or changed"));
     CHECK(session.files().size() == count && session.selected_file() == selected);
     CHECK(!session.subject_notes().empty() && session.subject_notes().front().contains("missing or changed"));
-    // The history action moved even though its effect was refused. Backing it out cannot close
-    // unrelated results or accidentally bring back the previously displayed estimate.
-    CHECK(application.run("edit.undo").has_value());
-    CHECK(session.files().size() == count && session.selected_file() == selected);
+    CHECK(application.history().to_json() == history);
     std::filesystem::resize_file(output, bytes);
     std::filesystem::last_write_time(output, stamp);
 }
@@ -1201,6 +1200,15 @@ int main(int argc, char* argv[])
         CHECK(application.run("edit.undo").has_value() && session.selected_file() == beforeId);
         check_replaced_output(application, session, output);
         CHECK(application.run("edit.redo").has_value() && session.selected_file() == afterId);
+        if (const auto* restored = session.file(afterId)) {
+            const auto subject = restored->subject;
+            CHECK(session.set_file_subject(afterId, "another-subject").has_value());
+            const auto stackBefore = application.history().to_json();
+            const auto refused = application.run("edit.undo");
+            CHECK(!refused && refused.error().code == "failed" && refused.error().message.contains("reassigned"));
+            CHECK(application.history().to_json() == stackBefore && session.selected_file() == afterId);
+            CHECK(session.set_file_subject(afterId, subject).has_value());
+        }
         CHECK(application.run("edit.undo").has_value() && session.selected_file() == beforeId);
         CHECK(application.run("edit.undo").has_value());
     }

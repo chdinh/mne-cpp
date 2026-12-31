@@ -56,50 +56,85 @@ void CommandHistory::push(UndoableChange change)
 
 //=============================================================================================================
 
+void CommandHistory::push_checked(std::string command, std::string label, CheckedAction undo, CheckedAction redo)
+{
+    // Keep the existing UndoableChange layout. Both the wrapping and target lookup take place here
+    // inside mne_viz, so application code never needs to know how the checked actions are stored.
+    push(UndoableChange{std::move(command), std::move(label), std::move(undo), std::move(redo)});
+}
+
+//=============================================================================================================
+
 std::optional<std::string> CommandHistory::undo()
 {
-    UndoableChange change;
-    {
-        const std::lock_guard lock(m_mutex);
-        if (m_undo.empty()) {
-            return std::nullopt;
-        }
-        change = std::move(m_undo.back());
-        m_undo.pop_back();
-    }
-    // The change runs outside the lock: it may ask the history, e.g. through the registry
-    if (change.undo) {
-        change.undo();
-    }
-    std::string label = change.label;
-    {
-        const std::lock_guard lock(m_mutex);
-        m_redo.push_back(std::move(change));
-    }
-    changed();
-    return label;
+    std::string ignored;
+    return try_undo(ignored);
 }
 
 //=============================================================================================================
 
 std::optional<std::string> CommandHistory::redo()
 {
+    std::string ignored;
+    return try_redo(ignored);
+}
+
+//=============================================================================================================
+
+std::optional<std::string> CommandHistory::try_undo(std::string& reason)
+{
+    return apply(true, reason);
+}
+
+//=============================================================================================================
+
+std::optional<std::string> CommandHistory::try_redo(std::string& reason)
+{
+    return apply(false, reason);
+}
+
+//=============================================================================================================
+
+std::optional<std::string> CommandHistory::apply(bool undoing, std::string& reason)
+{
+    reason.clear();
     UndoableChange change;
     {
         const std::lock_guard lock(m_mutex);
-        if (m_redo.empty()) {
+        const auto take = [&change](auto& stack) {
+            if (stack.empty()) {
+                return false;
+            }
+            change = std::move(stack.back());
+            stack.pop_back();
+            return true;
+        };
+        if (!(undoing ? take(m_undo) : take(m_redo))) {
             return std::nullopt;
         }
-        change = std::move(m_redo.back());
-        m_redo.pop_back();
     }
-    if (change.redo) {
-        change.redo();
+    // The change runs outside the lock: it may ask the history, e.g. through the registry.
+    auto& action = undoing ? change.undo : change.redo;
+    if (const auto* checked = action.target<CheckedAction>()) {
+        if (auto result = (*checked)(); !result) {
+            reason = result.error().empty() ? "The document no longer permits this change." : std::move(result.error());
+        }
+    } else if (action) {
+        action();
     }
     std::string label = change.label;
     {
         const std::lock_guard lock(m_mutex);
-        m_undo.push_back(std::move(change));
+        // Roll a refusal back onto the same stack. No notification or change of label is due.
+        const bool toRedo = reason.empty() ? undoing : !undoing;
+        if (toRedo) {
+            m_redo.push_back(std::move(change));
+        } else {
+            m_undo.push_back(std::move(change));
+        }
+    }
+    if (!reason.empty()) {
+        return std::nullopt;
     }
     changed();
     return label;

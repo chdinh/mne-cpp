@@ -39,6 +39,7 @@
 
 #include <array>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -543,10 +544,10 @@ public:
     void append_results(std::vector<File>& files);
 
     /** Restore all output files of a command after checking their identities and SHA-256 digests. @since 3.0.0 */
-    bool restore_results(std::vector<File>& files);
+    std::expected<void, std::string> restore_results(std::vector<File>& files);
 
     /** Check that undo will close only the files originally produced by this command. @since 3.0.0 */
-    bool owns_results(const std::vector<File>& files);
+    std::expected<void, std::string> owns_results(const std::vector<File>& files);
 
     /** Attach the processing nodes to a recording, evoked, covariance or inverse result. Never runs saved operations. @since 3.0.0 */
     void set_processing(const std::string& id, const JSONArray& processing);
@@ -662,10 +663,10 @@ public:
      *
      * @param[in, out] state    What apply_inverse() returned, or what the call before left.
      * @param[in] undo          True for undo and false for redo.
-     * @return False without changing the displayed estimate if its inputs have gone or the requested exchange already applied.
+     * @return An error without changing the displayed estimate if inputs have gone or the exchange already applied.
      * @since 3.0.0
      */
-    bool exchange_estimate(EstimateState& state, bool undo);
+    std::expected<void, std::string> exchange_estimate(EstimateState& state, bool undo);
 
     //=========================================================================================================
     /**
@@ -968,7 +969,7 @@ private:
     std::string add_file(std::shared_ptr<const AnalyzeFileContent> content, const std::string& project, const std::string& subject);
     [[nodiscard]] std::string subject_of(const AnalyzeFileContent& content, const std::string& given) const;
     void add_subject_note(std::string note);
-    bool history_problem(std::string message);
+    std::expected<void, std::string> history_problem(std::string message);
     [[nodiscard]] std::vector<std::weak_ptr<const AnalyzeFileContent>> estimate_inputs(const std::optional<AnalyzeEstimate>& estimate) const;
     /** Remove results of a closed, replaced or reassigned input, including a stored morph. @since 3.0.0 */
     void invalidate_estimates_for(const File& input);

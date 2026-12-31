@@ -1426,8 +1426,12 @@ void Application::register_common_commands()
         .enabled = [this]() { return m_history.can_undo(); },
         .effects = EffectConfigure,
         .handler = [this](const JSONObject&) -> CommandOutcome {
-            const std::optional<std::string> undone = m_history.undo();
+            std::string reason;
+            const std::optional<std::string> undone = m_history.try_undo(reason);
             if (!undone) {
+                if (!reason.empty()) {
+                    return std::unexpected(CommandError{"failed", std::move(reason), "The history is unchanged. Resolve the problem and retry undo."});
+                }
                 return std::unexpected(CommandError{"disabled", "there is nothing to undo", "only changes are undone; ui.commands tells whether edit.undo applies now"});
             }
             return JSONValue(JSONObject{{"undone", *undone}});
@@ -1446,8 +1450,12 @@ void Application::register_common_commands()
         .enabled = [this]() { return m_history.can_redo(); },
         .effects = EffectConfigure,
         .handler = [this](const JSONObject&) -> CommandOutcome {
-            const std::optional<std::string> redone = m_history.redo();
+            std::string reason;
+            const std::optional<std::string> redone = m_history.try_redo(reason);
             if (!redone) {
+                if (!reason.empty()) {
+                    return std::unexpected(CommandError{"failed", std::move(reason), "The history is unchanged. Resolve the problem and retry redo."});
+                }
                 return std::unexpected(CommandError{"disabled", "there is nothing to redo", "edit.redo makes again what edit.undo took back, until the next change"});
             }
             return JSONValue(JSONObject{{"redone", *redone}});

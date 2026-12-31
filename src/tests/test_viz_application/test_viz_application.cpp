@@ -678,6 +678,31 @@ void test_command_history()
     history.clear();
     CHECK(!history.can_undo() && !history.can_redo());
     CHECK(notified == 8);
+
+    // Refusal keeps the checked change on its own stack, with the opposite stack and listener untouched.
+    value = 9;
+    bool ready = false;
+    history.push_checked("test.checked", "Checked", [&]() -> std::expected<void, std::string> {
+        if (!ready) {
+            return std::unexpected("restore the input");
+        }
+        value = 2;
+        return {}; }, [&]() -> std::expected<void, std::string> {
+        if (!ready) {
+            return std::unexpected("restore the output");
+        }
+        value = 9;
+        return {}; });
+    std::string reason;
+    CHECK(!history.try_undo(reason) && reason == "restore the input");
+    CHECK(notified == 9 && value == 9 && history.undo_label() == "Checked" && !history.can_redo());
+    ready = true;
+    CHECK(history.try_undo(reason) == "Checked" && reason.empty() && value == 2);
+    ready = false;
+    CHECK(!history.try_redo(reason) && reason == "restore the output");
+    CHECK(notified == 10 && value == 2 && history.redo_label() == "Checked" && !history.can_undo());
+    ready = true;
+    CHECK(history.try_redo(reason) == "Checked" && reason.empty() && value == 9 && notified == 11);
     history.set_listener({});
 }
 
@@ -773,6 +798,26 @@ void test_application(const std::filesystem::path& dir)
     CHECK(application.run("edit.undo").error().code == "disabled");
     CHECK(application.run("edit.redo")->to_object()["redone"].to_string() == "Count 5" && counter.count == 5);
     CHECK(enabled("edit.redo"));
+
+    bool available = false;
+    const auto checked = [&available]() -> std::expected<void, std::string> {
+        if (!available) {
+            return std::unexpected("restore the source file");
+        }
+        return {};
+    };
+    application.history().push_checked("test.checked", "Recompute", checked, checked);
+    const auto refusedUndo = application.run("edit.undo");
+    CHECK(!refusedUndo && refusedUndo.error().code == "failed" && refusedUndo.error().message == "restore the source file");
+    CHECK(application.history().undo_label() == "Recompute" && !enabled("edit.redo"));
+    available = true;
+    CHECK(application.run("edit.undo").has_value());
+    available = false;
+    const auto refusedRedo = application.run("edit.redo");
+    CHECK(!refusedRedo && refusedRedo.error().code == "failed" && refusedRedo.error().message == "restore the source file");
+    CHECK(application.history().redo_label() == "Recompute" && enabled("edit.redo"));
+    available = true;
+    CHECK(application.run("edit.redo").has_value());
 
     // The session: save needs a file first, open restores the application's state and forgets the history
     CHECK(application.run("app.save").error().code == "invalid_params");
