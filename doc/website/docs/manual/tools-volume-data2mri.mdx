@@ -24,17 +24,28 @@ mne_volume_data2mri [options]
 |---|---|
 | `--src <file>` | Source space FIFF file **(required)** |
 | `--stc <file>` | STC source estimate file |
-| `-w <file>` | W source estimate file |
-| `--out <file>` | Output file **(required)** |
+| `--w <file>` | W source estimate file |
+| `--out <file>` | FreeSurfer volume (.mgh or .mgz) or text overlay (.txt) **(required)** |
 | `--tpoint <index>` | Time point index for STC files (default: 0) |
 | `--help` | Print help |
 | `--version` | Print version |
 
-Either `--stc` or `--w` must be specified.
+Exactly one of `--stc` or `--w` must be specified.
 
 ## Description
 
 This utility reads a volume source space and a source estimate (in STC or W format), and maps the estimate values to the MRI voxel grid. For STC files, you can select which time point to extract using `--tpoint`. The output contains the non-zero source estimate values mapped to their corresponding MRI locations.
+
+Use one MRI-frame volume source space. A vertex index refers to a grid point,
+including gaps between active sources. The exported volume retains the source
+grid resolution and uses the FIFF transforms to set scanner RAS coordinates in
+millimetres. Inactive voxels are zero. MGZ compresses the same MGH data with gzip.
+
+Text output lists each nonzero vertex, its surface RAS coordinates in metres
+and its signed value. Add `--json` for the grid shape, active input and nonzero
+counts, sample index, STC sample time in seconds and the peak vertex by absolute
+value. Its signed value and surface RAS coordinates identify the peak independently
+of file storage order.
 
 ### Workflow Context
 
@@ -44,11 +55,11 @@ Use this tool after computing volume-based inverse solutions to create overlays 
 
 ```bash
 # Map STC to MRI at default time point 0
-mne_volume_data2mri --src vol-src.fif --stc estimate-vol --out overlay.mgh
+mne_volume_data2mri --src vol-src.fif --stc estimate-vol.stc --out overlay.mgh
 
 # Map a specific time point
-mne_volume_data2mri --src vol-src.fif --stc estimate-vol --out overlay.mgh --tpoint 42
+mne_volume_data2mri --src vol-src.fif --stc estimate-vol.stc --out overlay.mgh --tpoint 42
 
 # Map W format estimate
-mne_volume_data2mri --src vol-src.fif --w estimate-vol --out overlay.mgh
+mne_volume_data2mri --src vol-src.fif --w estimate-vol.w --out overlay.mgh
 ```

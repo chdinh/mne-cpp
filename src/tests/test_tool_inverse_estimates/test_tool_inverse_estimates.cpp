@@ -23,6 +23,7 @@
 #include "../common/child_process.h"
 #include "../common/mne_test.h"
 #include "../common/test_files.h"
+#include <mne/base/byte_stream.h>
 #include <mne/base/json.h>
 #include <mne/core/evoked.h>
 #include <mne/core/evoked_set.h>
@@ -750,6 +751,21 @@ void TestToolInverseEstimates::testVolumeOverlay()
     // MRI coordinates in metres for these grid vertices, from MNE-Python 1.13.2 read_source_spaces.
     const std::vector<std::vector<double>> expected{{79, -0.025, -0.05, -0.025, -2.5}, {81, 0.025, -0.05, -0.025, 3.25}};
     MNE_VERIFY(numberLines(scratch("overlay.txt")) == expected);
+    const auto mgh = run("mne_volume_data2mri", base + mne::StringList{"--w", "volume.w", "--out", "overlay.mgh"});
+    MNE_VERIFY2(mgh.exitCode == 0, mgh.output);
+    const auto mgz = run("mne_volume_data2mri", base + mne::StringList{"--stc", "volume.stc", "--out", "overlay.mgz"});
+    MNE_VERIFY2(mgz.exitCode == 0, mgz.output);
+    const auto bytes = mne::read_file_bytes(m_scratch.file_path("overlay.mgh"));
+    const auto unpacked = mne::read_file_bytes(m_scratch.file_path("overlay.mgz"), mne::Compression::Gzip);
+    MNE_VERIFY(bytes && unpacked && *bytes == *unpacked && bytes->size() >= 284 + 504 * 4);
+    mne::MemoryByteStream data(*bytes);
+    MNE_VERIFY(data.seek(284));
+    for (int i = 0; i < 504; ++i) {
+        float value = 0;
+        MNE_VERIFY(data.read_big_endian(value));
+        MNE_COMPARE(value, i == 79 ? -2.5f : i == 81 ? 3.25f
+                                                     : 0.f);
+    }
 
     const auto reject = [&](const mne::StringList& args, std::string_view diagnostic) {
         const auto failed = run("mne_volume_data2mri", base + args + mne::StringList{"--out", "rejected.txt"});
@@ -758,6 +774,12 @@ void TestToolInverseEstimates::testVolumeOverlay()
     };
     reject({}, "--stc");
     reject({"--w", "missing.w"}, "missing.w");
+    MNE_VERIFY(mne::test::write_file(scratch("short.w"), "short"));
+    reject({"--w", "short.w"}, "short.w");
+    reject({"--w", "volume.w", "--stc", "volume.stc"}, "exactly one");
+    reject({"--w", "volume.w", "--tpoint", "1"}, "--tpoint");
+    MNE_VERIFY(writeEstimate("inactive", "time,0,81\n0,-2.5,3.25\n0.01,0,0\n"));
+    reject({"--stc", "inactive.stc"}, "active grid vertex");
     reject({"--stc", "missing.stc"}, "missing.stc");
     reject({"--stc", "volume.stc", "--tpoint", "2"}, "out of range");
     reject({"--stc", "volume.stc", "--tpoint", "1"}, "No matching");

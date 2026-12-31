@@ -44,6 +44,7 @@ from __future__ import annotations
 import argparse
 import base64
 import csv
+import gzip
 import json
 import math
 import os
@@ -207,6 +208,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     (work / "triggers.txt").write_text("50 42\n1649 99\n", encoding="utf-8")
     shutil.copyfile(preproc / "skip_raw.fif", work / "skip-raw.fif")
     (work / "activation.txt").write_text("0 6 -12\n94 -3 9\n", encoding="utf-8")
+    (work / "volume.stc").write_bytes(struct.pack(">ff4i4f", -100, 4, 2, 79, 81, 2, 1, 0, -2.5, 3.25))
     screenshot = tests / "test_tool_screenshot_regression/data"
     # Two time samples and two distinct vertices, peaking at the leftmost point of the sphere at -96 ms.
     (work / "activity-lh.stc").write_bytes(struct.pack(">ff4i4f", -100, 4, 2, 0, 94, 2, 1, 0, 0, -2))
@@ -310,6 +312,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_volume_data2mri": ["--src", str(tests / "test_fwd_source_space_ops_python/data/sample-vol25-src.fif"),
+                                "--stc", "volume.stc", "--tpoint", "1", "--out", "overlay.mgz"],
         "mne_smooth": ["--surf", "subjects/tiny/surf/lh.white", "--stc", "activation.txt", "--out", "smooth.txt",
                        "--smooth", "1"],
         "mne_render": ["--surf", "subjects/tiny/surf/lh.white", "--stc", "activity-lh.stc", "--time", "-0.096",
@@ -438,6 +442,9 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_volume_data2mri": {"file": "overlay.mgz", "format": "mgz", "grid_shape": [7, 9, 8],
+                                "input_vertices": 2, "nonzero_vertices": 2, "fiff_coord_frame": 5, "peak_vertex": 81,
+                                "peak_value": 3.25, "time_index": 1},
         "mne_smooth": {"file": "smooth.txt", "hemisphere": "lh", "vertices": 642, "samples": 2, "iterations": 1,
                        "input_vertices": 2, "output_vertices": 11},
         "mne_render": {"file": "overlay.png", "mode": "surface", "width_px": 320, "height_px": 240, "vertices": 642,
@@ -482,6 +489,23 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_volume_data2mri":
+        if abs(result["time_s"] + 0.096) > 1e-8 or any(
+                abs(c - d) > 1e-8 for c, d in zip(result["peak_position_m"], (0.025, -0.05, -0.025))):
+            return "volume peak differs from the MNE-Python source space"
+        data = gzip.decompress(output.read_bytes())
+        if struct.unpack_from(">7ih", data) != (1, 7, 9, 8, 1, 3, 0, 1):
+            return "expected a single floating-point volume with valid RAS geometry"
+        # MNE-Python mri_ras_t @ src_mri_t maps grid coordinates to scanner RAS.
+        # The MGH centre is at voxel [3.5, 4.5, 4.0]. Spacing and centre are stored in mm.
+        geometry = struct.unpack_from(">15f", data, 30)
+        oracle = (25, 25, 25, 1, 0, 0, 0, 1, 0, 0, 0, 1, 7.226377, 21.53908369, 22.71203686)
+        if any(abs(a - b) > 1e-5 for a, b in zip(geometry, oracle)):
+            return "voxel sizes, direction cosines or scanner RAS centre differ from the FIFF transforms"
+        values = [0.0] * 504
+        values[79], values[81] = -2.5, 3.25
+        if data[284:284 + 504 * 4] != struct.pack(">504f", *values):
+            return "volume values were written to the wrong grid vertices"
     if name == "mne_smooth":
         # NiBabel mesh connectivity. Every neighbour of these two isolated inputs has degree six.
         oracle = {i: [1, -2] for i in [162, 164, 192, 218, 244]}
