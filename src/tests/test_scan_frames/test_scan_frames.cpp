@@ -1470,6 +1470,72 @@ public:
         MNE_VERIFY(!run(b));
     }
 
+    void loggedTriggers()
+    {
+        CommandRegistry registry;
+        auto command = scan_alpha_replay_command();
+        MNE_VERIFY(registry.add(command));
+        auto params = command.examples.front();
+        auto firstSlot = params["slots"][0].to_object();
+        auto secondSlot = firstSlot;
+        secondSlot["event"] = 10;
+        secondSlot["sample"] = 299;
+        auto alpha = secondSlot["alpha"].to_object();
+        alpha["version"] = 9;
+        alpha["sample"] = 299;
+        secondSlot["alpha"] = alpha;
+        secondSlot["processing_start_ns"] = 254'000'000;
+        secondSlot["decided_ns"] = 255'000'000;
+        secondSlot["submitted_ns"] = 260'000'000;
+        constexpr std::int64_t anchor = 9'007'199'254'740'995LL;
+        const auto record = [](std::uint64_t position, std::uint64_t sequence) {
+            const StreamEvent pulse{position, 2, -7};
+            ScanEvent entry;
+            entry.sequence = sequence;
+            entry.kind = "trigger";
+            entry.data = scan_trigger_data(pulse, {}, "simulation", "task", {}, {});
+            return entry.to_json();
+        };
+        auto a = record(anchor, anchor + 2);
+        auto b = record(anchor + 1, anchor + 3);
+        const auto run = [&](const JSONObject& late, int frameId = 10) {
+            params["slots"] = JSONArray{firstSlot, secondSlot};
+            params["trigger_log"] = JSONArray{JSONObject{{"event", frameId}, {"record", late}}, JSONObject{{"event", 9}, {"record", a}}};
+            return registry.invoke(command.id, params);
+        };
+        const auto result = run(b);
+        MNE_VERIFY(result && check_json_schema(*result, command.result).empty());
+        const auto& frames = (*result)["frames"];
+        for (int i = 0; i < 2; ++i) {
+            const auto& row = frames[i];
+            MNE_COMPARE(row["trigger_sequence"].to_integer(), anchor + 2 + i);
+            MNE_COMPARE(row["trigger"]["stream_sample"].to_integer(), anchor + i);
+            MNE_COMPARE(row["trigger"]["stream_duration_samples"].to_integer(), 2);
+            MNE_COMPARE(row["trigger"]["code"].to_integer(), -7);
+            MNE_VERIFY(row["trigger"]["ns"].is_undefined());
+        }
+        MNE_COMPARE((*result)["measurement_minus_trigger_ns"]["count"].to_integer(-1), 0);
+        MNE_VERIFY(!run(a));
+        MNE_VERIFY(!run(b, 9));
+        MNE_VERIFY(!run(b, 11));
+        auto edited = b;
+        edited["kind"] = "marker";
+        MNE_VERIFY(!run(edited));
+        for (const auto* key : {"host_domain", "source", "stream_sample", "stream_duration_samples", "code"}) {
+            edited = b;
+            auto data = b["data"].to_object();
+            if (data[key].is_integer()) {
+                data[key] = data[key].to_integer() - 1;
+            } else {
+                data[key] = "another";
+            }
+            edited["data"] = data;
+            MNE_VERIFY(!run(edited));
+        }
+        secondSlot["trigger"] = b["data"]["trigger"];
+        MNE_VERIFY(!run(b));
+    }
+
     void operatorAndStop()
     {
         Schedule schedule;
@@ -1491,4 +1557,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(chronology), MNE_TEST(triggerEvidence), MNE_TEST(observationResets), MNE_TEST(calibrationGrid), MNE_TEST(baselineEvidence), MNE_TEST(lslMarkers), MNE_TEST(lslMarkerReplay), MNE_TEST(operatorAndStop))
+MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(chronology), MNE_TEST(triggerEvidence), MNE_TEST(observationResets), MNE_TEST(calibrationGrid), MNE_TEST(baselineEvidence), MNE_TEST(lslMarkers), MNE_TEST(lslMarkerReplay), MNE_TEST(loggedTriggers), MNE_TEST(operatorAndStop))

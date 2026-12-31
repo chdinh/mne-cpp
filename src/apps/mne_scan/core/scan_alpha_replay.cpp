@@ -27,6 +27,7 @@
 #include <format>
 #include <limits>
 #include <map>
+#include <set>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -392,6 +393,32 @@ CommandOutcome replay_alpha(const JSONObject& params)
         }
     }
 
+    // A session sequence identifies a logged pulse once. Only the experiment can
+    // associate that pulse with a frame, independently of order, code or sample.
+    std::map<std::uint64_t, JSONValue> triggerLog;
+    std::set<std::int64_t> pulseSequences;
+    for (const auto& match : params["trigger_log"].to_array()) {
+        const auto& record = match["record"];
+        const auto& data = record["data"];
+        const auto& pulse = data["trigger"];
+        const auto source = data["source"].to_std_string();
+        const auto sequence = record["sequence"].to_integer();
+        const auto event = match["event"].to_integer();
+        if (!match["event"].is_integer() || event < 1 || !record["sequence"].is_integer() || sequence < 1 ||
+            record["kind"].to_string() != "trigger" || data["host_domain"].to_string() != domain ||
+            source.empty() || pulse["domain"].to_string() != domain + "/samples/" + source) {
+            return invalid(std::format("trigger_log[{}] needs a frame event ID and a trigger record from this run and source.", triggerLog.size()));
+        }
+        for (const auto* key : {"stream_sample", "stream_duration_samples", "code"}) {
+            if (!data[key].is_integer() || !pulse[key].is_integer() || data[key].to_integer() != pulse[key].to_integer()) {
+                return invalid(std::format("Trigger sequence {} has inconsistent {}. Use the original logged pulse.", sequence, key));
+            }
+        }
+        if (!pulseSequences.insert(sequence).second || !triggerLog.emplace(static_cast<std::uint64_t>(event), record).second) {
+            return invalid(std::format("Repeated trigger sequence {} or event {}. Match each trigger and frame at most once.", sequence, event));
+        }
+    }
+
     JSONArray frames;
     std::vector<std::int64_t> processing, handoff, presentation, display, loopback, markerOffsets, responses;
     std::vector<std::int64_t> sampleToDecision, sampleToMeasurement, blockSpan, blockToUpdate, arrivalToDecision, queryAge;
@@ -545,8 +572,17 @@ CommandOutcome replay_alpha(const JSONObject& params)
             return error("has both an inline marker and an LSL marker. Supply just one for this event.");
         }
         const auto& marker = lsl ? lsl.mapped() : slot["marker"];
+        const auto logged = triggerLog.extract(event.sequence);
+        if (logged && slot.to_object().contains("trigger")) {
+            return error("has both an inline trigger and a logged pulse. Supply just one for this event.");
+        }
+        if (logged) {
+            row.insert("trigger_sequence", logged.mapped()["sequence"]);
+        }
+        const auto& trigger = logged ? logged.mapped()["data"]["trigger"] : slot["trigger"];
         for (const auto* key : {"presented", "measured", "trigger", "marker"}) {
-            const auto& stamp = std::string_view(key) == "marker" ? marker : slot[key];
+            const auto& stamp = std::string_view(key) == "marker" ? marker : std::string_view(key) == "trigger" ? trigger
+                                                                                                                : slot[key];
             if (!stamp.is_undefined()) {
                 const auto& fields = stamp.to_object();
                 if (fields.contains("event") && (!stamp["event"].is_integer() || stamp["event"] != slot["event"])) {
@@ -584,7 +620,6 @@ CommandOutcome replay_alpha(const JSONObject& params)
         }
         const auto& presented = slot["presented"];
         const auto& measured = slot["measured"];
-        const auto& trigger = slot["trigger"];
         // A blank is also a submitted frame. Validate its evidence even though
         // it does not contribute to any feedback latency distribution.
         if (presented["domain"].to_string() == domain && presented["ns"].to_integer() < submitted) {
@@ -679,6 +714,9 @@ CommandOutcome replay_alpha(const JSONObject& params)
         }
         frames.append(std::move(row));
     }
+    if (!triggerLog.empty()) {
+        return invalid(std::format("Trigger event {} has no slot. Check the logged event IDs and replay interval.", triggerLog.begin()->first));
+    }
     if (!lslMarkers.empty()) {
         return invalid(std::format("LSL marker event {} has no slot. Check the logged event IDs and replay interval.", lslMarkers.begin()->first));
     }
@@ -726,15 +764,17 @@ CommandEntry mne::scan_alpha_replay_command()
     const JSONObject uncertainty{{"type", "number"}, {"minimum", 0}};
     const JSONObject reading{{"domain", text}, {"event", positive}, {"ns", natural}, {"uncertainty_ns", uncertainty}};
     const auto observation = object(reading, {"domain", "ns"});
+    const JSONObject triggerCode{{"type", "integer"}, {"minimum", std::numeric_limits<std::int32_t>::min()}, {"maximum", std::numeric_limits<std::int32_t>::max()}};
+    const JSONObject pulseDuration{{"type", "integer"}, {"minimum", 0}, {"maximum", std::numeric_limits<std::uint32_t>::max()}};
     // A sample counter alone carries no timestamp or timestamp uncertainty.
     const auto streamReading = [&](bool marker) {
-        JSONObject fields{{"domain", text}, {"event", positive}, {"stream_sample", natural}, {"stream_duration_samples", JSONObject{{"type", "integer"}, {"minimum", 0}, {"maximum", std::numeric_limits<std::uint32_t>::max()}}}};
+        JSONObject fields{{"domain", text}, {"event", positive}, {"stream_sample", natural}, {"stream_duration_samples", pulseDuration}};
         JSONArray required{"domain"};
         if (marker) {
             fields.insert("label", text);
             required.append("label");
         } else {
-            fields.insert("code", JSONObject{{"type", "integer"}, {"minimum", std::numeric_limits<std::int32_t>::min()}, {"maximum", std::numeric_limits<std::int32_t>::max()}});
+            fields.insert("code", triggerCode);
         }
         auto sampled = required;
         sampled.append("stream_sample");
@@ -758,10 +798,15 @@ CommandEntry mne::scan_alpha_replay_command()
     const auto input = object(slot, {"event", "sample", "alpha", "decided_ns", "submitted_ns"});
     const JSONObject channels{{"type", "array"}, {"items", text}, {"minItems", 2}, {"maxItems", 2}, {"description", "Decimal event ID followed by the marker label, both strings."}};
     const auto lsl = object({{"domain", text}, {"fields", channels}, {"timestamp_s", JSONObject{{"type", "number"}, {"minimum", 0}, {"description", "Original outlet time in seconds."}}}, {"uncertainty_ns", uncertainty}}, {"domain", "fields", "timestamp_s"});
-    entry.params = object({{"lsl_markers", array(lsl)}, {"host_domain", text}, {"channel", text}, {"first_ns", natural}, {"period_ns", positive}, {"max_age_ns", positive}, {"filter_delay_ns", natural}, {"slots", array(input)}}, {"host_domain", "channel", "first_ns", "period_ns", "max_age_ns", "slots"});
+    const auto pulse = object({{"domain", text}, {"stream_sample", natural}, {"stream_duration_samples", pulseDuration}, {"code", triggerCode}}, {"domain", "stream_sample", "stream_duration_samples", "code"});
+    const JSONObject data{{"type", "object"}, {"properties", JSONObject{{"host_domain", text}, {"source", text}, {"trigger", pulse}, {"stream_sample", natural}, {"stream_duration_samples", natural}, {"code", integer}}}, {"required", JSONArray{"host_domain", "source", "trigger", "stream_sample", "stream_duration_samples", "code"}}};
+    const JSONObject record{{"type", "object"}, {"description", "Original Scan trigger entry from this run. Its log sequence identifies the pulse, not the frame."}, {"properties", JSONObject{{"kind", JSONObject{{"type", "string"}, {"enum", JSONArray{"trigger"}}}}, {"sequence", positive}, {"data", data}}}, {"required", JSONArray{"kind", "sequence", "data"}}};
+    const auto match = object({{"event", positive}, {"record", record}}, {"event", "record"});
+    entry.params = object({{"trigger_log", array(match)}, {"lsl_markers", array(lsl)}, {"host_domain", text}, {"channel", text}, {"first_ns", natural}, {"period_ns", positive}, {"max_age_ns", positive}, {"filter_delay_ns", natural}, {"slots", array(input)}}, {"host_domain", "channel", "first_ns", "period_ns", "max_age_ns", "slots"});
     for (const auto* key : {"window_span_ns", "block_tail_samples", "block_tail_span_ns", "block_to_update_ns", "age_ns"}) {
         frame.insert(key, natural);
     }
+    frame.insert("trigger_sequence", positive);
     frame.insert("baseline", JSONObject{{"type", "string"}, {"enum", JSONArray{"frozen", "sliding"}}});
     frame.insert("render_missed", JSONObject{{"type", "boolean"}});
     frame.insert("estimated_block_arrival_ns", natural);

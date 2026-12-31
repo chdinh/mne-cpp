@@ -253,7 +253,39 @@ combining modalities.
   cannot establish alignment between independent inputs, especially at replay speed.
 
 To use a pulse in `scan.alpha.replay`, first identify the corresponding frame from
-your experimental event IDs. Copy `data.trigger` into that slot's `trigger` field.
+your experimental event IDs. For a saved Scan log, put `trigger_log` alongside
+`slots`. Pair each frame's `event` with its original trigger `record`. The
+example shows the fields Scan checks. You can keep the entire record.
+
+```json
+{
+  "trigger_log": [
+    {
+      "event": 9,
+      "record": {
+        "sequence": 123,
+        "kind": "trigger",
+        "data": {
+          "host_domain": "run-1", "source": "task",
+          "stream_sample": 2000, "stream_duration_samples": 5, "code": 7,
+          "trigger": {
+            "domain": "run-1/samples/task",
+            "stream_sample": 2000, "stream_duration_samples": 5, "code": 7
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+Set `host_domain` to the recorded run, here `run-1`. Each log sequence and
+each frame ID may appear only once in the list. Scan checks the source, run,
+sample index, duration and code. Check `trigger_sequence` in the output frame
+to trace the pulse back to the log.
+
+For a single inline observation, omit that pair from `trigger_log` and copy
+`data.trigger` into the slot's `trigger` field.
 Its sample domain identifies the run and source, even if the reference mapping
 failed. `data.host_domain` identifies the same run as the input clock snapshots.
 The trigger log sequence identifies the log entry only. A matching code or a
