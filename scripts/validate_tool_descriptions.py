@@ -217,6 +217,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     shutil.copyfile(raw, work / "rename-raw.fif")
     (work / "bad.txt").write_text("EEG 001\n", encoding="utf-8")
     (work / "aliases.txt").write_text("EEG 001:Cz\n", encoding="utf-8")
+    (work / "tetra.smf").write_text("v 0 0 0\nv 10 0 0\nv 0 20 0\nv 0 0 30\n"
+                                    "f 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n", encoding="utf-8")
     (work / "points.txt").write_text("0.01 -0.02 0.03\n", encoding="utf-8")
     (work / "empty.mna").write_text('{"mna_version":"1.0","name":"empty","pipeline":[]}', encoding="utf-8")
     return {
@@ -247,6 +249,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                              "--eeg", "--cov", "noise-cov.fif"],
         "mne_ctf_dig2fiff": ["--ctf", str(conversion / "synth_dig.txt"), "--fif", "ctf-dig.fif",
                              "--hpts", "ctf.hpts"],
+        "mne_convert_surface": ["--smf", "tetra.smf", "--outsurf", "inner_skull.surf"],
         "mne_brain_vision2fiff": ["--vhdr", str(tests / "test_io_raw_writer_python/data/mnecpp_int16.vhdr"),
                                   "--out", "bv-raw.fif"],
         "mne_edf2fiff": ["--fileIn", str(tests / "test_io_raw_writer_python/data/mnecpp.edf"),
@@ -348,6 +351,8 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         "mne_convert_ncov": {"file": "noise-cov.fif", "channels": 3, "meg_channels": 0, "eeg_channels": 3,
                              "degrees_of_freedom": 42, "channel_names": ["EEG 001", "EEG 002", "EEG 003"]},
         "mne_ctf_dig2fiff": {"files": ["ctf-dig.fif", "ctf.hpts"], "points": 5, "fiff_coord_frame": 4},
+        "mne_convert_surface": {"file": "inner_skull.surf", "vertices": 4, "triangles": 4, "format": "freesurfer",
+                                "fiff_coord_frame": 5},
         "mne_brain_vision2fiff": {"file": "bv-raw.fif", "channels": 6, "samples": 3500, "sfreq_hz": 1000,
                                   "annotations": 3},
         "mne_edf2fiff": {"file": "edf-raw.fif", "channels": 6, "samples": 4000, "sfreq_hz": 1000, "annotations": 4},
@@ -412,6 +417,21 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_convert_surface":
+        if (result["min_m"] != [0, 0, 0]
+                or not all(math.isclose(x, y, rel_tol=2e-7) for x, y in zip(result["max_m"], (0.01, 0.02, 0.03)))):
+            return "incorrect surface bounds in meters"
+        # Independently decode the FreeSurfer triangle format and verify every vertex and ordered face.
+        data = output.read_bytes()
+        header, _, payload = data.partition(b"\n\n")
+        if not header.startswith(b"\xff\xff\xfe") or len(payload) != 104:
+            return "invalid FreeSurfer triangle header or payload length"
+        nv, nf, *mesh = struct.unpack(">2i12f12i", payload)
+        vertices = (0, 0, 0, 10, 0, 0, 0, 20, 0, 0, 0, 30)
+        if (nv, nf) != (4, 4) or not all(math.isclose(x, y, rel_tol=2e-7) for x, y in zip(mesh, vertices)):
+            return "FreeSurfer vertex coordinates differ from the input in millimeters"
+        if mesh[12:] != [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]:
+            return "FreeSurfer vertex indices or triangle winding changed"
     if name in ("mne_convert_dig_data", "mne_ctf_dig2fiff"):
         oracle_path = forward.parents[1] / "test_tool_conversion_extended/data/conversion_oracle.json"
         oracle = json.loads(oracle_path.read_text(encoding="utf-8"))["ctf_dig"]

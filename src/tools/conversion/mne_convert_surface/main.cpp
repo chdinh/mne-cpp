@@ -32,6 +32,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <cstdint>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
@@ -43,6 +45,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -75,8 +78,8 @@ static bool readTriFile(const std::string& filename, MatrixX3f& rr, MatrixX3i& t
 static bool writeTriFile(const std::string& filename, const MatrixX3f& rr, const MatrixX3i& tris);
 static bool readSmfFile(const std::string& filename, MatrixX3f& rr, MatrixX3i& tris);
 static bool writeSmfFile(const std::string& filename, const MatrixX3f& rr, const MatrixX3i& tris);
-static bool readFifSurface(const std::string& filename, MatrixX3f& rr, MatrixX3i& tris);
-static bool writeFifSurface(const std::string& filename, const MatrixX3f& rr, const MatrixX3i& tris, int surfId);
+static bool readFifSurface(const std::string& filename, MatrixX3f& rr, MatrixX3i& tris, int* frame = nullptr, int* id = nullptr);
+static bool writeFifSurface(const std::string& filename, const MatrixX3f& rr, const MatrixX3i& tris, int surfId, int frame = FIFFV_COORD_MRI);
 
 //=============================================================================================================
 
@@ -90,7 +93,7 @@ static SurfaceFormat detectFormat(const std::string& filename)
         return FORMAT_SMF;
     // FreeSurfer surfaces typically have no extension or are named like lh.white, rh.pial
     const std::string base = mne::utf8_from_path(mne::path_from_utf8(filename).filename());
-    if (base.starts_with("lh.") || base.starts_with("rh."))
+    if (base.ends_with(".surf") || base.starts_with("lh.") || base.starts_with("rh."))
         return FORMAT_FREESURFER;
     return FORMAT_UNKNOWN;
 }
@@ -98,7 +101,7 @@ static SurfaceFormat detectFormat(const std::string& filename)
 //=============================================================================================================
 
 /**
- * Reads whitespace-separated numbers from a text file; a missing or malformed number reads as 0.
+ * Reads whitespace-separated numbers from a text file; non-numeric coordinates never silently become zeros.
  */
 class SurfNumberReader
 {
@@ -116,8 +119,13 @@ public:
 
     SurfNumberReader& operator>>(float& value)
     {
-        value = static_cast<float>(mne::to_double(nextToken()).value_or(0.0));
+        value = static_cast<float>(mne::to_double(nextToken()).value_or(std::numeric_limits<float>::quiet_NaN()));
         return *this;
+    }
+
+    bool can_read_rows(int count) const
+    {
+        return count > 0 && static_cast<std::size_t>(count) <= (m_text.size() - m_pos) / 8;
     }
 
 private:
@@ -142,10 +150,10 @@ private:
 
 //=============================================================================================================
 
-/** Six significant digits, the format the tool has always written. */
+/** Enough precision to round-trip all stored single-precision coordinates. */
 static std::string surfFormatReal(float value)
 {
-    return mne::format_number(static_cast<double>(value), 'g', 6);
+    return mne::format_number(static_cast<double>(value), 'g', std::numeric_limits<float>::max_digits10);
 }
 
 //=============================================================================================================
@@ -160,7 +168,7 @@ static bool readTriFile(const std::string& filename, MatrixX3f& rr, MatrixX3i& t
     SurfNumberReader in(file);
     int nvert = 0;
     in >> nvert;
-    if (nvert <= 0) {
+    if (!in.can_read_rows(nvert)) {
         Log::critical("Invalid vertex count in tri file");
         return false;
     }
@@ -169,13 +177,15 @@ static bool readTriFile(const std::string& filename, MatrixX3f& rr, MatrixX3i& t
         int idx;
         float x, y, z;
         in >> idx >> x >> y >> z;
+        if (idx != i + 1 || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+            return false;
         rr(i, 0) = x;
         rr(i, 1) = y;
         rr(i, 2) = z;
     }
     int ntri = 0;
     in >> ntri;
-    if (ntri <= 0) {
+    if (!in.can_read_rows(ntri)) {
         Log::critical("Invalid triangle count in tri file");
         return false;
     }
@@ -183,6 +193,8 @@ static bool readTriFile(const std::string& filename, MatrixX3f& rr, MatrixX3i& t
     for (int i = 0; i < ntri; i++) {
         int idx, v0, v1, v2;
         in >> idx >> v0 >> v1 >> v2;
+        if (idx != i + 1 || std::min({v0, v1, v2}) < 1 || std::max({v0, v1, v2}) > nvert)
+            return false;
         tris(i, 0) = v0 - 1; // tri format is 1-based
         tris(i, 1) = v1 - 1;
         tris(i, 2) = v2 - 1;
@@ -209,7 +221,8 @@ static bool writeTriFile(const std::string& filename, const MatrixX3f& rr, const
     for (int i = 0; i < ntri; i++) {
         std::print(out, "{} {} {} {}\n", i + 1, tris(i, 0) + 1, tris(i, 1) + 1, tris(i, 2) + 1);
     }
-    return true;
+    out.close();
+    return out.good();
 }
 
 //=============================================================================================================
@@ -224,7 +237,7 @@ static bool readSmfFile(const std::string& filename, MatrixX3f& rr, MatrixX3i& t
     std::vector<Vector3f> verts;
     std::vector<Vector3i> faces;
     const auto toFloat = [](std::string_view text) {
-        return static_cast<float>(mne::to_double(text).value_or(0.0));
+        return static_cast<float>(mne::to_double(text).value_or(std::numeric_limits<float>::quiet_NaN()));
     };
     const auto toInt = [](std::string_view text) {
         return mne::to_int(text).value_or(0);
@@ -235,14 +248,21 @@ static bool readSmfFile(const std::string& filename, MatrixX3f& rr, MatrixX3i& t
         if (line.empty() || line.starts_with('#'))
             continue;
         const std::vector<std::string_view> parts = mne::split_whitespace(line);
-        if (parts.size() < 4)
+        if (parts[0] != "v" && parts[0] != "f")
             continue;
+        if (parts.size() < 4 || (parts.size() > 4 && !parts[4].starts_with('#')))
+            return false;
         if (parts[0] == "v") {
             verts.emplace_back(toFloat(parts[1]), toFloat(parts[2]), toFloat(parts[3]));
         } else if (parts[0] == "f") {
-            faces.emplace_back(toInt(parts[1]) - 1, toInt(parts[2]) - 1, toInt(parts[3]) - 1);
+            const int a = toInt(parts[1]), b = toInt(parts[2]), c = toInt(parts[3]);
+            if (std::min({a, b, c}) < 1)
+                return false;
+            faces.emplace_back(a - 1, b - 1, c - 1);
         }
     }
+    if (verts.empty() || faces.empty() || in.bad())
+        return false;
     rr.resize(std::ssize(verts), 3);
     for (int i = 0; i < std::ssize(verts); i++)
         rr.row(i) = verts[i].transpose();
@@ -268,12 +288,13 @@ static bool writeSmfFile(const std::string& filename, const MatrixX3f& rr, const
     for (int i = 0; i < tris.rows(); i++) {
         std::print(out, "f {} {} {}\n", tris(i, 0) + 1, tris(i, 1) + 1, tris(i, 2) + 1);
     }
-    return true;
+    out.close();
+    return out.good();
 }
 
 //=============================================================================================================
 
-static bool readFifSurface(const std::string& filename, MatrixX3f& rr, MatrixX3i& tris)
+static bool readFifSurface(const std::string& filename, MatrixX3f& rr, MatrixX3i& tris, int* frame, int* id)
 {
     auto read = BEMSurfaceSet::read(mne::path_from_utf8(filename));
     if (!read) {
@@ -281,6 +302,12 @@ static bool readFifSurface(const std::string& filename, MatrixX3f& rr, MatrixX3i
         return false;
     }
     const BEMSurfaceSet& bem = *read;
+    if (bem.empty())
+        return false;
+    if (frame)
+        *frame = bem[0].coord_frame;
+    if (id)
+        *id = bem[0].id;
     // Take the first surface
     rr = bem[0].rr;
     tris = bem[0].itris;
@@ -289,7 +316,7 @@ static bool readFifSurface(const std::string& filename, MatrixX3f& rr, MatrixX3i
 
 //=============================================================================================================
 
-static bool writeFifSurface(const std::string& filename, const MatrixX3f& rr, const MatrixX3i& tris, int surfId)
+static bool writeFifSurface(const std::string& filename, const MatrixX3f& rr, const MatrixX3i& tris, int surfId, int frame)
 {
     auto stream = FIFFStream::start_file(mne::path_from_utf8(filename));
     if (!stream) {
@@ -305,8 +332,8 @@ static bool writeFifSurface(const std::string& filename, const MatrixX3f& rr, co
     val = surfId;
     stream->write_int(FIFF_BEM_SURF_ID, &val);
 
-    // Coordinate frame: MRI
-    val = FIFFV_COORD_MRI;
+    // The geometry is never transformed between coordinate frames.
+    val = frame;
     stream->write_int(FIFF_BEM_COORD_FRAME, &val);
 
     // Number of vertices
@@ -336,30 +363,76 @@ static bool writeFifSurface(const std::string& filename, const MatrixX3f& rr, co
 
 //=============================================================================================================
 
+/** FreeSurfer triangle format uses big-endian XYZ in mm and zero-based faces. */
+static bool write_freesurfer_geometry(const std::string& file, const MatrixX3f& rr, const MatrixX3i& tris)
+{
+    auto stream = FileByteStream::open(path_from_utf8(file), FileByteStream::Mode::Write);
+    constexpr std::string_view header = "\xff\xff\xfe"
+                                        "created by MNE-CPP\n\n";
+    if (!stream || stream->write(header.data(), header.size()) != header.size() || !stream->write_big_endian(static_cast<std::int32_t>(rr.rows())) || !stream->write_big_endian(static_cast<std::int32_t>(tris.rows())))
+        return false;
+    std::vector<float> xyz(static_cast<std::size_t>(rr.size()));
+    for (int i = 0; i < rr.rows(); ++i)
+        for (int j = 0; j < 3; ++j)
+            xyz[3 * static_cast<std::size_t>(i) + j] = rr(i, j) * 1000.0f;
+    if (!stream->write_big_endian(xyz.data(), xyz.size()))
+        return false;
+    std::vector<std::int32_t> faces(static_cast<std::size_t>(tris.size()));
+    for (int i = 0; i < tris.rows(); ++i)
+        for (int j = 0; j < 3; ++j)
+            faces[3 * static_cast<std::size_t>(i) + j] = tris(i, j);
+    return stream->write_big_endian(faces.data(), faces.size()) && stream->flush();
+}
+
+//=============================================================================================================
+
 int main(int argc, char* argv[])
 {
     CommandLineParser parser("Convert between surface file formats (FreeSurfer, FIFF, tri, SMF).");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"surf"}, "Input FreeSurfer surface file.", "file", {}});
-    parser.add_option({{"fif"}, "Input FIF surface file.", "file", {}});
-    parser.add_option({{"tri"}, "Input ASCII tri format file.", "file", {}});
-    parser.add_option({{"smf"}, "Input SMF format file.", "file", {}});
-    parser.add_option({{"out"}, "Output file (format detected from extension).", "file", {}});
-    parser.add_option({{"outtri"}, "Output as ASCII tri format.", "file", {}});
-    parser.add_option({{"outfif"}, "Output as FIF format.", "file", {}});
-    parser.add_option({{"outsurf"}, "Output as FreeSurfer surface format.", "file", {}});
-    parser.add_option({{"outsmf"}, "Output as SMF format.", "file", {}});
-    parser.add_option({{"surfid"}, "Surface ID for FIF output (4=head).", "id", "4"});
+    parser.add_option({{"surf"}, "Input FreeSurfer surface file.", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"fif"}, "Input FIF surface file.", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"tri"}, "Input ASCII tri format file.", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"smf"}, "Input SMF format file.", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"out"}, "Output file (format detected from extension).", "file", {}, CommandLineValueInfo::output_file()});
+    parser.add_option({{"outtri"}, "Output as ASCII tri format.", "file", {}, CommandLineValueInfo::output_file()});
+    parser.add_option({{"outfif"}, "Output as FIF format.", "file", {}, CommandLineValueInfo::output_file()});
+    parser.add_option({{"outsurf"}, "Output as FreeSurfer surface format.", "file", {}, CommandLineValueInfo::output_file()});
+    parser.add_option({{"outsmf"}, "Output as SMF format.", "file", {}, CommandLineValueInfo::output_file()});
+    parser.add_option({{"surfid"}, "Surface ID for FIF output (4=head).", "id", "4", CommandLineValueInfo::integer()});
     parser.add_option({{"meters"}, "Input coordinates are in meters.", {}, {}});
     parser.add_option({{"millimeters"}, "Input coordinates are in millimeters.", {}, {}});
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"file", JSONObject{{"type", "string"}}},
+                                                  {"format", JSONObject{{"type", "string"}}},
+                                                  {"vertices", JSONObject{{"type", "integer"}}},
+                                                  {"triangles", JSONObject{{"type", "integer"}}},
+                                                  {"fiff_coord_frame", JSONObject{{"type", "integer"}}},
+                                                  {"min_m", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"minItems", 3}, {"maxItems", 3}, {"x-unit", "m"}}},
+                                                  {"max_m", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"minItems", 3}, {"maxItems", 3}, {"x-unit", "m"}}}}},
+                                      {"required", JSONArray{"file", "format", "vertices", "triangles", "fiff_coord_frame", "min_m", "max_m"}}});
+    parser.set_effects({"write_file"});
+
     parser.process(argc, argv, "mne_convert_surface", PROGRAM_VERSION);
 
     std::string inputFile;
     SurfaceFormat inputFormat = FORMAT_UNKNOWN;
     std::string outputFile;
     SurfaceFormat outputFormat = FORMAT_UNKNOWN;
-    int surfId = mne::to_int(parser.value("surfid")).value_or(0);
+    int frame = FIFFV_COORD_MRI;
+    const auto id = mne::to_int(parser.value("surfid"));
+    if (!id)
+        return parser.fail("usage", "--surfid requires an integer.");
+    int surfId = *id;
+    if (parser.is_set("surf") + parser.is_set("tri") + parser.is_set("smf") + parser.is_set("fif") != 1)
+        return parser.fail("usage", "Specify one input with --surf, --tri, --smf or --fif.");
+    if (parser.is_set("out") + parser.is_set("outtri") + parser.is_set("outsmf") + parser.is_set("outfif") + parser.is_set("outsurf") != 1)
+        return parser.fail("usage", "Specify one output with --out, --outtri, --outsmf, --outfif or --outsurf.");
+    if (parser.is_set("meters") && parser.is_set("millimeters"))
+        return parser.fail("usage", "Specify only one input unit.");
+
     float scaleFactor = 1.0f;
     bool scaleSet = false;
 
@@ -399,26 +472,25 @@ int main(int argc, char* argv[])
         scaleSet = true;
     }
     if (parser.is_set("millimeters")) {
+        if (inputFormat == FORMAT_FIF || inputFormat == FORMAT_FREESURFER)
+            return parser.fail("usage", "Only text surfaces require a unit override. FIFF and FreeSurfer coordinates are decoded automatically.");
         scaleFactor = 0.001f;
         scaleSet = true;
     }
 
     if (inputFile.empty()) {
-        Log::critical("No input file specified.");
-        return 1;
+        return parser.fail("usage", "No input file specified.");
     }
     if (outputFile.empty()) {
-        Log::info("No output file specified.");
-        return 1;
+        return parser.fail("usage", "No output file specified.");
     }
     if (outputFormat == FORMAT_UNKNOWN) {
-        Log::info("Cannot determine output format. Use --outtri, --outfif, --outsurf, or --outsmf.");
-        return 1;
+        return parser.fail("usage", "Cannot determine output format. Use --outtri, --outfif, --outsurf, or --outsmf.");
     }
 
-    // Auto-detect input format if not specified
-    if (inputFormat == FORMAT_UNKNOWN)
-        inputFormat = detectFormat(inputFile);
+    std::error_code fileError;
+    if (std::filesystem::equivalent(path_from_utf8(inputFile), path_from_utf8(outputFile), fileError))
+        return parser.fail("usage", "Choose a different output path to preserve the input surface.");
 
     //
     // Read input surface
@@ -429,7 +501,7 @@ int main(int argc, char* argv[])
 
     switch (inputFormat) {
         case FORMAT_FIF:
-            ok = readFifSurface(inputFile, rr, tris);
+            ok = readFifSurface(inputFile, rr, tris, &frame, parser.is_set("surfid") ? nullptr : &surfId);
             break;
         case FORMAT_TRI:
             ok = readTriFile(inputFile, rr, tris);
@@ -437,12 +509,12 @@ int main(int argc, char* argv[])
                 scaleFactor = 0.001f; // tri files are typically in mm
             break;
         case FORMAT_FREESURFER: {
-            FreeSurferSurface surface;
-            ok = FreeSurferSurface::read(mne::path_from_utf8(inputFile), surface);
-            if (ok) {
-                rr = surface.rr();
-                tris = surface.tris();
-            }
+            auto surface = FreeSurferSurface::read_geometry(path_from_utf8(inputFile));
+            if (!surface)
+                return parser.fail(surface.error());
+            rr = std::move(surface->rr);
+            tris = std::move(surface->tris);
+            ok = true;
             break;
         }
         case FORMAT_SMF:
@@ -451,13 +523,11 @@ int main(int argc, char* argv[])
                 scaleFactor = 0.001f; // smf files are typically in mm
             break;
         default:
-            Log::info("Cannot determine input format. Use --surf, --fif, --tri, or --smf.");
-            return 1;
+            return parser.fail("usage", "Cannot determine input format. Use --surf, --fif, --tri, or --smf.");
     }
 
     if (!ok) {
-        Log::critical("Failed to read input surface.");
-        return 1;
+        return parser.fail("format", std::format("Failed to read input surface {}.", inputFile));
     }
 
     Log::info("Read surface: {} vertices, {} triangles", static_cast<long>(rr.rows()), static_cast<long>(tris.rows()));
@@ -468,33 +538,51 @@ int main(int argc, char* argv[])
     }
 
     //
+    // Validate indices before computing normals or converting to one-based faces.
+    if (rr.rows() < 3 || tris.rows() < 1 || !rr.allFinite() || rr.cwiseAbs().maxCoeff() > std::numeric_limits<float>::max() / 1000.0f || tris.minCoeff() < 0 || tris.maxCoeff() >= rr.rows())
+        return parser.fail("format", std::format("Invalid vertices or triangle indices in {}.", inputFile));
+    for (int i = 0; i < tris.rows(); ++i) {
+        const auto a = tris(i, 0), b = tris(i, 1), c = tris(i, 2);
+        if (a == b || b == c || c == a)
+            return parser.fail("format", std::format("Repeated vertex in triangle {} of {}.", i + 1, inputFile));
+    }
+    if (outputFormat == FORMAT_FREESURFER && frame != FIFFV_COORD_MRI)
+        return parser.fail("format", "FreeSurfer output requires MRI surface RAS coordinates. Transform the surface first.");
     // Write output surface
     //
     switch (outputFormat) {
         case FORMAT_FIF:
-            ok = writeFifSurface(outputFile, rr, tris, surfId);
+            ok = writeFifSurface(outputFile, rr, tris, surfId, frame);
             break;
         case FORMAT_TRI:
             // tri format uses mm
             ok = writeTriFile(outputFile, rr * 1000.0f, tris);
             break;
         case FORMAT_FREESURFER:
-            Log::info("FreeSurfer surface writing not yet supported. Use --outtri or --outfif.");
-            return 1;
+            ok = write_freesurfer_geometry(outputFile, rr, tris);
+            break;
         case FORMAT_SMF:
             // smf format uses mm
             ok = writeSmfFile(outputFile, rr * 1000.0f, tris);
             break;
         default:
-            Log::critical("Unknown output format.");
-            return 1;
+            return parser.fail("usage", "Unknown output format.");
     }
 
     if (!ok) {
-        Log::critical("Failed to write output surface.");
-        return 1;
+        return parser.fail("io", std::format("Failed to write output surface {}.", outputFile));
     }
 
     Log::info("Wrote surface to {}", outputFile);
+    constexpr const char* formats[] = {"unknown", "fif", "tri", "freesurfer", "smf"};
+    const auto minima = rr.colwise().minCoeff().eval();
+    const auto maxima = rr.colwise().maxCoeff().eval();
+    parser.print_result(JSONObject{{"file", outputFile},
+                                   {"format", formats[outputFormat]},
+                                   {"vertices", static_cast<int>(rr.rows())},
+                                   {"triangles", static_cast<int>(tris.rows())},
+                                   {"fiff_coord_frame", frame},
+                                   {"min_m", JSONArray{minima[0], minima[1], minima[2]}},
+                                   {"max_m", JSONArray{maxima[0], maxima[1], maxima[2]}}});
     return 0;
 }

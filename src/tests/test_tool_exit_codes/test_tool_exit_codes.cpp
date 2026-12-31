@@ -843,9 +843,12 @@ void TestToolExitCodes::rejectedFileOperations_data()
     const std::string nxe = MNE_CPP_SOURCE_DIR "/tests/test_tool_data_pipeline/data/eximia.nxe";
 
     const std::string smf = "v 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 2 3\n";
-    for (const std::string& option : mne::StringList{"--outtri", "--outsmf", "--outfif"}) {
+    for (const std::string& option : mne::StringList{"--outtri", "--outsmf", "--outfif", "--outsurf"}) {
         reject("mne_convert_surface", option, {"--smf", input, option, blocked}, smf, "blocked-output");
     }
+    reject("mne_convert_surface", "missing vertex", {"--smf", input, "--outfif", out}, smf + "f 1 2 4\n");
+    reject("mne_convert_surface", "malformed vertex", {"--smf", input, "--outsurf", out}, smf + "v 1 invalid 2\n");
+    reject("mne_convert_surface", "conflicting units", {"--smf", input, "--outsurf", out, "--meters", "--millimeters"}, smf);
     reject("mne_convert_surface", "zero vertices", {"--tri", input, "--outsmf", out}, "0\n");
     reject("mne_convert_surface", "zero triangles", {"--tri", input, "--outsmf", out}, "3\n1 0 0 0\n2 10 0 0\n3 0 10 0\n0\n");
     for (const std::string& option : mne::StringList{"--fifout", "--hptsout"}) {

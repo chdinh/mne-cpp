@@ -22,18 +22,19 @@ mne_convert_surface [options]
 
 | Option | Description |
 |---|---|
-| `--surf <file>` | Input/output FreeSurfer surface file |
-| `--fif <file>` | Input/output FIFF BEM surface file |
-| `--tri <file>` | Input/output Triangle format surface (.tri) |
-| `--smf <file>` | Input/output Surface Mesh Format file (.smf) |
+| `--surf <file>` | Input FreeSurfer surface file |
+| `--fif <file>` | Input FIFF BEM surface file |
+| `--tri <file>` | Input Triangle format surface (.tri) |
+| `--smf <file>` | Input Surface Mesh Format file (.smf) |
 | `--out <file>` | Output file (format detected from extension). |
 | `--outtri <file>` | Output as ASCII tri format. |
 | `--outfif <file>` | Output as FIF format. |
 | `--outsurf <file>` | Output as FreeSurfer surface format. |
 | `--outsmf <file>` | Output as SMF format. |
-| `--surfid <id>` | Surface ID for FIF output (4=head) (default: 4). |
-| `--meters` | Coordinates are in meters (default: millimeters) |
-| `--millimeters` | Input coordinates are in millimeters. |
+| `--surfid <id>` | Surface ID for FIF output. Defaults to the input FIF surface ID or 4 (head). |
+| `--meters` | Read text coordinates in meters. |
+| `--millimeters` | Read text coordinates in millimeters (default). |
+| `--json` | Print the file, format, counts, FIFF coordinate frame and XYZ bounds in meters. |
 | `--help` | Print help |
 | `--version` | Print version |
 
@@ -48,14 +49,16 @@ This utility converts between the surface mesh formats commonly used in MEG/EEG 
 - **SMF (.smf)** — Surface Mesh Format
 - **FreeSurfer** — Native FreeSurfer surface binary format
 
-The tool handles vertex coordinates and triangle connectivity, with optional coordinate scaling and vertex order swapping.
+The converter preserves vertex order and triangle winding. TRI and SMF use one-based vertex numbers. FreeSurfer uses zero-based triangle indices. TRI, SMF and FreeSurfer outputs store coordinates in millimeters. FIF stores meters and preserves the coordinate frame of a FIF input. For a multi-surface FIF, the converter reads the first surface.
+
+Supply text surfaces in MRI surface RAS coordinates. To write a head-frame FIF surface to FreeSurfer, transform it to MRI surface RAS first. A change of units alone cannot align the two frames.
 
 ### Example
 
 ```bash
 # Convert FreeSurfer surface to FIFF BEM
-mne_convert_surface --surf lh.inner_skull --fif inner_skull.fif
+mne_convert_surface --surf inner_skull.surf --outfif inner_skull.fif --surfid 1
 
 # Convert FIFF BEM to Triangle format
-mne_convert_surface --fif bem.fif --tri surface.tri
+mne_convert_surface --fif bem.fif --outtri surface.tri
 ```
