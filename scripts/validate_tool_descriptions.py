@@ -230,6 +230,12 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     watershed.mkdir(parents=True)
     for part in ("brain", "inner_skull", "outer_skull", "outer_skin"):
         shutil.copyfile(tests / f"test_mne_watershed_bem/data/ws_{part}_surface", watershed / f"mini_{part}_surface")
+    (work / "batch.ave").write_text(
+        "average {\n    outfile batch-ave.fif\n"
+        "    category {\n        name \"Code 1\"\n        event 1\n        tmin -0.1\n"
+        "        tmax 0.3\n        bmin -0.1\n        bmax 0.0\n    }\n"
+        "    category {\n        name \"Code 2\"\n        event 2\n        tmin -0.1\n"
+        "        tmax 0.3\n        bmin -0.1\n        bmax 0.0\n    }\n}\n")
     setup_mri = work / "anatomy/mini/mri"
     setup_mri.mkdir(parents=True)
     for volume in ("T1.mgz", "brain.mgh"):
@@ -339,6 +345,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                     "--grades", "320,642"],
         "mne_flash_bem": ["--subjects-dir", "anatomy", "--subject", "mini", "--reuse"],
         "mne_watershed_bem": ["--subjects-dir", "anatomy", "--subject", "mini", "--reuse"],
+        "mne_process_raw": ["--raw", str(preproc / "run1_raw.fif"), "--eventsout", "batch.eve", "--anon",
+                            "--save", "batch-raw.fif", "--ave", "batch.ave"],
         "mne_setup_mri": ["--subjects-dir", "anatomy", "--subject", "mini", "--mri", "T1.mgz", "--mri", "brain.mgh"],
         "mne_setup_forward_model": ["--subjects-dir", "head-models", "--subject", "tiny", "--homog",
                                     "--brainc", "0.33", "--ico", "1", "--nosol"],
@@ -496,6 +504,8 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         "mne_watershed_bem": {"file": "anatomy/mini/bem/mini-head.fif", "subject": "mini", "id": 4,
                               "vertices": 162, "triangles": 320, "fiff_coord_frame": 5,
                               "reused": True, "missing_surfaces": []},
+        "mne_process_raw": {"files": ["batch.eve", "batch-raw.fif", "batch-ave.fif"], "decimation": 1,
+                            "omit_subject_info": True},
         "mne_setup_mri": {"subject": "mini"},
         "mne_setup_forward_model": {"files": ["head-models/tiny/bem/tiny-80-bem.fif",
                                               "head-models/tiny/bem/tiny-inner_skull-80.pnt",
@@ -624,6 +634,17 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                 or any(abs(c - d) > 1e-7 for c, d in zip(result["min_m"], (-0.0835, -0.0846, -0.0498)))
                 or any(abs(c - d) > 1e-7 for c, d in zip(result["max_m"], (0.0845, 0.1086, 0.1098)))):
             return "watershed scalp surface coverage or MRI placement differs from MNE-Python"
+    if name == "mne_process_raw":
+        run = result["runs"][0]
+        if (len(result["runs"]) != 1 or run["nave"] != [11, 5] or run["events"] != 16 or run["channels"] != 5
+                or run["first_sample"] != 50 or run["last_sample"] != 1649 or run["samples"] != 1600
+                or run["sfreq_hz"] != 200 or run["covariance_dof"] != 0):
+            return "raw timing, channel count, trigger count or average weights differ from MNE-Python"
+        oracle = json.loads((forward.parents[1] / "test_tool_preproc_helpers/data/preproc_oracle.json").read_text())
+        rows = [line.split() for line in (work / "batch.eve").read_text().splitlines()]
+        if ([[int(i), int(a), int(b)] for i, t, a, b in rows] != oracle["run1_events"]
+                or any(abs(int(i)/200 - float(t)) > 1e-10 for i, t, a, b in rows)):
+            return "trigger values or absolute event times differ from MNE-Python"
     if name == "mne_setup_mri":
         if len(result["files"]) != 2:
             return "both requested MRI sets must be returned"

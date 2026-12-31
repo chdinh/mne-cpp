@@ -12,6 +12,12 @@ sidebar_position: 8
 
 This is a C++ port of the original MNE-C `mne_process_raw` by Matti Hämäläinen. In the original MNE-C distribution, `mne_browse_raw` (interactive GUI) and `mne_process_raw` (batch mode) were two names for the same binary; when invoked as `mne_process_raw`, no user interface appeared and all operations were controlled through command-line options and description files.
 
+## Batch reports and participant metadata
+
+With `--json`, the tool lists completed outputs and reports original sample indices, channel and event counts, sampling rates in Hz, compensation, projection status, accepted epochs per average and covariance degrees of freedom for each run. Structured requests fail on missing event files and empty event-dependent computations. Text mode retains the MNE-C trigger fallback and warns if no events yield projectors or covariances. Requested write failures return a nonzero exit code in both modes.
+
+The `--anon` raw export omits the original FIFF subject block by rebuilding measurement metadata from typed channel, transform and digitization data. Original processing history, HPI and acquisition blocks are also omitted. Measurement IDs, dates, annotations, device metadata and digitization can still identify people. Use the dedicated anonymization tool and review the result before sharing a recording.
+
 ## Usage
 
 ```bash
@@ -84,8 +90,8 @@ At minimum, one `--raw` file must be specified. All other options are optional a
 |---|---|
 | `--save <file>` | Save processed (compensated, projected, decimated) raw data to file |
 | `--decim <factor>` | Decimation (down-sampling) factor (default: 1) |
-| `--split <MB>` | Split output files at this size in megabytes |
-| `--anon` | Omit subject information from the output file |
+| `--split <MB>` | Reserved for linked FIFF output. A request currently stops with an error before writing. |
+| `--anon` | Omit subject blocks and free-text measurement descriptions from the raw export. This does not fully anonymize the recording. |
 | `--savehere` | Write output to the current directory instead of the raw file's directory |
 
 ### Averaging
@@ -202,7 +208,7 @@ As in MNE-C, the definitions of one covariance description are categories of one
 
 ### Filtering and Decimation
 
-The filter options (`--highpass`, `--lowpass`, their widths, `--filtersize` and `--filteroff`) are accepted for compatibility with MNE-C, but the data are not filtered yet; `--split` is accepted but the output is not split. Decimation keeps every `--decim`-th sample, and the first sample of the output is the first sample of the input divided by the factor.
+The filter options (`--highpass`, `--lowpass`, their widths, `--filtersize` and `--filteroff`) are accepted for compatibility with MNE-C, but the data are not filtered yet; `--split` is rejected before writing. Decimation keeps every `--decim`-th sample, and the first sample of the output is the first sample of the input divided by the factor.
 
 :::important
 When decimating, the output sampling frequency must be at least three times the low-pass filter corner frequency to satisfy the Nyquist criterion and avoid aliasing.

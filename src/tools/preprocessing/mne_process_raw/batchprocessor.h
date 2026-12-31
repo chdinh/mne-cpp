@@ -52,9 +52,10 @@ public:
      * Run the complete batch processing pipeline.
      *
      * @param[in] settings  All processing settings from command line arguments.
+     * @param[out] result   Optional structured summary of completed runs and output paths.
      * @return 0 on success, non-zero on failure.
      */
-    static int run(const ProcessingSettings& settings);
+    static int run(const ProcessingSettings& settings, mne::JSONObject* result = nullptr);
 
     /**
      * Compose output file names based on the raw file name and a tag.

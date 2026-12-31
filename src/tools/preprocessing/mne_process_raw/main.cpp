@@ -43,6 +43,8 @@
 #include <limits>
 #include <optional>
 #include <print>
+#include <span>
+#include <format>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -149,6 +151,7 @@ static void printHelp()
                "  --raw <file>              Raw data file to process.  May be given\n"
                "                            multiple times for grand averaging.\n"
                "  --grad <number>           Desired software gradient compensation order.\n"
+               "  --json                    Report files and per-run sampling, events, projection and averaging counts.\n"
                "  --allowmaxshield          Allow loading of unprocessed MaxShield data.\n"
                "\n"
                "Events:\n"
@@ -258,61 +261,65 @@ int main(int argc, char* argv[])
     parser.add_option({{"h", "help"}, "Print this help and exit.", {}, {}});
 
     // --- Working directory ---
-    parser.add_option({{"cd"}, "Change working directory.", "dir", {}});
+    const auto list = [](CommandLineValueInfo value) {
+        value.repeatable = true;
+        return value;
+    };
+    parser.add_option({{"cd"}, "Change working directory.", "dir", {}, CommandLineValueInfo::input_file()});
 
     // --- Raw data files ---
-    parser.add_option({{"raw"}, "Input raw data file (may be specified multiple times).", "file", {}});
+    parser.add_option({{"raw"}, "Input raw data file (may be specified multiple times).", "file", {}, list(CommandLineValueInfo::input_file(true))});
 
     // --- Gradient compensation ---
-    parser.add_option({{"grad"}, "Desired software gradient compensation order.", "number", {}});
+    parser.add_option({{"grad"}, "Desired software gradient compensation order.", "number", {}, CommandLineValueInfo::integer(0)});
 
     // --- MaxShield ---
     parser.add_option({{"allowmaxshield"}, "Allow unprocessed MaxShield data.", {}, {}});
 
     // --- Event I/O ---
-    parser.add_option({{"events"}, "Load events from this file.", "file", {}});
-    parser.add_option({{"eventsout"}, "Save detected events to this file.", "file", {}});
+    parser.add_option({{"events"}, "Load events from this file.", "file", {}, list(CommandLineValueInfo::input_file())});
+    parser.add_option({{"eventsout"}, "Save detected events to this file.", "file", {}, list(CommandLineValueInfo::output_file())});
     parser.add_option({{"allevents"}, "Save all trigger line transitions (not just rising edges).", {}, {}});
 
     // --- Projection ---
-    parser.add_option({{"proj"}, "Load SSP projection from this file (may be specified multiple times).", "file", {}});
+    parser.add_option({{"proj"}, "Load SSP projection from this file (may be specified multiple times).", "file", {}, list(CommandLineValueInfo::input_file())});
     parser.add_option({{"projon"}, "Apply SSP to the data.", {}, {}});
     parser.add_option({{"projoff"}, "Do not apply SSP to the data.", {}, {}});
     parser.add_option({{"makeproj"}, "Create new SSP operators from the data.", {}, {}});
-    parser.add_option({{"projevent"}, "Event code for projector creation.", "number", {}});
-    parser.add_option({{"projtmin"}, "Start time for projector calculation (sec).", "time", {}});
-    parser.add_option({{"projtmax"}, "End time for projector calculation (sec).", "time", {}});
-    parser.add_option({{"projngrad"}, "Number of gradiometer components for SSP (default=2).", "value", "2"});
-    parser.add_option({{"projnmag"}, "Number of magnetometer components for SSP (default=2).", "value", "2"});
-    parser.add_option({{"projneeg"}, "Number of EEG components for SSP (default=0).", "value", "0"});
-    parser.add_option({{"projgradrej"}, "Grad rejection for SSP (fT/cm, default=2000).", "value", "2000"});
-    parser.add_option({{"projmagrej"}, "Mag rejection for SSP (fT, default=3000).", "value", "3000"});
-    parser.add_option({{"projeegrej"}, "EEG rejection for SSP (uV, default=0).", "value", "0"});
+    parser.add_option({{"projevent"}, "Event code for projector creation.", "number", {}, CommandLineValueInfo::integer(0)});
+    parser.add_option({{"projtmin"}, "Start time for projector calculation (sec).", "time", {}, CommandLineValueInfo::number()});
+    parser.add_option({{"projtmax"}, "End time for projector calculation (sec).", "time", {}, CommandLineValueInfo::number()});
+    parser.add_option({{"projngrad"}, "Number of gradiometer components for SSP (default=2).", "value", "2", CommandLineValueInfo::integer(0)});
+    parser.add_option({{"projnmag"}, "Number of magnetometer components for SSP (default=2).", "value", "2", CommandLineValueInfo::integer(0)});
+    parser.add_option({{"projneeg"}, "Number of EEG components for SSP (default=0).", "value", "0", CommandLineValueInfo::integer(0)});
+    parser.add_option({{"projgradrej"}, "Grad rejection for SSP (fT/cm, default=2000).", "value", "2000", CommandLineValueInfo::number(0)});
+    parser.add_option({{"projmagrej"}, "Mag rejection for SSP (fT, default=3000).", "value", "3000", CommandLineValueInfo::number(0)});
+    parser.add_option({{"projeegrej"}, "EEG rejection for SSP (uV, default=0).", "value", "0", CommandLineValueInfo::number(0)});
     parser.add_option({{"saveprojtag"}, "Tag for projection output files.", "tag", {}});
 
     // --- Filter ---
-    parser.add_option({{"filtersize"}, "Filter length (default=8192).", "size", "8192"});
-    parser.add_option({{"highpass"}, "Highpass corner frequency (Hz).", "freq", {}});
-    parser.add_option({{"lowpass"}, "Lowpass corner frequency (Hz).", "freq", {}});
-    parser.add_option({{"highpassw"}, "Highpass transition width (Hz).", "freq", {}});
-    parser.add_option({{"lowpassw"}, "Lowpass transition width (Hz).", "freq", {}});
+    parser.add_option({{"filtersize"}, "Filter length (default=8192).", "size", "8192", CommandLineValueInfo::integer(1)});
+    parser.add_option({{"highpass"}, "Highpass corner frequency (Hz).", "freq", {}, CommandLineValueInfo::number(0)});
+    parser.add_option({{"lowpass"}, "Lowpass corner frequency (Hz).", "freq", {}, CommandLineValueInfo::number(0)});
+    parser.add_option({{"highpassw"}, "Highpass transition width (Hz).", "freq", {}, CommandLineValueInfo::number(0)});
+    parser.add_option({{"lowpassw"}, "Lowpass transition width (Hz).", "freq", {}, CommandLineValueInfo::number(0)});
     parser.add_option({{"filteroff"}, "Do not filter the data.", {}, {}});
 
     // --- Save/Decimate ---
-    parser.add_option({{"save"}, "Save filtered/decimated raw data to this file.", "file", {}});
+    parser.add_option({{"save"}, "Save filtered/decimated raw data to this file.", "file", {}, list(CommandLineValueInfo::output_file())});
     parser.add_option({{"anon"}, "Omit subject info from output.", {}, {}});
-    parser.add_option({{"decim"}, "Decimation factor for saving (default=1).", "factor", "1"});
-    parser.add_option({{"split"}, "Split output files at this size (MB).", "size", {}});
+    parser.add_option({{"decim"}, "Decimation factor for saving (default=1).", "factor", "1", CommandLineValueInfo::integer(1)});
+    parser.add_option({{"split"}, "Split output files at this size (MB).", "size", {}, CommandLineValueInfo::number(0)});
 
     // --- Averaging ---
-    parser.add_option({{"ave"}, "Average description file (may be specified multiple times).", "file", {}});
+    parser.add_option({{"ave"}, "Average description file (may be specified multiple times).", "file", {}, list(CommandLineValueInfo::input_file())});
     parser.add_option({{"saveavetag"}, "Tag for average output files.", "tag", {}});
-    parser.add_option({{"gave"}, "Grand average output file.", "file", {}});
+    parser.add_option({{"gave"}, "Grand average output file.", "file", {}, CommandLineValueInfo::output_file()});
 
     // --- Covariance ---
-    parser.add_option({{"cov"}, "Covariance description file (may be specified multiple times).", "file", {}});
+    parser.add_option({{"cov"}, "Covariance description file (may be specified multiple times).", "file", {}, list(CommandLineValueInfo::input_file())});
     parser.add_option({{"savecovtag"}, "Tag for covariance output files.", "tag", {}});
-    parser.add_option({{"gcov"}, "Grand average covariance output file.", "file", {}});
+    parser.add_option({{"gcov"}, "Grand average covariance output file.", "file", {}, CommandLineValueInfo::output_file()});
 
     // --- Save location ---
     parser.add_option({{"savehere"}, "Save output files in current directory instead of raw data directory.", {}, {}});
@@ -324,12 +331,15 @@ int main(int argc, char* argv[])
     //=========================================================================
     // Parse command-line arguments
     //=========================================================================
-    bool parsed = parser.parse(argc, argv);
-    if (!parsed && parser.error_text().starts_with("Missing value after")) {
-        // Only the last argument can miss its value; it is ignored, as before
-        parsed = parser.parse(argc - 1, argv);
-    }
-    if (!parsed) {
+    const JSONObject integer{{"type", "integer"}}, text{{"type", "string"}}, flag{{"type", "boolean"}};
+    const JSONObject hz{{"type", "number"}, {"x-unit", "Hz"}};
+    const JSONObject run{{"type", "object"}, {"properties", JSONObject{{"channels", integer}, {"samples", integer}, {"first_sample", integer}, {"last_sample", integer}, {"sfreq_hz", hz}, {"events", integer}, {"compensation", integer}, {"projectors", integer}, {"applied_projectors", integer}, {"nave", JSONObject{{"type", "array"}, {"items", integer}}}, {"covariance_dof", integer}}}, {"required", JSONArray{"channels", "samples", "first_sample", "last_sample", "sfreq_hz", "events", "compensation", "projectors", "applied_projectors", "nave", "covariance_dof"}}};
+    parser.add_json_option(JSONObject{{"type", "object"}, {"properties", JSONObject{{"files", JSONObject{{"type", "array"}, {"items", text}}}, {"runs", JSONObject{{"type", "array"}, {"items", run}, {"minItems", 1}}}, {"decimation", integer}, {"omit_subject_info", flag}}}, {"required", JSONArray{"files", "runs", "decimation", "omit_subject_info"}}});
+    parser.set_effects({"write_file"});
+    const bool structured = std::ranges::any_of(std::span(argv, static_cast<std::size_t>(argc)), [](const char* arg) { return std::string_view(arg) == "--json"; });
+    if (structured)
+        parser.process(argc, argv, "mne_process_raw", PROGRAM_VERSION);
+    else if (!parser.parse(argc, argv)) {
         // The parser stops at the first problem; an unknown option is reported by name as before
         const std::string& error = parser.error_text();
         const std::string_view prefix = "Unknown option '";
@@ -357,9 +367,26 @@ int main(int argc, char* argv[])
     //=========================================================================
     // Change working directory if requested
     //=========================================================================
+    for (const char* name : {"grad", "projevent", "projngrad", "projnmag", "projneeg", "filtersize", "decim"}) {
+        const auto value = to_int(parser.value(name));
+        if (parser.is_set(name) && (!value || *value < 0))
+            return parser.fail("usage", std::format("Choose a nonnegative integer for --{}.", name));
+    }
+    for (const char* name : {"projtmin", "projtmax", "projgradrej", "projmagrej", "projeegrej", "highpass", "lowpass", "highpassw", "lowpassw", "split"}) {
+        bool ok = false;
+        const float value = toFloat(parser.value(name), ok);
+        if (parser.is_set(name) && (!ok || !std::isfinite(value) || (value < 0 && std::string_view(name) != "projtmin" && std::string_view(name) != "projtmax")))
+            return parser.fail("usage", std::format("Invalid --{} value.", name));
+    }
+    if (parser.is_set("projon") && parser.is_set("projoff"))
+        return parser.fail("usage", "Choose either --projon or --projoff.");
+    if (parser.is_set("split") && (structured || parser.is_set("save")))
+        return parser.fail("usage", "--split requires linked FIFF parts and is unavailable. Omit --split to save a single recording.");
     if (parser.is_set("cd")) {
         std::error_code error;
         std::filesystem::current_path(path_from_utf8(parser.value("cd")), error);
+        if (error)
+            return parser.fail("io", std::format("Cannot change directory to {}: {}", parser.value("cd"), error.message()));
         Log::info("Working directory changed to: {}", utf8_from_path(std::filesystem::current_path(error)));
     }
 
@@ -370,6 +397,9 @@ int main(int argc, char* argv[])
 
     // Raw files
     settings.rawFiles = parser.values("raw");
+    settings.strictInputs = structured;
+    settings.allowMaxShield = parser.is_set("allowmaxshield");
+    settings.omitSubjectInfo = parser.is_set("anon");
 
     // Event files
     settings.eventFiles = parser.values("events");
@@ -412,8 +442,7 @@ int main(int argc, char* argv[])
     // Save settings
     settings.saveFiles = parser.values("save");
     settings.decimation = to_int(parser.value("decim")).value_or(0);
-    if (parser.is_set("split"))
-        settings.splitSize = static_cast<long>(toFloat(parser.value("split")) * 1024 * 1024);
+
 
     // Averaging settings
     settings.aveFiles = parser.values("ave");
@@ -432,6 +461,8 @@ int main(int argc, char* argv[])
     // Validate required options
     //=========================================================================
     if (settings.rawFiles.empty()) {
+        if (structured)
+            return parser.fail("usage", "At least one --raw file must be specified.");
         Log::critical("Error: At least one --raw file must be specified.");
         printHelp();
         return 1;
@@ -440,5 +471,31 @@ int main(int argc, char* argv[])
     //=========================================================================
     // Run batch processing
     //=========================================================================
-    return BatchProcessor::run(settings);
+    if (settings.decimation < 1 || settings.decimation > std::numeric_limits<int>::max() / 2000)
+        return parser.fail("usage", "Choose a positive --decim factor supported by the FIFF writer.");
+    if (settings.makeProj && !settings.projFiles.empty())
+        return parser.fail("usage", "Choose existing --proj files or create new projectors.");
+    if ((!settings.grandAveFile.empty() && (settings.aveFiles.empty() || settings.rawFiles.size() < 2)) ||
+        (!settings.grandCovFile.empty() && (settings.covFiles.empty() || settings.rawFiles.size() < 2)))
+        return parser.fail("usage", "Grand outputs require at least two recordings and the corresponding --ave or --cov description.");
+    for (const char* key : {"events", "eventsout", "ave", "cov", "save"})
+        if (parser.values(key).size() > settings.rawFiles.size())
+            return parser.fail("usage", std::format("More --{} options than --raw inputs.", key));
+
+    if (!structured)
+        return BatchProcessor::run(settings);
+    LogCapture capture;
+    Log::set_level(Log::Level::Warning);
+    JSONObject result;
+    if (BatchProcessor::run(settings, &result) != 0) {
+        std::string diagnostic;
+        for (const auto& entry : capture.entries()) {
+            if (!diagnostic.empty())
+                diagnostic += " ";
+            diagnostic += entry.message;
+        }
+        return parser.fail("processing", diagnostic.empty() ? "Raw processing failed." : diagnostic);
+    }
+    parser.print_result(result);
+    return 0;
 }

@@ -60,6 +60,8 @@ struct ProcessingSettings
     int compensateTo = -1;       /**< Desired software gradient compensation (-1 = from file). */
     bool allowMaxShield = false; /**< Allow unprocessed MaxShield data. */
 
+    bool strictInputs = false; /**< Structured requests reject missing event files and empty event computations. */
+
     // Events output
     mne::StringList eventsOutFiles;  /**< Save events to these files. */
     bool saveAllEvents = false;      /**< Save all transitions (not just leading edge). */

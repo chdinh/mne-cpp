@@ -151,13 +151,18 @@ bool BatchProcessor::writeLog(const std::string& logFile, std::string_view log)
         return false;
     }
 
+    out.close();
+    if (!out) {
+        Log::critical("Cannot finish writing {}.", logFile);
+        return false;
+    }
     Log::info("[BatchProcessor::writeLog] Log written to {}", logFile);
     return true;
 }
 
 //=============================================================================================================
 
-int BatchProcessor::run(const ProcessingSettings& settings)
+int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
 {
     if (settings.rawFiles.empty()) {
         Log::critical("Raw data file not specified.");
@@ -180,7 +185,30 @@ int BatchProcessor::run(const ProcessingSettings& settings)
         return list.empty() ? std::string() : list[std::min(f, list.size() - 1)];
     };
 
+    JSONArray files, runs;
+    std::vector<std::filesystem::path> targets;
+    const auto reserveOutput = [&](const std::string& name) {
+        if (name.empty())
+            return true;
+        const auto target = path_from_utf8(name);
+        std::error_code ec;
+        for (const auto* inputs : {&settings.rawFiles, &settings.eventFiles, &settings.projFiles, &settings.aveFiles, &settings.covFiles})
+            for (const auto& input : *inputs)
+                if (std::filesystem::equivalent(target, path_from_utf8(input), ec)) {
+                    Log::critical("Output {} would overwrite input {}.", name, input);
+                    return false;
+                }
+        for (const auto& prior : targets)
+            if (std::filesystem::equivalent(target, prior, ec) || target.lexically_normal() == prior.lexically_normal()) {
+                Log::critical("Repeated output path {}. Use per-run tags.", name);
+                return false;
+            }
+        targets.push_back(target);
+        return true;
+    };
     for (std::size_t f = 0; f < settings.rawFiles.size(); ++f) {
+        JSONArray nave;
+        int dof = 0;
         const std::string& rawName = settings.rawFiles[f];
 
         Log::info("\n--- Opening {} ---\n", rawName);
@@ -188,14 +216,23 @@ int BatchProcessor::run(const ProcessingSettings& settings)
         // Open raw data file
         std::optional<Raw> rawData;
         try {
-            rawData.emplace(read_raw_fif(path_from_utf8(rawName)).value());
+            rawData.emplace(read_raw_fif(path_from_utf8(rawName), settings.allowMaxShield).value());
         } catch (const std::exception& error) {
             Log::critical("Failed to open raw data file: {} {}", rawName, error.what());
             return 1;
         }
         Raw& raw = *rawData;
 
-        if (raw.info.nchan == 0) {
+        if (settings.omitSubjectInfo) {
+            // Suppress FIFFStream's verbatim copy of the input's SUBJECT and other original blocks.
+            // Re-serialize the typed sensor information, transforms and digitization instead.
+            raw.info.filename.clear();
+            raw.info.description.clear();
+            raw.info.experimenter.clear();
+            raw.info.acq_pars.clear();
+            raw.info.acq_stim.clear();
+        }
+        if (raw.info.nchan == 0 || !std::isfinite(raw.info.sfreq) || raw.info.sfreq <= 0 || raw.last_samp < raw.first_samp) {
             Log::critical("Failed to open raw data file: {}", rawName);
             return 1;
         }
@@ -226,17 +263,25 @@ int BatchProcessor::run(const ProcessingSettings& settings)
             if (auto read = read_events(path_from_utf8(eventInFile))) {
                 fiffEvents = std::move(*read);
             } else {
-                Log::warning("{}", read.error().what());
+                if (settings.strictInputs) {
+                    Log::critical("{}", read.error().what());
+                    return 1;
+                }
+                Log::warning("{} Falling back to trigger detection.", read.error().what());
             }
         }
 
-        if (fiffEvents.empty()) {
+        if (eventInFile.empty() || (!settings.strictInputs && fiffEvents.empty())) {
             // Detect from trigger channel
             Log::info("Detecting events from trigger channel {}", settings.digTrigger);
             // As in MNE-C (mne_raw_scan_triggers), a mask of 0 means no masking.
             if (auto found = Events::find_events(raw, settings.digTrigger.empty() ? std::string("STI 014") : settings.digTrigger, settings.digTriggerMask == 0 ? 0xFFFFFFFFu : settings.digTriggerMask, !settings.saveAllEvents)) {
                 fiffEvents = std::move(*found);
             } else {
+                if (!perRun(settings.eventsOutFiles, f).empty() || (settings.strictInputs && (!settings.aveFiles.empty() || !settings.covFiles.empty() || settings.projEvent > 0))) {
+                    Log::critical("{}", found.error().what());
+                    return 1;
+                }
                 Log::warning("{}", found.error().what());
             }
         }
@@ -250,9 +295,13 @@ int BatchProcessor::run(const ProcessingSettings& settings)
 
         if (!eventOutFile.empty()) {
             Log::info("\n--- Saving events to {} ---\n", eventOutFile);
+            if (!reserveOutput(eventOutFile))
+                return 1;
             if (auto written = write_events(path_from_utf8(eventOutFile), fiffEvents, raw.info.sfreq); !written) {
-                Log::warning("{}", written.error().what());
+                Log::critical("{}", written.error().what());
+                return 1;
             }
+            files += eventOutFile;
         }
 
         //---------------------------------------------------------------------
@@ -281,17 +330,28 @@ int BatchProcessor::run(const ProcessingSettings& settings)
                         std::string projSaveName, projLogName;
                         composeSaveNames(rawName, settings.saveProjTag, settings.saveHere,
                                          projSaveName, projLogName);
+                        if (!reserveOutput(projSaveName))
+                            return 1;
                         auto pProjStream = FIFFStream::start_file(projSaveName);
                         if (pProjStream) {
                             pProjStream->write_proj(newProjs);
                             pProjStream->end_file();
+                            files += projSaveName;
+                        } else {
+                            Log::critical("Cannot write projectors to {}.", projSaveName);
+                            return 1;
                         }
                     }
+                } else {
+                    Log::warning("No SSP projectors could be computed for {}.", rawName);
+                    if (settings.strictInputs || !fiffEvents.empty())
+                        return 1;
                 }
             } else {
                 // Load projections from files
                 std::vector<Projection> loadedProjs;
                 for (const std::string& projFile : settings.projFiles) {
+                    const auto previous = loadedProjs.size();
                     FIFFStream pStream(projFile);
                     if (pStream.open()) {
                         std::vector<std::shared_ptr<FIFFDirNode>> projNodes = pStream.dirtree()->dir_tree_find(FIFFB_PROJ);
@@ -300,6 +360,10 @@ int BatchProcessor::run(const ProcessingSettings& settings)
                             std::ranges::move(fileProjs, std::back_inserter(loadedProjs));
                         }
                         pStream.close();
+                    }
+                    if (loadedProjs.size() == previous) {
+                        Log::critical("Cannot read any projection vectors from {}.", projFile);
+                        return 1;
                     }
                 }
                 if (!loadedProjs.empty()) {
@@ -337,10 +401,13 @@ int BatchProcessor::run(const ProcessingSettings& settings)
 
         if (!saveFile.empty()) {
             Log::info("\n--- Saving data to {} (decim = {} ) ---\n", saveFile, settings.decimation);
+            if (!reserveOutput(saveFile))
+                return 1;
             if (!write_raw_fif(path_from_utf8(saveFile), raw, RowVectorXi(), settings.decimation)) {
-                Log::critical("Failed to save raw data.");
+                Log::critical("Failed to save raw data to {}.", saveFile);
                 return 1;
             }
+            files += saveFile;
         }
 
         //---------------------------------------------------------------------
@@ -361,8 +428,13 @@ int BatchProcessor::run(const ProcessingSettings& settings)
             std::string aveLog;
             EvokedSet evokedSet = EvokedSet::computeAverages(raw, aveDesc, fiffEvents.events, aveLog);
 
+            if (evokedSet.evoked.empty()) {
+                Log::critical("No usable epochs in {} for {}.", rawName, aveDescFile);
+                return 1;
+            }
             // Report results
             for (int j = 0; j < std::ssize(evokedSet.evoked); ++j) {
+                nave += evokedSet.evoked[j].nave;
                 Log::info("  {} : {} averages", evokedSet.evoked[j].comment, evokedSet.evoked[j].nave);
             }
 
@@ -376,11 +448,19 @@ int BatchProcessor::run(const ProcessingSettings& settings)
             }
 
             if (!aveSaveName.empty()) {
+                if (!reserveOutput(aveSaveName))
+                    return 1;
                 if (const auto saved = write_evokeds(path_from_utf8(aveSaveName), evokedSet); !saved) {
                     Log::critical("{}", saved.error().what());
+                    return 1;
                 }
+                files += aveSaveName;
             }
-            writeLog(aveLogName, aveLog);
+            if (!aveLogName.empty() && !aveLog.empty()) {
+                if (!reserveOutput(aveLogName) || !writeLog(aveLogName, aveLog))
+                    return 1;
+                files += aveLogName;
+            }
 
             allAverages.push_back(std::move(evokedSet));
         }
@@ -429,6 +509,10 @@ int BatchProcessor::run(const ProcessingSettings& settings)
             }
 
             Covariance cov;
+            if ((settings.strictInputs || !fiffEvents.empty()) && defCovs.size() != covDesc.defs.size()) {
+                Log::critical("One or more covariance definitions in {} yielded no data.", covDescFile);
+                return 1;
+            }
             if (!defCovs.empty()) {
                 cov = combineDefinitions(defCovs, defEpochSamples, covDesc.removeSampleMean);
                 cov = cov.pick_channels(megEegChannels(raw.info));
@@ -445,15 +529,29 @@ int BatchProcessor::run(const ProcessingSettings& settings)
                 }
 
                 if (!covSaveName.empty()) {
+                    if (!reserveOutput(covSaveName))
+                        return 1;
                     if (const auto saved = write_cov(path_from_utf8(covSaveName), cov); !saved) {
                         Log::critical("{}", saved.error().what());
+                        return 1;
                     }
+                    files += covSaveName;
                 }
-                writeLog(covLogName, covLog);
+                if (!covLogName.empty() && !covLog.empty()) {
+                    if (!reserveOutput(covLogName) || !writeLog(covLogName, covLog))
+                        return 1;
+                    files += covLogName;
+                }
 
+                dof = cov.nfree;
                 allCovariances.push_back(std::move(cov));
+            } else {
+                Log::warning("No valid MEG or EEG covariance channels for {}.", rawName);
+                if (settings.strictInputs || !fiffEvents.empty() || !settings.grandCovFile.empty())
+                    return 1;
             }
         }
+        runs += JSONObject{{"channels", raw.info.nchan}, {"samples", static_cast<double>(raw.last_samp) - raw.first_samp + 1}, {"first_sample", raw.first_samp}, {"last_sample", raw.last_samp}, {"sfreq_hz", raw.info.sfreq}, {"events", fiffEvents.num_events()}, {"compensation", raw.info.get_current_comp()}, {"projectors", static_cast<int>(raw.info.projs.size())}, {"applied_projectors", static_cast<int>(std::ranges::count_if(raw.info.projs, [](const auto& p) { return p.active; }))}, {"nave", nave}, {"covariance_dof", dof}};
     }
 
     //-------------------------------------------------------------------------
@@ -469,9 +567,11 @@ int BatchProcessor::run(const ProcessingSettings& settings)
             for (int j = 0; j < std::ssize(allAverages.front().evoked); ++j) {
                 std::vector<Evoked> runs;
                 for (const EvokedSet& run : allAverages) {
-                    if (j < std::ssize(run.evoked)) {
-                        runs.push_back(run.evoked[j]);
+                    if (run.evoked.size() != allAverages.front().evoked.size() || run.evoked[j].comment != allAverages.front().evoked[j].comment) {
+                        Log::critical("Grand average requires the same categories in the same order.");
+                        return 1;
                     }
+                    runs.push_back(run.evoked[j]);
                 }
                 Evoked avg = Evoked::combine(runs, Evoked::CombineWeights::Nave);
                 if (avg.empty()) {
@@ -482,23 +582,37 @@ int BatchProcessor::run(const ProcessingSettings& settings)
                 grandAvg.evoked.push_back(avg);
             }
             if (!grandAvg.evoked.empty()) {
+                if (!reserveOutput(settings.grandAveFile))
+                    return 1;
                 if (const auto saved = write_evokeds(path_from_utf8(settings.grandAveFile), grandAvg); !saved) {
                     Log::critical("{}", saved.error().what());
+                    return 1;
                 }
+                files += settings.grandAveFile;
             }
         }
 
         if (!settings.grandCovFile.empty() && !allCovariances.empty()) {
             Log::info("\n--- Computing grand average covariance ---");
             Covariance grandCov = Covariance::compute_grand_average(allCovariances);
+            if (grandCov.dim <= 0) {
+                Log::critical("Cannot combine covariance runs.");
+                return 1;
+            }
             if (grandCov.dim > 0) {
+                if (!reserveOutput(settings.grandCovFile))
+                    return 1;
                 if (const auto saved = write_cov(path_from_utf8(settings.grandCovFile), grandCov); !saved) {
                     Log::critical("{}", saved.error().what());
+                    return 1;
                 }
+                files += settings.grandCovFile;
             }
         }
     }
 
     Log::info("\n--- Complete ---\n");
+    if (result)
+        *result = JSONObject{{"files", files}, {"runs", runs}, {"decimation", settings.decimation}, {"omit_subject_info", settings.omitSubjectInfo}};
     return 0;
 }

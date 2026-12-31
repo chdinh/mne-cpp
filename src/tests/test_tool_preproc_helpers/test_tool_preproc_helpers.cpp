@@ -1058,11 +1058,16 @@ void TestToolPreprocHelpers::testProcessRawOptionsAndErrors()
     MNE_VERIFY(output.contains("At least one --raw"));
     MNE_COMPARE(runTool("mne_process_raw", {"--no-such-option"}, &output), 1);
     MNE_VERIFY(output.contains("Unknown option: no-such-option"));
-    // A missing value of the last option is ignored, as MNE-C does
+    // Missing option values must fail before processing.
     MNE_COMPARE(runTool("mne_process_raw", {"--raw"}, &output), 1);
     MNE_COMPARE(runTool("mne_process_raw", {"--raw", dir + "/missing_raw.fif"}, &output), 1);
     MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--ave", dir + "/missing.ave"}, &output), 1);
     MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--cov", dir + "/missing.cov"}, &output), 1);
+    for (const StringList& extra : {StringList{"--decim", "0"}, StringList{"--proj", dir + "/missing-proj.fif"},
+                                    StringList{"--events", dir + "/missing-eve.fif"}, StringList{"--cd", dir + "/missing"},
+                                    StringList{"--eventsout", dir + "/missing/out.eve"}, StringList{"--projon", "--projoff"},
+                                    StringList{"--save"}, StringList{"--save", raw}, StringList{"--split", "10"}})
+        MNE_COMPARE(runTool("mne_process_raw", StringList{"--json", "--raw", raw} + extra, &output), 1);
 
     // An unreadable event file falls back to the trigger channel
     MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--events", dir + "/missing-eve.fif", "--eventsout", dir + "/found-eve.fif", "--grad", "0", "--allowmaxshield", "--anon", "--split", "100", "--filtersize", "4096", "--highpass", "1", "--lowpass", "40", "--highpassw", "0.5", "--lowpassw", "5"},
