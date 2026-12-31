@@ -118,7 +118,7 @@ public:
     void testAzimuthalProjectionEquator();
     void testAzimuthalProjectionSymmetry();
 
-    // --- buildSmoothingOperator tests ---
+    // --- Surface smoothing tests ---
     void testSmoothingOperatorSize();
     void testSmoothingOperatorRowSum();
     void testSmoothingOperatorConnectivity();
@@ -495,7 +495,7 @@ void TestToolSurfaceMath::testAzimuthalProjectionSymmetry()
 }
 
 //=============================================================================================================
-// buildSmoothingOperator tests
+// Surface smoothing tests
 //=============================================================================================================
 
 void TestToolSurfaceMath::testSmoothingOperatorSize()
@@ -504,64 +504,68 @@ void TestToolSurfaceMath::testSmoothingOperatorSize()
     MatrixX3i tris;
     buildTestIcosahedron(rr, tris);
 
-    SparseMatrix<double> S = buildSmoothingOperator(tris, 12);
-    MNE_COMPARE(S.rows(), (Eigen::Index)12);
-    MNE_COMPARE(S.cols(), (Eigen::Index)12);
+    std::vector<std::vector<int>> neighbours(12);
+    MNE_VERIFY(build_neighbours(tris, neighbours));
+    MNE_COMPARE(neighbours.size(), std::size_t{12});
+    for (const auto& row : neighbours)
+        for (const int v : row)
+            MNE_VERIFY(v >= 0 && v < 12);
+    tris(0, 0) = 12;
+    MNE_VERIFY(!build_neighbours(tris, neighbours));
 }
 
 void TestToolSurfaceMath::testSmoothingOperatorRowSum()
 {
-    // Each row should sum to 1.0 (it's an averaging operator)
     MatrixX3f rr;
     MatrixX3i tris;
     buildTestIcosahedron(rr, tris);
-
-    SparseMatrix<double> S = buildSmoothingOperator(tris, 12);
-
-    for (int i = 0; i < 12; i++) {
-        double rowSum = 0;
-        for (SparseMatrix<double>::InnerIterator it(S, i); it; ++it) {
-            rowSum += it.value();
-        }
-        MNE_VERIFY(std::abs(rowSum - 1.0) < 1e-10);
+    // Include a thirteenth, isolated vertex. Every averaging row must preserve a constant.
+    std::vector<std::vector<int>> neighbours(13);
+    MNE_VERIFY(build_neighbours(tris, neighbours));
+    std::vector<std::vector<double>> rows(13, std::vector<double>{1.0, -2.0});
+    smooth_rows(neighbours, rows, 1);
+    for (const auto& row : rows) {
+        MNE_COMPARE(row.size(), std::size_t{2});
+        MNE_VERIFY(std::abs(row[0] - 1.0) < 1e-10);
+        MNE_VERIFY(std::abs(row[1] + 2.0) < 1e-10);
     }
 }
 
 void TestToolSurfaceMath::testSmoothingOperatorConnectivity()
 {
-    // Diagonal should be 0 (no self-contribution), off-diagonal > 0 for neighbors
     MatrixX3f rr;
     MatrixX3i tris;
     buildTestIcosahedron(rr, tris);
-
-    SparseMatrix<double> S = buildSmoothingOperator(tris, 12);
-
-    for (int i = 0; i < 12; i++) {
-        MNE_VERIFY(std::abs(S.coeff(i, i)) < 1e-10); // No self-weight
+    std::vector<std::vector<int>> neighbours(12);
+    MNE_VERIFY(build_neighbours(tris, neighbours));
+    for (int i = 0; i < 12; ++i) {
+        const auto& row = neighbours[i];
+        MNE_COMPARE(row.size(), std::size_t{5});
+        MNE_VERIFY(std::ranges::find(row, i) == row.end());
+        MNE_VERIFY(std::adjacent_find(row.begin(), row.end()) == row.end());
+        for (const int v : row)
+            MNE_VERIFY(std::ranges::find(neighbours[v], i) != neighbours[v].end());
     }
-
-    // Non-zero off-diagonals should correspond to mesh edges
-    MNE_VERIFY(S.nonZeros() == 12 * 5); // 12 vertices × 5 neighbors each
 }
 
 void TestToolSurfaceMath::testSmoothingOperatorIteration()
 {
-    // Apply smoothing operator to a delta function → should spread to neighbors
     MatrixX3f rr;
     MatrixX3i tris;
     buildTestIcosahedron(rr, tris);
-
-    SparseMatrix<double> S = buildSmoothingOperator(tris, 12);
-
-    VectorXd data = VectorXd::Zero(12);
-    data(0) = 1.0; // Delta at vertex 0
-
-    VectorXd smoothed = S * data;
-
-    // Vertex 0 should now be 0 (no self-weight)
-    MNE_VERIFY(std::abs(smoothed(0)) < 1e-10);
-    // Neighbors of vertex 0 should have 1/5 each
-    MNE_VERIFY(smoothed.sum() > 0.99); // Total mass preserved
+    std::vector<std::vector<int>> neighbours(12);
+    MNE_VERIFY(build_neighbours(tris, neighbours));
+    std::vector<std::vector<double>> rows(12);
+    rows[0] = {1.0};
+    smooth_rows(neighbours, rows, 1);
+    double sum = 0;
+    for (int i = 0; i < 12; ++i) {
+        const double value = rows[i].empty() ? 0 : rows[i].front();
+        const bool adjacent = std::ranges::find(neighbours[0], i) != neighbours[0].end();
+        MNE_VERIFY(std::abs(value - (adjacent ? 0.2 : 0.0)) < 1e-10);
+        sum += value;
+    }
+    MNE_VERIFY(std::abs(sum - 1.0) < 1e-10);
 }
 
 //=============================================================================================================

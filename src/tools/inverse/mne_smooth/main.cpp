@@ -73,6 +73,32 @@ static bool build_neighbours(const auto& tris, std::vector<std::vector<int>>& ne
 
 //=============================================================================================================
 
+/** Update all sample columns synchronously, with one weight per distinct adjacent vertex. */
+static void smooth_rows(const std::vector<std::vector<int>>& neighbours, std::vector<std::vector<double>>& rows, int nSmooth)
+{
+    std::vector<std::vector<double>> next(neighbours.size());
+    for (int step = 0; step < nSmooth; ++step) {
+        for (int vertex = 0; vertex < std::ssize(neighbours); ++vertex) {
+            auto& target = next[vertex];
+            target.clear();
+            const auto& adjacent = neighbours[vertex];
+            const double weight = 1.0 / static_cast<double>(adjacent.size());
+            for (const int other : adjacent) {
+                const auto& source = rows[other];
+                if (source.empty())
+                    continue;
+                if (target.empty())
+                    target.resize(source.size(), 0.0);
+                for (std::size_t i = 0; i < source.size(); ++i)
+                    target[i] += source[i] * weight;
+            }
+        }
+        rows.swap(next);
+    }
+}
+
+//=============================================================================================================
+
 int main(int argc, char* argv[])
 {
     CommandLineParser parser("Smooth source estimate data on a cortical surface.");
@@ -196,25 +222,7 @@ int main(int argc, char* argv[])
     if (!stcIn.eof() || !inputCount)
         return parser.fail("format", std::format("No readable vertex values in {}.", stcFile));
 
-    std::vector<std::vector<double>> next(neighbours.size());
-    for (int step = 0; step < nSmooth; ++step) {
-        for (int vertex = 0; vertex < nVert; ++vertex) {
-            auto& target = next[vertex];
-            target.clear();
-            const auto& adjacent = neighbours[vertex];
-            const double weight = 1.0 / static_cast<double>(adjacent.size());
-            for (const int other : adjacent) {
-                const auto& source = rows[other];
-                if (source.empty())
-                    continue;
-                if (target.empty())
-                    target.resize(source.size(), 0.0);
-                for (int i = 0; i < samples; ++i)
-                    target[i] += source[i] * weight;
-            }
-        }
-        rows.swap(next);
-    }
+    smooth_rows(neighbours, rows, nSmooth);
     for (const auto& row : rows)
         for (double value : row)
             if (!std::isfinite(value))
