@@ -959,6 +959,8 @@ private:
     std::string add_file(std::shared_ptr<const AnalyzeFileContent> content, const std::string& project, const std::string& subject);
     [[nodiscard]] std::string subject_of(const AnalyzeFileContent& content, const std::string& given) const;
     void add_subject_note(std::string note);
+    /** Remove results of a closed, replaced or reassigned input, including a stored morph. @since 3.0.0 */
+    void invalidate_estimates_for(const File& input);
     Expected<void> load_estimate_files(const File& file);
     Expected<void> show_estimate_files(AnalyzeEstimate estimate);
     [[nodiscard]] std::string label_of(int hemisphere, int vertex) const;

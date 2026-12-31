@@ -44,6 +44,7 @@
 #include <mne/fwd/bem/bem_model_setup.h>
 #include <mne/fwd/source_space/source_space_setup.h>
 #include <mne/inv/dipole_fit/dipole.h>
+#include <mne/inv/source_estimate.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
 #include <mne/io/fiff/fiff_stream.h>
@@ -68,6 +69,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <iterator>
 #include <string>
@@ -1654,6 +1656,110 @@ void test_connectivity_epochs(const std::filesystem::path& dir)
     CHECK(wavelets.state == viz::JobState::Failed && wavelets.error == "invalid_params" && wavelets.error_message.contains("longer than the signal"));
 }
 
+/** The hemispheres have independent vertex namespaces, but share the same exact sample clock. */
+void test_estimate_recovery(const std::filesystem::path& dir)
+{
+    const auto left = dir / "auditory-lh.stc";
+    const auto right = dir / "auditory-rh.stc";
+    SourceEstimate a;
+    a.tmin = -0.125f;
+    a.tstep = 0.0625f;
+    a.vertices = {VertexIndex(100), VertexIndex(70819)};
+    a.data.resize(2, 5);
+    a.data << 1, 2, 3, 4, 5, 200, 1, 1, 7, 1;
+    auto b = a;
+    b.vertices[1] = VertexIndex(67723);
+    b.data(1, 3) = 6.;
+    b.data(1, 4) = -11.0;
+    CHECK(a.write(left).has_value() && b.write(right).has_value());
+    AnalyzeSession session;
+    CHECK(session.open_subject(data("MNE-sample-data/subjects"), "sample").has_value());
+    auto opened = session.open_file(right, AnalyzeFileKind::SourceEstimate, "sample");
+    CHECK(opened && opened->size() == 2);
+    const auto* shown = session.estimate();
+    if (!shown || !opened) {
+        CHECK(false);
+        return;
+    }
+    CHECK(shown->stc.subject == "sample" && shown->stc.nVerticesLh == 2 && analyze_is_cortical_pair(shown->stc));
+    const auto split = analyze_split_hemispheres(shown->stc);
+    CHECK(split[0].vertices == a.vertices && split[1].vertices == b.vertices);
+    CHECK(split[0].data == a.data && split[1].data == b.data);
+    // MNE-Python SourceEstimate.get_peak(hemi="rh", tmin=0, mode="abs"), tmin=-125 ms, tstep=62.5 ms.
+    const auto peak = session.peak();
+    CHECK(peak && peak->hemisphere == 1 && peak->vertex == 67723 && peak->sample == 4 && peak->time == 0.125 && peak->value == -11.);
+    CHECK(peak && peak->label == "superiortemporal" && (peak->position * 1000.0 - Eigen::Vector3d(39.705742, -27.662531, 31.218206)).cwiseAbs().maxCoeff() < 0.01);
+
+    // Replacing one member must never leave the old data attached to the new input.
+    auto modified = std::filesystem::last_write_time(right);
+    const auto replace = [&](const SourceEstimate& part) {
+        CHECK(part.write(right).has_value());
+        modified += std::chrono::seconds(2);
+        std::filesystem::last_write_time(right, modified);
+        auto again = session.open_file(right);
+        CHECK(again && again->front() == opened->front());
+    };
+    for (int bad = 0; bad < 6; ++bad) {
+        auto wrong = b;
+        if (bad == 0) {
+            wrong.tmin += a.tstep;
+        } else if (bad == 1) {
+            wrong.tstep *= 2.0f;
+        } else if (bad == 2) {
+            wrong.tstep = 0.f;
+        } else if (bad == 3) {
+            wrong.vertices[1] = wrong.vertices[0];
+        } else if (bad == 4) {
+            wrong.data(1, 4) = std::numeric_limits<double>::quiet_NaN();
+        } else {
+            wrong.data.conservativeResize(2, 4);
+        }
+        replace(wrong);
+        CHECK(!session.estimate() && !session.peak() && !session.subject_notes().empty());
+        replace(b);
+        CHECK(session.peak() && session.peak()->vertex == 67723);
+    }
+    b.data(1, 4) = -1.;
+    replace(b);
+    CHECK(session.peak() && session.peak()->hemisphere == 0 && session.peak()->vertex == 70819 && session.peak()->time == 0.0625);
+    CHECK(session.set_file_subject(opened->front(), "other").has_value() && !session.estimate());
+
+    // A broken partner on disk is different from an intentional single-hemisphere estimate.
+    session.clear();
+    std::ofstream(right, std::ios::binary) << "broken";
+    CHECK(session.open_file(left, AnalyzeFileKind::SourceEstimate, "sample").has_value());
+    CHECK(!session.estimate() && !session.subject_notes().empty());
+    CHECK(b.write(right).has_value() && session.open_file(right, AnalyzeFileKind::SourceEstimate, "sample").has_value());
+    CHECK(session.peak() && session.peak()->vertex == 70819);
+    std::ofstream(right, std::ios::binary) << "broken";
+    std::filesystem::last_write_time(right, modified + std::chrono::seconds(2));
+    CHECK(!session.open_file(right) && !session.estimate());
+}
+
+/** Closing a project closes the inputs of its estimate. An independently opened average can also change in place. */
+void test_estimate_inputs(const std::filesystem::path& dir)
+{
+    const auto meg = data("MNE-sample-data/MEG/sample");
+    const auto average = dir / "copied-ave.fif";
+    const auto project = dir / "dependencies.mna";
+    std::filesystem::copy_file(meg / "sample_audvis-ave.fif", average);
+    AnalyzeSession session;
+    const auto opened = session.open_file(average);
+    CHECK(opened && session.open_file(meg / "sample_audvis-meg-oct-6-meg-inv.fif"));
+    CHECK(session.write_project(project).has_value());
+    CHECK(session.apply_inverse("dSPM", 3.0, 0).has_value() && session.estimate());
+    std::filesystem::last_write_time(average, std::filesystem::last_write_time(average) + std::chrono::seconds(2));
+    const auto again = session.open_file(average);
+    CHECK(again && opened && again->front() == opened->front());
+    CHECK(!session.estimate() && !session.peak() && !session.to_json().contains("estimate"));
+    session.clear();
+    const auto members = session.open_file(project);
+    CHECK(members && members->size() == 3);
+    CHECK(session.apply_inverse("dSPM", 3.0, 0).has_value() && session.estimate());
+    CHECK(members && session.close_file(members->front()) && session.files().empty());
+    CHECK(!session.estimate() && !session.peak() && !session.to_json().contains("estimate"));
+}
+
 /** A source estimate from files opens with its other hemisphere and peaks on it; the sample data is not needed. */
 void test_estimate_files()
 {
@@ -1861,6 +1967,8 @@ int main()
     test_epochs_events_projectors(dir.path());
     test_dipole_file_session();
     test_mri_planes();
+    test_estimate_recovery(dir.path());
+    test_estimate_inputs(dir.path());
     test_estimate_files();
     test_estimate_h5();
     test_hdf5_files(dir.path());

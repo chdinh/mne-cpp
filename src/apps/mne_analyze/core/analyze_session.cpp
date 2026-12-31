@@ -36,12 +36,14 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -615,13 +617,19 @@ Expected<std::vector<std::string>> AnalyzeSession::open_file(const std::filesyst
         if (it->content->path == absolute && (kind == AnalyzeFileKind::Unknown || it->content->kind == kind)) {
             // Written again since it was read, e.g. a BEM model made again with other conductivities: read again, and
             // it is the one opened last
+            bool reloaded = false;
             if (const std::filesystem::file_time_type modified = std::filesystem::last_write_time(absolute, error); !error && modified != it->modified) {
                 Expected<AnalyzeFileContent> reread = read_analyze_file(absolute, it->content->kind);
+                invalidate_estimates_for(*it);
                 if (!reread) {
                     return std::unexpected(reread.error());
                 }
+                reloaded = true;
                 File again = *it;
                 again.content = std::make_shared<const AnalyzeFileContent>(std::move(*reread));
+                if (again.content->kind == AnalyzeFileKind::SourceEstimate) {
+                    again.subject = subject_of(*again.content, again.subject);
+                }
                 again.modified = modified;
                 again.processing = {};
                 m_files.erase(it);
@@ -634,6 +642,11 @@ Expected<std::vector<std::string>> AnalyzeSession::open_file(const std::filesyst
             if (!subject.empty() && open.subject != subject) {
                 if (Expected<void> named = set_file_subject(id, subject); !named) {
                     return std::unexpected(named.error());
+                }
+            } else if (reloaded && open.content->kind == AnalyzeFileKind::SourceEstimate) {
+                if (auto shown = load_estimate_files(open); !shown) {
+                    add_subject_note(shown.error().what());
+                    notify(Change::Files);
                 }
             }
             m_selected = id;
@@ -780,6 +793,7 @@ Expected<void> AnalyzeSession::load_estimate_files(const File& file)
         estimate.files.at(0) = file.content->path;
         estimate.left_rows = file.content->estimate->spaceSizes.front();
         estimate.stc = *file.content->estimate;
+        estimate.stc.subject = estimate.subject;
         return show_estimate_files(std::move(estimate));
     }
     if (hemi < 0) {
@@ -792,6 +806,10 @@ Expected<void> AnalyzeSession::load_estimate_files(const File& file)
             halves.at(static_cast<std::size_t>(1 - hemi)) = &other;
         }
     }
+    std::error_code error;
+    if (!partner.empty() && !halves.at(static_cast<std::size_t>(1 - hemi)) && (std::filesystem::exists(partner, error) || error)) {
+        return fail(ErrorCode::InvalidArgument, "Cannot load the other hemisphere of {}. Check and reopen {}.", name, utf8_from_path(partner.filename()));
+    }
     AnalyzeEstimate estimate;
     estimate.method = "file";
     estimate.subject = file.subject;
@@ -802,7 +820,20 @@ Expected<void> AnalyzeSession::load_estimate_files(const File& file)
         if (halves.at(h) == nullptr) {
             continue;
         }
-        const SourceEstimate& part = *halves.at(h)->content->estimate;
+        const auto& half = *halves.at(h);
+        if (!half.content->estimate || half.content->hemisphere != static_cast<int>(h) || half.subject != estimate.subject) {
+            return fail(ErrorCode::InvalidArgument, "Check the hemisphere and subject of both source files for {}.", name);
+        }
+        const SourceEstimate& part = *half.content->estimate;
+        // Both STC headers encode the same acquisition clock as float32 milliseconds. Never shift one
+        // hemisphere onto the other's samples or concatenate partial time courses.
+        if (blocks.empty()) {
+            estimate.stc.tmin = part.tmin;
+            estimate.stc.tstep = part.tstep;
+            estimate.stc.times = part.times;
+        } else if (part.tmin != estimate.stc.tmin || part.tstep != estimate.stc.tstep || part.data.cols() != estimate.stc.times.size()) {
+            return fail(ErrorCode::InvalidArgument, "The hemispheres of {} differ in onset, sample interval or length. Reopen a matching pair.", name);
+        }
         estimate.files.at(h) = halves.at(h)->content->path;
         if (h == 0) {
             estimate.left_rows = part.data.rows();
@@ -810,21 +841,19 @@ Expected<void> AnalyzeSession::load_estimate_files(const File& file)
         vertices.insert(vertices.end(), part.vertices.begin(), part.vertices.end());
         blocks.push_back(&part.data);
         rows += part.data.rows();
-        estimate.stc.tmin = part.tmin;
-        estimate.stc.tstep = part.tstep;
-        estimate.stc.times = part.times;
     }
-    Eigen::Index cols = blocks.front()->cols();
+    const Eigen::Index cols = blocks.front()->cols();
     estimate.stc.data.resize(rows, cols);
     Eigen::Index row = 0;
     for (const Eigen::MatrixXd* block : blocks) {
-        if (block->cols() != cols) {
-            return fail(ErrorCode::InvalidArgument, "the hemispheres of {} have different samples", utf8_from_path(file.content->path.filename()));
-        }
         estimate.stc.data.middleRows(row, block->rows()) = *block;
         row += block->rows();
     }
     estimate.stc.vertices = std::move(vertices);
+    estimate.stc.nVerticesLh = static_cast<int>(estimate.left_rows);
+    estimate.stc.spaceSizes = {estimate.stc.nVerticesLh, static_cast<int>(rows - estimate.left_rows)};
+    estimate.stc.sourceSpaceType = SourceSpaceType::Surface;
+    estimate.stc.subject = estimate.subject;
     return show_estimate_files(std::move(estimate));
 }
 
@@ -832,6 +861,24 @@ Expected<void> AnalyzeSession::load_estimate_files(const File& file)
 
 Expected<void> AnalyzeSession::show_estimate_files(AnalyzeEstimate estimate)
 {
+    const auto& stc = estimate.stc;
+    if (stc.data.size() == 0 || !stc.data.allFinite() || stc.times.size() != stc.data.cols() || !stc.times.allFinite() ||
+        !std::isfinite(stc.tstep) || stc.tstep <= 0 || std::adjacent_find(stc.times.begin(), stc.times.end(), std::greater_equal<>()) != stc.times.end()) {
+        return fail(ErrorCode::InvalidArgument, "Source estimates require finite values and a strictly increasing time axis.");
+    }
+    if (stc.data.rows() != std::ssize(stc.vertices) || estimate.left_rows < 0 || estimate.left_rows > stc.data.rows()) {
+        return fail(ErrorCode::InvalidArgument, "The source rows do not match the hemisphere vertex lists.");
+    }
+    std::unordered_set<int> seen;
+    for (Eigen::Index i = 0; i < stc.data.rows(); ++i) {
+        if (i == estimate.left_rows) {
+            seen.clear();
+        }
+        const auto vertex = stc.vertices[static_cast<std::size_t>(i)].value();
+        if (vertex < 0 || !seen.insert(vertex).second) {
+            return fail(ErrorCode::InvalidArgument, "Each source needs a unique nonnegative vertex within its hemisphere. Check vertex {}.", vertex);
+        }
+    }
     // Sources beyond the vertices of the subject's surfaces are not of this subject ([placement/source-off-mesh])
     if (!m_subject.empty()) {
         for (int hemi = 0; hemi < 2; ++hemi) {
@@ -862,26 +909,58 @@ Expected<void> AnalyzeSession::show_estimate_files(AnalyzeEstimate estimate)
 
 //=============================================================================================================
 
+void AnalyzeSession::invalidate_estimates_for(const File& input)
+{
+    const auto depends = [&input](const std::optional<AnalyzeEstimate>& estimate) {
+        return estimate && (estimate->inverse_id == input.id || estimate->evoked_id == input.id || (estimate->method == "file" && (estimate->files[0] == input.content->path || estimate->files[1] == input.content->path)));
+    };
+    const bool shown = depends(m_estimate);
+    const bool other = m_morphOther && depends(m_morphOther->second);
+    if (!shown && !other) {
+        return;
+    }
+    // A cached morph cannot outlive its input. Restore the original subject before clearing its result.
+    const bool morph = m_morphShown && m_morphOther.has_value();
+    if (morph) {
+        swap_morph_sides();
+    }
+    m_morphOther.reset();
+    if (morph ? other : shown) {
+        m_estimate.reset();
+    }
+    if (shown || morph) {
+        m_labels.reset();
+        m_network.reset();
+        if (morph) {
+            m_pick.reset();
+            notify(Change::Subject);
+            notify(Change::Pick);
+        }
+        notify(Change::Estimate);
+        notify(Change::Labels);
+    }
+}
+
+//=============================================================================================================
+
 bool AnalyzeSession::close_file(const std::string& id)
 {
     const auto found = std::ranges::find(m_files, id, &File::id);
     if (found == m_files.end()) {
         return false;
     }
-    const std::filesystem::path closed = found->content->path;
-    // The files of a project close with it
-    std::erase_if(m_files, [&id](const File& f) { return f.id == id || f.project == id; });
-    // An estimate read from files goes with either of them
-    const bool filesGone = m_estimate && m_estimate->method == "file" &&
-        (closed == m_estimate->files[0] || closed == m_estimate->files[1]);
-    if (m_estimate && (m_estimate->inverse_id == id || m_estimate->evoked_id == id || filesGone)) {
-        m_estimate.reset();
-        m_labels.reset();
-        m_network.reset();
-        notify(Change::Estimate);
-        notify(Change::Labels);
+    // A project closes its members too. The argument may alias a member's ID.
+    const std::string closing = id;
+    const auto removed = [&closing](const File& f) {
+        return f.id == closing || f.project == closing;
+    };
+    for (const auto& file : m_files) {
+        if (removed(file)) {
+            invalidate_estimates_for(file);
+        }
     }
-    if (m_selected == id || !file(m_selected)) {
+    std::erase_if(m_files, removed);
+    if (m_selected == closing || !file(m_selected)) {
         m_selected = m_files.empty() ? std::string() : m_files.back().id;
     }
     notify(Change::Files);
@@ -964,6 +1043,9 @@ Expected<void> AnalyzeSession::set_file_subject(const std::string& id, const std
     const AnalyzeFileContent& content = *found->content;
     if (content.kind == AnalyzeFileKind::SourceEstimate && content.estimate && !content.estimate->subject.empty() && content.estimate->subject != subject) {
         return fail(ErrorCode::InvalidArgument, "{} is an estimate of {}, not of {}", utf8_from_path(content.path.filename()), content.estimate->subject, subject);
+    }
+    if (found->subject != subject) {
+        invalidate_estimates_for(*found);
     }
     found->subject = subject;
     if (content.kind != AnalyzeFileKind::SourceEstimate) {

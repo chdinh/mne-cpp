@@ -178,6 +178,16 @@ the estimate at each time with the stimulus and the time shown; a press or drag 
 of the undo history. Playing is not: undo takes back the commands, not the time played. With several `.stc` files open
 the **Source estimate** choice of the View section switches between them.
 
+When opening a pair of surface estimates, choose either `-lh.stc` or `-rh.stc` and name the
+subject whose cortex contains the vertices. Analyze checks that the two hemispheres agree on
+onset, sample interval and sample count. A vertex number can occur once per hemisphere.
+The time course must contain finite amplitudes at strictly increasing sample times.
+
+If the pair has incompatible timing or vertex IDs, check the source files and reopen the
+corrected hemisphere. Analyze checks the pair again before drawing it. Reopening a changed
+input or closing its project clears any displayed estimate that depends on it. If you replaced
+the inverse operator or the evoked responses, recompute the estimate from **Results**.
+
 ![Playback of the dSPM of the left auditory response with its timeline](/img/manual/auto/mne-analyze/playback.png)
 
 ![The dSPM on the left sphere](/img/manual/auto/mne-analyze/surface-sphere.png)
