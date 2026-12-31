@@ -100,7 +100,8 @@ public:
         ScanUBMWindow window;
         std::int64_t blockEnd; /**< Exclusive end of the completing input block, including any replay offset. */
         int predicted;
-        std::vector<double> scores; /**< Frozen probe condition order. */
+        std::vector<double> scores;                        /**< Frozen probe condition order. */
+        std::chrono::steady_clock::time_point published{}; /**< Worker publication on the local monotonic clock, never a recording timestamp. */
 
         /** Extra samples delivered beyond the required lookahead, not elapsed time. @since 3.0.0 */
         [[nodiscard]] std::int64_t blockDelaySamples() const noexcept

@@ -134,7 +134,7 @@ def check_windows(args, command, model, x, positions, events, device):
     if not len(anchors):
         raise ValueError("No complete held-out windows.")
     scores = reference(model, x, positions, events[:12] + [(anchor, None) for anchor in anchors])
-    mode = "--paced" if args.paced else "--continuous"
+    mode = "--streaming" if args.streaming else "--paced" if args.paced else "--continuous"
     lines = subprocess.check_output([*command, mode], text=True, timeout=600)
     results = np.array([list(map(float, s.split()[1:])) for s in lines.splitlines() if s.startswith("window ")])
     if results.shape != (len(anchors), 8) or not np.isfinite(results).all() or np.any(results[:, 3] < 0):
@@ -148,7 +148,7 @@ def check_windows(args, command, model, x, positions, events, device):
     elapsed = results[:, 3]
     overdue_blocks = 0
     from_clock = elapsed
-    if args.paced:
+    if args.paced or args.streaming:
         scheduled = np.array([list(map(float, s.split()[1:])) for s in lines.splitlines() if s.startswith("scheduled ")])
         pacing = [s.split()[1:] for s in lines.splitlines() if s.startswith("pacing ")]
         if scheduled.shape != (len(anchors), 2) or not np.isfinite(scheduled).all() or len(pacing) != 1:
@@ -160,14 +160,17 @@ def check_windows(args, command, model, x, positions, events, device):
                 or not np.isfinite(float(worst)) or float(worst) < 0 or np.any(from_clock < elapsed)
                 or np.any(from_clock - elapsed > float(worst) + 1e-6)):
             raise ValueError("Paced replay clock disagrees with the committed blocks.")
+        if args.streaming and np.any(np.diff(block_ends * 5 + from_clock) < -1e-6):
+            raise ValueError("Worker publications out of chronological order.")
         overdue_blocks = int(overdue)
         print(f"{device} producer delay max {float(worst):.2f} ms, "
               f"{overdue} of {blocks} blocks committed at or after the following block was due, "
-              f"scheduled arrival to report p99 {np.percentile(from_clock, 99):.2f} ms")
+              f"scheduled arrival to {'worker publication' if args.streaming else 'report'} p99 {np.percentile(from_clock, 99):.2f} ms")
     total = 6000 + (block_ends - ends) * 5 + from_clock
+    endpoint = "worker publication" if args.streaming else "report"
     print(f"{device} {mode[2:]}, {len(anchors)} windows, all anchors, blocks and predictions agree, "
           f"max score difference {np.max(abs(results[:, 4:] - scores)):.6g}, "
-          f"commit to report p50/p99/max {np.median(elapsed):.2f}/{np.percentile(elapsed, 99):.2f}/"
+          f"commit to {endpoint} p50/p99/max {np.median(elapsed):.2f}/{np.percentile(elapsed, 99):.2f}/"
           f"{elapsed.max():.2f} ms, max lookahead + block wait + replay delay {total.max():.2f} ms")
     if overdue_blocks:
         raise RuntimeError(f"{device} replay fell behind at 200 Hz on {overdue_blocks} blocks. "
@@ -242,7 +245,7 @@ def verify(args, device):
         command = [args.runner.resolve(), model.resolve(), fixture]
         export = ["--export"] if args.save_calibration or args.scan else []
         lines = subprocess.check_output([*command, *export], text=True, timeout=180)
-        if args.continuous or args.paced:
+        if args.continuous or args.paced or args.streaming:
             check_windows(args, command, model, x, positions, events, device)
     results = np.array([list(map(float, s.split()[1:])) for s in lines.splitlines() if s.startswith("decision ")])
     if results.shape != (4, 6) or not np.isfinite(results).all():
@@ -269,6 +272,7 @@ def main():
     parser.add_argument("runner", type=Path, help="scan_ubm_native_reference executable")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--continuous", action="store_true", help="Also compare every one-second stride via SampleStream")
+    modes.add_argument("--streaming", action="store_true", help="Feed held-out blocks at 200 Hz without waiting for predictions. Fail on missing or dropped windows.")
     modes.add_argument("--paced", action="store_true", help="Also pace continuous held-out blocks at 200 Hz")
     parser.add_argument("--device", choices=("eeg", "meg"), help="Limit a diagnostic run to one modality (default: both)")
     parser.add_argument("--models", type=Path, required=True, help="Local seed-33 UBM parity cache")

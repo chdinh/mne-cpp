@@ -250,6 +250,11 @@ void TestScanUBMStream::fitsNativeProbe()
     const auto batch = (*sink)->report(true);
     MNE_COMPARE(batch.decisions.size(), 3U);
     MNE_COMPARE(batch.omitted, 0U);
+    MNE_VERIFY(batch.decisions.front().published == positive.latest->published);
+    MNE_VERIFY(batch.decisions.front().published != std::chrono::steady_clock::time_point{});
+    MNE_VERIFY(batch.decisions.front().published <= batch.decisions[1].published);
+    MNE_VERIFY(batch.decisions[1].published <= batch.decisions.back().published);
+    MNE_VERIFY(batch.decisions.back().published <= std::chrono::steady_clock::now());
     MNE_VERIFY(batch.decisions.front().scores == positive.latest->scores);
     MNE_VERIFY(batch.decisions.back().scores == negative.latest->scores);
     const auto summary = scan_ubm_status_json(batch);

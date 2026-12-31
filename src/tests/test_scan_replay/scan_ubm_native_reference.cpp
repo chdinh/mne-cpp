@@ -53,7 +53,7 @@ T require_value(Expected<T> value)
 }
 
 void continuous_replay(const StreamInfo& info, std::span<const double> samples, std::size_t trainingEnd,
-                       Stream::Calibration calibration, Stream::Encoder encoder, bool paced)
+                       Stream::Calibration calibration, Stream::Encoder encoder, std::string_view mode)
 {
     using Clock = std::chrono::steady_clock;
     using namespace std::chrono_literals;
@@ -69,6 +69,38 @@ void continuous_replay(const StreamInfo& info, std::span<const double> samples, 
     const auto rows = info.channels.size();
     const auto count = samples.size() / rows;
     auto next = trainingEnd + 1600;
+    const bool streaming = mode == "--streaming";
+    const bool paced = streaming || mode == "--paced";
+    struct Arrival
+    {
+        std::size_t required;
+        std::size_t end;
+        Clock::time_point ready;
+        Clock::time_point scheduled;
+    };
+    std::vector<Arrival> arrivals;
+    if (streaming) {
+        if (count >= next + 256 * 200) {
+            throw std::runtime_error("Streaming fixture exceeds the 256-decision observation history.");
+        }
+        arrivals.reserve(256);
+    }
+    const auto emit_window = [paced](const Stream::Decision& d, Arrival arrival, Clock::time_point published) {
+        if (d.window.end != static_cast<std::int64_t>(arrival.required) ||
+            d.blockEnd != static_cast<std::int64_t>(arrival.end) || published < arrival.ready) {
+            throw std::runtime_error("Inconsistent window or publication clock.");
+        }
+        const auto delay = std::chrono::duration<double, std::milli>(published - arrival.ready).count();
+        std::cout << "window " << d.window.sample << ' ' << d.blockEnd << ' ' << d.predicted << ' ' << std::setprecision(17) << delay;
+        for (const auto score : d.scores) {
+            std::cout << ' ' << score;
+        }
+        std::cout << '\n';
+        if (paced) {
+            const auto scheduledDelay = std::chrono::duration<double, std::milli>(published - arrival.scheduled).count();
+            std::cout << "scheduled " << arrival.end << ' ' << scheduledDelay << '\n';
+        }
+    };
     std::size_t decisions = 0;
     // Leave the training boundary inside a block. Feed every sample through the acquisition reader.
     Clock::time_point start{};
@@ -111,26 +143,36 @@ void continuous_replay(const StreamInfo& info, std::span<const double> samples, 
         if (end < next) {
             continue;
         }
+        const Arrival arrival{next, end, ready, scheduled};
+        next += 200;
+        if (streaming) {
+            // No drain, report, I/O or allocation on the producer between arrivals.
+            arrivals.push_back(arrival);
+            continue;
+        }
         worker->drain();
         const auto report = worker->report();
         const auto published = Clock::now();
         if (!report.latest || report.stale || report.issue != Stream::Report::Issue::None || report.failed ||
-            report.dropped || report.reportedLostSamples || report.discontinuities || report.fromReady.count != ++decisions ||
-            report.latest->window.end != static_cast<std::int64_t>(next) || report.latest->blockEnd != static_cast<std::int64_t>(end)) {
+            report.dropped || report.reportedLostSamples || report.discontinuities || report.fromReady.count != ++decisions) {
             throw std::runtime_error("Missing, late or stale sliding-window decision.");
         }
-        const auto& d = *report.latest;
-        const auto delay = std::chrono::duration<double, std::milli>(published - ready).count();
-        std::cout << "window " << d.window.sample << ' ' << d.blockEnd << ' ' << d.predicted << ' ' << std::setprecision(17) << delay;
-        for (const auto score : d.scores) {
-            std::cout << ' ' << score;
+        emit_window(*report.latest, arrival, published);
+    }
+    if (streaming) {
+        worker->drain();
+        const auto report = worker->report(true);
+        if (!report.latest || report.stale || report.issue != Stream::Report::Issue::None || report.failed ||
+            report.dropped || report.reportedLostSamples || report.discontinuities || report.omitted ||
+            report.fromReady.count != arrivals.size() || report.decisions.size() != arrivals.size()) {
+            throw std::runtime_error("Incomplete streaming replay: " + std::to_string(report.fromReady.count) +
+                                     " of " + std::to_string(arrivals.size()) + " windows processed, " +
+                                     std::to_string(report.dropped) + " dropped, " + std::to_string(report.failed) + " failed.");
         }
-        std::cout << '\n';
-        if (paced) {
-            const auto scheduledDelay = std::chrono::duration<double, std::milli>(published - scheduled).count();
-            std::cout << "scheduled " << end << ' ' << scheduledDelay << '\n';
+        for (std::size_t i = 0; i < arrivals.size(); ++i) {
+            const auto& d = report.decisions[i];
+            emit_window(d, arrivals[i], d.published);
         }
-        next += 200;
     }
     if (paced) {
         std::cout << "pacing " << heldOutBlocks << ' ' << overdueBlocks << ' '
@@ -186,7 +228,7 @@ void replay(const char* model, std::istream& fixture, std::string_view mode)
     if (mode == "--export") {
         std::cout << "calibration " << mne::JSONDocument(calibration.toJson()).to_json(mne::JSONDocument::Compact) << '\n';
     } else if (!mode.empty()) {
-        continuous_replay(info, samples, static_cast<std::size_t>(events[11].sample + 1200), std::move(calibration), std::move(encoder), mode == "--paced");
+        continuous_replay(info, samples, static_cast<std::size_t>(events[11].sample + 1200), std::move(calibration), std::move(encoder), mode);
         return;
     }
     auto worker = require_value(Stream::prepare(info, std::move(calibration.channels), 200, calibration.probeJson, std::move(encoder)));
@@ -216,7 +258,7 @@ void replay(const char* model, std::istream& fixture, std::string_view mode)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3 && !(argc == 4 && (std::string_view(argv[3]) == "--continuous" || std::string_view(argv[3]) == "--paced" || std::string_view(argv[3]) == "--export"))) {
+    if (argc != 3 && !(argc == 4 && (std::string_view(argv[3]) == "--continuous" || std::string_view(argv[3]) == "--paced" || std::string_view(argv[3]) == "--streaming" || std::string_view(argv[3]) == "--export"))) {
         std::cerr << "Use scripts/ml/check_ubm_native.py to prepare the local sample fixture.\n";
         return 2;
     }

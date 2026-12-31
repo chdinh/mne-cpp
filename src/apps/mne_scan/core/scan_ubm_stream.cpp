@@ -272,6 +272,7 @@ struct ScanUBMStream::State
                 if (decision) {
                     auto& slot = history[successful % history.size()];
                     slot = std::move(*decision);
+                    slot.published = std::chrono::steady_clock::now();
                     ++successful;
                     latest = &slot;
                 }

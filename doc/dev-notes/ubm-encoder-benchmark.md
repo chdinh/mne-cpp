@@ -366,6 +366,15 @@ The 1,600-sample context extends six seconds beyond the anchor. A decision also 
 the 73-sample input block. The paced run accounts for late input commits on the original schedule.
 A block still waiting to be committed when its successor is due fails the paced check.
 
+Use `--streaming --device eeg` or `--streaming --device meg` to keep acquisition on the same
+200 Hz clock while the worker computes predictions. The producer records when it commits each
+completing block and continues immediately. The worker timestamps each prediction on the same
+monotonic clock. After the last block, the checker drains the worker once and compares every
+prediction in order. It reports both commit-to-publication and scheduled-arrival-to-publication
+latency. Neither includes display or feedback-device delay. The test rejects producer overruns,
+lost samples, missing or reordered decisions and queue drops. The bounded observation retains
+up to 256 predictions and this mode refuses longer fixtures before starting replay.
+
 On 31 December 2026 on Windows (Core i7-8700K, two CPU inference threads, seed-33 xtiny),
 the 163 EEG windows matched the reference during an unpaced build-load run. The maximum absolute
 score error was 1.06e-11. Median, p99 and maximum commit-to-report times were 766, 2513 and 2547 ms.
