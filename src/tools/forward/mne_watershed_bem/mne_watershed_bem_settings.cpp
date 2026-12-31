@@ -33,6 +33,7 @@
 
 using namespace MNEWATERSHEDBEM;
 using mne::CommandLineParser;
+using mne::CommandLineValueInfo;
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
