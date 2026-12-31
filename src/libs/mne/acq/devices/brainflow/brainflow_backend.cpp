@@ -201,8 +201,16 @@ public:
 
     std::vector<DeviceControlInfo> controls() const override
     {
+        DeviceControlInfo streamer;
+        streamer.id = "streamer_params";
+        streamer.label = "BrainFlow streamer";
+        streamer.group = "Recording";
+        streamer.description = "Optional BrainFlow file or multicast destination for the next start. Empty disables streaming.";
+        streamer.type = ControlValueType::String;
+        streamer.writable = true;
+        streamer.when = ControlWhenOpened | ControlWhenStopped;
         if (!m_library->insert_marker)
-            return {};
+            return {streamer};
         DeviceControlInfo insert;
         insert.id = "insert_marker";
         insert.label = "Insert marker";
@@ -211,13 +219,31 @@ public:
         insert.kind = DeviceControlKind::Command;
         insert.when = ControlWhenRunning;
         insert.arguments = {ControlValueType::Double};
-        return {insert};
+        return {streamer, insert};
+    }
+
+    StreamExpected<ControlValue> readControl(std::size_t index) override
+    {
+        if (index != 0)
+            return StreamErrorCode::NotSupported;
+        return ControlValue{m_streamer};
+    }
+
+    StreamError writeControl(std::size_t index, const ControlValue& value) override
+    {
+        if (index != 0)
+            return StreamErrorCode::NotSupported;
+        const auto& text = std::get<std::string>(value);
+        if (text.contains('\0'))
+            return invalid("BrainFlow streamer parameters cannot contain a null byte");
+        m_streamer = text;
+        return {};
     }
 
     StreamExpected<ControlValue> invokeControl(std::size_t index, std::span<const ControlValue> arguments,
                                                std::chrono::milliseconds) override
     {
-        if (index != 0 || !m_library->insert_marker)
+        if (index != 1 || !m_library->insert_marker)
             return StreamErrorCode::NotSupported;
         const double value = std::get<double>(arguments.front());
         if (!std::isfinite(value) || value == 0)
@@ -229,7 +255,9 @@ public:
 
     StreamError start() override
     {
-        if (const int code = m_library->start_stream(kBrainFlowBuffer, "", m_board, m_config.params.c_str()); code != 0) {
+        const auto streamer = std::move(m_streamer);
+        m_streamer.clear();
+        if (const int code = m_library->start_stream(kBrainFlowBuffer, streamer.c_str(), m_board, m_config.params.c_str()); code != 0) {
             return brainflow_error(code, "start_stream");
         }
         m_stop.store(false, std::memory_order_relaxed);
@@ -296,6 +324,7 @@ private:
     }
 
     Config m_config;
+    std::string m_streamer;
     std::shared_ptr<const BrainFlowLibrary> m_library;
     int m_board = 0;
     std::string m_name;

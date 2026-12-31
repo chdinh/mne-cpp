@@ -34,3 +34,8 @@ set_target_properties(${PROJECT_NAME} PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_B
 mne_add_test(${PROJECT_NAME}
     LABELS unit
     TIMEOUT 120)
+
+add_executable(test_acq_board_shim test_acq_board_shim.cpp)
+target_link_libraries(test_acq_board_shim PRIVATE mne_acq mne_base)
+set_target_properties(test_acq_board_shim PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE)
+mne_add_test(test_acq_board_shim LABELS integration TIMEOUT 90)

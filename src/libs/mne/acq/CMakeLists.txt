@@ -40,6 +40,7 @@ set(SOURCES
   backends/simulated_audio_backend.cpp
   backends/synthetic_backend.cpp
   devices/device_schemes.cpp
+  compat/board_shim.cpp
   devices/serial_port.cpp
   devices/brainamp/brainamp_backend.cpp
   devices/brainamp/brainamp_simulator.cpp
@@ -130,6 +131,7 @@ set(PRIVATE_HEADERS
 set(HEADERS
   acq.h
   acq_global.h
+  compat/board_shim.h
   stream_error.h
   ring_memory_location.h
   sample_format.h

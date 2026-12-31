@@ -80,6 +80,8 @@
 #include "stream_timebase.h"
 #include "thread_policy.h"
 
+#include "compat/board_shim.h"
+
 #include "devices/device_schemes.h"
 #include "devices/serial_port.h"
 
