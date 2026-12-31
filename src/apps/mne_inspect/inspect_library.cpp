@@ -133,7 +133,71 @@ std::string haystack_of(const InspectLibraryItem& item, const InspectAnnotation&
 constexpr std::array<std::string_view, 4> kShownFacts = {"Channels", "Sampling rate", "Bad channels", "Digitizer points"};
 
 /** The schema of the cache of headers. */
-constexpr std::string_view kHeaderSchema = "mne-cpp.inspect-headers/1";
+constexpr std::string_view kHeaderSchema = "mne-cpp.inspect-headers/2";
+
+/** FIFF and EDF+/BDF+ readers have already cropped the annotations to the recording.
+ * Keep BAD and EDGE entries, matching len(raw.annotations) in the mne-bids reference.
+ * Preserve counts and onset times without copying free text into the library cache.
+ */
+void annotation_facts(const Raw& raw, InspectRecordingInfo& info)
+{
+    if (info.events) {
+        return;
+    }
+    info.events = static_cast<int>(raw.annotations.size());
+    info.source["events"] = "annotations";
+    if (raw.annotations.empty()) {
+        return;
+    }
+    std::size_t bad = 0, edge = 0, local = 0;
+    double first = raw.annotations[0].onset, last = first;
+    for (const auto& entry : raw.annotations) {
+        const auto text = to_lower(entry.description);
+        bad += text.starts_with("bad");
+        edge += text.starts_with("edge");
+        local += !entry.ch_names.empty();
+        first = std::min(first, entry.onset);
+        last = std::max(last, entry.onset);
+    }
+    if (std::isfinite(raw.info.sfreq) && raw.info.sfreq > 0 && std::isfinite(first) && std::isfinite(last)) {
+        const double start = static_cast<double>(raw.first_samp) / raw.info.sfreq;
+        info.facts.emplace_back("First annotation", std::format("{:.6f} s", first - start));
+        info.facts.emplace_back("Last annotation", std::format("{:.6f} s", last - start));
+    }
+    info.facts.emplace_back("BAD annotations", std::to_string(bad));
+    info.facts.emplace_back("EDGE annotations", std::to_string(edge));
+    info.facts.emplace_back("Channel-specific", std::to_string(local));
+}
+
+/** The data have a shared time grid. Show which signals were originally sampled more slowly. */
+void native_rate_facts(const Raw& raw, InspectRecordingInfo& info)
+{
+    const auto* source = dynamic_cast<const RawReaderSource*>(raw.source.get());
+    const auto* reader = source ? dynamic_cast<const EDFReader*>(&source->reader()) : nullptr;
+    if (!reader) {
+        return;
+    }
+    const auto& signals = reader->measurement_channel_infos();
+    if (signals.size() != raw.info.ch_names.size()) {
+        return;
+    }
+    std::map<float, std::vector<std::string>> groups;
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < signals.size(); ++i) {
+        const auto rate = signals[i].frequency;
+        if (std::isfinite(rate) && rate > 0 && rate < raw.info.sfreq) {
+            groups[rate].push_back(raw.info.ch_names[i]);
+            ++count;
+        }
+    }
+    if (count == 0) {
+        return;
+    }
+    info.facts.emplace_back("Lower-rate signals", std::to_string(count));
+    for (const auto& [rate, names] : groups) {
+        info.facts.emplace_back(std::format("Recorded at {} Hz", rate), join(names, ", "));
+    }
+}
 
 /** Fills the metadata of a measurement info, for the values @p info does not have yet. */
 void fill_from(const Info& header, InspectRecordingInfo& info)
@@ -249,8 +313,13 @@ Expected<void> mne::inspect_read_header(const std::filesystem::path& path, Inspe
         info.events = static_cast<int>(epochs->epochs.size());
         from_header("events");
     }
-    // The markers of a BrainVision recording are its events, but for the "New Segment" it starts with, as MNE-Python
-    // reads them; EDF+ annotations and those of FIFF files are not read
+    if (raw && (extension == ".edf" || extension == ".bdf" || extension == ".fif")) {
+        annotation_facts(*raw, info);
+        if (extension != ".fif") {
+            native_rate_facts(*raw, info);
+        }
+    }
+    // The initial "New Segment" marker is not an event in MNE-Python.
     if (!info.events && (extension == ".vhdr" || extension == ".ahdr")) {
         BrainVisionReader reader;
         if (reader.open(path)) {
@@ -804,8 +873,9 @@ Expected<InspectLibrary> InspectLibrary::list(const std::filesystem::path& root,
             item.run = recording.path.run();
             item.datatype = recording.path.datatype();
             item.info = inspect_info_of(recording);
-            // Only what the sidecars do not say is read from the header
-            item.read = item.info.sfreq && item.info.duration && !item.info.channel_types.empty() && item.info.digitized && item.info.line_freq && item.info.events;
+            // EDF and BDF sidecars describe the common time grid. The native rates are in the file.
+            const auto extension = to_lower(utf8_from_path(item.path.extension()));
+            item.read = extension != ".edf" && extension != ".bdf" && item.info.sfreq && item.info.duration && !item.info.channel_types.empty() && item.info.digitized && item.info.line_freq && item.info.events;
             stat_item(item);
             listed.insert(item.path);
             library.m_items.push_back(std::move(item));
@@ -858,7 +928,17 @@ Expected<InspectLibrary> InspectLibrary::list(const std::filesystem::path& root,
                     continue;
                 }
                 const InspectRecordingInfo sidecars = item.info;
-                item.info = InspectRecordingInfo::from_json(entry.value("info").to_object());
+                auto saved = InspectRecordingInfo::from_json(entry.value("info").to_object());
+                // A sidecar can be removed or added without touching the recording. Read the file
+                // again if its metadata now matter or if annotation facts would shadow events.tsv.
+                const bool missing = std::ranges::any_of(saved.source, [&sidecars](const auto& source) {
+                    return source.second == "sidecar" && !sidecars.source.contains(source.first);
+                });
+                const auto eventSource = saved.source.find("events");
+                if (missing || (sidecars.events && (eventSource == saved.source.end() || eventSource->second != "sidecar"))) {
+                    continue;
+                }
+                item.info = std::move(saved);
                 // The sidecars of a dataset say first
                 for (const auto& [field, from] : sidecars.source) {
                     item.info.source[field] = from;

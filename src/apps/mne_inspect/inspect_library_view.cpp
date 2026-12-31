@@ -933,7 +933,8 @@ std::vector<InspectorSection> InspectLibraryView::inspector_sections()
                                       info.bads.empty() ? StatusSeverity::Positive : StatusSeverity::Warning, false));
     }
     if (item->kind == AnalyzeFileKind::Raw || info.events) {
-        section.rows.push_back(row_of("Events", info.events ? std::to_string(*info.events) : std::string("unknown")));
+        const bool annotations = info.source.contains("events") && info.source.at("events") == "annotations";
+        section.rows.push_back(row_of(annotations ? "File annotations" : "Events", info.events ? std::to_string(*info.events) : std::string("unknown")));
     }
     if (measurement) {
         section.rows.push_back(row_of("Digitization", info.digitized ? (*info.digitized ? "present" : "none") : "unknown", info.digitized.value_or(false) ? StatusSeverity::Positive : StatusSeverity::Neutral,

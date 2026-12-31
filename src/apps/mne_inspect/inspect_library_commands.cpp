@@ -71,6 +71,8 @@ JSONObject listed_entry(const InspectLibraryItem& item, const InspectAnnotation&
                      {"sfreq", item.info.sfreq ? JSONValue(*item.info.sfreq) : JSONValue(nullptr)},
                      {"channels", item.info.channel_types.empty() ? JSONValue(nullptr) : JSONValue(item.info.channel_count())},
                      {"bads", static_cast<std::int64_t>(item.info.bads.size())},
+                     {"events", item.info.events ? JSONValue(*item.info.events) : JSONValue(nullptr)},
+                     {"event_source", item.info.source.contains("events") ? JSONValue(item.info.source.at("events")) : JSONValue(nullptr)},
                      {"read", item.read},
                      {"flag", std::string(inspect_flag_name(annotation.flag))},
                      {"rating", annotation.rating}};

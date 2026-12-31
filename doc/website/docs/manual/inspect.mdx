@@ -81,9 +81,25 @@ line frequency, digitization, events and the acquisition time; the inspector sho
 They equal what mne-bids reads of the dataset (`mne_bids.get_entity_vals`, `BIDSPath.match`, `read_raw_bids`):
 `test_inspect_library` compares them for a dataset of three subjects written with
 [`mne_raw_to_bids`](tools-raw-to-bids.mdx) - sampling rate and duration to the last digit, the channels by type, the
-bad channels of `channels.tsv`, the power line frequency, the digitization and the events of `events.tsv` and of
-BrainVision markers. The events of EDF+ annotations and of FIFF annotations without `events.tsv` are not read; the
-library says it does not know them.
+bad channels of `channels.tsv`, the power line frequency, the digitization and the event counts of all seven runs.
+
+**Events** counts the rows of `events.tsv` when present, including an empty table. Otherwise
+it counts BrainVision markers after the initial New Segment marker, or the embedded annotations
+of raw FIFF, EDF+ and BDF+ files. A zero means the list was read and empty. A dash means
+the count is unknown. A stimulus channel can contain triggers even if the recording has zero
+annotations. Use [Quick checks](#quick-checks-on-raw-fiff) for the trigger count on raw FIFF.
+
+When the count comes from file annotations, the inspector shows the first and last onset in
+seconds from the start of the recording. The count includes BAD, EDGE and channel-specific
+annotations. Their individual counts can overlap. The library keeps these summaries without
+copying annotation descriptions to its cache. `inspect.library.list` returns `events` and
+`event_source` for each entry.
+
+For EDF and BDF recordings with mixed sampling rates, **Sampling rate** is the shared
+time grid used for display. **Lower-rate signals** identifies the number of channels originally
+sampled more slowly. **Recorded at** lists those channels by their native rate. For example,
+the 512 Hz `test_reduced.edf` recording has 139 channels, including 13 recorded at 1–256 Hz.
+The annotation signal contributes five annotations and is excluded from that channel count.
 
 Opening a library lists its files at once - their names and kinds - and shows them; their metadata are read
 afterwards by a job of their own (`inspect.library.scan`): the bar over the files says how far it is (*reading metadata

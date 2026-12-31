@@ -66,10 +66,10 @@ struct InspectRecordingInfo
     std::optional<double> duration{};                         /**< Duration, s: (samples - 1) / sfreq, as raw.times[-1]. */
     std::map<std::string, int, std::less<>> channel_types{};  /**< Channels by MNE-Python's type, e.g. {"grad": 204, "mag": 102}. */
     std::vector<std::string> bads{};                          /**< Bad channels. */
-    std::optional<int> events{};                              /**< Events: rows of events.tsv, else the markers of a BrainVision file; unset if unknown. */
+    std::optional<int> events{};                              /**< Events from events.tsv, embedded annotations or BrainVision markers. Zero is measured, unset is unknown. */
     std::optional<bool> digitized{};                          /**< Whether digitized points (head shape, electrodes) are present. */
     std::string acq_time{};                                   /**< Acquisition time, ISO 8601 UTC; empty if unknown. */
-    std::map<std::string, std::string, std::less<>> source{}; /**< Where each value came from: "sidecar" or "header". */
+    std::map<std::string, std::string, std::less<>> source{}; /**< Where each value came from: "sidecar", "header" or "annotations". */
     std::vector<std::pair<std::string, std::string>> facts{}; /**< What the file's kind tells beside, as the File contents tile shows it: conditions and their averages, epochs, sources, ... @since 3.0.0 */
 
     /** @return The number of channels. @since 3.0.0 */

@@ -232,6 +232,7 @@ public:
     void listsDatasetFromSidecars();
     void equalsMneBids();
     void readsHeadersOfAFolder();
+    void annotationSources();
     void filters();
     void annotationsInSettingsOnly();
     void scansMetadataAsAJob();
@@ -399,16 +400,62 @@ void TestInspectLibrary::equalsMneBids()
         MNE_VERIFY2(item->info.bads == bads, what.c_str());
         MNE_VERIFY2(want["line_freq"].is_null() ? !item->info.line_freq : std::abs(item->info.line_freq.value_or(0.0) - want["line_freq"].to_double()) < 1e-9, what.c_str());
         MNE_VERIFY2(item->info.digitized.value_or(false) == want["digitized"].to_bool(), what.c_str());
-        // Events: the rows of events.tsv, else the markers of a BrainVision file; without events.tsv mne-bids counts the
-        // annotations of the file, which MNE-CPP does not read of EDF+ and FIFF files (the library says it does not know)
-        if (item->info.events) {
-            MNE_VERIFY2(*item->info.events == want["events"].to_int(), what.c_str());
-            ++events;
-        }
+        // A known empty annotation list counts as zero, including both MEG runs
+        // without an events.tsv and the unannotated EDF.
+        MNE_VERIFY2(item->info.events && *item->info.events == want["events"].to_int(), what.c_str());
+        ++events;
     }
-    MNE_COMPARE(events, 4);
+    MNE_COMPARE(events, 7);
     std::printf("  %zu recordings equal mne-bids: entities, channels by type, bads, line frequency, digitization, events of %d; sfreq within %.1e Hz, duration within %.1e s\n",
                 expectedRecordings.size(), events, worstRate, worstDuration);
+}
+
+//=============================================================================================================
+
+void TestInspectLibrary::annotationSources()
+{
+    const auto tests = std::filesystem::path(DATA_DIR).parent_path().parent_path();
+    // MNE-Python 1.13.2 reference in test_core_annotation_spans/data/spans_oracle.json.
+    // These annotations have an independent time origin and the recording starts at 51026.
+    InspectRecordingInfo fif;
+    MNE_VERIFY(inspect_read_header(tests / "test_core_annotation_spans" / "data" / "spans_shifted_raw.fif", fif));
+    MNE_VERIFY(fif.events == 5);
+    // MNE-Python rounds acquisition times to microseconds before subtraction.
+    // Compare the displayed recording-relative times to the same 1 µs tolerance.
+    MNE_VERIFY(std::abs(std::stod(fif.fact("First annotation")) - 4.4483417127594294e-7) < 1e-6);
+    MNE_VERIFY(std::abs(std::stod(fif.fact("Last annotation")) - 1.800001444834166) < 1e-6);
+    MNE_COMPARE(fif.fact("BAD annotations"), std::string("3"));
+    MNE_COMPARE(fif.fact("Channel-specific"), std::string("1"));
+    for (const auto* name : {"mnecpp.edf", "mnecpp.bdf"}) {
+        InspectRecordingInfo header;
+        MNE_VERIFY(inspect_read_header(tests / "test_io_raw_writer_python" / "data" / name, header));
+        MNE_VERIFY(header.events == 4);
+        MNE_COMPARE(header.fact("First annotation"), std::string("0.250000 s"));
+        MNE_COMPARE(header.fact("Last annotation"), std::string("3.500000 s"));
+        MNE_COMPARE(header.fact("BAD annotations"), std::string("2"));
+    }
+    // Change only events.tsv. Reopening must honour an empty sidecar as well as a
+    // nonempty one and recover embedded annotations when the sidecar disappears.
+    const auto root = m_dir.path() / "annotation_sources";
+    const auto folder = root / "sub-01" / "eeg";
+    std::filesystem::create_directories(folder);
+    const auto events = folder / "sub-01_task-rest_events.tsv";
+    const auto id = "sub-01/eeg/sub-01_task-rest_eeg.edf";
+    std::filesystem::copy_file(test_data("mne-cpp-test-data/EEG/test_reduced.edf"), root / id);
+    MNE_VERIFY(write_text_file(root / "dataset_description.json", R"({"Name":"Library events","BIDSVersion":"1.9.0"})"));
+    const auto check = [&](int count, std::string_view expected) {
+        const auto library = InspectLibrary::open(root);
+        const auto* file = library ? library->find(id) : nullptr;
+        return file && file->info.events == count && file->info.source.at("events") == expected &&
+            file->info.fact("First annotation").empty() == (expected == "sidecar") && file->info.fact("Lower-rate signals") == "13";
+    };
+    MNE_VERIFY(check(5, "annotations"));
+    MNE_VERIFY(write_text_file(events, "onset\tduration\ttrial_type\n"));
+    MNE_VERIFY(check(0, "sidecar"));
+    MNE_VERIFY(write_text_file(events, "onset\tduration\ttrial_type\n0.25\t0\tleft\n"));
+    MNE_VERIFY(check(1, "sidecar"));
+    MNE_VERIFY(std::filesystem::remove(events));
+    MNE_VERIFY(check(5, "annotations"));
 }
 
 //=============================================================================================================
@@ -440,7 +487,8 @@ void TestInspectLibrary::readsHeadersOfAFolder()
     MNE_COMPARE(raw->info.channel_types.at("stim"), 9);
     MNE_COMPARE(raw->info.bads, (std::vector<std::string>{"MEG 2443", "EEG 053"}));
     MNE_VERIFY(raw->info.digitized.value_or(false));
-    MNE_VERIFY(!raw->info.events);
+    MNE_VERIFY(raw->info.events == 0);
+    MNE_COMPARE(raw->info.source.at("events"), std::string("annotations"));
     MNE_VERIFY(raw->info.acq_time.starts_with("2002-12-03T19:01:10"));
     // Evoked responses with the measurement info of their file (IN-003), as mne.read_evokeds reads it: 376 channels
     // at 600.615 Hz, MEG 2443 and EEG 053 bad, 4 conditions of nave 55, 61, 67, 58 (MNE-Python 1.13)
@@ -459,6 +507,19 @@ void TestInspectLibrary::readsHeadersOfAFolder()
     const InspectLibraryItem* edf = library->find("nested/test_reduced.edf");
     MNE_VERIFY(edf != nullptr && edf->kind == AnalyzeFileKind::Raw);
     MNE_COMPARE(edf->info.sfreq.value_or(0.0), 512.0);
+    MNE_COMPARE(edf->info.channel_count(), 139);
+    MNE_VERIFY(edf->info.events == 5);
+    MNE_COMPARE(edf->info.fact("First annotation"), std::string("0.000000 s"));
+    MNE_COMPARE(edf->info.fact("Last annotation"), std::string("2.500000 s"));
+    // The EDF+ annotation signal is not a data channel. The mixed-rate signals
+    // have the original channel names and rates from the EDF signal headers.
+    MNE_COMPARE(edf->info.fact("Lower-rate signals"), std::string("13"));
+    MNE_COMPARE(edf->info.fact("Recorded at 1 Hz"), std::string("A1"));
+    MNE_COMPARE(edf->info.fact("Recorded at 16 Hz"), std::string("A5, I8"));
+    MNE_COMPARE(edf->info.fact("Recorded at 32 Hz"), std::string("A6, Ergo-Right"));
+    MNE_COMPARE(edf->info.fact("Recorded at 128 Hz"), std::string("A8, A11, A13"));
+    MNE_COMPARE(edf->info.fact("Recorded at 256 Hz"), std::string("A9"));
+    MNE_VERIFY(edf->info.fact("Recorded at 14 Hz").empty());
     // A header that cannot be read is said, not hidden
     InspectRecordingInfo info;
     MNE_VERIFY(!inspect_read_header(folder / "notes.txt", info).has_value());
@@ -677,6 +738,9 @@ void TestInspectLibrary::scansMetadataAsAJob()
     MNE_COMPARE((*again)["unread"].to_int(), 0);
     MNE_VERIFY((*again)["scan"].is_null());
     MNE_COMPARE(session.library()->find("a/sample_audvis-ave.fif")->info.fact("Conditions"), std::string("4"));
+    const auto cached = application.run("inspect.library.list", JSONObject{{"text", "test_reduced.edf"}});
+    MNE_VERIFY(cached && (*cached)["items"][0]["events"].to_int() == 5 && (*cached)["items"][0]["event_source"].to_string() == "annotations");
+    MNE_COMPARE(session.library()->find("test_reduced.edf")->info.fact("Lower-rate signals"), std::string("13"));
 
     // A scan cancelled ends, and the library stays usable
     std::filesystem::remove(InspectLibrary::header_cache_of(folder));
@@ -1421,6 +1485,7 @@ MNE_TEST_MAIN(TestInspectLibrary,
               MNE_TEST(listsDatasetFromSidecars),
               MNE_TEST(equalsMneBids),
               MNE_TEST(readsHeadersOfAFolder),
+              MNE_TEST(annotationSources),
               MNE_TEST(filters),
               MNE_TEST(annotationsInSettingsOnly),
               MNE_TEST(scansMetadataAsAJob),
