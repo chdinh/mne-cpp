@@ -18,18 +18,13 @@
 //=============================================================================================================
 
 #include "debiased_squared_weighted_phase_lag_index.h"
-#include "spectral_sums_p.h"
 
+#include "spectral_sums_p.h"
 #include "../network/network_node.h"
 #include "../network/network_edge.h"
 #include "../network/connectivity_network.h"
 #include <mne/base/thread_pool.h>
 #include <mne/base/log.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
 
 //=============================================================================================================
 // STL INCLUDES
