@@ -55,7 +55,7 @@ BINDINGS = {"internal", "cli", "script"}
 SOURCES = {"", "application", "operation", "device", "pipeline"}
 TYPES = {"object", "array", "string", "number", "integer", "boolean", "null"}
 KEYWORDS = {
-    "type", "properties", "required", "additionalProperties", "items", "prefixItems", "minItems", "maxItems", "enum", "oneOf",
+    "type", "properties", "required", "additionalProperties", "items", "prefixItems", "minItems", "maxItems", "minLength", "maxLength", "enum", "oneOf",
     "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "default", "description", "title", "x-unit", "x-step",
 }
 FIELDS: Dict[str, type] = {
@@ -101,6 +101,11 @@ def check_value(value: Any, schema: Dict[str, Any], path: str = "") -> List[str]
             problems.append(f"{where}: expected exactly one matching schema in oneOf")
     if "enum" in schema and value not in schema["enum"]:
         problems.append(f"{where}: {value!r} is not one of {schema['enum']}")
+    if isinstance(value, str):
+        for keyword, too_short in (("minLength", True), ("maxLength", False)):
+            limit = schema.get(keyword)
+            if type(limit) is int and (len(value) < limit if too_short else len(value) > limit):
+                problems.append(f"{where}: {len(value)} characters violate {keyword} {limit}")
     if _of_type(value, "number"):
         if "minimum" in schema and value < schema["minimum"]:
             problems.append(f"{where}: {value} is below the minimum {schema['minimum']}")
@@ -157,6 +162,9 @@ def check_schema(schema: Any, path: str) -> List[str]:
         problems.extend(check_schema(sub, f"{path}/prefixItems/{i}"))
     if "required" in schema and not all(isinstance(name, str) for name in schema["required"]):
         problems.append(f"{path}: 'required' lists property names")
+    for keyword in ("minLength", "maxLength"):
+        if keyword in schema and (type(schema[keyword]) is not int or schema[keyword] < 0):
+            problems.append(f"{path}: '{keyword}' must be a nonnegative integer")
     if "enum" in schema and not isinstance(schema["enum"], list):
         problems.append(f"{path}: 'enum' is a list")
     return problems

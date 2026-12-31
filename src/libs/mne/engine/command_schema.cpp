@@ -124,6 +124,19 @@ void check(const JSONValue& value, const JSONObject& schema, const std::string& 
             problems.push_back(std::format("{}: {} is not one of the allowed values", where, describe(value)));
         }
     }
+    if (value.is_string() && (schema.contains("minLength") || schema.contains("maxLength"))) {
+        // JSON Schema counts Unicode code points, not bytes or grapheme clusters.
+        std::size_t length = 0;
+        for (const char byte : value.to_string()) {
+            length += (static_cast<unsigned char>(byte) & 0xc0u) != 0x80u;
+        }
+        if (schema["minLength"].is_number() && static_cast<double>(length) < schema["minLength"].to_double()) {
+            problems.push_back(std::format("{}: expected at least {} characters, got {}", where, schema["minLength"].to_double(), length));
+        }
+        if (schema["maxLength"].is_number() && static_cast<double>(length) > schema["maxLength"].to_double()) {
+            problems.push_back(std::format("{}: expected at most {} characters, got {}", where, schema["maxLength"].to_double(), length));
+        }
+    }
     if (value.is_number()) {
         if (schema["minimum"].is_number() && value.to_double() < schema["minimum"].to_double()) {
             problems.push_back(std::format("{}: {} is below the minimum {}", where, value.to_double(), schema["minimum"].to_double()));
