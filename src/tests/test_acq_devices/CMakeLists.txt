@@ -15,6 +15,11 @@ set_target_properties(eego_sdk_stub PROPERTIES PREFIX "" OUTPUT_NAME "eego-SDK-s
 add_dependencies(${PROJECT_NAME} eego_sdk_stub)
 target_compile_definitions(${PROJECT_NAME} PRIVATE EEGO_SDK_STUB="$<TARGET_FILE:eego_sdk_stub>")
 
+# A shuffled, partially enabled Unicorn configuration with explicit dropouts and disconnects
+add_library(unicorn_stub SHARED unicorn_stub.cpp)
+add_dependencies(${PROJECT_NAME} unicorn_stub)
+target_compile_definitions(${PROJECT_NAME} PRIVATE UNICORN_STUB="$<TARGET_FILE:unicorn_stub>")
+
 # Stand-ins for BrainFlow's BoardController library, a supported and an unsupported version
 add_library(brainflow_stub SHARED brainflow_stub.cpp)
 add_library(brainflow_stub_old SHARED brainflow_stub.cpp)

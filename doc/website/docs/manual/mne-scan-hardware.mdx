@@ -30,6 +30,7 @@ tried without its hardware.
 | BrainFlow board | `brainflow://<board>?serial_port=&ip_address=&ip_port=` | EEG | yes | device controls | [BrainFlow](scan-brainflow.mdx) |
 | Brain Products BrainAmp | `brainamp://?channels=&resolution=&lowpass=` | EEG | yes | device controls, impedances | [BrainAmp](scan-brainamp.mdx) |
 | g.tec g.USBamp | `gusbamp://` | EEG | yes | device controls, impedances | [g.USBamp](scan-gusbamp.mdx) |
+| g.tec Unicorn Hybrid Black | `unicorn://<serial>` | EEG, motion | yes | device controls | [Unicorn](#unicorn-hybrid-black) |
 | TMSi Refa / Porti | `tmsi://` | EEG | yes | device controls, impedances | [TMSi](scan-tmsi.mdx) |
 | ANT Neuro eego | `eego://<serial>` | EEG | yes | device controls, impedances | [eego](scan-eegosports.mdx) |
 | BabyMEG | `babymeg://<host>?port=&command_port=` | MEG | yes | device controls, BabyMEG settings, HPI | below |
@@ -58,6 +59,28 @@ The **Check** step then shows the live signals with their quality before the rec
 - The channel count and sampling rate in the device controls must match the amplifier.
 - The event log of the window (and `observe.alerts`) names the reason when a device cannot be opened; the
   [acquisition error catalogue](acq-errors.mdx) explains each error.
+
+## Unicorn Hybrid Black
+
+Choose **g.tec Unicorn Hybrid Black** under **Devices**. The preset starts in
+simulation mode. Leave the serial number and library fields empty to try the
+250 Hz stream with eight simulated 10 Hz EEG channels. Check **Simulator active**
+in **Device controls** before recording.
+
+For hardware, install the [Unicorn C API](https://github.com/unicorn-bi/Unicorn-Hybrid-Black-Windows-APIs/blob/main/c-api/unicorn-c-api-reference.md)
+4.x separately and pair the amplifier. Enable the counter, validation indicator
+and at least one EEG channel. Turn off **Simulate** and enter the serial number.
+If the system loader cannot find the runtime, set **Unicorn library** to the
+path of `Unicorn.dll` or `libunicorn.so`. The command-line equivalents are
+`unicorn://?simulate=1` and `unicorn://<serial>`. Scan reads the enabled
+channels in the order reported by the amplifier.
+
+Watch **Invalid samples** for dropouts. The [vendor's validation indicator](https://gpype.gtec.at/content/2_gpype_training/season3_gearing_up/s3e2_hybrid_black.html)
+distinguishes real samples from filled scans even when the counter keeps
+advancing. Scan keeps the counter and validation readings, marks missing EEG
+and motion samples with NaN, and reports their sample indices in alerts.
+The stream uses the host receive clock. Hardware timing and disconnect recovery
+still need laboratory qualification.
 
 ## BabyMEG
 

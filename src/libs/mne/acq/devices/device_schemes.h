@@ -74,6 +74,18 @@ ACQSHARED_EXPORT StreamError register_tmsi_scheme();
 ACQSHARED_EXPORT StreamError register_gusbamp_scheme();
 
 /**
+ * Registers unicorn:// for the g.tec Unicorn Hybrid Black. Use a paired serial number
+ * as the target and a Unicorn C API 4.x runtime, or unicorn://?simulate=1 for a
+ * hardware-free 250 Hz stream. Missing EEG and motion samples carry NaN. The validation
+ * indicator, counter and battery stay in the stream.
+ *
+ * @return Success, or the error of the registration.
+ *
+ * @since 3.0.0
+ */
+ACQSHARED_EXPORT StreamError register_unicorn_scheme();
+
+/**
  * Registers the eego:// scheme (ANT Neuro eego) with DeviceRegistry::instance(), as register_brainamp_scheme() does
  * for brainamp://.
  *

@@ -47,6 +47,7 @@ set(SOURCES
   devices/tmsi/tmsi_simulator.cpp
   devices/gusbamp/gusbamp_backend.cpp
   devices/gusbamp/gusbamp_simulator.cpp
+  devices/unicorn/unicorn_backend.cpp
   devices/eego/eego_backend.cpp
   devices/eego/eego_simulator.cpp
   devices/eego/eego_driver.cpp

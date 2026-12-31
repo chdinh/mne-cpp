@@ -1210,6 +1210,9 @@ public:
     void testTmsiInvalidParameters_data();
     void testTmsiInvalidParameters();
     void testTmsiHardwareUnavailable();
+    void testUnicornSimulator();
+    void testUnicornSdk();
+    void testUnicornDisconnect();
     void testGusbampStreamLayout();
     void testGusbampChainsUnits();
     void testGusbampMatchesSynthetic();
@@ -1297,6 +1300,7 @@ void TestAcqDevices::initTestCase()
     MNE_VERIFY(register_brainamp_scheme().ok());
     MNE_VERIFY(register_tmsi_scheme().ok());
     MNE_VERIFY(register_gusbamp_scheme().ok());
+    MNE_VERIFY(register_unicorn_scheme().ok());
     MNE_VERIFY(register_eego_scheme().ok());
     MNE_VERIFY(register_neuromag_scheme().ok());
     MNE_VERIFY(register_polhemus_scheme().ok());
@@ -1703,6 +1707,126 @@ void TestAcqDevices::testTmsiHardwareUnavailable()
 #else
     MNE_VERIFY(device.error().text().find("simulate=1") != std::string::npos);
 #endif
+}
+
+//=============================================================================================================
+
+void TestAcqDevices::testUnicornSimulator()
+{
+    auto device = AcquisitionDevice::open("unicorn://?simulate=1");
+    MNE_VERIFY(device);
+    const auto info = device->stream().info();
+    MNE_COMPARE(info->channels.size(), 17u);
+    MNE_COMPARE(info->sfreq, 250.0);
+    MNE_COMPARE(info->channels[7].kind, StreamChannelKind::Eeg);
+    MNE_VERIFY(std::get<bool>(*device->read("simulated")));
+    MNE_COMPARE(info->channels[15].name, std::string("Counter"));
+    MNE_COMPARE(info->channels[16].name, std::string("Validation Indicator"));
+    auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
+    MNE_VERIFY(reader && device->start().ok());
+    auto view = reader->acquire(250, 5s);
+    MNE_VERIFY(view && view->part(0).samples >= 250);
+    const auto& part = view->part(0);
+    // One complete second. The third EEG channel peaks at t = 0.
+    // Orthogonal projections recover the physical amplitude and phase independently.
+    double cosine = 0;
+    double sine = 0;
+    for (std::size_t n = 0; n < 250; ++n) {
+        float raw = 0;
+        std::memcpy(&raw, part.at(2, n), sizeof(raw));
+        const double volts = raw * info->channels[2].scale;
+        const double angle = 2 * 3.141592653589793 * static_cast<double>(n) / 25;
+        cosine += volts * std::cos(angle);
+        sine += volts * std::sin(angle);
+    }
+    MNE_VERIFY(std::abs(cosine / 125 - 25e-6) < 1e-12);
+    MNE_VERIFY(std::abs(sine / 125) < 1e-12);
+    MNE_COMPARE(device->stream().clock().source, ClockSource::Nominal);
+    MNE_VERIFY(reader->release(*view).ok());
+    MNE_VERIFY(device->stop().ok());
+}
+
+//=============================================================================================================
+
+void TestAcqDevices::testUnicornSdk()
+{
+    const auto open = [](const std::string& serial) {
+        return AcquisitionDevice::open("unicorn://" + serial + "?library=" UNICORN_STUB);
+    };
+    for (const auto* serial : {"NO-QUALITY", "BAD-UNIT", "BAD-MAPPING"}) {
+        const auto device = open(serial);
+        MNE_VERIFY(!device && device.error() == StreamErrorCode::UnsupportedFormat);
+    }
+    for (const auto* uri : {"unicorn://", "unicorn://12345678901234", "unicorn://paired?simulate=1", "unicorn://?simulate=1&library=unused"}) {
+        auto device = AcquisitionDevice::open(uri);
+        MNE_VERIFY(!device && device.error() == StreamErrorCode::InvalidParameter);
+    }
+    const auto absent = AcquisitionDevice::open("unicorn://TEST?library=/absent/Unicorn");
+    MNE_VERIFY(!absent && absent.error() == StreamErrorCode::BackendUnavailable);
+    auto device = open("TEST");
+    MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
+    const auto info = device->stream().info();
+    MNE_COMPARE(info->channels.size(), 7u);
+    MNE_COMPARE(info->sfreq, 250.0);
+    MNE_COMPARE(info->format, SampleFormat::Float32);
+    MNE_COMPARE(info->channels[1].name, std::string("Pz"));
+    MNE_COMPARE(info->channels[1].unit, StreamUnit::Volt);
+    MNE_COMPARE(info->channels[4].name, std::string("Fz"));
+    MNE_COMPARE(info->channels[4].kind, StreamChannelKind::Eeg);
+    MNE_VERIFY(std::abs(info->channels[4].rangeMin + 1e-4) < 1e-18);
+    MNE_COMPARE(info->channels[5].unit, StreamUnit::MeterPerSecondSquared);
+    MNE_COMPARE(info->channels[6].unit, StreamUnit::RadianPerSecond);
+    auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
+    MNE_VERIFY(reader && device->start().ok());
+    auto view = reader->acquire(5, 2s);
+    MNE_VERIFY(view && view->part(0).samples >= 5);
+    const auto physical = [&](std::size_t channel, std::size_t sample) {
+        float raw = 0;
+        std::memcpy(&raw, view->part(0).at(channel, sample), sizeof(raw));
+        return raw * info->channels[channel].scale;
+    };
+    MNE_COMPARE(physical(0, 1), 255.0);
+    MNE_COMPARE(physical(0, 2), 0.0);
+    MNE_VERIFY(std::abs(physical(1, 0) + 12.5e-6) < 1e-18);
+    MNE_COMPARE(physical(2, 2), 1.0);
+    MNE_COMPARE(physical(3, 0), 0.75);
+    MNE_VERIFY(std::abs(physical(4, 4) - 24e-6) < 1e-18);
+    MNE_COMPARE(physical(5, 0), -9.80665);
+    MNE_VERIFY(std::abs(physical(6, 0) - 3.141592653589793) < 1e-15);
+    MNE_COMPARE(physical(0, 3), 1.0);
+    MNE_COMPARE(physical(2, 3), 0.0);
+    MNE_COMPARE(physical(3, 3), 0.75);
+    for (const std::size_t channel : {1u, 4u, 5u, 6u}) {
+        MNE_VERIFY(std::isnan(physical(channel, 3)));
+    }
+    MNE_VERIFY(reader->release(*view).ok());
+    MNE_COMPARE(device->stream().clock().source, ClockSource::Host);
+    std::array<DeviceControlEvent, 4> alerts;
+    MNE_COMPARE(device->pollControlEvents(alerts), 1u);
+    MNE_COMPARE(alerts[0].sample, 3u);
+    MNE_COMPARE(std::get<std::int64_t>(alerts[0].value), 1);
+    MNE_COMPARE(std::get<std::int64_t>(*device->read("invalid_samples")), 1);
+    MNE_VERIFY(!std::get<bool>(*device->read("simulated")));
+    MNE_COMPARE(alerts[0].kind, DeviceControlEventKind::Alert);
+    MNE_VERIFY(device->stop().ok());
+    MNE_VERIFY(device->start().ok());
+    MNE_VERIFY(device->stop().ok());
+}
+
+//=============================================================================================================
+
+void TestAcqDevices::testUnicornDisconnect()
+{
+    auto device = AcquisitionDevice::open("unicorn://DISCONNECT?library=" UNICORN_STUB);
+    MNE_VERIFY(device && device->start().ok());
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (device->state() != DeviceState::Failed && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(2ms);
+    }
+    MNE_COMPARE(device->state(), DeviceState::Failed);
+    MNE_COMPARE(device->lastError().code(), StreamErrorCode::DeviceIo);
+    MNE_VERIFY(device->lastError().text().contains("29"));
+    MNE_COMPARE(device->stream().stats().committed, 5u);
 }
 
 //=============================================================================================================
@@ -3625,4 +3749,4 @@ void TestAcqDevices::testBrainFlowFileMatchesBrainFlow()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestAcqDevices, MNE_TEST(testBrainAmpScheme), MNE_TEST(testBrainAmpStreamLayout), MNE_TEST(testBrainAmpMatchesSynthetic), MNE_TEST(testBrainAmpWaitsForGatingReader), MNE_TEST(testBrainAmpResolution), MNE_TEST(testBrainAmpClipsAtFullScale), MNE_TEST(testBrainAmpNeedsAmplifiers), MNE_TEST(testBrainAmpRealtimePacing), MNE_TEST_DATA(testBrainAmpInvalidParameters), MNE_TEST(testBrainAmpHardwareUnavailable), MNE_TEST(testTmsiStreamLayout), MNE_TEST(testTmsiMatchesSynthetic), MNE_TEST_DATA(testTmsiRate), MNE_TEST(testTmsiChannelSubset), MNE_TEST(testTmsiImpedances), MNE_TEST(testTmsiWaitsForGatingReader), MNE_TEST_DATA(testTmsiInvalidParameters), MNE_TEST(testTmsiHardwareUnavailable), MNE_TEST(testGusbampStreamLayout), MNE_TEST(testGusbampChainsUnits), MNE_TEST(testGusbampMatchesSynthetic), MNE_TEST(testGusbampImpedances), MNE_TEST(testGusbampWaitsForGatingReader), MNE_TEST_DATA(testGusbampInvalidParameters), MNE_TEST(testGusbampHardwareUnavailable), MNE_TEST(testEegoStreamLayout), MNE_TEST(testEegoMatchesSynthetic), MNE_TEST(testEegoImpedances), MNE_TEST(testEegoWaitsForGatingReader), MNE_TEST(testEegoHoldsSecondsForALateReader), MNE_TEST_DATA(testEegoInvalidParameters), MNE_TEST(testEegoHardwareUnavailable), MNE_TEST(testEegoDriverReadsTheSdk), MNE_TEST(testNeuromagStreamLayout), MNE_TEST(testNeuromagMatchesSynthetic), MNE_TEST(testNeuromagWaitsForGatingReader), MNE_TEST_DATA(testNeuromagInvalidParameters), MNE_TEST(testNeuromagHardwareUnavailable), MNE_TEST(testNeuromagReadsTheDataServer), MNE_TEST(testPolhemusStreamLayout), MNE_TEST(testPolhemusSimulatorSweepsTheStylus), MNE_TEST(testPolhemusButtonPressIsAnEvent), MNE_TEST_DATA(testPolhemusInvalidParameters), MNE_TEST(testPolhemusHardwareUnavailable), MNE_TEST(testPolhemusReadsTheSerialPort), MNE_TEST(testFtBufferStreamLayout), MNE_TEST(testFtBufferMatchesNeuromag), MNE_TEST(testFtBufferWaitsForGatingReader), MNE_TEST_DATA(testFtBufferInvalidParameters), MNE_TEST(testFtBufferServerUnavailable), MNE_TEST(testFtBufferReadsTheServer), MNE_TEST(testRtServerStreamLayout), MNE_TEST(testRtServerMatchesNeuromag), MNE_TEST(testRtServerRestarts), MNE_TEST_DATA(testRtServerInvalidParameters), MNE_TEST(testRtServerServerUnavailable), MNE_TEST(testRtServerReadsTheServer), MNE_TEST(testNatusStreamLayout), MNE_TEST(testNatusMatchesSynthetic), MNE_TEST(testNatusWaitsForGatingReader), MNE_TEST_DATA(testNatusInvalidParameters), MNE_TEST(testNatusReceivesDatagrams), MNE_TEST(testBabyMegStreamLayout), MNE_TEST(testBabyMegMatchesSynthetic), MNE_TEST_DATA(testBabyMegInvalidParameters), MNE_TEST(testBabyMegServerUnavailable), MNE_TEST(testBabyMegReadsTheServer), MNE_TEST(testBrainFlowDiscovery), MNE_TEST(testBrainFlowStreamLayout), MNE_TEST(testBrainFlowReadsTheBoard), MNE_TEST(testBrainFlowPassesInputParams), MNE_TEST_DATA(testBrainFlowInvalidParameters), MNE_TEST(testBrainFlowLibraryUnavailable), MNE_TEST(testBrainFlowRefusesUnsupportedVersion), MNE_TEST(testBrainFlowSyntheticBoard), MNE_TEST(testBrainFlowStreamerSendsTheBoardLayout), MNE_TEST(testBrainFlowStreamerRefusesUnknownBoards), MNE_TEST(testStreamingBoardDecodesDatagrams), MNE_TEST(testStreamingBoardSimulates), MNE_TEST_DATA(testStreamingBoardInvalidParameters), MNE_TEST(testBrainFlowFileReplays), MNE_TEST_DATA(testBrainFlowFileRefusesMalformedFiles), MNE_TEST(testBrainFlowFileMatchesBrainFlow), MNE_TEST_DATA(testStreamingBoardMatchesBrainFlow))
+MNE_TEST_MAIN(TestAcqDevices, MNE_TEST(testBrainAmpScheme), MNE_TEST(testBrainAmpStreamLayout), MNE_TEST(testBrainAmpMatchesSynthetic), MNE_TEST(testBrainAmpWaitsForGatingReader), MNE_TEST(testBrainAmpResolution), MNE_TEST(testBrainAmpClipsAtFullScale), MNE_TEST(testBrainAmpNeedsAmplifiers), MNE_TEST(testBrainAmpRealtimePacing), MNE_TEST_DATA(testBrainAmpInvalidParameters), MNE_TEST(testBrainAmpHardwareUnavailable), MNE_TEST(testTmsiStreamLayout), MNE_TEST(testTmsiMatchesSynthetic), MNE_TEST_DATA(testTmsiRate), MNE_TEST(testTmsiChannelSubset), MNE_TEST(testTmsiImpedances), MNE_TEST(testTmsiWaitsForGatingReader), MNE_TEST_DATA(testTmsiInvalidParameters), MNE_TEST(testTmsiHardwareUnavailable), MNE_TEST(testUnicornSimulator), MNE_TEST(testUnicornSdk), MNE_TEST(testUnicornDisconnect), MNE_TEST(testGusbampStreamLayout), MNE_TEST(testGusbampChainsUnits), MNE_TEST(testGusbampMatchesSynthetic), MNE_TEST(testGusbampImpedances), MNE_TEST(testGusbampWaitsForGatingReader), MNE_TEST_DATA(testGusbampInvalidParameters), MNE_TEST(testGusbampHardwareUnavailable), MNE_TEST(testEegoStreamLayout), MNE_TEST(testEegoMatchesSynthetic), MNE_TEST(testEegoImpedances), MNE_TEST(testEegoWaitsForGatingReader), MNE_TEST(testEegoHoldsSecondsForALateReader), MNE_TEST_DATA(testEegoInvalidParameters), MNE_TEST(testEegoHardwareUnavailable), MNE_TEST(testEegoDriverReadsTheSdk), MNE_TEST(testNeuromagStreamLayout), MNE_TEST(testNeuromagMatchesSynthetic), MNE_TEST(testNeuromagWaitsForGatingReader), MNE_TEST_DATA(testNeuromagInvalidParameters), MNE_TEST(testNeuromagHardwareUnavailable), MNE_TEST(testNeuromagReadsTheDataServer), MNE_TEST(testPolhemusStreamLayout), MNE_TEST(testPolhemusSimulatorSweepsTheStylus), MNE_TEST(testPolhemusButtonPressIsAnEvent), MNE_TEST_DATA(testPolhemusInvalidParameters), MNE_TEST(testPolhemusHardwareUnavailable), MNE_TEST(testPolhemusReadsTheSerialPort), MNE_TEST(testFtBufferStreamLayout), MNE_TEST(testFtBufferMatchesNeuromag), MNE_TEST(testFtBufferWaitsForGatingReader), MNE_TEST_DATA(testFtBufferInvalidParameters), MNE_TEST(testFtBufferServerUnavailable), MNE_TEST(testFtBufferReadsTheServer), MNE_TEST(testRtServerStreamLayout), MNE_TEST(testRtServerMatchesNeuromag), MNE_TEST(testRtServerRestarts), MNE_TEST_DATA(testRtServerInvalidParameters), MNE_TEST(testRtServerServerUnavailable), MNE_TEST(testRtServerReadsTheServer), MNE_TEST(testNatusStreamLayout), MNE_TEST(testNatusMatchesSynthetic), MNE_TEST(testNatusWaitsForGatingReader), MNE_TEST_DATA(testNatusInvalidParameters), MNE_TEST(testNatusReceivesDatagrams), MNE_TEST(testBabyMegStreamLayout), MNE_TEST(testBabyMegMatchesSynthetic), MNE_TEST_DATA(testBabyMegInvalidParameters), MNE_TEST(testBabyMegServerUnavailable), MNE_TEST(testBabyMegReadsTheServer), MNE_TEST(testBrainFlowDiscovery), MNE_TEST(testBrainFlowStreamLayout), MNE_TEST(testBrainFlowReadsTheBoard), MNE_TEST(testBrainFlowPassesInputParams), MNE_TEST_DATA(testBrainFlowInvalidParameters), MNE_TEST(testBrainFlowLibraryUnavailable), MNE_TEST(testBrainFlowRefusesUnsupportedVersion), MNE_TEST(testBrainFlowSyntheticBoard), MNE_TEST(testBrainFlowStreamerSendsTheBoardLayout), MNE_TEST(testBrainFlowStreamerRefusesUnknownBoards), MNE_TEST(testStreamingBoardDecodesDatagrams), MNE_TEST(testStreamingBoardSimulates), MNE_TEST_DATA(testStreamingBoardInvalidParameters), MNE_TEST(testBrainFlowFileReplays), MNE_TEST_DATA(testBrainFlowFileRefusesMalformedFiles), MNE_TEST(testBrainFlowFileMatchesBrainFlow), MNE_TEST_DATA(testStreamingBoardMatchesBrainFlow))

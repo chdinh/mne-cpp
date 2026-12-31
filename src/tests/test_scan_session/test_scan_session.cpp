@@ -188,13 +188,16 @@ void TestScanSession::readsAndExpandsPresets()
     const auto table = ScanPresetTable::read();
     MNE_VERIFY2(table, table ? "" : table.error().message.c_str());
     MNE_COMPARE(ScanPresetTable::default_file().filename().string(), std::string("presets.json"));
-    MNE_COMPARE(table->presets().size(), std::size_t{17});
-    for (const char* id : {"synthetic", "fiff_replay", "synthetic_fnirs", "synthetic_fus", "blochsim", "lsl", "ftbuffer", "brainflow", "brainamp", "gusbamp", "tmsi", "eego", "babymeg", "natus", "neuromag", "rtserver"}) {
+    MNE_COMPARE(table->presets().size(), std::size_t{18});
+    for (const char* id : {"synthetic", "fiff_replay", "synthetic_fnirs", "synthetic_fus", "blochsim", "lsl", "ftbuffer", "brainflow", "brainamp", "gusbamp", "unicorn", "tmsi", "eego", "babymeg", "natus", "neuromag", "rtserver"}) {
         MNE_VERIFY2(table->find(id) != nullptr, id);
     }
     MNE_VERIFY(table->find("nothing") == nullptr);
     MNE_COMPARE(table->find("neuromag")->name, std::string("MEGIN TRIUX / Vectorview (DACQ)"));
 
+    const ScanPreset& unicorn = *table->find("unicorn");
+    MNE_COMPARE(unicorn.expand(JSONObject()).value(), std::string("unicorn://?simulate=1"));
+    MNE_COMPARE(unicorn.expand(JSONObject{{"simulate", false}, {"serial", "TEST-123"}}).value(), std::string("unicorn://TEST-123?simulate=0"));
     const ScanPreset& replay = *table->find("fiff_replay");
     MNE_COMPARE(replay.expand(JSONObject{{"file", "/data/my raw.fif"}, {"realtime", false}}).value(),
                 std::string("fiff:///data/my%20raw.fif?realtime=0&speed=1&loop=0"));
@@ -250,7 +253,7 @@ void TestScanSession::opensPresetsThroughMneAcq()
         MNE_VERIFY2(preset.uri.starts_with(preset.scheme + "://"), preset.uri.c_str());
     }
     // The presets that open in a simulated mode without network or hardware
-    for (const char* id : {"synthetic", "brainamp", "gusbamp", "tmsi", "eego"}) {
+    for (const char* id : {"synthetic", "brainamp", "gusbamp", "unicorn", "tmsi", "eego"}) {
         const auto opened = session.open_preset(id, std::string_view(id) == "synthetic" ? JSONObject() : JSONObject{{"simulate", true}});
         MNE_VERIFY2(opened, opened ? id : opened.error().message.c_str());
         MNE_COMPARE((*opened)["preset"].to_std_string(), std::string(id));
@@ -263,13 +266,14 @@ void TestScanSession::opensPresetsThroughMneAcq()
     MNE_COMPARE(session.open_preset("synthetic", {}).error().code, EngineErrorCode::InvalidParameter); // the name is taken
     MNE_COMPARE(session.open_device("bad name", "synthetic://").error().code, EngineErrorCode::InvalidParameter);
     MNE_COMPARE(session.open_device("broken", "nosuchscheme://").error().code, EngineErrorCode::Source);
+    MNE_VERIFY(!session.registry().list("devices/unicorn/").empty());
     MNE_VERIFY(session.close_device("brainamp"));
     MNE_VERIFY(session.registry().list("devices/brainamp/").empty());
     MNE_COMPARE(session.close_device("brainamp").error().code, EngineErrorCode::UnknownData);
     const CommandOutcome listed = session.registry().invoke("device.list");
     MNE_VERIFY(listed);
     MNE_VERIFY(listed->to_object()["devices"].to_array().size() >= std::size_t{4});
-    MNE_COMPARE(session.registry().invoke("preset.list")->to_object()["presets"].to_array().size(), std::size_t{17});
+    MNE_COMPARE(session.registry().invoke("preset.list")->to_object()["presets"].to_array().size(), std::size_t{18});
     MNE_COMPARE(session.registry().invoke("device.open", JSONObject{{"name", "x"}}).error().code, std::string("invalid_params"));
     MNE_VERIFY(session.registry().invoke("device.open", JSONObject{{"name", "direct"}, {"uri", "synthetic://?eeg=4"}}));
     MNE_VERIFY(session.registry().invoke("device.open", JSONObject{{"preset", "synthetic"}, {"name", "viapreset"}, {"values", JSONObject{{"eeg", 2}}}}));

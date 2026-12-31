@@ -469,6 +469,43 @@
             "layout": "eeg"
         },
         {
+            "id": "unicorn",
+            "name": "g.tec Unicorn Hybrid Black",
+            "modality": "eeg",
+            "scheme": "unicorn",
+            "hardware": true,
+            "description": "Unicorn EEG at 250 Hz with motion, battery, counter and sample validation.",
+            "uri": "unicorn://{serial}?simulate={simulate}&library={library}",
+            "parameters": [
+                {
+                    "name": "simulate",
+                    "label": "Simulate",
+                    "type": "bool",
+                    "default": "1",
+                    "description": "Generate a test signal without connecting to hardware. Leave serial and library empty."
+                },
+                {
+                    "name": "serial",
+                    "label": "Serial number",
+                    "type": "string",
+                    "default": "",
+                    "description": "Turn off simulation and enter the serial number of the paired amplifier."
+                },
+                {
+                    "name": "library",
+                    "label": "Unicorn library",
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional path to Unicorn.dll or libunicorn.so for hardware acquisition."
+                }
+            ],
+            "panels": [
+                "device_controls"
+            ],
+            "setup": "default",
+            "layout": "eeg"
+        },
+        {
             "id": "tmsi",
             "name": "TMSi Refa / Porti",
             "modality": "eeg",
