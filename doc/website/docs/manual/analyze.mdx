@@ -1629,9 +1629,22 @@ counts insertions, substitutions and deletions divided by the number of referenc
 An abstention counts as deleting all words. The report includes each response's error count,
 pooled WER within each participant and the equally weighted mean across participants.
 Positive improvement means lower WER with neural reconstruction than with the prior alone.
-For two or more participants the descriptive 95% percentile interval uses 10,000 paired
-participant bootstrap draws (seed 349). It conditions on these listeners and utterances and
-does not measure uncertainty across listener panels or certify intelligibility.
+The scorer replays the private randomization before reading responses. If an assignment
+differs, check the original key, packet folders and study environment before scoring.
+
+Three descriptive 95% percentile intervals report uncertainty in mean improvement.
+Each uses 10,000 bootstrap draws (seed 349), holding the utterances fixed.
+
+- `participant_bootstrap_95` resamples participants with the same listener panel.
+- `listener_pair_bootstrap_95` resamples the randomized pairs of listeners with the
+  same participants. Each pair hears every utterance once per condition between them.
+  Keeping pairs together preserves the balance of neural and prior presentations.
+- `participant_listener_bootstrap_95` resamples both participants and listener pairs
+  independently, using the same panel draw for every participant in a replicate.
+
+Intervals are unavailable when a resampled group has fewer than two independent units.
+For example, estimating listener-panel uncertainty requires at least four listeners.
+These intervals describe the sampled study and cannot certify intelligibility.
 
 ### Retrieve speech clips from reconstructed envelopes
 
