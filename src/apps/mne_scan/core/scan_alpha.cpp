@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "scan_alpha.h"
+#include "scan_alpha_replay.h"
 #include <mne/core/core.h>
 #include <mne/dsp/alpha_feedback_p.h>
 #include <mne/engine/engine.h>
@@ -41,6 +42,28 @@ namespace
 {
 
 using Alpha = mne::detail::AlphaFeedback;
+
+Alpha make_meter(double rate, int window)
+{
+    return Alpha(rate, window, window / 4, 4, 100e-6);
+}
+
+void describe_update(JSONObject& result, const Alpha::Update& update)
+{
+    if (update.status == Alpha::Status::Gap) {
+        result.insert("status", "gap");
+    } else if (update.status == Alpha::Status::Rejected) {
+        result.insert("status", "rejected");
+    } else {
+        result.insert("power_v2", update.power);
+        if (update.zScore) {
+            result.insert("status", "feedback");
+            result.insert("z_score", *update.zScore);
+        } else {
+            result.insert("status", update.status == Alpha::Status::ZeroVariance ? "zero_variance" : "calibrating");
+        }
+    }
+}
 
 /** @brief An observation only: no signal output or participant display. @since 3.0.0 */
 class ScanAlpha final : public Node
@@ -82,7 +105,7 @@ public:
         m_dRate = signal.sfreq;
         m_iWindow = static_cast<int>(std::lround(m_dRate));
         m_samples.resize(static_cast<std::size_t>(max_samples));
-        m_kernel.emplace(m_dRate, m_iWindow, m_iWindow / 4, 4, 100e-6);
+        m_kernel.emplace(make_meter(m_dRate, m_iWindow));
         return std::vector<SignalInfo>{};
     }
 
@@ -158,18 +181,8 @@ public:
             result.insert("status", "stopped");
         } else if (written < publication.started || age >= std::chrono::seconds(1)) {
             result.insert("status", "stale");
-        } else if (update.status == Alpha::Status::Gap) {
-            result.insert("status", "gap");
-        } else if (update.status == Alpha::Status::Rejected) {
-            result.insert("status", "rejected");
         } else {
-            result.insert("power_v2", update.power);
-            if (update.zScore) {
-                result.insert("status", "feedback");
-                result.insert("z_score", *update.zScore);
-            } else {
-                result.insert("status", update.status == Alpha::Status::ZeroVariance ? "zero_variance" : "calibrating");
-            }
+            describe_update(result, update);
         }
         return result;
     }
@@ -203,4 +216,41 @@ void mne::register_scan_alpha(NodeRegistry& nodes, const std::atomic<bool>& runE
                         [&runEnded, ticks](const JSONObject& attributes) -> EngineExpected<std::shared_ptr<Node>> {
                             return std::make_shared<ScanAlpha>(attributes["channel"].to_std_string(), runEnded, ticks);
                         });
+}
+
+//=============================================================================================================
+
+std::expected<JSONObject, std::string> mne::scan_alpha_series(std::span<const double> volts, std::int64_t first, double rate)
+{
+    if (!std::isfinite(rate) || rate <= 26 || rate > 100000 || first < 0 || volts.empty() ||
+        first > std::numeric_limits<std::int64_t>::max() - static_cast<std::int64_t>(volts.size() - 1)) {
+        return std::unexpected("Check the EEG sampling rate and recording clock.");
+    }
+    const auto window = static_cast<int>(std::lround(rate));
+    if (volts.size() < static_cast<std::size_t>(window)) {
+        return std::unexpected("Provide at least one full second of EEG.");
+    }
+    auto meter = make_meter(rate, window);
+    // Keep allocation and JSON construction outside the nonblocking sink.
+    constexpr std::size_t limit = 4096;
+    std::vector<Alpha::Update> updates(std::min(limit, volts.size()));
+    std::size_t count = 0;
+    meter.process(first, volts, [&](const Alpha::Update& update) noexcept MNE_NONBLOCKING {
+        if (count < updates.size()) {
+            updates[count] = update;
+        }
+        ++count;
+    });
+    if (count > limit) {
+        return std::unexpected("More than 4096 alpha updates including artifact blanks. Choose a shorter contiguous recording.");
+    }
+    JSONArray rows;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& update = updates[i];
+        const auto offset = update.sample - first;
+        JSONObject row{{"version", i + 1}, {"sample", update.sample}, {"stream_sample", offset}, {"time_s", static_cast<double>(offset) / rate}, {"power_v2", nullptr}, {"z_score", nullptr}, {"level", update.zScore ? JSONValue(scan_alpha_level(*update.zScore)) : JSONValue(nullptr)}};
+        describe_update(row, update);
+        rows.append(std::move(row));
+    }
+    return JSONObject{{"offline", true}, {"first_sample", first}, {"sfreq", rate}, {"window", window}, {"hop", window / 4}, {"window_span_ns", static_cast<std::int64_t>(std::llround((window - 1) * 1e9 / rate))}, {"updates", std::move(rows)}};
 }

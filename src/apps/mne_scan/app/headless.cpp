@@ -149,7 +149,7 @@ struct BCIReplay
 };
 
 constexpr BCIReplay replays[]{
-    {"alpha-example", "alpha-replay", scan_alpha_replay_command, nullptr, nullptr},
+    {"alpha-example", "alpha-replay", scan_alpha_replay_command, "alpha-raw", scan_alpha_fif_command},
     {"imagery-example", "imagery-replay", scan_imagery_replay_command, "imagery-raw", scan_imagery_fif_command},
     {"p300-example", "p300-replay", scan_p300_replay_command, "p300-raw", scan_p300_fif_command}};
 
@@ -336,6 +336,7 @@ int mne::run_headless(int argc, char* argv[])
     parser.add_option({{"record"}, "Record the setup's recording_output to <file> from the start.", "file", ""});
     parser.add_option({{"alpha-example"}, "Print a synthetic alpha feedback slot and frame grid as JSON for --alpha-replay.", "", ""});
     parser.add_option({{"alpha-replay"}, "Replay logged alpha feedback offline and print the gauge levels and timing report as JSON. No participant display.", "plan.json", ""});
+    parser.add_option({{"alpha-raw"}, "Read one recorded EEG channel from FIFF with --alpha-replay and print all gauge updates.", "file.fif", ""});
     parser.add_option({{"imagery-example"}, "Print synthetic C3 and C4 trials as JSON for --imagery-replay.", "", ""});
     parser.add_option({{"imagery-replay"}, "Decode motor imagery offline and print signed cursor decisions as JSON. No participant display.", "plan.json", ""});
     parser.add_option({{"imagery-raw"}, "Read calibrated C3, C4 and cue pulses from this FIFF recording with --imagery-replay.", "file.fif", ""});

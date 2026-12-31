@@ -112,6 +112,47 @@ void TestScanAlpha::replaysEveryHop()
                                8.0e-12, 1.376859311543591e-11, 1.970377430534123e-11, 2.576859311543598e-11,
                                3.2e-11, 2.341631641602263e-11, 1.534280881010751e-11, 7.666316416022589e-12, 5.0e-13};
     constexpr std::array scores{13.02344650020257, 16.78651195938241, 11.6029372376919, 6.72745114457494, 2.091717367120121, -2.235927781761058};
+    const auto data = recording();
+    std::array<double, 400> samples{};
+    for (int i = 0; i < 400; ++i) {
+        samples[i] = data(1, i);
+    }
+    constexpr std::int64_t origin = 9'007'199'254'740'993;
+    const auto report = scan_alpha_series(samples, origin, 100);
+    MNE_VERIFY(report);
+    const auto& updates = (*report)["updates"].to_array();
+    MNE_COMPARE(updates.size(), power.size());
+    for (std::size_t i = 0; i < updates.size(); ++i) {
+        const auto offset = 99 + 25 * static_cast<std::int64_t>(i);
+        MNE_COMPARE(updates[i]["sample"].to_integer(), origin + offset);
+        MNE_COMPARE(updates[i]["stream_sample"].to_integer(), offset);
+        MNE_COMPARE(updates[i]["time_s"].to_double(), static_cast<double>(offset) / 100);
+        MNE_VERIFY(std::abs(updates[i]["power_v2"].to_double() / power[i] - 1.0) < 1e-10);
+        if (i < 7) {
+            MNE_VERIFY(updates[i]["level"].is_null() && updates[i]["z_score"].is_null());
+        } else {
+            MNE_VERIFY(std::abs(updates[i]["z_score"].to_double() - scores[i - 7]) < 1e-10);
+        }
+    }
+    MNE_COMPARE(updates[7]["level"].to_double(-1), 1.0);
+    MNE_COMPARE(updates[12]["level"].to_double(-1), 0.0);
+    samples[280] = 101e-6;
+    const auto artifact = scan_alpha_series(samples, origin, 100);
+    MNE_VERIFY(artifact);
+    const auto& invalid = (*artifact)["updates"].to_array();
+    MNE_COMPARE(invalid.size(), power.size() + 1);
+    MNE_COMPARE(invalid[8]["sample"].to_integer(), origin + 280);
+    for (std::size_t i = 8; i < 13; ++i) {
+        MNE_VERIFY(invalid[i]["level"].is_null() && invalid[i]["power_v2"].is_null());
+        MNE_COMPARE(invalid[i]["status"].to_string(), "rejected");
+    }
+    MNE_COMPARE(invalid[13]["level"].to_double(-1), 0.0);
+    MNE_VERIFY(!scan_alpha_series(samples, std::numeric_limits<std::int64_t>::max() - 398, 100));
+    MNE_VERIFY(!scan_alpha_series(samples, 0, 512));
+    std::array<double, 4097> rejected{};
+    rejected.fill(std::numeric_limits<double>::quiet_NaN());
+    MNE_VERIFY(!scan_alpha_series(rejected, 0, 100));
+
     const std::atomic<bool> ended{false};
     NodeRegistry nodes;
     register_scan_alpha(nodes, ended, fake_ticks);

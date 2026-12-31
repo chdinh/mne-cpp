@@ -25,6 +25,9 @@
 
 #include <atomic>
 #include <cstdint>
+#include <expected>
+#include <span>
+#include <string>
 
 namespace mne
 {
@@ -39,6 +42,16 @@ using ScanAlphaTicks = std::uint64_t (*)() noexcept MNE_NONBLOCKING;
  */
 void register_scan_alpha(NodeRegistry& nodes, const std::atomic<bool>& runEnded, ScanAlphaTicks ticks = CycleClock::now);
 
+
+/**
+ * Replay calibrated EEG samples offline, retaining all clean hops and immediate blanks.
+ * @param[in] volts Selected contiguous EEG channel in volts.
+ * @param[in] first Absolute recording index of the first sample.
+ * @param[in] rate Nominal sampling rate in Hz.
+ * @return Frozen baseline powers and scores, or an error if no complete window or too many updates.
+ * @since 3.0.0
+ */
+[[nodiscard]] std::expected<JSONObject, std::string> scan_alpha_series(std::span<const double> volts, std::int64_t first, double rate);
 } // namespace mne
 
 #endif // MNE_SCAN_ALPHA_H

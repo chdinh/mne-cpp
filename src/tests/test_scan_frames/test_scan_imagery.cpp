@@ -16,6 +16,7 @@
 
 #include "../common/mne_test.h"
 #include "../common/scan_bci_recording.h"
+#include "scan_alpha_replay.h"
 #include "scan_imagery_replay.h"
 #include <mne/acq/fiff/fiff_replay_backend.h>
 #include <mne/base/string_utils.h>
@@ -102,10 +103,21 @@ public:
         const auto& example = raw.examples.front();
         const auto path = utf8_from_path(directory.file_path("imagery 100%_raw.fif"));
         MNE_VERIFY(mne::test::write_imagery_recording(path, example["trials"].to_array()));
-        const auto command = scan_imagery_fif_command([&](std::string_view name) {
+        const auto replayFile = [&](std::string_view name) {
             return name == "imagery" ? path : std::string{};
-        });
+        };
         CommandRegistry registry;
+        const auto alpha = scan_alpha_fif_command(replayFile);
+        MNE_VERIFY(alpha.effects == EffectObserve && registry.add(alpha));
+        const auto series = registry.invoke(alpha.id, alpha.examples.front());
+        MNE_VERIFY2(series, series.error().message);
+        MNE_VERIFY(check_json_schema(*series, alpha.result).empty());
+        MNE_COMPARE((*series)["channel"].to_string(), "C3");
+        MNE_COMPARE((*series)["updates"][0]["sample"].to_integer(), 990);
+        MNE_COMPARE((*series)["updates"][0]["status"].to_string(), "rejected");
+        MNE_VERIFY(!registry.invoke(alpha.id, {{"device", "imagery"}, {"channel", "STI 014"}}));
+
+        const auto command = scan_imagery_fif_command(replayFile);
         MNE_VERIFY(command.effects == EffectObserve && registry.add(command));
         auto params = command.examples.front();
         params["left_code"] = 769;

@@ -27,8 +27,10 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace mne
 {
@@ -89,6 +91,13 @@ private:
 /** Offline alpha feedback simulation and timing report, with no access to devices or displays. @since 3.0.0 */
 [[nodiscard]] CommandEntry scan_alpha_replay_command();
 
+
+/**
+ * @param[in] replay_file Resolve a stopped FIFF replay device by name, or return an empty path.
+ * @return Alpha power and feedback updates directly from recorded EEG, without a display.
+ * @since 3.0.0
+ */
+[[nodiscard]] CommandEntry scan_alpha_fif_command(std::function<std::string(std::string_view)> replay_file);
 } // namespace mne
 
 #endif // MNE_SCAN_ALPHA_REPLAY_H

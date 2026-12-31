@@ -34,7 +34,7 @@ namespace mne
  *              [--control [--port N] [--grant-agents] [--window]] [--output DIR] [--json] [--registry-json FILE]
  *              [--presets FILE]
  *     mne_scan --headless --alpha-example
- *     mne_scan --headless --alpha-replay PLAN.json [--json]
+ *     mne_scan --headless --alpha-replay PLAN.json [--alpha-raw FILE.fif] [--json]
  *     mne_scan --headless --imagery-example
  *     mne_scan --headless --imagery-replay PLAN.json [--imagery-raw FILE.fif] [--json]
  *     mne_scan --headless --p300-example

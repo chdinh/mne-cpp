@@ -660,6 +660,7 @@ void ScanSession::register_commands()
         command.enabled = state_is({kIdle, kReady, kStopped});
         add(std::move(command));
     };
+    fileReplay(scan_alpha_fif_command(replayFile));
     fileReplay(scan_p300_fif_command(replayFile));
     fileReplay(scan_imagery_fif_command(replayFile));
     add(scan_ubm_replay_command());

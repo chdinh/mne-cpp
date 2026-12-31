@@ -270,6 +270,15 @@ void TestScanHeadless::replaysImagery()
     const auto raw = utf8_from_path(m_dir.file_path("C3 C4_raw.fif"));
     const auto inlinePlan = JSONDocument::from_json(example.std_out);
     MNE_VERIFY(mne::test::write_imagery_recording(raw, inlinePlan["trials"].to_array()));
+    MNE_VERIFY(write_text_file(saved, R"({"channel":"C3"})"));
+    const auto alpha = run({"--alpha-replay", file, "--alpha-raw", raw});
+    MNE_VERIFY2(alpha.exit_code == 0, alpha.std_err);
+    const auto series = JSONDocument::from_json(alpha.std_out);
+    MNE_COMPARE(series["first_sample"].to_integer(), 990);
+    MNE_COMPARE(series["updates"][0]["sample"].to_integer(), 990);
+    MNE_COMPARE(series["updates"][0]["status"].to_string(), "rejected");
+    MNE_VERIFY(series["updates"][0]["level"].is_null());
+    MNE_COMPARE(run({"--alpha-raw", raw}).exit_code, 2);
     JSONArray confirmations;
     for (const auto& trial : inlinePlan["trials"].to_array()) {
         confirmations.append(trial["confirmed_sample"]);

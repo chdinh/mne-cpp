@@ -93,6 +93,31 @@ For a separate offline BCI demonstration, [compare frozen and adaptive P300 thre
 The synthetic example scores each block before updating from its labels. Neither demonstration measures
 physical feedback latency or performance on people.
 
+### Recover alpha feedback from a recording
+
+Save `{"channel":"Oz"}` as `meter.json`, replacing Oz with a good EEG channel
+from your FIFF recording. Use a single contiguous run in volts, with no BAD or
+EDGE annotations. A trigger channel is optional.
+
+```sh
+mne_scan --headless --alpha-replay meter.json --alpha-raw eeg_raw.fif > updates.json
+```
+
+In a stopped Scan session, use `device.open` for the file and call
+`scan.alpha.replay_fif` with `channel` and the `device` name from `device.list`.
+Scan reads a private stream without changing the open device position.
+
+Each entry in `updates` has the original FIFF `sample`, the zero-based
+`stream_sample` and `time_s` since the first sample. For regular updates these
+identify the last sample of the one-second window. An artifact also produces
+an immediate blank between hops. The frozen calibration and 100 µV rejection
+limit match the live meter. Check `status` before using `power_v2`, `z_score` or
+`level`. A null level means no feedback. A zero level is valid feedback.
+
+Use at least one full second, 50–4000 Hz, at most 262144 samples and up to 4096
+updates including blanks per replay. These are sample times. To study display
+timing, use the separate logged decisions and observations below.
+
 ### Trace a feedback decision back to the input sample
 
 Try a single simulated decision from a terminal. The commands open no window and
