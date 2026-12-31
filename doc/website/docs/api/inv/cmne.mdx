@@ -27,8 +27,12 @@ Spatiotemporal LSTM Networks" (2021), [https://doi.org/10.3389/fnins.2021.552666
 [`CMNE`](/docs/api/inv/cmne) inverse solver
 
 ```cpp title="src/examples/ex_inverse_cmne/main.cpp"
-const MatrixXd sourceCov = MatrixXd::Identity(fwd.nsource, fwd.nsource);
-CMNE cmne = CMNE::compute(evoked.data, fwd.sol.data, noiseCov.data, sourceCov, settings);
+const MatrixXd sourceCov; // Implicit identity prior, scaled to the retained noise rank.
+CMNE cmne = CMNE::compute(projector * evoked.data, projector * fwd.sol.data, projectedNoise, sourceCov, settings);
+if (cmne.stcDspm.empty()) {
+    std::println(stderr, "Cannot whiten the projected sample data. Check the noise covariance and sensor units.");
+    return 1;
+}
 if (cmne.stcCmne.empty()) {
     std::println(stderr, "The CMNE model does not fit {} sources.", fwd.nsource);
     return EXIT_FAILURE;
@@ -206,7 +210,7 @@ This is a convenience wrapper that calls `scripts/ml/training/train_cmne_lstm.py
 
 Contextual minimum-norm estimate (CMNE) of the auditory evoked response in both auditory cortices.
 
-````cpp title="src/examples/ex_inverse_cmne/main.cpp, line 86"
+````cpp title="src/examples/ex_inverse_cmne/main.cpp, line 90"
     const std::string appDir = utf8_from_path(executable_dir()); // the examples find the data relative to themselves
 #ifdef MNE_USE_ONNXRUNTIME
     mne::register_onnx_backend(); // CMNE runs an --onnx model through InferenceModel; the program registers the backend
@@ -215,7 +219,7 @@ Contextual minimum-norm estimate (CMNE) of the auditory evoked response in both 
     parser.add_help_option();
     parser.add_option({{"data"}, "MNE-CPP test data <dir>.", "dir", appDir + "/../resources/data/mne-cpp-test-data"});
     parser.add_option({{"onnx"}, "CMNE LSTM <model> exported by cmne.export_onnx for these sources.", "model", {}});
-    parser.add_option({{"lookBack"}, "Number of past <samples> forming the context.", "samples", "20"});
+    parser.add_option({{"lookBack"}, "Past <samples> for the control estimate. ONNX models supply their own context.", "samples", "20"});
     parser.add_option({{"stcOut"}, "Write <prefix>-dspm-{lh,rh}.stc and <prefix>-cmne-{lh,rh}.stc.", "prefix", {}});
     parser.process(argc, argv, "ex_inverse_cmne", MNE_CPP_VERSION);
     const std::string data = parser.value("data");

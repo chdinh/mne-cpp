@@ -88,13 +88,65 @@ Records a change that was just made; what could be redone is dropped.
 
 ---
 
+### push_checked(command, label, undo, redo)
+
+Records a change whose actions can be refused, e.g.
+
+when a required file has been replaced. Returning an error leaves the change on its original stack for retry. The actions run on the application's thread and must not edit the history themselves.
+
+**Parameters:**
+
+- **command** : *std::string*
+  Registry id of the command that made the change.
+
+- **label** : *std::string*
+  Description shown in the undo and redo controls.
+
+- **undo** : *CheckedAction*
+  Restore the preceding state or explain why it cannot be restored.
+
+- **redo** : *CheckedAction*
+  Reapply the change or explain why it cannot be applied.
+
+---
+
+### try_undo(reason)
+
+Try to undo the next change without advancing past a refusal.
+
+**Parameters:**
+
+- **reason** : *std::string &*
+  Explanation on refusal, empty on success or when the stack is empty.
+
+**Returns:**
+
+- *std::optional&lt; std::string &gt;* — [`Label`](/docs/api/fs/label) of the applied change, or no value when nothing changed.
+
+---
+
+### try_redo(reason)
+
+Try to redo the next change without advancing past a refusal.
+
+**Parameters:**
+
+- **reason** : *std::string &*
+  Explanation on refusal, empty on success or when the stack is empty.
+
+**Returns:**
+
+- *std::optional&lt; std::string &gt;* — [`Label`](/docs/api/fs/label) of the applied change, or no value when nothing changed.
+
+---
+
 ### undo()
 
 Takes the last change back.
 
 **Returns:**
 
-- *std::optional&lt; std::string &gt;* — Its label, or nothing if there is nothing to undo.
+- *std::optional&lt; std::string &gt;* — Its label, or nothing if refused or there is nothing to undo.
 
 ---
 
@@ -104,7 +156,7 @@ Makes the last undone change again.
 
 **Returns:**
 
-- *std::optional&lt; std::string &gt;* — Its label, or nothing if there is nothing to redo.
+- *std::optional&lt; std::string &gt;* — Its label, or nothing if refused or there is nothing to redo.
 
 ---
 

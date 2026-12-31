@@ -231,7 +231,7 @@ Adds a text annotation to the recording; control path, thread-safe.
   Its text, e.g. "marker 1" or "agent set pipeline/filter/h_freq = 30".
 
 - **sample** : *std::uint64_t*
-  Sample index of the input (`BlockView::first_sample()`) it refers to; kLatest for the newest sample taken. A sample in a pause keeps its position inside the skipped interval.
+  Sample index of the input (`BlockView::first_sample()`) it refers to; kLatest for the newest sample taken, kFirst for the first stored sample. A sample in a pause keeps its position.
 
 - **duration** : *std::uint64_t*
   Duration in samples; 0 for an instant.

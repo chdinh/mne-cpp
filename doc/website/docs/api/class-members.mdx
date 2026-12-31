@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10460 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10468 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -1081,6 +1081,7 @@ Index of 10460 public class members (functions, variables, typedefs, enums) acro
 - **checked** `[fn]` in [UpdateSchedule](/docs/api/engine/update-schedule) — A check worked at `now:` the next one in a day.
 - **checked** `[var]` in [WindowCommand](/docs/api/viz/window-command) — Its check mark.
 - **checked_at** `[var]` in [UpdateStatus](/docs/api/engine/update-status) — When the check ended (ISO 8601, UTC); empty before.
+- **CheckedAction** `[type]` in [CommandHistory](/docs/api/viz/command-history) — An action that either applies in full or leaves the document unchanged and explains why.
 - **checkEegLocations** `[fn]` in [ChannelInfo](/docs/api/core/channel-info) — Check that all EEG channels in the list have reasonable (non-origin) locations.
 - **checkForArtifact** `[fn]` in [Epochs](/docs/api/core/epochs) — Checks the given matrix for artifacts beyond a threshold value.
 - **checkForUpdate** `[fn]` in [HPIDataUpdater](/docs/api/inv/hpi-data-updater) — Check if information in [`Info`](/docs/api/core/info) changed and update if necessary.
@@ -1592,6 +1593,7 @@ Index of 10460 public class members (functions, variables, typedefs, enums) acro
 - **content_rect** `[fn]` in [TileWorkspace](/docs/api/viz/tile-workspace)
 - **context** `[fn]` in [StreamError](/docs/api/acq/stream-error)
 - **context_bar_height** `[var]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — The height of the context bar under the top bar, shown with tools.
+- **contextSamples** `[var]` in [CMNE](/docs/api/inv/cmne) — Actual look-back in samples from the model or the control settings.
 - **continuous_integration** `[var]` in [UpdatePolicySources](/docs/api/engine/update-policy-sources) — Whether the variable CI is set.
 - **Contour** `[type]` in [FontFace](/docs/api/viz/font-face) — A closed glyph contour of on- and off-curve points.
 - **contour_levels** `[fn]` in [TopoMapFigure](/docs/api/viz/topo-map-figure)
@@ -4367,6 +4369,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **keys** `[fn]` in [JSONObject](/docs/api/base/json-object)
 - **keyword** `[var]` in [PNGText](/docs/api/base/png-text) — Keyword of 1 to 79 Latin-1 characters in UTF-8, e.g.
 - **keywords** `[var]` in [PaletteEntry](/docs/api/viz/palette-entry) — Further words the search matches, e.g.
+- **kFirst** `[var]` in [RecordingOutput](/docs/api/engine/recording-output) — First sample stored, for changes made before the recording began.
 - **kFirstInSlice** `[var]` in [MRReadoutHeader](/docs/api/acq/mr-readout-header) — ISMRMRD ACQ_FIRST_IN_SLICE: the first line of an image.
 - **kGraph** `[var]` in [ExecutionEvent](/docs/api/engine/execution-event) — [`Node`](/docs/api/engine/node) index of an event of the whole graph.
 - **khi2** `[var]` in [ECD](/docs/api/inv/ecd) — khi^2 value.
@@ -5436,6 +5439,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **normal** `[fn]` in [SurfaceOrVolume](/docs/api/fwd/surface-or-volume) — Return a read-only map to the k-th vertex normal (3 contiguous floats).
 - **normalize** `[fn]` in [ConnectivityNetwork](/docs/api/connectivity/connectivity-network) — Divides every edge weight and the threshold by the largest magnitude, so that weights lie in [-1, 1] and the same edges stay active.
 - **normalized** `[fn]` in [ImagePlot](/docs/api/viz/image-plot)
+- **normalizeSourceCovariance** `[var]` in [CMNESettings](/docs/api/inv/cmne-settings) — Scale the prior so whitened signal power equals the retained noise rank before applying lambda2.
 - **NormalsT** `[type]` in [SurfaceOrVolume](/docs/api/fwd/surface-or-volume) — Type abbreviation for np x 3 normal data.
 - **notch** `[var]` in [BIDSChannel](/docs/api/io/bids-channel) — Notch filter frequency in Hz (OPTIONAL).
 - **notch** `[var]` in [DesignedFilter](/docs/api/dsp/designed-filter) — Whether it is a notch filter.
@@ -6639,6 +6643,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **push_back** `[fn]` in [Dipole](/docs/api/inv/dipole) — Appends a dipole.
 - **push_back** `[fn]` in [FineCalibration](/docs/api/dsp/fine-calibration) — Add an entry.
 - **push_back** `[fn]` in [JSONArray](/docs/api/base/json-array)
+- **push_checked** `[fn]` in [CommandHistory](/docs/api/viz/command-history) — Records a change whose actions can be refused, e.g.
 - **push_chunk** `[fn]` in [LSLStreamOutlet](/docs/api/acq/lsl-stream-outlet) — Push a chunk of multichannel samples into the outlet.
 - **push_chunk** `[fn]` in [LSLStreamOutlet](/docs/api/acq/lsl-stream-outlet) — Push a chunk of samples of any numeric type, as liblsl's push_chunk&lt;T&gt;; float takes the overload above.
 - **push_chunk_double** `[fn]` in [LSLStreamOutlet](/docs/api/acq/lsl-stream-outlet) — Push a chunk of double samples; double64 and int32 streams carry them without loss through float.
@@ -6935,6 +6940,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **rect** `[var]` in [TileDividerSlot](/docs/api/viz/tile-divider-slot) — The gap between the two children; the drag handle.
 - **rect** `[var]` in [TileStackSlot](/docs/api/viz/tile-stack-slot) — Rectangle of the stack, header included.
 - **rect_of** `[fn]` in [TraceBrowserLayout](/docs/api/viz/trace-browser-layout)
+- **rectified** `[var]` in [CMNE](/docs/api/inv/cmne) — Whether the model takes the absolute value before standardizing.
 - **RecursiveCovariance** `[fn]` in [RecursiveCovariance](/docs/api/dsp/recursive-covariance) — An estimator of no channels.
 - **RecursiveCovariance** `[fn]` in [RecursiveCovariance](/docs/api/dsp/recursive-covariance) — Allocates the statistics and the buffers of one block.
 - **redo** `[fn]` in [CommandHistory](/docs/api/viz/command-history) — Makes the last undone change again.
@@ -9011,7 +9017,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **stcLstmPredict** `[var]` in [CMNE](/docs/api/inv/cmne) — [`Raw`](/docs/api/core/raw) LSTM prediction (q_t for the first k samples).
 - **stcNumTimePoints** `[fn]` in [BrainSceneView](/docs/api/viz/brain-scene-view)
 - **stcRh** `[fn]` in [STCLoadingWorker](/docs/api/viz/stc-loading-worker) — Get the loaded right hemisphere source estimate.
-- **stcSensing** `[var]` in [CMNE](/docs/api/inv/cmne) — Rectified, z-scored dSPM q_t (Eq.
+- **stcSensing** `[var]` in [CMNE](/docs/api/inv/cmne) — Z-scored dSPM q_t, rectified first unless the model specifies signed input.
 - **stcStep** `[fn]` in [BrainSceneView](/docs/api/viz/brain-scene-view)
 - **stcStepAccum** `[var]` in [SubView](/docs/api/viz/sub-view)
 - **stcTmin** `[fn]` in [BrainSceneView](/docs/api/viz/brain-scene-view)
@@ -9786,6 +9792,8 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **trSpacing** `[fn]` in [GradientRemover](/docs/api/dsp/gradient-remover)
 - **trTemplate** `[fn]` in [GradientRemover](/docs/api/dsp/gradient-remover)
 - **trusted_keys** `[fn]` in [Launcher](/docs/api/engine/launcher)
+- **try_redo** `[fn]` in [CommandHistory](/docs/api/viz/command-history) — Try to redo the next change without advancing past a refusal.
+- **try_undo** `[fn]` in [CommandHistory](/docs/api/viz/command-history) — Try to undo the next change without advancing past a refusal.
 - **tstep** `[var]` in [DipoleFitSettings](/docs/api/inv/dipole-fit-settings) — Step between fits (s).
 - **tstep** `[var]` in [SourceEstimate](/docs/api/inv/source-estimate) — Time between samples in seconds; -1 for an empty estimate.
 - **tstep** `[fn]` in [SourceEstimateOverlay](/docs/api/viz/source-estimate-overlay) — Get the time step between samples.
