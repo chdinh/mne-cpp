@@ -317,6 +317,62 @@ void TestBids::testElectrodesReadTsv()
     MNE_COMPARE(plain[0].kind, FIFFV_POINT_EEG);
     MNE_COMPARE(plain[0].coord_frame, FIFFV_COORD_UNKNOWN);
     MNE_COMPARE(plain[0].r[0], x);
+
+    // MNE-BIDS 0.21 maps ACPC to scanner RAS (2002), CTF to CTF head
+    // (1004) and CapTrak to head (4). Channel order differs from TSV order.
+    mne::Info info;
+    for (const auto* name : {"Cz", "Fp1"}) {
+        ChannelInfo channel;
+        channel.kind = FIFFV_EEG_CH;
+        channel.ch_name = name;
+        info.chs.push_back(channel);
+    }
+    info.nchan = 2;
+    DigPoint fiducial;
+    fiducial.kind = FIFFV_POINT_CARDINAL;
+    fiducial.coord_frame = FIFFV_COORD_HEAD;
+    info.dig.push_back(fiducial);
+    BIDSElectrode fp;
+    fp.name = "Fp1";
+    fp.x = "-25.4";
+    fp.y = "55";
+    fp.z = "90";
+    BIDSElectrode cz;
+    cz.name = "Cz";
+    cz.x = cz.y = cz.z = "n/a";
+    std::vector<BIDSElectrode> cap{fp, cz};
+    BIDSCoordinateSystem coordinates;
+    coordinates.units = "mm";
+    for (const auto& [system, frame] : {std::pair{"ACPC", 2002}, {"ScanRAS", 2002}, {"CTF", 1004}, {"CapTrak", 4}, {"MNI305", 2003}, {"Other", 0}}) {
+        coordinates.system = system;
+        MNE_VERIFY(BIDSRawData::apply_electrodes(info, cap, coordinates));
+        MNE_COMPARE(info.dig.size(), std::size_t{2});
+        MNE_COMPARE(info.dig.front().kind, FIFFV_POINT_CARDINAL);
+        MNE_COMPARE(info.dig[1].ident, 2);
+        MNE_COMPARE(info.dig[1].coord_frame, frame);
+        MNE_COMPARE(info.chs[1].coord_frame, frame);
+        MNE_COMPARE(info.chs[1].chpos.r0[0], -0.0254f);
+        MNE_COMPARE(info.chs[1].eeg_loc(2, 0), 0.09f);
+        MNE_COMPARE(info.dig[1].r[1], 0.055f);
+        MNE_VERIFY(std::isnan(info.chs[0].chpos.r0[0]));
+    }
+    coordinates.units = "cm";
+    coordinates.system = "CapTrak";
+    cap[1].name = "Fp1";
+    MNE_VERIFY(!BIDSRawData::apply_electrodes(info, cap, coordinates));
+    MNE_COMPARE(info.dig[1].r[1], 0.055f);
+    MNE_COMPARE(info.chs[1].coord_frame, FIFFV_COORD_UNKNOWN);
+    cap[1] = cz;
+    cap[0].z = "n/a";
+    MNE_VERIFY(!BIDSRawData::apply_electrodes(info, cap, coordinates));
+    const auto mixed = BIDSCoordinateSystem::from_json(mne::JSONObject{{"MEGCoordinateUnits", "cm"}, {"EEGCoordinateSystem", "CapTrak"}});
+    MNE_VERIFY(mixed.units.empty());
+    const mne::JSONObject fields{{"EEGCoordinateSystem", "CapTrak"}, {"EEGCoordinateUnits", "m"}, {"MEGCoordinateSystem", "CTF"}, {"MEGCoordinateUnits", "cm"}};
+    const auto meg = BIDSCoordinateSystem::from_json(fields, "meg");
+    MNE_COMPARE(meg.system, std::string("CTF"));
+    MNE_COMPARE(meg.units, std::string("cm"));
+    MNE_VERIFY(BIDSCoordinateSystem::from_json(fields, "ieeg").system.empty());
+    MNE_VERIFY(!BIDSRawData::apply_electrodes(info, std::vector<BIDSElectrode>{fp}, mixed));
     mne::Transform shift;
     shift.from = FIFFV_COORD_MRI;
     shift.to = FIFFV_COORD_HEAD;
@@ -1175,6 +1231,7 @@ void TestBids::testWriteMegCoordinates()
     const auto explicitCoords = readJsonObject(meg.coordsystem_json_path().file_path());
     MNE_COMPARE(explicitCoords.value("MEGCoordinateSystem").to_std_string(), std::string("CTF"));
     MNE_COMPARE(explicitCoords.value("MEGCoordinateUnits").to_std_string(), std::string("cm"));
+    MNE_VERIFY(!meg.electrodes_tsv_path().exists());
 }
 
 //=============================================================================================================
@@ -1415,6 +1472,28 @@ void TestBids::testWriteFromInfoAndReadRejects()
     MNE_COMPARE(electrodes[1].z, std::string("0.125"));
     MNE_COMPARE(electrodes[2].x, std::string("n/a"));
     MNE_COMPARE(BIDSCoordinateSystem::read_json(path.coordsystem_json_path().file_path()).system, std::string("CapTrak"));
+
+    // The exported values must be expressed in the stated units. A stray
+    // head-shape point with the same identifier must not move an electrode.
+    DigPoint extra;
+    extra.kind = FIFFV_POINT_EXTRA;
+    extra.coord_frame = FIFFV_COORD_HEAD;
+    extra.ident = 1;
+    extra.r[0] = 9.0f;
+    info.dig.push_back(extra);
+    data.coordinateSystem.system = "CapTrak";
+    data.coordinateSystem.units = "mm";
+    const BIDSPath millimetres(dir.path(), "08", "01", "rest", "ieeg", "ieeg", ".vhdr");
+    MNE_VERIFY(data.write(millimetres, {}, opts) == millimetres);
+    const auto written = BIDSElectrode::read_tsv(millimetres.electrodes_tsv_path().file_path());
+    const auto units = BIDSCoordinateSystem::read_json(millimetres.coordsystem_json_path().file_path());
+    MNE_COMPARE(units.units, std::string("mm"));
+    MNE_COMPARE(written[0].x, std::string("100"));
+    MNE_COMPARE(written[1].z, std::string("125"));
+    MNE_VERIFY(BIDSRawData::apply_electrodes(info, written, units));
+    MNE_COMPARE(info.chs[0].chpos.r0[0], 0.1f);
+    MNE_COMPARE(info.chs[1].chpos.r0[2], 0.125f);
+    data.coordinateSystem = {};
 
     const mne::JSONObject json = readJsonObject(path.sidecar_json_path().file_path());
     for (const char* key : {"ECOGChannelCount", "SEEGChannelCount", "DBSChannelCount", "EEGChannelCount", "EOGChannelCount",

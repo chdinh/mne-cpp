@@ -40,6 +40,7 @@
 //=============================================================================================================
 
 #include <mne/io/io_global.h>
+#include <mne/base/error.h>
 #include "bids_event.h"
 #include "bids_electrode.h"
 #include "bids_coordinate_system.h"
@@ -52,6 +53,7 @@
 //=============================================================================================================
 
 #include <memory>
+#include <span>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -140,6 +142,16 @@ public:
      */
     static BIDSRawData read(const BIDSPath& bidsPath);
 
+    /**
+     * @brief Apply one BIDS electrode table to a recording, matching channels by name.
+     * @param[in,out] info Metadata with channel kinds already assigned. Unchanged on failure.
+     * @param[in] electrodes Positions in the coordinate system of the associated sidecar.
+     * @param[in] coordinates Coordinate system and length units (m, cm or mm).
+     * @return Success with positions in metres, or a diagnostic for inconsistent coordinates.
+     * @since 3.0.0
+     */
+    static Expected<void> apply_electrodes(Info& info, std::span<const BIDSElectrode> electrodes, const BIDSCoordinateSystem& coordinates);
+
     //=========================================================================================================
     // I/O — write
     //=========================================================================================================
@@ -151,7 +163,8 @@ public:
      * 1. Directory structure: root/sub-XX/[ses-YY/]&lt;datatype&gt;/
      * 2. Raw data file — copies the source file into the BIDS directory
      * 3. *_channels.tsv
-     * 4. *_electrodes.tsv + *_coordsystem.json
+     * 4. *_electrodes.tsv (EEG and iEEG), *_coordsystem.json, and *_optodes.tsv (NIRS).
+     *    Positions in Info use metres and are scaled to the sidecar units. MEG keeps digitization in its recording.
      * 5. *_events.tsv
      * 6. *_{datatype}.json  (iEEG sidecar)
      * 7. participants.tsv (the subject) and the session's *_scans.tsv (the file and its acquisition time), as

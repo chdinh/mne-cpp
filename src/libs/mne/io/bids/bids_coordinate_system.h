@@ -56,6 +56,7 @@ namespace mne
 {
 
 class Transform;
+class JSONObject;
 
 //=============================================================================================================
 /**
@@ -82,6 +83,15 @@ struct IOSHARED_EXPORT BIDSCoordinateSystem
      * @return Populated coordinate system, or default if file cannot be read.
      */
     static BIDSCoordinateSystem read_json(const std::filesystem::path& path);
+
+    /**
+     * @brief Decode inherited coordinate metadata from the merged JSON object.
+     * @param[in] json Coordinate fields from one recording, ordered by sidecar precedence.
+     * @param[in] modality Recording datatype, or empty to select the first reported system.
+     * @return Coordinates and units of one modality, with absent fields left empty.
+     * @since 3.0.0
+     */
+    static BIDSCoordinateSystem from_json(const JSONObject& json, std::string_view modality = {});
 
     /**
      * @brief Write a BIDS *_coordsystem.json file.

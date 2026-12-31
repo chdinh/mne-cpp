@@ -18,7 +18,6 @@
 //=============================================================================================================
 
 #include "bids_event.h"
-#include "bids_coordinate_system.h"
 #include <mne/base/error.h>
 #include <mne/base/json.h>
 
@@ -35,9 +34,6 @@ namespace mne::detail
 
 /** Merge JSON keys in order from the dataset root towards the recording. @since 3.0.0 */
 Expected<JSONObject> read_bids_metadata(std::span<const std::filesystem::path> paths);
-
-/** Decode spatial fields after inheriting the recording's coordinate metadata. @since 3.0.0 */
-BIDSCoordinateSystem bids_coordinate_system(const JSONObject& json);
 
 /** Keep explicit sample numbers. Convert missing ones from seconds on the recording clock. @since 3.0.0 */
 Expected<std::vector<BIDSEvent>> read_bids_events(const std::filesystem::path& path, double sfreq);

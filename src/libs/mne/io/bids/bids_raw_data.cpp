@@ -138,53 +138,11 @@ void applyChannelsTsv(Info& info, const std::vector<BIDSChannel>& channels)
 }
 
 //=========================================================================================================
-Expected<void> apply_electrode_positions(Info& info,
-                                         const std::vector<BIDSElectrode>& electrodes,
-                                         std::string_view coordSystemName,
-                                         std::string_view coordUnits)
+double metres_per_unit(std::string_view units)
 {
-    if (electrodes.empty())
-        return {};
-
-    const int coordFrame = bids_lookup(BIDS_COORD_TO_FIFF_FRAME, coordSystemName).value_or(FIFFV_COORD_UNKNOWN);
-
-    const double scale = iequals(coordUnits, "mm") ? 0.001 : iequals(coordUnits, "cm") ? 0.01
-        : iequals(coordUnits, "m")                                                     ? 1.0
-                                                                                       : 0.0;
-
-    // Ident = 1-based ordinal among electrode channels, the order buildElectrodeRecords() reads them back in
-    std::map<std::string, int, std::less<>> chOrdinal;
-    for (const auto& ch : info.chs) {
-        if (ch.kind == FIFFV_EEG_CH || ch.kind == FIFFV_ECOG_CH || ch.kind == FIFFV_SEEG_CH || ch.kind == FIFFV_DBS_CH)
-            chOrdinal.emplace(ch.ch_name, static_cast<int>(chOrdinal.size()) + 1);
-    }
-
-    info.dig.clear();
-    int extraIdent = static_cast<int>(chOrdinal.size()) + 1;
-    for (const BIDSElectrode& elec : electrodes) {
-        if (elec.x == "n/a" || elec.y == "n/a" || elec.z == "n/a")
-            continue;
-
-        if (scale == 0.0 || coordSystemName.empty()) {
-            return fail(ErrorCode::Format, "electrode '{}' requires a coordinate system and units (m, cm or mm) in coordsystem.json", elec.name);
-        }
-        DigPoint dp;
-        const auto ordinal = chOrdinal.find(elec.name);
-        dp.kind = ordinal != chOrdinal.end() ? FIFFV_POINT_EEG : FIFFV_POINT_EXTRA;
-        dp.ident = ordinal != chOrdinal.end() ? ordinal->second : extraIdent++;
-        int axis = 0;
-        for (const std::string_view text : {std::string_view(elec.x), std::string_view(elec.y), std::string_view(elec.z)}) {
-            const auto value = to_double(text);
-            if (!value || !std::isfinite(*value) || std::abs(*value * scale) > std::numeric_limits<float>::max()) {
-                return fail(ErrorCode::Format, "invalid {} coordinate '{}' for electrode '{}'", "xyz"[axis], text, elec.name);
-            }
-            dp.r[axis++] = static_cast<float>(*value * scale);
-        }
-        dp.coord_frame = coordFrame;
-
-        info.dig.push_back(dp);
-    }
-    return {};
+    return iequals(units, "mm") ? 0.001 : iequals(units, "cm") ? 0.01
+        : iequals(units, "m")                                  ? 1.0
+                                                               : 0.0;
 }
 
 //=========================================================================================================
@@ -390,18 +348,18 @@ std::vector<BIDSChannel> buildChannelRecords(const Info& info)
 }
 
 //=========================================================================================================
-std::vector<BIDSElectrode> buildElectrodeRecords(const Info& info)
+std::vector<BIDSElectrode> buildElectrodeRecords(const Info& info, double scale)
 {
     std::vector<BIDSElectrode> records;
 
     std::map<int, const DigPoint*> digByIdent;
     for (const auto& dp : info.dig) {
-        if (dp.kind == FIFFV_POINT_EEG || dp.kind == FIFFV_POINT_EXTRA)
+        if (dp.kind == FIFFV_POINT_EEG)
             digByIdent[dp.ident] = &dp;
     }
 
-    const auto coordinate = [](float value) {
-        return std::format("{:.8g}", static_cast<double>(value));
+    const auto coordinate = [scale](float value) {
+        return std::format("{:.8g}", static_cast<double>(value) / scale);
     };
     int digIdx = 0;
 
@@ -427,8 +385,8 @@ std::vector<BIDSElectrode> buildElectrodeRecords(const Info& info)
         }
 
         if (!hasPosition) {
-            const Eigen::Vector3f& r0 = ch.chpos.r0;
-            if (r0.squaredNorm() > 0.0f && std::isfinite(r0[0])) {
+            const auto& r0 = ch.chpos.r0;
+            if (r0.squaredNorm() > 0.0f && std::isfinite(r0[0]) && std::isfinite(r0[1]) && std::isfinite(r0[2])) {
                 rec.x = coordinate(r0[0]);
                 rec.y = coordinate(r0[1]);
                 rec.z = coordinate(r0[2]);
@@ -778,6 +736,95 @@ bool copyRawDataFile(const std::filesystem::path& sourcePath, const BIDSPath& bi
 // MEMBER METHODS
 //=============================================================================================================
 
+Expected<void> BIDSRawData::apply_electrodes(Info& info, std::span<const BIDSElectrode> electrodes, const BIDSCoordinateSystem& coordinates)
+{
+    if (electrodes.empty()) {
+        return {};
+    }
+    const auto frame = bids_lookup(BIDS_COORD_TO_FIFF_FRAME, coordinates.system).value_or(FIFFV_COORD_UNKNOWN);
+    const double scale = metres_per_unit(coordinates.units);
+
+    // EEG point identifiers count electrode channels, not rows in the TSV
+    // or channels in a mixed recording. Keep non-electrode digitization.
+    std::map<std::string, int, std::less<>> ordinals;
+    std::vector<ChannelInfo*> channels;
+    for (auto& ch : info.chs) {
+        if (ch.kind == FIFFV_EEG_CH || ch.kind == FIFFV_ECOG_CH || ch.kind == FIFFV_SEEG_CH || ch.kind == FIFFV_DBS_CH) {
+            channels.push_back(&ch);
+            if (!ordinals.emplace(ch.ch_name, static_cast<int>(channels.size())).second) {
+                return fail(ErrorCode::Format, "duplicate electrode channel '{}'", ch.ch_name);
+            }
+        }
+    }
+
+    DigPointSet points;
+    std::set<int> extraIds;
+    for (const auto& dp : info.dig) {
+        if (dp.kind != FIFFV_POINT_EEG || dp.ident == 0) {
+            points.push_back(dp);
+            if (dp.kind == FIFFV_POINT_EXTRA) {
+                extraIds.insert(dp.ident);
+            }
+        }
+    }
+    int nextExtra = static_cast<int>(channels.size()) + 1;
+    std::set<std::string_view> names;
+    for (const auto& electrode : electrodes) {
+        if (electrode.name.empty() || electrode.name == "n/a" || !names.insert(electrode.name).second) {
+            return fail(ErrorCode::Format, "missing or duplicate electrode name '{}'", electrode.name);
+        }
+        if (electrode.x == "n/a" && electrode.y == "n/a" && electrode.z == "n/a") {
+            continue;
+        }
+        if (scale == 0.0 || coordinates.system.empty() || coordinates.system == "n/a") {
+            return fail(ErrorCode::Format, "electrode '{}' requires a coordinate system and units (m, cm or mm) in coordsystem.json", electrode.name);
+        }
+
+        DigPoint point;
+        point.coord_frame = frame;
+        if (const auto ordinal = ordinals.find(electrode.name); ordinal != ordinals.end()) {
+            point.kind = FIFFV_POINT_EEG;
+            point.ident = ordinal->second;
+        } else {
+            while (extraIds.contains(nextExtra)) {
+                ++nextExtra;
+            }
+            point.kind = FIFFV_POINT_EXTRA;
+            point.ident = nextExtra++;
+        }
+        int axis = 0;
+        for (const std::string_view text : {std::string_view(electrode.x), std::string_view(electrode.y), std::string_view(electrode.z)}) {
+            const auto value = to_double(text);
+            if (!value || !std::isfinite(*value) || std::abs(*value * scale) > std::numeric_limits<float>::max()) {
+                return fail(ErrorCode::Format, "invalid {} coordinate '{}' for electrode '{}'", "xyz"[axis], text, electrode.name);
+            }
+            point.r[axis++] = static_cast<float>(*value * scale);
+        }
+        points.push_back(point);
+    }
+
+    // Commit only after validating every row. Explicitly missing positions
+    // must not fall back to stale coordinates in the original channel header.
+    for (auto* channel : channels) {
+        channel->coord_frame = frame;
+        for (int axis = 0; axis < 3; ++axis) {
+            channel->chpos.r0[axis] = channel->eeg_loc(axis, 0) = std::numeric_limits<float>::quiet_NaN();
+        }
+    }
+    for (const auto& point : points) {
+        if (point.kind == FIFFV_POINT_EEG && point.ident > 0) {
+            auto* channel = channels[static_cast<std::size_t>(point.ident - 1)];
+            for (int axis = 0; axis < 3; ++axis) {
+                channel->chpos.r0[axis] = channel->eeg_loc(axis, 0) = point.r[axis];
+            }
+        }
+    }
+    info.dig = std::move(points);
+    return {};
+}
+
+//=============================================================================================================
+
 BIDSRawData::BIDSRawData(BIDSRawData&& other) noexcept
 : raw(std::move(other.raw))
 , events(std::move(other.events))
@@ -939,7 +986,7 @@ BIDSRawData BIDSRawData::read(const BIDSPath& bidsPath)
             Log::warning("[BIDSRawData::read] {}", coordinates.error().what());
             return {};
         }
-        result.coordinateSystem = detail::bids_coordinate_system(*coordinates);
+        result.coordinateSystem = BIDSCoordinateSystem::from_json(*coordinates, bidsPath.datatype());
     }
 
     //=========================================================================================================
@@ -947,8 +994,7 @@ BIDSRawData BIDSRawData::read(const BIDSPath& bidsPath)
     //=========================================================================================================
     if (const auto& electrodesPath = files->electrodes; !electrodesPath.empty()) {
         result.electrodes = BIDSElectrode::read_tsv(electrodesPath);
-        if (const auto applied = apply_electrode_positions(result.raw.info, result.electrodes,
-                                                           result.coordinateSystem.system, result.coordinateSystem.units);
+        if (const auto applied = apply_electrodes(result.raw.info, result.electrodes, result.coordinateSystem);
             !applied) {
             Log::warning("[BIDSRawData::read] {}: {}", utf8_from_path(electrodesPath), applied.error().what());
             return {};
@@ -1030,6 +1076,12 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
     }
     if (bidsPath.extension().find_first_of("/\\") != std::string::npos)
         return result;
+    const std::string positionUnits = coordinateSystem.units.empty() ? "m" : coordinateSystem.units;
+    const auto positionScale = metres_per_unit(positionUnits);
+    if (positionScale == 0.0) {
+        Log::warning("[BIDSRawData::write] Unsupported position units '{}'. Choose m, cm or mm.", positionUnits);
+        return result;
+    }
     if (!bidsPath.mkdirs()) {
         mne::Log::warning("[BIDSRawData::write] Failed to create directory: {}", mne::utf8_from_path(bidsPath.directory()));
         return result;
@@ -1082,7 +1134,12 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
     // Step 5 — Write *_electrodes.tsv + *_coordsystem.json
     //=========================================================================================================
     {
-        std::vector<BIDSElectrode> electrodeRecords = buildElectrodeRecords(raw.info);
+        // As in MNE-BIDS, an MEG recording keeps electrode locations in the
+        // recording. A MEG sensor frame need not be the frame of the EEG cap.
+        std::vector<BIDSElectrode> electrodeRecords;
+        if (bidsPath.datatype() == "eeg" || bidsPath.datatype() == "ieeg") {
+            electrodeRecords = buildElectrodeRecords(raw.info, positionScale);
+        }
         // Electrodes without any position say nothing a channels.tsv does not.
         if (std::ranges::none_of(electrodeRecords, [](const BIDSElectrode& e) { return e.x != "n/a"; }))
             electrodeRecords.clear();
@@ -1116,7 +1173,7 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
                 std::vector<BIDSTSVRow> rows;
                 for (const auto& [kind, optodes] : {std::pair<std::string, const std::map<std::string, std::array<float, 3>>*>{"source", &sources}, {"detector", &detectors}}) {
                     for (const auto& [name, r] : *optodes) {
-                        rows.push_back(BIDSTSVRow{{"name", name}, {"type", kind}, {"x", std::format("{:.8g}", r[0])}, {"y", std::format("{:.8g}", r[1])}, {"z", std::format("{:.8g}", r[2])}});
+                        rows.push_back(BIDSTSVRow{{"name", name}, {"type", kind}, {"x", std::format("{:.8g}", r[0] / positionScale)}, {"y", std::format("{:.8g}", r[1] / positionScale)}, {"z", std::format("{:.8g}", r[2] / positionScale)}});
                     }
                 }
                 const std::vector<std::string> headers{"name", "type", "x", "y", "z"};
@@ -1125,9 +1182,9 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
                     return result;
                 }
                 BIDSCoordinateSystem cs = coordinateSystem;
+                cs.units = positionUnits;
                 if (cs.system.empty()) {
                     cs.system = "Other";
-                    cs.units = "m";
                     cs.description = "Head coordinates of the optodes, as the device reports them";
                 }
                 const std::filesystem::path coordsysPath = bidsPath.coordsystem_json_path().file_path();
@@ -1145,6 +1202,7 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
         if ((isMeg || !electrodeRecords.empty()) && (options.overwrite || !fileExists(coordsysPath))) {
             // Build coordinate system, deriving defaults from Info if needed
             BIDSCoordinateSystem cs = coordinateSystem;
+            cs.units = positionUnits;
             if (cs.system.empty()) {
                 if (isMeg) {
                     // Head digitizers describe the subject, not the MEG sensor frame. FIFF can also hold other systems.
@@ -1152,13 +1210,24 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
                                               return ch.kind == FIFFV_MEG_CH && (FIFFM_IS_VV_COIL(ch.chpos.coil_type) || ch.chpos.coil_type == FIFFV_COIL_NM_122);
                                           });
                     cs.system = neuromag ? "ElektaNeuromag" : "Other";
-                    cs.units = "m";
-                } else if (raw.info.dig.empty()) {
-                    cs.system = "Other";
-                    cs.units = "n/a";
                 } else {
-                    cs.system = bids_lookup(FIFF_FRAME_TO_BIDS_COORD, raw.info.dig.front().coord_frame).value_or("Other");
-                    cs.units = "m";
+                    // Fiducials can be in head coordinates while the electrode
+                    // positions are in scanner RAS. Prefer an actual electrode.
+                    const auto point = std::ranges::find_if(raw.info.dig, [](const DigPoint& dp) {
+                        return dp.kind == FIFFV_POINT_EEG && dp.ident > 0;
+                    });
+                    int frame = raw.info.dig.empty() ? FIFFV_COORD_UNKNOWN : raw.info.dig.front().coord_frame;
+                    if (point != raw.info.dig.end()) {
+                        frame = point->coord_frame;
+                    } else {
+                        for (const auto& channel : raw.info.chs) {
+                            if ((channel.kind == FIFFV_EEG_CH || channel.kind == FIFFV_ECOG_CH || channel.kind == FIFFV_SEEG_CH || channel.kind == FIFFV_DBS_CH) && channel.coord_frame != FIFFV_COORD_UNKNOWN) {
+                                frame = channel.coord_frame;
+                                break;
+                            }
+                        }
+                    }
+                    cs.system = bids_lookup(FIFF_FRAME_TO_BIDS_COORD, frame).value_or("Other");
                 }
             }
             if (!isMeg && cs.description.empty() && !raw.info.dig.empty())

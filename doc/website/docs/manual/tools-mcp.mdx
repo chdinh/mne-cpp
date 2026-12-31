@@ -356,6 +356,11 @@ Call `mne_data` with each of these JSON objects in order, replacing `raw-1` with
   - In `bids.events`, `onset_s` and `sample_offset` start at the first stored sample. The absolute `sample`
     includes the file's first sample number. For example, an offset of 10 in a file starting at 13900
     gives sample 13910. Raw annotations remain separate.
+  - For EEG and iEEG, inherited `coordsystem.json` and `electrodes.tsv` supply positions by electrode name.
+    `bids.coordinate_system` and `bids.coordinate_units` describe the source. Channel positions in `channel_info`
+    use `position_m` (metres) and `fiff_coord_frame`. CapTrak uses head coordinates (4), CTF uses CTF head
+    coordinates (1004), and ACPC and ScanRAS use scanner RAS (2002). Unknown frames remain unknown (0).
+    Missing electrode positions have no coordinates.
   - Following the [BIDS inheritance principle](https://bids-specification.readthedocs.io/en/stable/common-principles.html#the-inheritance-principle),
     JSON keys nearer the recording override matching keys from parent folders. The nearest matching table
     supplies all rows. Two matching files of the same kind at one level are ambiguous and stop the open.

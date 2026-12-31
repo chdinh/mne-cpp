@@ -15,7 +15,6 @@
 //=============================================================================================================
 
 #include "bids_coordinate_system.h"
-#include "bids_metadata_p.h"
 #include <mne/base/byte_stream.h>
 #include <mne/base/json.h>
 #include <mne/base/log.h>
@@ -59,31 +58,31 @@ BIDSCoordinateSystem BIDSCoordinateSystem::read_json(const std::filesystem::path
         return cs;
     }
 
-    return detail::bids_coordinate_system(doc.object());
+    return from_json(doc.object());
 }
 
 //=============================================================================================================
 
-BIDSCoordinateSystem mne::detail::bids_coordinate_system(const JSONObject& json)
+BIDSCoordinateSystem BIDSCoordinateSystem::from_json(const JSONObject& json, std::string_view modality)
 {
     BIDSCoordinateSystem cs;
 
-    // iEEG fields first, then EEG, then MEG
-    const auto field = [&json](std::string_view name) {
-        for (const char* prefix : {"iEEG", "EEG", "MEG"}) {
-            const std::string_view value = json.value(std::string(prefix).append(name)).to_string();
-            if (!value.empty())
-                return std::string(value);
+    // A MEG unit must never silently supply a missing EEG or iEEG unit.
+    for (const std::string_view prefix : {"iEEG", "EEG", "MEG", "NIRS"}) {
+        if (!modality.empty() && !iequals(modality, prefix)) {
+            continue;
         }
-        return std::string();
-    };
-    cs.system = field("CoordinateSystem");
-    cs.units = field("CoordinateUnits");
-    cs.description = field("CoordinateSystemDescription");
-
-    cs.processingDescription = json.value("iEEGCoordinateProcessingDescription").to_string();
-    if (cs.processingDescription.empty())
-        cs.processingDescription = json.value("EEGCoordinateProcessingDescription").to_string();
+        const auto field = [&](std::string_view name) {
+            return json.value(std::string(prefix).append(name)).to_std_string();
+        };
+        cs.system = field("CoordinateSystem");
+        if (!cs.system.empty()) {
+            cs.units = field("CoordinateUnits");
+            cs.description = field("CoordinateSystemDescription");
+            cs.processingDescription = field("CoordinateProcessingDescription");
+            break;
+        }
+    }
 
     cs.associatedImagePath = json.value("IntendedFor").to_string();
 

@@ -840,6 +840,41 @@ void TestMneMcp::readsLocalRecordings()
     std::ofstream(folder / "sub-02_meg.json") << "{}";
     MNE_COMPARE(error_code(call(inherited)), std::string("invalid_params"));
 
+    // MNE-BIDS 0.21, MNE-Python 1.13.2: positions from the table
+    // are in mm and in a different order than the EDF channels.
+    const auto eeg = readable.file_path("sub-97") / "eeg";
+    MNE_VERIFY(fs::create_directories(eeg));
+    MNE_VERIFY(fs::copy_file(brain / "mnecpp.edf", eeg / "sub-97_task-rest_eeg.edf"));
+    const auto cap = eeg / "sub-97_electrodes.tsv";
+    const auto units = eeg / "sub-97_coordsystem.json";
+    std::ofstream(eeg.parent_path() / "sub-97_coordsystem.json") << R"({"EEGCoordinateSystem":"CapTrak","EEGCoordinateUnits":"cm"})";
+    std::ofstream(units) << R"({"EEGCoordinateUnits":"mm"})";
+    std::ofstream(cap) << "name\tx\ty\tz\nCz\t0\t0\t100\nFp1\t-25\t80\t45\nOz\t0\t-95\t20\nFp2\t25\t80\t45\n";
+    const JSONObject openCap{{"action", "open"}, {"file", utf8_from_path(readable.path())}, {"recording", "sub-97/eeg/sub-97_task-rest_eeg.edf"}};
+    const auto scalp = call(openCap);
+    MNE_VERIFY2(!scalp["isError"].to_bool(true), text_of(scalp).c_str());
+    const JSONObject queryCap{{"action", "inspect"}, {"handle", scalp["structuredContent"]["result"]["handle"]}};
+    const auto positions = call(queryCap)["structuredContent"]["result"].to_object();
+    MNE_COMPARE(positions["bids"]["coordinate_units"].to_std_string(), std::string("mm"));
+    MNE_COMPARE(positions["bids"]["coordinate_system"].to_std_string(), std::string("CapTrak"));
+    // The dataset-wide task-rest_events.tsv applies to this recording too.
+    MNE_COMPARE(positions["bids"]["sidecars"].to_array().size(), std::size_t{4});
+    MNE_COMPARE(positions["bids"]["events"][0]["sample"].to_int(-1), 0);
+    MNE_COMPARE(positions["channel_info"][0]["name"].to_std_string(), std::string("Fp1"));
+    MNE_COMPARE(positions["channel_info"][0]["fiff_coord_frame"].to_int(), 4);
+    MNE_VERIFY(std::abs(positions["channel_info"][0]["position_m"][0].to_double() + 0.025) < 1e-9);
+    MNE_VERIFY(std::abs(positions["channel_info"][2]["position_m"][2].to_double() - 0.1) < 2e-9);
+    MNE_COMPARE(positions["digitization"][0]["ident"].to_int(), 3);
+    std::ofstream(units) << R"({"EEGCoordinateUnits":"pixels"})";
+    MNE_COMPARE(error_code(call(queryCap)), std::string("forbidden"));
+    MNE_COMPARE(error_code(call(openCap)), std::string("invalid_params"));
+    std::ofstream(units) << R"({"EEGCoordinateUnits":"mm"})";
+    const auto restoredCap = call(openCap);
+    MNE_VERIFY(!restoredCap["isError"].to_bool(true));
+    std::ofstream(cap, std::ios::app) << "Fp1\t10\t20\t30\n";
+    MNE_COMPARE(error_code(call(JSONObject{{"action", "inspect"}, {"handle", restoredCap["structuredContent"]["result"]["handle"]}})), std::string("forbidden"));
+    MNE_COMPARE(error_code(call(openCap)), std::string("invalid_params"));
+
     const auto bv = call(JSONObject{{"action", "open"}, {"file", "mnecpp_int16.vhdr"}});
     const auto bvPreview = call(JSONObject{{"action", "preview"}, {"handle", bv["structuredContent"]["result"]["handle"]}, {"channels", JSONArray{"Fp1"}}, {"start", 10}, {"count", 1}});
     MNE_VERIFY(std::abs(bvPreview["structuredContent"]["result"]["data"][0][0].to_double() - 6.52e-5) < 1e-11);

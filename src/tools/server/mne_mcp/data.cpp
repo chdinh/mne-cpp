@@ -198,6 +198,11 @@ std::expected<void, CommandError> read_bids_table(Recording& recording, const fs
             if (BIDSTSVFile::value(row, "name") != raw.info.chs[index].ch_name) {
                 return invalid(std::format("BIDS channel {} does not match the recording. Keep channel names and order unchanged.", index + 1));
             }
+            const auto type = BIDSTSVFile::value(row, "type");
+            const auto kind = std::ranges::find_if(BIDS_TYPE_TO_FIFF_KIND, [&](const auto& entry) { return iequals(entry.first, type); });
+            if (kind != BIDS_TYPE_TO_FIFF_KIND.end()) {
+                raw.info.chs[index].kind = kind->second;
+            }
             const auto status = BIDSTSVFile::value(row, "status", "n/a");
             if (iequals(status, "bad")) {
                 bads.push_back(raw.info.chs[index].ch_name);
@@ -263,13 +268,15 @@ std::expected<void, CommandError> read_bids_sidecars(Recording& recording, const
         return invalid(files.error().what());
     }
     auto paths = files->recording_json;
-    for (const auto& table : {files->channels, files->events}) {
+    paths.insert(paths.end(), files->coordsystem_json.begin(), files->coordsystem_json.end());
+    for (const auto& table : {files->channels, files->events, files->electrodes}) {
         if (!table.empty()) {
             paths.push_back(table);
         }
     }
     JSONArray names;
     JSONObject metadata;
+    JSONObject coordinateFields;
     for (const auto& path : paths) {
         if (permitted({root}, path) != path || !recording.remember(path)) {
             return refused("A BIDS sidecar is unavailable.", "Use regular files inside the selected dataset without links.");
@@ -278,6 +285,34 @@ std::expected<void, CommandError> read_bids_sidecars(Recording& recording, const
             return invalid("A BIDS sidecar exceeds the 1 MiB inspection limit. Open the raw file directly to inspect its header alone.");
         }
         names.append(utf8_from_path(path.lexically_relative(root)));
+        if (path == files->electrodes) {
+            std::vector<std::string> headers;
+            const auto rows = BIDSTSVFile::read_tsv(path, headers);
+            if (rows.empty() || !std::ranges::contains(headers, "name") || !std::ranges::contains(headers, "x") ||
+                !std::ranges::contains(headers, "y") || !std::ranges::contains(headers, "z") ||
+                std::set<std::string>(headers.begin(), headers.end()).size() != headers.size()) {
+                return invalid("BIDS electrodes.tsv needs distinct name, x, y and z columns and at least one electrode.");
+            }
+            std::vector<BIDSElectrode> electrodes;
+            electrodes.reserve(rows.size());
+            for (const auto& row : rows) {
+                if (row.size() != headers.size()) {
+                    return invalid("Incomplete row in electrodes.tsv. Use n/a for missing coordinates.");
+                }
+                auto& point = electrodes.emplace_back();
+                point.name = BIDSTSVFile::value(row, "name");
+                point.x = BIDSTSVFile::value(row, "x");
+                point.y = BIDSTSVFile::value(row, "y");
+                point.z = BIDSTSVFile::value(row, "z");
+            }
+            const auto coordinates = BIDSCoordinateSystem::from_json(coordinateFields, stem.substr(stem.rfind('_') + 1));
+            if (const auto applied = BIDSRawData::apply_electrodes(recording.raw.info, electrodes, coordinates); !applied) {
+                return invalid(applied.error().what());
+            }
+            recording.bids.insert("coordinate_system", coordinates.system);
+            recording.bids.insert("coordinate_units", coordinates.units);
+            continue;
+        }
         if (path == files->channels || path == files->events) {
             if (const auto result = read_bids_table(recording, path, path == files->channels); !result) {
                 return result;
@@ -290,8 +325,9 @@ std::expected<void, CommandError> read_bids_sidecars(Recording& recording, const
         if (!doc.is_object()) {
             return invalid("The recording's BIDS JSON sidecar is not a JSON object.");
         }
+        auto& fields = std::ranges::contains(files->coordsystem_json, path) ? coordinateFields : metadata;
         for (const auto& [key, value] : doc.object()) {
-            metadata.insert(key, value);
+            fields.insert(key, value);
         }
     }
     const auto rate = metadata.value("SamplingFrequency");
@@ -506,10 +542,20 @@ CommandOutcome MCPData::State::open(const JSONObject& params)
 
 namespace
 {
-JSONObject channel_info(const Info& info, int index)
+JSONObject channel_info(const Recording& recording, int index)
 {
+    const auto& info = recording.raw.info;
     const auto& channel = info.chs[static_cast<std::size_t>(index)];
-    return JSONObject{{"name", channel.ch_name}, {"type", info.channel_type(index)}, {"fiff_unit", channel.unit}};
+    JSONObject item{{"name", channel.ch_name}, {"type", info.channel_type(index)}, {"fiff_unit", channel.unit}};
+    if (channel.kind == FIFFV_EEG_CH || channel.kind == FIFFV_SEEG_CH || channel.kind == FIFFV_ECOG_CH || channel.kind == FIFFV_DBS_CH) {
+        const auto& position = channel.chpos.r0;
+        if (std::isfinite(position[0]) && std::isfinite(position[1]) && std::isfinite(position[2]) &&
+            (recording.bids.contains("coordinate_system") || position[0] != 0.0f || position[1] != 0.0f || position[2] != 0.0f)) {
+            item.insert("position_m", JSONArray{position[0], position[1], position[2]});
+            item.insert("fiff_coord_frame", channel.coord_frame);
+        }
+    }
+    return item;
 }
 } // namespace
 
@@ -519,7 +565,7 @@ CommandOutcome MCPData::State::inspect(const JSONObject& params, const Recording
     JSONObject result = recording.summary(params["handle"].to_std_string());
     JSONArray channels, bads, annotations, projs, points;
     for (int i = 0; i < raw.info.nchan; ++i) {
-        channels.append(channel_info(raw.info, i));
+        channels.append(channel_info(recording, i));
     }
     for (const auto& bad : raw.info.bads) {
         bads.append(bad);
@@ -585,7 +631,7 @@ CommandOutcome MCPData::State::preview(const JSONObject& params, const Recording
     }
     JSONArray channels, data;
     for (std::size_t i = 0; i < picks.size(); ++i) {
-        channels.append(channel_info(raw.info, picks[i]));
+        channels.append(channel_info(recording, picks[i]));
         JSONArray row;
         for (std::size_t j = 0; j < samples; ++j) {
             if (!std::isfinite(values[i, j])) {

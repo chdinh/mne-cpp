@@ -131,21 +131,39 @@ inline constexpr std::array<std::pair<std::string_view, int>, 19> BIDS_TYPE_TO_F
 //=============================================================================================================
 
 /** FIFF coordinate frame of each BIDS coordinate system name read from electrodes.tsv / coordsystem.json. */
-inline constexpr std::array<std::pair<std::string_view, int>, 8> BIDS_COORD_TO_FIFF_FRAME{{
-    {"CTF", FIFFV_COORD_HEAD},
+inline constexpr std::array<std::pair<std::string_view, int>, 25> BIDS_COORD_TO_FIFF_FRAME{{
+    {"CTF", FIFFV_MNE_COORD_CTF_HEAD},
+    {"4DBti", FIFFV_MNE_COORD_CTF_HEAD},
+    {"KitYokogawa", FIFFV_MNE_COORD_CTF_HEAD},
     {"ElektaNeuromag", FIFFV_COORD_HEAD},
+    {"ChietiItab", FIFFV_COORD_HEAD},
     {"CapTrak", FIFFV_COORD_HEAD},
-    {"ACPC", FIFFV_COORD_MRI},
+    {"EEGLAB", FIFFV_MNE_COORD_CTF_HEAD},
+    {"EEGLAB-HJ", FIFFV_MNE_COORD_CTF_HEAD},
+    {"ACPC", FIFFV_MNE_COORD_RAS},
+    {"ScanRAS", FIFFV_MNE_COORD_RAS},
     {"fsaverage", FIFFV_MNE_COORD_MNI_TAL},
     {"MNI305", FIFFV_MNE_COORD_MNI_TAL},
+    {"MNI152Lin", FIFFV_MNE_COORD_MNI_TAL},
+    {"MNI152NLin6Sym", FIFFV_MNE_COORD_MNI_TAL},
+    {"MNI152NLin6ASym", FIFFV_MNE_COORD_MNI_TAL},
+    {"MNI152NLin2009aSym", FIFFV_MNE_COORD_MNI_TAL},
+    {"MNI152NLin2009bSym", FIFFV_MNE_COORD_MNI_TAL},
+    {"MNI152NLin2009cSym", FIFFV_MNE_COORD_MNI_TAL},
+    {"MNI152NLin2009aAsym", FIFFV_MNE_COORD_MNI_TAL},
+    {"MNI152NLin2009bAsym", FIFFV_MNE_COORD_MNI_TAL},
+    {"MNI152NLin2009cAsym", FIFFV_MNE_COORD_MNI_TAL},
+    {"MNIColin27", FIFFV_MNE_COORD_MNI_TAL},
+    {"Talairach", FIFFV_MNE_COORD_MNI_TAL},
     {"fsaverageSymm", FIFFV_MNE_COORD_MNI_TAL},
     {"Other", FIFFV_COORD_UNKNOWN},
 }};
 
-/** BIDS coordinate system name written for each FIFF coordinate frame. */
-inline constexpr std::array<std::pair<int, std::string_view>, 4> FIFF_FRAME_TO_BIDS_COORD{{
+/** BIDS frame of a FIFF position. Surface MRI coordinates cannot be assumed to be ACPC aligned. */
+inline constexpr std::array<std::pair<int, std::string_view>, 5> FIFF_FRAME_TO_BIDS_COORD{{
     {FIFFV_COORD_HEAD, "CapTrak"},
-    {FIFFV_COORD_MRI, "ACPC"},
+    {FIFFV_MNE_COORD_CTF_HEAD, "CTF"},
+    {FIFFV_MNE_COORD_RAS, "ScanRAS"},
     {FIFFV_MNE_COORD_MNI_TAL, "MNI305"},
     {FIFFV_COORD_UNKNOWN, "Other"},
 }};
