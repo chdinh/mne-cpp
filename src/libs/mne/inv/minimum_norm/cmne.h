@@ -197,10 +197,12 @@ public:
     // Results, set by compute()
 
     SourceEstimate stcDspm;        /**< Uncorrected dSPM estimate; one row per column of the gain, without vertices (the caller sets them from its source space), as the other estimates. */
-    SourceEstimate stcSensing;     /**< Rectified, z-scored dSPM q_t (Eq. 9). */
+    SourceEstimate stcSensing;     /**< Z-scored dSPM q_t, rectified first unless the model specifies signed input. */
     SourceEstimate stcCmne;        /**< Contextual estimate b_t (Eqs. 10-13), or the control estimate without a model. */
     SourceEstimate stcLstmPredict; /**< Raw LSTM prediction (q_t for the first k samples). */
     Eigen::MatrixXd matKernelDspm; /**< Static dSPM kernel (n_sources x n_channels). */
+    int contextSamples = 0;        /**< Actual look-back in samples from the model or the control settings. @since 3.0.0 */
+    bool rectified = true;         /**< Whether the model takes the absolute value before standardizing. @since 3.0.0 */
 
 private:
     //=========================================================================================================
@@ -211,6 +213,7 @@ private:
      * @param[in] matNoiseCov    Noise covariance (n_channels x n_channels).
      * @param[in] matSrcCov      Source covariance (n_sources x n_sources), or an empty matrix for the identity.
      * @param[in] lambda2        Tikhonov regularisation parameter.
+     * @param[in] normalizePrior Match whitened signal and noise power before regularisation.
      *
      * @return dSPM kernel (n_sources x n_channels).
      */
@@ -218,7 +221,10 @@ private:
         const Eigen::MatrixXd& matGain,
         const Eigen::MatrixXd& matNoiseCov,
         const Eigen::MatrixXd& matSrcCov,
-        double lambda2);
+        double lambda2, bool normalizePrior);
+
+    static bool applyModel(const Eigen::MatrixXd& matDspmData, const std::string& onnxModelPath,
+                           Eigen::MatrixXd& sensing, Eigen::MatrixXd& prediction, Eigen::MatrixXd& cmne, int& contextSamples, bool& rectified);
 
     static Eigen::MatrixXd standardize(const Eigen::MatrixXd& matStcData);
 };

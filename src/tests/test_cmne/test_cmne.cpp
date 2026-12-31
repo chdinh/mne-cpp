@@ -377,6 +377,25 @@ void TestCMNE::testDspmKernelMatchesDefinition()
     const MatrixXd dspm = ref * evoked;
     MNE_VERIFY((result.stcDspm.data - dspm).norm() < 1e-9 * dspm.norm());
 
+    // Three sensors and two fixed sources. For the unscaled gain below the
+    // trace is three. At lambda^2 = 1, K before dSPM normalization is
+    // [[2, -1, 0], [1, 2, 0]] / 5. Units of the gain must not change it.
+    MatrixXd small(3, 2);
+    small << 1, 1, 0, 1, 0, 0;
+    MatrixXd expected(2, 3);
+    expected << 2, -1, 0, 1, 2, 0;
+    expected /= std::sqrt(5.0);
+    CMNESettings normalized;
+    normalized.lambda2 = 1.0;
+    normalized.normalizeSourceCovariance = true;
+    const MatrixXd sensors = MatrixXd::Identity(3, 3);
+    for (double units : {1e-10, 1.0, 1e10}) {
+        const auto scaled = CMNE::compute(sensors, units * small, sensors, {}, normalized);
+        MNE_VERIFY(scaled.matKernelDspm.rows() == 2);
+        MNE_VERIFY((scaled.matKernelDspm - expected).norm() < 1e-12);
+    }
+    MNE_VERIFY(CMNE::compute(sensors, MatrixXd::Zero(3, 2), sensors, {}, normalized).matKernelDspm.size() == 0);
+
     // Without a model compute() returns the paper's control estimate: q_t times the mean of q over the previous k samples.
     MatrixXd q = dspm.cwiseAbs();
     for (int i = 0; i < nSrc; ++i) {
@@ -387,6 +406,8 @@ void TestCMNE::testDspmKernelMatchesDefinition()
     MatrixXd control = q;
     for (int t = settings.lookBack; t < nTimes; ++t)
         control.col(t) = q.col(t).cwiseProduct(q.middleCols(t - settings.lookBack, settings.lookBack).rowwise().mean());
+    MNE_COMPARE(result.contextSamples, settings.lookBack);
+    MNE_VERIFY(result.rectified);
     MNE_VERIFY((result.stcSensing.data - q).norm() < 1e-9 * q.norm());
     MNE_VERIFY((result.stcCmne.data - control).norm() < 1e-9 * control.norm());
 

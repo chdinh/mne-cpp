@@ -78,7 +78,7 @@ CMNE CMNE::compute(
         mne::Log::warning("[CMNE] Check sensor and source dimensions, regularization and look-back.");
         return result;
     }
-    result.matKernelDspm = computeDspmKernel(matGain, matNoiseCov, matSrcCov, settings.lambda2);
+    result.matKernelDspm = computeDspmKernel(matGain, matNoiseCov, matSrcCov, settings.lambda2, settings.normalizeSourceCovariance);
     if (result.matKernelDspm.size() == 0)
         return result;
     const MatrixXd matDspm = result.matKernelDspm * matEvoked;
@@ -88,10 +88,11 @@ CMNE CMNE::compute(
     MatrixXd sensing, prediction, cmne;
     if (settings.onnxModelPath.empty()) {
         mne::Log::info("[CMNE] No model: control estimate with look-back {}", settings.lookBack);
+        result.contextSamples = settings.lookBack;
         cmne = controlEstimate(matDspm, settings.lookBack);
         sensing = zScoreRectify(matDspm);
         prediction = sensing;
-    } else if (!applyCmne(matDspm, settings.onnxModelPath, sensing, prediction, cmne)) {
+    } else if (!applyModel(matDspm, settings.onnxModelPath, sensing, prediction, cmne, result.contextSamples, result.rectified)) {
         mne::Log::warning("[CMNE] CMNE could not be applied; returning the dSPM estimate only.");
         return result;
     }
@@ -107,7 +108,7 @@ MatrixXd CMNE::computeDspmKernel(
     const MatrixXd& matGain,
     const MatrixXd& matNoiseCov,
     const MatrixXd& matSrcCov,
-    double lambda2)
+    double lambda2, bool normalizePrior)
 {
     int nChannels = matGain.rows();
     int nSources = matGain.cols();
@@ -147,6 +148,21 @@ MatrixXd CMNE::computeDspmKernel(
         matGCR.noalias() = matGainWhitened * matSrcCov;
     const MatrixXd& weightedGain = matSrcCov.size() == 0 ? matGainWhitened : matGCR;
     MatrixXd matA = weightedGain * matGainWhitened.transpose(); // rank x rank
+    // With an unscaled prior in physical units, adding 1/SNR^2 can round away
+    // entirely. Match the MNE trace convention before adding the regularizer.
+    double priorScale = 1.0;
+    if (normalizePrior) {
+        const double power = matA.trace();
+        if (!(power > 0.0) || !std::isfinite(power)) {
+            mne::Log::warning("[CMNE] Cannot normalize a forward solution without finite positive signal power.");
+            return {};
+        }
+        priorScale = rank / power;
+        if (!(priorScale > 0.0) || !std::isfinite(priorScale)) {
+            return {};
+        }
+        matA *= priorScale;
+    }
     matA.diagonal().array() += lambda2;
 
     // Solve once: A^{-1} via LDLT, then K = (C_R * G_tilde^T) * A^{-1}
@@ -156,6 +172,9 @@ MatrixXd CMNE::computeDspmKernel(
         return {};
     }
     MatrixXd matK = weightedGain.transpose() * ldlt.solve(matWhitener);
+    if (normalizePrior) {
+        matK *= priorScale;
+    }
 
     // Step 4: dSPM normalization
     // noise_norm_i = sqrt((K * C_n * K^T)(i,i))
@@ -216,6 +235,16 @@ bool CMNE::applyCmne(const MatrixXd& matDspmData,
                      MatrixXd& prediction,
                      MatrixXd& cmne)
 {
+    int contextSamples = 0;
+    bool rectified = true;
+    return applyModel(matDspmData, onnxModelPath, sensing, prediction, cmne, contextSamples, rectified);
+}
+
+//=============================================================================================================
+
+bool CMNE::applyModel(const MatrixXd& matDspmData, const std::string& onnxModelPath,
+                      MatrixXd& sensing, MatrixXd& prediction, MatrixXd& cmne, int& contextSamples, bool& rectified)
+{
     const mne::Expected<std::unique_ptr<mne::InferenceModel>> loaded = mne::InferenceBackendRegistry::instance().load(onnxModelPath);
     if (!loaded) {
         mne::Log::warning("[CMNE] Cannot load CMNE model {}: {}", onnxModelPath, loaded.error().what());
@@ -234,7 +263,9 @@ bool CMNE::applyCmne(const MatrixXd& matDspmData,
         mne::Log::warning("[CMNE] Need more than look_back = {} samples, got {}", k, matDspmData.cols());
         return false;
     }
-    sensing = config.value("rectify").to_bool(true) ? zScoreRectify(matDspmData) : standardize(matDspmData);
+    contextSamples = k;
+    rectified = config.value("rectify").to_bool(true);
+    sensing = rectified ? zScoreRectify(matDspmData) : standardize(matDspmData);
 
     // The network sees float32 time-major windows of the contextual estimate b (Eq. 13).
     const MatrixXf q = sensing.cast<float>();

@@ -16,7 +16,7 @@ Contextual minimum-norm estimate (CMNE) of the auditory evoked response in both 
 
 ## What it demonstrates
 
-Computes the dSPM estimate of the "Left Auditory" response on the superior and transverse temporal sources of the sample subject, rectifies and z-scores it, and weights every sample by its temporal context (Dinh et al., 2021). With --onnx an LSTM exported by cmne.export_onnx (or trained with mne_compute_cmne --mode train) predicts the context; without it the paper's control estimate is used. The peaks of dSPM and CMNE are compared, and --stcOut writes both estimates as .stc files. Exits non-zero when a check fails.
+Computes the dSPM estimate of the "Left Auditory" response on the superior and transverse temporal sources of the sample subject. It omits bad sensors, applies the sample's three signal-space projectors and average EEG reference to the data, gain and covariance, and scales the source prior to give unit signal-to-noise power before regularization. It standardizes the rectified dSPM estimate (or the signed estimate for a model trained that way) and weights each sample by its temporal context (Dinh et al., 2021). With --onnx an LSTM exported by cmne.export_onnx (or trained with mne_compute_cmne --mode train) predicts the context; without it the paper's control estimate is used. The peaks of dSPM and CMNE are compared, and --stcOut writes both estimates as .stc files. Exits non-zero when a check fails.
 
 ## Results
 
@@ -41,7 +41,7 @@ cmake --build build/developer-dynamic --target ex_inverse_cmne
 |---|---|
 | `--data` | MNE-CPP test data &lt;dir&gt;. |
 | `--onnx` | CMNE LSTM &lt;model&gt; exported by cmne.export_onnx for these sources. |
-| `--lookBack` | Number of past &lt;samples&gt; forming the context. |
+| `--lookBack` | Past &lt;samples&gt; for the control estimate. ONNX models supply their own context. |
 | `--stcOut` | Write &lt;prefix&gt;-dspm-&#123;lh,rh&#125;.stc and &lt;prefix&gt;-cmne-&#123;lh,rh&#125;.stc. |
 
 ## Key API
@@ -51,13 +51,13 @@ The documented classes this example uses most:
 | Class | Library |
 |---|---|
 | [`CMNE`](../../api/inv/cmne.mdx) | Inverse |
+| [`Forward`](../../api/fwd/forward.mdx) | Forward |
 | [`SourceEstimate`](../../api/inv/source-estimate.mdx) | Inverse |
 | [`CMNESettings`](../../api/inv/cmne-settings.mdx) | Inverse |
 | [`Color`](../../api/viz/color.mdx) | Visualization |
 | [`CommandLineParser`](../../api/base/command-line-parser.mdx) | Base |
 | [`Covariance`](../../api/core/covariance.mdx) | Data Model |
 | [`Evoked`](../../api/core/evoked.mdx) | Data Model |
-| [`FigureWriter`](../../api/viz/figure-writer.mdx) | Visualization |
 
 ## Used in the API reference
 
@@ -81,7 +81,10 @@ The documented classes this example uses most:
  * @brief    Contextual minimum-norm estimate (CMNE) of the auditory evoked response in both auditory cortices.
  *
  * Computes the dSPM estimate of the "Left Auditory" response on the superior and transverse temporal sources
- * of the sample subject, rectifies and z-scores it, and weights every sample by its temporal context
+ * of the sample subject. It omits bad sensors, applies the sample's three signal-space projectors and
+ * average EEG reference to the data, gain and covariance, and scales the source prior to give unit
+ * signal-to-noise power before regularization. It standardizes the rectified dSPM estimate (or the
+ * signed estimate for a model trained that way) and weights each sample by its temporal context
  * (Dinh et al., 2021). With --onnx an LSTM exported by cmne.export_onnx (or trained with mne_compute_cmne
  * --mode train) predicts the context; without it the paper's control estimate is used. The peaks of dSPM
  * and CMNE are compared, and --stcOut writes both estimates as .stc files. Exits non-zero when a check fails.
@@ -106,6 +109,7 @@ The documented classes this example uses most:
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -162,7 +166,7 @@ int main(int argc, char* argv[])
     parser.add_help_option();
     parser.add_option({{"data"}, "MNE-CPP test data <dir>.", "dir", appDir + "/../resources/data/mne-cpp-test-data"});
     parser.add_option({{"onnx"}, "CMNE LSTM <model> exported by cmne.export_onnx for these sources.", "model", {}});
-    parser.add_option({{"lookBack"}, "Number of past <samples> forming the context.", "samples", "20"});
+    parser.add_option({{"lookBack"}, "Past <samples> for the control estimate. ONNX models supply their own context.", "samples", "20"});
     parser.add_option({{"stcOut"}, "Write <prefix>-dspm-{lh,rh}.stc and <prefix>-cmne-{lh,rh}.stc.", "prefix", {}});
     parser.process(argc, argv, "ex_inverse_cmne", MNE_CPP_VERSION);
     const std::string data = parser.value("data");
@@ -175,23 +179,61 @@ int main(int argc, char* argv[])
     std::vector<RowVector4i> colors;
     aparc.toLabels(FreeSurferSurfaceSet("sample", 2, "white", subjects), auditory, colors,
                    {"superiortemporal-lh", "transversetemporal-lh", "superiortemporal-rh", "transversetemporal-rh"});
-    const Forward fwd = Forward(path_from_utf8(data + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif"), {.force_fixed = true, .surf_ori = true}).pick_regions({auditory.begin(), auditory.end()});
-    const Covariance noiseCov = read_cov(data + "/MEG/sample/sample_audvis-cov.fif").value().pick_channels(fwd.sol.row_names);
-    const Evoked evoked = read_evoked(path_from_utf8(data + "/MEG/sample/sample_audvis-ave.fif"), 0, {{-0.2f, 0.0f}}).value().pick_channels(fwd.sol.row_names); // "Left Auditory"
+    const Forward auditoryForward = Forward(path_from_utf8(data + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif"), {.force_fixed = true, .surf_ori = true}).pick_regions({auditory.begin(), auditory.end()});
+    auto covariance = read_cov(data + "/MEG/sample/sample_audvis-cov.fif");
+    auto response = read_evoked(path_from_utf8(data + "/MEG/sample/sample_audvis-ave.fif"), 0, {{-0.2f, 0.0f}}); // Left Auditory
+    if (!covariance || !response || auditoryForward.nsource == 0) {
+        std::println(stderr, "Check the sample noise covariance, auditory evoked response and labeled forward solution.");
+        return 1;
+    }
+    StringList bads = covariance->bads;
+    bads.insert(bads.end(), response->info.bads.begin(), response->info.bads.end());
+    bads.insert(bads.end(), auditoryForward.info.bads.begin(), auditoryForward.info.bads.end());
+    const Forward fwd = auditoryForward.pick_channels({}, bads);
+    const auto& channels = fwd.sol.row_names;
+    const Covariance noiseCov = covariance->pick_channels(channels);
+    const Evoked evoked = response->pick_channels(channels);
+    if (channels.empty() || !std::equal(channels.begin(), channels.end(), noiseCov.names.begin(), noiseCov.names.end(), same_channel) ||
+        !std::equal(channels.begin(), channels.end(), evoked.info.ch_names.begin(), evoked.info.ch_names.end(), same_channel)) {
+        std::println(stderr, "The sample forward solution, covariance and evoked response must have the same sensors in the same order.");
+        return 1;
+    }
+    // Restore the four recorded null directions after FIFF rounding. Project all three
+    // operands in the same good-channel basis before the mixed-unit whitening step.
+    MatrixXd projector;
+    if (evoked.info.make_projector(projector) != 4) {
+        std::println(stderr, "Expected three sample SSP components and the average EEG reference.");
+        return 1;
+    }
+    const MatrixXd projectedNoise = projector * noiseCov.data * projector.transpose();
     const int nLh = static_cast<int>(fwd.src[0].vertno.size());
     const std::vector<VertexIndex> vertices = fwd.src.all_vertices();
 
     //! [inv_cmne_settings_usage]
     CMNESettings settings;
-    settings.lambda2 = 1.0 / 9.0;                                     // SNR 3
-    settings.lookBack = to_int(parser.value("lookBack")).value_or(0); // k = 20 samples = 133 ms at 150 Hz
+    settings.normalizeSourceCovariance = true;
+    settings.lambda2 = 1.0 / 9.0; // SNR 3
+    settings.lookBack = to_int(parser.value("lookBack")).value_or(0);
     settings.numSources = fwd.nsource;
     settings.onnxModelPath = parser.value("onnx"); // empty: the paper's control estimate
     //! [inv_cmne_settings_usage]
 
+    if (settings.onnxModelPath.empty() && (settings.lookBack <= 0 || settings.lookBack >= evoked.data.cols())) {
+        std::println(stderr, "Choose --lookBack from 1 to {} samples so at least one estimate has context.", evoked.data.cols() - 1);
+        return 1;
+    }
+    if (!settings.onnxModelPath.empty() && parser.is_set("lookBack")) {
+        std::println(stderr, "Omit --lookBack when using --onnx. The model defines its own context.");
+        return 1;
+    }
+
     //! [inv_cmne_usage]
-    const MatrixXd sourceCov = MatrixXd::Identity(fwd.nsource, fwd.nsource);
-    CMNE cmne = CMNE::compute(evoked.data, fwd.sol.data, noiseCov.data, sourceCov, settings);
+    const MatrixXd sourceCov; // Implicit identity prior, scaled to the retained noise rank.
+    CMNE cmne = CMNE::compute(projector * evoked.data, projector * fwd.sol.data, projectedNoise, sourceCov, settings);
+    if (cmne.stcDspm.empty()) {
+        std::println(stderr, "Cannot whiten the projected sample data. Check the noise covariance and sensor units.");
+        return 1;
+    }
     if (cmne.stcCmne.empty()) {
         std::println(stderr, "The CMNE model does not fit {} sources.", fwd.nsource);
         return EXIT_FAILURE;
@@ -205,14 +247,29 @@ int main(int argc, char* argv[])
     //! [inv_cmne_usage]
 
     const int n = static_cast<int>(evoked.data.cols());
-    const int k = settings.lookBack;
+    const int k = cmne.contextSamples;
+    std::println("  Context: {} samples ({:.2f} ms)", k, 1000.0 * k / evoked.info.sfreq);
     const MatrixXd& kernel = cmne.matKernelDspm;
-    const VectorXd unitNoise = (kernel * noiseCov.data * kernel.transpose()).diagonal();
+    const VectorXd unitNoise = (kernel * projectedNoise * kernel.transpose()).diagonal();
     ok &= expect(cmne.stcCmne.data.rows() == fwd.nsource && cmne.stcCmne.data.cols() == n && (unitNoise.array() - 1.0).abs().maxCoeff() < 1e-6,
                  std::format("{} auditory sources x {} samples; the dSPM kernel maps sensor noise to unit variance", fwd.nsource, n));
+    bool sensingMatches = true;
+    if (cmne.rectified) {
+        sensingMatches = (cmne.stcSensing.data - CMNE::zScoreRectify(cmne.stcDspm.data)).norm() == 0.0;
+    } else {
+        for (Index row = 0; row < cmne.stcDspm.data.rows(); ++row) {
+            const auto signedRow = cmne.stcDspm.data.row(row);
+            RowVectorXd expected = signedRow.array() - signedRow.mean();
+            const double deviation = std::sqrt(expected.squaredNorm() / n);
+            if (deviation > 0) {
+                expected /= deviation;
+            }
+            sensingMatches &= expected.isApprox(cmne.stcSensing.data.row(row), 1e-12);
+        }
+    }
     // The LSTM runs in float32, so compare to single precision.
-    ok &= expect((cmne.stcCmne.data.leftCols(k) - cmne.stcSensing.data.leftCols(k)).cwiseAbs().maxCoeff() < 1e-5 && (cmne.stcSensing.data - CMNE::zScoreRectify(cmne.stcDspm.data)).norm() == 0.0,
-                 std::format("the first k = {} samples have no context: CMNE equals the rectified, z-scored dSPM", k));
+    ok &= expect((cmne.stcCmne.data.leftCols(k) - cmne.stcSensing.data.leftCols(k)).cwiseAbs().maxCoeff() < 1e-5 && sensingMatches,
+                 std::format("the first k = {} samples have no context: CMNE equals the sensing estimate", k));
     if (settings.onnxModelPath.empty()) {
         ok &= expect(cmne.stcCmne.data == CMNE::controlEstimate(cmne.stcDspm.data, k),
                      "without a model, CMNE is the control estimate");
@@ -238,8 +295,8 @@ int main(int argc, char* argv[])
         LineChart courses;
         courses.set_title(std::format("Auditory cortex, {} hemisphere: mean of {} sources", hemi, count));
         courses.set_x_label("Time [ms]");
-        courses.set_y_label("z-score");
-        courses.add_series(ms, meanOver(cmne.stcSensing.data, first, count), "dSPM, rectified and z-scored", Color{150, 150, 150});
+        courses.set_y_label("Mean estimate (dimensionless)");
+        courses.add_series(ms, meanOver(cmne.stcSensing.data, first, count), cmne.rectified ? "dSPM, rectified and z-scored" : "dSPM, signed and z-scored", Color{150, 150, 150});
         courses.add_series(ms, meanOver(cmne.stcCmne.data, first, count), settings.onnxModelPath.empty() ? "CMNE, control estimate" : "CMNE, LSTM context");
         FigureWriter::save(courses.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "cmne_" + hemi, std::format("'Left Auditory' response in the {} superior and transverse temporal sources: CMNE weights each sample by its {}-sample context.", hemi, k));
     }
