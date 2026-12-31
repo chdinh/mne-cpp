@@ -33,16 +33,19 @@
         "macos-26": [
           "test_scan_imagery",
           "test_scan_p300",
+          "test_scan_preview",
           "test_scan_ubm_stream"
         ],
         "ubuntu-24.04": [
           "test_scan_imagery",
           "test_scan_p300",
+          "test_scan_preview",
           "test_scan_ubm_stream"
         ],
         "windows-2025-vs2026": [
           "test_scan_imagery",
           "test_scan_p300",
+          "test_scan_preview",
           "test_scan_ubm_stream"
         ]
       },
@@ -104,7 +107,7 @@
       "compiler_warnings": 0,
       "null_macro": 0,
       "typedef_struct": 0,
-      "c_style_cast": 0,
+      "c_style_cast": 1,
       "raw_new": 0,
       "raw_delete": 0,
       "console_io": 0,

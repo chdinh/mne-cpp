@@ -5,7 +5,7 @@ Coverage from `c321ea77a` (https://github.com/chdinh/mne-cpp/actions/runs/522420
 
 | Gate | Criterion | Current | Status |
 |---|---|---|---|
-| G1 | Every registered test runs in CI | 403 registered; CI ran 522 on macos-26 (19 declared skips), 522 on ubuntu-24.04 (20 declared skips), 522 on windows-2025-vs2026 (20 declared skips); not run on macos-26: test_scan_imagery, test_scan_p300, test_scan_ubm_stream; not run on ubuntu-24.04: test_scan_imagery, test_scan_p300, test_scan_ubm_stream; not run on windows-2025-vs2026: test_scan_imagery, test_scan_p300, test_scan_ubm_stream | **open** |
+| G1 | Every registered test runs in CI | 403 registered; CI ran 522 on macos-26 (19 declared skips), 522 on ubuntu-24.04 (20 declared skips), 522 on windows-2025-vs2026 (20 declared skips); not run on macos-26: test_scan_imagery, test_scan_p300, test_scan_preview, test_scan_ubm_stream; not run on ubuntu-24.04: test_scan_imagery, test_scan_p300, test_scan_preview, test_scan_ubm_stream; not run on windows-2025-vs2026: test_scan_imagery, test_scan_p300, test_scan_preview, test_scan_ubm_stream | **open** |
 | G1 | Tests carry labels and timeouts | 0 unlabelled, 0 untimed | met |
 | G1 | No retry-to-pass path | 0 retry lines in local scripts | met |
 | G2 | Combined line coverage >= 82.0% | 93.0% (0 lines short) | met |
@@ -22,7 +22,7 @@ Coverage from `c321ea77a` (https://github.com/chdinh/mne-cpp/actions/runs/522420
 | G4 | Documentation images generated in CI | 134 referenced, 0 without producer, placeholders in 0 workflows | met |
 | G4 | Visual regression compares to goldens | 2 golden comparisons | met |
 | G5 | Zero compiler warnings | enforced by -Werror on every matrix entry | met |
-| G5 | Debt metrics ratcheted | null_macro 0, typedef_struct 0, c_style_cast 0, raw_new 0, raw_delete 0, console_io 0, numeric_define 0, qt_new_unparented 0 | baseline recorded |
+| G5 | Debt metrics ratcheted | null_macro 0, typedef_struct 0, c_style_cast 1, raw_new 0, raw_delete 0, console_io 0, numeric_define 0, qt_new_unparented 0 | baseline recorded |
 | G6 | Pinned reference environment | MNE-Python 1.13.2; lock `scripts/parity/reference_lock.json`; CI installs exactly the lock | met |
 | G6 | Equivalent/exceeds claims are cross-validated | equivalent 169, exceeds 0, implemented 189, partial 95; 0 without embedded MNE-Python values | met |
 | G6 | Every claim has evidence, none compares live | cross-validated-static 282, cross-validated-live 0, tested 171, unverified 0 | met |

@@ -39,6 +39,7 @@
         "registered_not_executed": [
           "test_scan_imagery",
           "test_scan_p300",
+          "test_scan_preview",
           "test_scan_ubm_stream"
         ],
         "executed_not_in_inventory": [
@@ -122,6 +123,7 @@
         "registered_not_executed": [
           "test_scan_imagery",
           "test_scan_p300",
+          "test_scan_preview",
           "test_scan_ubm_stream"
         ],
         "executed_not_in_inventory": [
@@ -205,6 +207,7 @@
         "registered_not_executed": [
           "test_scan_imagery",
           "test_scan_p300",
+          "test_scan_preview",
           "test_scan_ubm_stream"
         ],
         "executed_not_in_inventory": [
@@ -1055,7 +1058,7 @@
         "sample-data"
       ],
       "gui": false,
-      "qskip_sites": 4,
+      "qskip_sites": 5,
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
@@ -11417,13 +11420,15 @@
         "test_scan_frames",
         "test_scan_frames_things_eeg",
         "test_scan_p300",
-        "test_scan_imagery"
+        "test_scan_imagery",
+        "test_scan_preview"
       ],
       "test_timeouts": {
         "test_scan_frames": 30,
         "test_scan_frames_things_eeg": 60,
         "test_scan_p300": 30,
-        "test_scan_imagery": 30
+        "test_scan_imagery": 30,
+        "test_scan_preview": 30
       },
       "labels": [
         "integration",
