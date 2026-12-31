@@ -25,6 +25,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <span>
 #include <stdexcept>
 
@@ -96,6 +97,44 @@ public:
         MNE_VERIFY(close_to(model.classMean(2), midpoint));
         model.updateSupervised(view(b), 5, 1.0);
         MNE_VERIFY(std::ranges::equal(entries(model.classMean(5)), b));
+    }
+
+    void finiteLogRatios()
+    {
+        // Both covariances and their log distance fit in double. The raw
+        // ratios 2^1600 and 2^-1600 overflow and underflow respectively.
+        constexpr double low = 0x1p-800, high = 0x1p800;
+        RiemannianMDM model;
+        model.fit(std::array{scalar(low), scalar(high)}, std::array{0, 1});
+        const auto length = 1600 * std::numbers::ln2;
+        MNE_VERIFY(std::abs(model.distances(scalar(low)).at(1) - length) < 1e-10);
+        MNE_VERIFY(std::abs(model.distances(scalar(high)).at(0) - length) < 1e-10);
+        MNE_COMPARE(model.predict(scalar(low)), 0);
+        MNE_COMPARE(model.predict(scalar(high)), 1);
+        // Learning still needs a representable relative spectrum. A rejected
+        // update cannot alter either prototype.
+        MNE_VERIFY_THROWS_EXCEPTION(std::runtime_error, model.updateSupervised(scalar(high), 0, 0.75));
+        MNE_VERIFY((model.classMean(0)[0, 0] == low && model.classMean(1)[0, 0] == high));
+        // Noncommuting pair under the shear from noncommutingGeodesic().
+        // The relative eigenvalues before scaling are 9 and 1/4.
+        const Matrix a{5 * low, 4 * low, 4 * low, 4 * low};
+        const Matrix b{10 * high, high, high, high};
+        model.fit(std::array{view(a), view(b)}, std::array{7, 9});
+        const auto exact = std::hypot(length + std::log(9.), length - std::log(4.));
+        MNE_VERIFY(std::abs(model.distances(view(b)).at(7) - exact) < 1e-10);
+        MNE_VERIFY(std::abs(model.distances(view(a)).at(9) - exact) < 1e-10);
+        MNE_COMPARE(model.predict(view(a)), 7);
+        MNE_COMPARE(model.predict(view(b)), 9);
+        MNE_VERIFY(std::ranges::equal(entries(model.classMean(7)), a));
+        MNE_VERIFY(std::ranges::equal(entries(model.classMean(9)), b));
+        // A common amplitude shift would underflow the quieter channel.
+        // Both channels change by exactly 2^600 in variance.
+        const Matrix mixedA{0x1p-980, 0., 0., 0x1p280};
+        const Matrix mixedB{0x1p-380, 0., 0., 0x1p880};
+        model.fit(std::array{view(mixedA), view(mixedB)}, std::array{1, 2});
+        const auto mixedLength = 600 * std::numbers::ln2 * std::numbers::sqrt2;
+        MNE_VERIFY(std::abs(model.distances(view(mixedA)).at(2) - mixedLength) < 1e-10);
+        MNE_VERIFY(std::abs(model.distances(view(mixedB)).at(1) - mixedLength) < 1e-10);
     }
 
     void threeWayMean()
@@ -204,4 +243,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestRiemannianMDM, MNE_TEST(geometricMeansAndLabels), MNE_TEST(noncommutingGeodesic), MNE_TEST(threeWayMean), MNE_TEST(supervisedDriftAndReplay), MNE_TEST(borrowedCovariances), MNE_TEST(transactionalRejection))
+MNE_TEST_MAIN(TestRiemannianMDM, MNE_TEST(geometricMeansAndLabels), MNE_TEST(noncommutingGeodesic), MNE_TEST(finiteLogRatios), MNE_TEST(threeWayMean), MNE_TEST(supervisedDriftAndReplay), MNE_TEST(borrowedCovariances), MNE_TEST(transactionalRejection))

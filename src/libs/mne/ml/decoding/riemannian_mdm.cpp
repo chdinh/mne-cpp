@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <numeric>
 #include <span>
 #include <utility>
@@ -139,6 +140,53 @@ Spectrum relative_log_spectrum(View lower, View trial)
     return spectrum;
 }
 
+// A frozen score needs only the logarithms. Keep the stricter relative
+// spectrum checks for fitting and learning, which also construct a new SPD matrix.
+double distance(View lower, View trial)
+{
+    const auto n = lower.extent(0);
+    // A finite distance may have an unrepresentable covariance ratio.
+    // Normalize only extreme scales, using exact powers of two.
+    double peakTrial = 0, peakFactor = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        peakTrial = std::max(peakTrial, trial[i, i]);
+        peakFactor = std::max(peakFactor, lower[i, i]);
+    }
+    const int trialExponent = std::ilogb(peakTrial);
+    const int factorExponent = std::ilogb(peakFactor);
+    const int difference = trialExponent - 2 * factorExponent;
+    Dense scaledTrial, scaledLower;
+    double shift = 0;
+    if (std::abs(difference) > std::numeric_limits<double>::max_exponent / 2) {
+        scaledTrial = Dense(n, n);
+        scaledLower = Dense(n, n);
+        // Apply the same row scaling D to both inputs before shifting
+        // the spectrum. A single scale could erase a low-power channel.
+        // (D L)^-1 (D C D) (D L)^-T = L^-1 C L^-T.
+        std::vector<int> exponents(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            exponents[i] = std::ilogb(lower[i, i]);
+        }
+        for (std::size_t j = 0; j < n; ++j) {
+            for (std::size_t i = 0; i < n; ++i) {
+                scaledTrial[i, j] = std::ldexp(trial[i, j], -difference - exponents[i] - exponents[j]);
+                scaledLower[i, j] = std::ldexp(lower[i, j], -exponents[i]);
+            }
+        }
+        trial = scaledTrial.view();
+        lower = scaledLower.view();
+        shift = static_cast<double>(difference) * std::numbers::ln2;
+    }
+    // Orthogonal eigenvectors preserve the Frobenius norm.
+    auto spectrum = relative_log_spectrum(lower, trial);
+    if (shift != 0.0) {
+        for (double& value : spectrum.values.view()) {
+            value += shift;
+        }
+    }
+    return spectrum.values.norm();
+}
+
 Dense relative_log(View lower, View trial)
 {
     auto [values, vectors] = relative_log_spectrum(lower, trial);
@@ -232,9 +280,7 @@ std::map<int, double> RiemannianMDM::distances(MatrixView<const double> covarian
     std::map<int, double> result;
     for (const auto& [label, mean] : m_mapMeans) {
         const Dense lower = factor(mean.view());
-        // Orthogonal eigenvectors preserve the Frobenius norm. No matrix reconstruction is needed.
-        const auto spectrum = relative_log_spectrum(lower.view(), trial.view());
-        result.emplace(label, spectrum.values.norm());
+        result.emplace(label, distance(lower.view(), trial.view()));
     }
     return result;
 }
