@@ -94,6 +94,8 @@ public:
         if (m_socket.is_open()) {
             return {};
         }
+        // Never prepend unread bytes from a previous connection to the handshake.
+        closeStream();
         const std::string& host = m_info.data_host();
         const int port = m_info.data_port();
         if (host.empty() || port <= 0 || port > 65535) {
@@ -137,18 +139,40 @@ public:
         m_socket.close();
         m_buffer.clear();
         m_pos = 0;
+        m_lastTimestamp = 0.0;
     }
 
-    bool readPending()
+    StreamError waitForSamples(std::chrono::milliseconds timeout)
     {
-        if (!m_socket.is_open()) {
-            return false;
+        if (timeout.count() < 0 || timeout.count() > std::numeric_limits<int>::max()) {
+            return StreamErrorCode::InvalidParameter;
         }
-        receive(std::chrono::milliseconds(0));
-        std::size_t pos = m_pos;
-        std::uint8_t tag = 0;
-        double timestamp = 0.0;
-        return m_reader.read(m_buffer, pos, tag, timestamp, m_values) == 1;
+        const auto deadline = Clock::now() + timeout;
+        bool polled = false;
+        for (;;) {
+            if (m_pos < m_buffer.size()) {
+                std::size_t pos = m_pos;
+                std::uint8_t tag = 0;
+                double timestamp = 0.0;
+                const int result = m_reader.read(m_buffer, pos, tag, timestamp, m_values);
+                if (result == 1) {
+                    return {};
+                }
+                if (result < 0 || !m_socket.is_open()) {
+                    closeStream();
+                    return StreamError(StreamErrorCode::DeviceIo, "Malformed or truncated LSL sample");
+                }
+            }
+            if (!m_socket.is_open()) {
+                return StreamErrorCode::EndOfStream;
+            }
+            const auto remaining = left(deadline);
+            if (polled && remaining.count() == 0) {
+                return StreamErrorCode::Timeout;
+            }
+            receive(remaining, false);
+            polled = true;
+        }
     }
 
     template<typename T>
@@ -159,10 +183,14 @@ public:
             timestamps->clear();
         }
         constexpr bool text = std::is_same_v<T, std::string>;
-        if (!m_socket.is_open() || (text && m_info.channel_format() != LSLChannelFormat::String)) {
+        if (text && m_info.channel_format() != LSLChannelFormat::String) {
             return chunk;
         }
-        receive(std::chrono::milliseconds(0));
+        // A socket read can drain the last complete chunk and see EOF in the
+        // same call. The buffered bytes still belong to this reader.
+        if (m_socket.is_open()) {
+            receive(std::chrono::milliseconds(0));
+        }
         std::uint8_t tag = 0;
         double timestamp = 0.0;
         int result = 0;
@@ -301,7 +329,7 @@ public:
 
 private:
     /** Appends what has arrived within @p timeout to m_buffer; closes the stream if the outlet went away. */
-    bool receive(std::chrono::milliseconds timeout)
+    bool receive(std::chrono::milliseconds timeout, bool drain = true)
     {
         std::array<std::byte, 65536> chunk{};
         bool any = false;
@@ -314,6 +342,9 @@ private:
                 return any;
             }
             m_buffer.append(reinterpret_cast<const char*>(chunk.data()), *got);
+            if (!drain) {
+                return true;
+            }
             any = true;
         }
     }
@@ -428,7 +459,14 @@ void LSLStreamInlet::close_stream()
 
 bool LSLStreamInlet::samples_available()
 {
-    return m_pImpl->readPending();
+    return wait_for_samples(std::chrono::milliseconds(0)).ok();
+}
+
+//=============================================================================================================
+
+StreamError LSLStreamInlet::wait_for_samples(std::chrono::milliseconds timeout)
+{
+    return m_pImpl->waitForSamples(timeout);
 }
 
 //=============================================================================================================

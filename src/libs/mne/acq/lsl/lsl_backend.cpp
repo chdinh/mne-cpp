@@ -350,16 +350,18 @@ public:
     LslLink& operator=(const LslLink&) = delete;
 
     /** Pulls up to @p frames frames into @p out; returns the count and the timestamp of the last. */
-    std::size_t pull(std::byte* out, std::size_t frames, double& lastTimestamp)
+    StreamExpected<std::size_t> pull(std::byte* out, std::size_t frames, double& lastTimestamp)
     {
         if (m_pending.empty()) {
-            if (m_inlet.samples_available()) {
-                m_pending = m_inlet.pull_chunk_double(m_stamps);
-                m_next = 0;
+            // Wait on socket readiness instead of a polling sleep. Bound the
+            // wait so stop() also completes promptly on an idle outlet.
+            if (const auto ready = m_inlet.wait_for_samples(std::chrono::milliseconds(20)); !ready.ok()) {
+                return ready;
             }
+            m_pending = m_inlet.pull_chunk_double(m_stamps);
+            m_next = 0;
             if (m_pending.empty()) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-                return 0;
+                return StreamErrorCode::DeviceIo;
             }
         }
         const std::size_t size = bytes_per_sample(m_format);
@@ -561,6 +563,9 @@ public:
 
     StreamError start() override
     {
+        if (m_ended) {
+            return StreamError(StreamErrorCode::InvalidState, "The LSL outlet disconnected. Reopen the device to connect to a new stream.");
+        }
         // Get a fresh estimate before the first short burst, also after
         // a restart. Bound this control-thread probe independently of pulls.
         m_correction.store(m_link->timeCorrection(2.0), std::memory_order_relaxed);
@@ -745,10 +750,19 @@ private:
         std::uint64_t published = 0; // time corrections the published clock includes
         while (!m_stop.load(std::memory_order_acquire)) {
             double timestamp = std::numeric_limits<double>::quiet_NaN();
-            const std::size_t n = m_link->pull(m_scratch.data(), m_block, timestamp);
-            if (n == 0) {
-                continue;
+            const auto chunk = m_link->pull(m_scratch.data(), m_block, timestamp);
+            if (!chunk) {
+                if (chunk.error() == StreamErrorCode::Timeout) {
+                    continue;
+                }
+                if (chunk.error() != StreamErrorCode::EndOfStream) {
+                    reportError(chunk.error());
+                }
+                m_ended = true;
+                m_writer->finish();
+                return;
             }
+            const std::size_t n = *chunk;
             const auto pulled = Clock::now();
             // A gating reader may hold the ring; the samples already pulled wait, later ones stay in LSL's buffer.
             StreamError space = m_writer->waitForSpace(n, std::chrono::milliseconds(200));
@@ -787,6 +801,7 @@ private:
     std::unique_ptr<LslSimulator> m_simulator; // outlives the link that reads it
     std::unique_ptr<LslLink> m_link;
     StreamWriter* m_writer = nullptr;
+    bool m_ended = false; // set by the data thread, checked only after stop() has joined it
     std::vector<std::byte> m_scratch;
     std::size_t m_frameBytes = 0;
     std::size_t m_block = 1;

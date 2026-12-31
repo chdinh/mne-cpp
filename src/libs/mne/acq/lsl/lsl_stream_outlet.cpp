@@ -40,6 +40,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cmath>
 #include <future>
 #include <mutex>
@@ -127,7 +128,11 @@ public:
 
     void stop()
     {
-        m_bRunning = false;
+        {
+            const std::lock_guard lock(m_queueMutex);
+            m_bRunning = false;
+        }
+        m_queueWake.notify_one();
         if (m_bgThread.joinable()) {
             m_bgThread.join();
         }
@@ -151,8 +156,7 @@ public:
             }
             appendSample(block, m_info.channel_format(), values, first, s > 0 && rate > 0.0);
         }
-        std::lock_guard<std::mutex> lock(m_queueMutex);
-        m_blocks.push_back(std::move(block));
+        queueBlock(std::move(block));
     }
 
     bool enqueueTimed(std::span<const double> values, std::span<const double> timestamps)
@@ -171,8 +175,7 @@ public:
             appendSample(block, m_info.channel_format(), values.first(channels), timestamp, false);
             values = values.subspan(channels);
         }
-        std::lock_guard<std::mutex> lock(m_queueMutex);
-        m_blocks.push_back(std::move(block));
+        queueBlock(std::move(block));
         return true;
     }
 
@@ -184,8 +187,7 @@ public:
         }
         std::string block;
         append_string_sample(block, values, timestamp);
-        std::lock_guard<std::mutex> lock(m_queueMutex);
-        m_blocks.push_back(std::move(block));
+        queueBlock(std::move(block));
         return true;
     }
 
@@ -261,12 +263,28 @@ private:
             std::erase_if(clients, [](const Client& client) { return client.closing || !client.socket.is_open(); });
             m_nClients.store(static_cast<int>(std::count_if(clients.begin(), clients.end(),
                                                             [](const Client& c) { return c.streaming; })));
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            // Wake immediately on a producer push. Keep polling discovery and
+            // control sockets while idle, including before the first sample.
+            std::unique_lock lock(m_queueMutex);
+            m_queueWake.wait_for(lock, std::chrono::milliseconds(1), [this] { return !m_bRunning || !m_blocks.empty(); });
         }
         // The producer can close immediately after its last push, while the worker is
         // sleeping. Flush that final block to already connected inlets before closing.
         sendQueued(clients);
         m_nClients.store(0);
+    }
+
+    void queueBlock(std::string block)
+    {
+        bool wake = false;
+        {
+            const std::lock_guard lock(m_queueMutex);
+            wake = m_blocks.empty();
+            m_blocks.push_back(std::move(block));
+        }
+        if (wake) {
+            m_queueWake.notify_one();
+        }
     }
 
     void sendQueued(std::vector<Client>& clients)
@@ -381,9 +399,10 @@ private:
     std::atomic<bool> m_bRunning{false}; /**< Worker running flag. */
     std::thread m_bgThread;              /**< Worker thread owning all sockets. */
     std::promise<void> m_listening;      /**< Fulfilled once the ports are recorded in m_info. */
-    std::mutex m_queueMutex;             /**< Protects m_blocks. */
-    std::vector<std::string> m_blocks;   /**< Encoded sample blocks not yet sent. */
-    std::atomic<int> m_nClients{0};      /**< Number of streaming inlets. */
+    std::condition_variable m_queueWake;
+    std::mutex m_queueMutex;           /**< Protects m_blocks. */
+    std::vector<std::string> m_blocks; /**< Encoded sample blocks not yet sent. */
+    std::atomic<int> m_nClients{0};    /**< Number of streaming inlets. */
 };
 
 //=============================================================================================================

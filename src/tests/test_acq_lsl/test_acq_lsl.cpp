@@ -261,6 +261,7 @@ public:
     void readsInTreeOutlet_data();
     void pylslReadsInTreeOutlet();
     void explicitTimestamps();
+    void drainsClosedOutlet();
     void readsPhysicalUnits();
     void readsOptodeGeometry();
     void pylslEchoesMarkers();
@@ -615,6 +616,8 @@ void TestAcqLsl::explicitTimestamps()
     mne::LSLStreamInlet inlet(found.front());
     MNE_VERIFY(inlet.open_stream().ok());
     MNE_TRY_VERIFY_WITH_TIMEOUT(outlet->have_consumers(), 5000);
+    MNE_COMPARE(inlet.wait_for_samples(-1ms).code(), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(inlet.wait_for_samples(2ms).code(), StreamErrorCode::Timeout);
     // Neither the clock drift nor this 21 ms gap can be recovered from the nominal frequency.
     const std::vector<double> timestamps{100.0, 100.002001, 100.023001};
     const std::vector<double> samples{0.25, 4.5, 0.125, -5, 0.0625, 8};
@@ -626,6 +629,8 @@ void TestAcqLsl::explicitTimestamps()
     MNE_VERIFY(!outlet->push_chunk(samples, malformed));
     MNE_VERIFY(outlet->push_chunk(samples, timestamps));
     outlet.reset(); // the final packet must reach already connected inlets on close
+    MNE_VERIFY(inlet.wait_for_samples(5s).ok());
+    MNE_VERIFY(inlet.samples_available()); // a second probe cannot consume the tail
     std::vector<double> received;
     std::vector<double> observed;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -639,6 +644,37 @@ void TestAcqLsl::explicitTimestamps()
     }
     MNE_COMPARE(observed, timestamps);
     MNE_COMPARE(received, samples);
+    MNE_COMPARE(inlet.wait_for_samples(5s).code(), StreamErrorCode::EndOfStream);
+    MNE_VERIFY(!inlet.samples_available());
+}
+
+//=============================================================================================================
+
+void TestAcqLsl::drainsClosedOutlet()
+{
+    const auto name = uniqueName("final");
+    LSLStreamInfo info(name, "EEG", 2, 500.0, LSLChannelFormat::Double64, name);
+    auto outlet = std::make_unique<LSLStreamOutlet>(info);
+    auto device = AcquisitionDevice::open("lsl://" + name + "?timeout=5");
+    MNE_VERIFY2(device, device ? "" : device.error().text());
+    auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
+    MNE_VERIFY(reader && device->start().ok());
+    MNE_TRY_VERIFY_WITH_TIMEOUT(outlet->have_consumers(), 5000);
+    // More than one acquisition block with a final incomplete block.
+    std::vector<double> samples(2 * 83);
+    for (std::size_t i = 0; i < samples.size(); ++i)
+        samples[i] = static_cast<double>(i) / 8.0;
+    std::vector<double> timestamps(83);
+    for (std::size_t i = 0; i < timestamps.size(); ++i)
+        timestamps[i] = 100.0 + static_cast<double>(i) / 500.0;
+    MNE_VERIFY(outlet->push_chunk(samples, timestamps));
+    outlet.reset();
+    MNE_COMPARE(drain(*reader, 83), samples);
+    MNE_COMPARE(reader->acquire(1, 5s).error().code(), StreamErrorCode::EndOfStream);
+    MNE_COMPARE(reader->stats().lost, std::uint64_t{0});
+    MNE_VERIFY(device->lastError().ok());
+    MNE_VERIFY(device->stop().ok());
+    MNE_COMPARE(device->start().code(), StreamErrorCode::InvalidState);
 }
 
 //=============================================================================================================
@@ -842,4 +878,4 @@ void TestAcqLsl::rejectsBadUris()
     MNE_VERIFY(listed);
 }
 
-MNE_TEST_MAIN(TestAcqLsl, MNE_TEST(clockAnchors), MNE_TEST(clockRestart), MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(explicitTimestamps), MNE_TEST(readsPhysicalUnits), MNE_TEST(readsOptodeGeometry), MNE_TEST(pylslEchoesMarkers), MNE_TEST(simulatesAStream), MNE_TEST(discoversOutlets), MNE_TEST(rejectsBadUris))
+MNE_TEST_MAIN(TestAcqLsl, MNE_TEST(clockAnchors), MNE_TEST(clockRestart), MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(explicitTimestamps), MNE_TEST(drainsClosedOutlet), MNE_TEST(readsPhysicalUnits), MNE_TEST(readsOptodeGeometry), MNE_TEST(pylslEchoesMarkers), MNE_TEST(simulatesAStream), MNE_TEST(discoversOutlets), MNE_TEST(rejectsBadUris))

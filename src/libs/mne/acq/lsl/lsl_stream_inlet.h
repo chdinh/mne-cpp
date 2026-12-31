@@ -45,6 +45,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <string>
@@ -115,11 +116,23 @@ public:
     /**
      * Check whether new samples are available in the internal buffer.
      *
-     * Also performs a non-blocking read from the TCP socket to collect any pending data.
+     * If the buffer holds no complete sample, poll the TCP socket without blocking.
      *
      * @return True if at least one complete sample is available.
      */
     [[nodiscard]] bool samples_available();
+
+    //=========================================================================================================
+    /**
+     * Wait for at least one complete sample without consuming it. After the outlet
+     * disconnects, drain buffered samples before handling the end of the stream.
+     *
+     * @param[in] timeout   Maximum wait in milliseconds. Zero polls once.
+     * @return Success, Timeout, EndOfStream, DeviceIo for malformed or truncated samples,
+     *         or InvalidParameter for a negative or unrepresentable socket timeout.
+     * @since 3.0.0
+     */
+    [[nodiscard]] StreamError wait_for_samples(std::chrono::milliseconds timeout);
 
     //=========================================================================================================
     /**
