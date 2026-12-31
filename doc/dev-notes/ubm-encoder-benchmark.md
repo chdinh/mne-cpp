@@ -384,4 +384,9 @@ times of 2628, 5701 and 6663 ms. **MEG failed pacing.** Of 468 blocks, 444 were 
 The maximum producer delay reached 311.18 s. Including post-anchor context, block wait and backlog,
 the worst anchor-to-report delay was 317.70 s. This serial replay drains the decoder at each decision.
 It exposes accumulated delay and cannot establish performance on an independently clocked device.
+On 1 January 2027, the independent `--streaming` EEG replay on this host during a Windows Release
+build processed 136 of 163 predictions. It dropped 27 jobs and reported zero encoder errors.
+The bounded worker queue therefore failed the lossless acquisition check. There is no complete
+score or latency result for this run. Recheck on an idle host before comparing sustained throughput.
+
 These are diagnostic results under load. Pretrained accuracy and the G20 latency criterion remain open.

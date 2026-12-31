@@ -61,6 +61,18 @@ pacing 25 0 300
         with self.assertRaisesRegex(ValueError, "one finite decision"):
             self.run_check(self.lines.replace("window 19600", "missing 19600"), streaming=True)
 
+    def test_dropped_streaming_jobs_abort_before_oracle_inference(self):
+        for error, message in (
+            (replay.subprocess.CalledProcessError(1, [], stderr="136 of 163 windows processed, 27 dropped"), "27 dropped"),
+            (replay.subprocess.TimeoutExpired([], 600), "exceeded 600 s"),
+        ):
+            with (self.subTest(error=error), patch.object(replay, "reference") as oracle,
+                  patch.object(replay.subprocess, "check_output", side_effect=error),
+                  self.assertRaisesRegex(RuntimeError, f"meg streaming replay.*{message}")):
+                replay.check_windows(SimpleNamespace(paced=False, streaming=True), [], None, self.stream,
+                                     None, self.events, "meg")
+            oracle.assert_not_called()
+
     def test_invalid_timing_cannot_pass_parity(self):
         for old, new in ((" 335", " 34"), (" 335", " nan"), (" 335", " 445"),
                          ("scheduled", "missing"), ("scheduled 20659", "scheduled 20660"),

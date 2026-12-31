@@ -133,9 +133,14 @@ def check_windows(args, command, model, x, positions, events, device):
     anchors = np.arange(first + 400, x.shape[1] - 1200 + 1, 200)
     if not len(anchors):
         raise ValueError("No complete held-out windows.")
-    scores = reference(model, x, positions, events[:12] + [(anchor, None) for anchor in anchors])
     mode = "--streaming" if args.streaming else "--paced" if args.paced else "--continuous"
-    lines = subprocess.check_output([*command, mode], text=True, timeout=600)
+    try:
+        lines = subprocess.check_output([*command, mode], text=True, stderr=subprocess.PIPE, timeout=600)
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or "").strip() or f"runner exited with status {error.returncode}"
+        raise RuntimeError(f"{device} {mode[2:]} replay failed. {detail}") from None
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{device} {mode[2:]} replay exceeded 600 s. No timing or parity result.") from None
     results = np.array([list(map(float, s.split()[1:])) for s in lines.splitlines() if s.startswith("window ")])
     if results.shape != (len(anchors), 8) or not np.isfinite(results).all() or np.any(results[:, 3] < 0):
         raise ValueError("Expected one finite decision and elapsed time per held-out window.")
@@ -143,6 +148,9 @@ def check_windows(args, command, model, x, positions, events, device):
     block_ends = np.minimum(((ends + 72) // 73) * 73, x.shape[1])
     np.testing.assert_array_equal(results[:, 0], anchors)
     np.testing.assert_array_equal(results[:, 1], block_ends)
+    # An incomplete acquisition has no parity result. Avoid a second full
+    # recording inference until the runner returns every expected anchor.
+    scores = reference(model, x, positions, events[:12] + [(anchor, None) for anchor in anchors])
     np.testing.assert_array_equal(results[:, 2], 1 + scores.argmax(axis=1))
     np.testing.assert_allclose(results[:, 4:], scores, atol=.01, rtol=5e-4)
     elapsed = results[:, 3]
@@ -284,7 +292,10 @@ def main():
     if args.save_calibration and (not args.device or args.save_calibration.exists()):
         parser.error("--save-calibration requires --device and a new output file")
     for device in ([args.device] if args.device else ("eeg", "meg")):
-        verify(args, device)
+        try:
+            verify(args, device)
+        except RuntimeError as error:
+            parser.exit(1, f"{error}\n")
 
 
 if __name__ == "__main__":
