@@ -52,7 +52,6 @@
 #include <mne/base/log.h>
 #include <mne/math/linalg.h>
 #include <mne/math/math_global.h>
-#include <mne/math/numerics.h>
 #include <mne/base/string_utils.h>
 #include <time.h>
 
@@ -766,14 +765,12 @@ bool FIFFStream::read_cov(const std::shared_ptr<FIFFDirNode>& p_Node, fiff_int_t
     std::int32_t p = 0;
     std::optional<FIFFTag> tag;
     bool success = false;
-    fiff_int_t dim = 0, nfree = 0, nn = 0;
+    fiff_int_t dim = 0, nfree = 0;
     StringList names;
     bool diagmat = false;
     VectorXd eig;
     MatrixXd eigvec;
-    VectorXd cov_diag;
     MatrixXd cov;
-    VectorXd cov_sparse;
     StringList bads;
     for (p = 0; p < std::ssize(covs); ++p) {
         tag = covs[p]->find_tag(*this, FIFF_MNE_COV_KIND);
@@ -803,102 +800,59 @@ bool FIFFStream::read_cov(const std::shared_ptr<FIFFDirNode>& p_Node, fiff_int_t
                     return false;
                 }
             }
-            if (tag = current->find_tag(*this, FIFF_MNE_COV); !tag) {
-                if (tag = current->find_tag(*this, FIFF_MNE_COV_DIAG); !tag) {
-                    Log::warning("No covariance matrix data found\n");
-                    return false;
-                } else {
-                    //
-                    //   Diagonal is stored
-                    //
-                    if (tag->type == FIFFT_DOUBLE) {
-                        cov_diag = Map<const VectorXd>(tag->to_double(), dim);
-                    } else if (tag->type == FIFFT_FLOAT) {
-                        cov_diag = Map<const VectorXf>(tag->to_float(), dim).cast<double>();
-                    } else {
-                        Log::critical("Illegal data type for covariance matrix\n");
-                        return false;
-                    }
-
-                    diagmat = true;
-                    Log::info("\t{} x {} diagonal covariance (kind = {}) found.\n", dim, dim, cov_kind);
-                }
-            } else {
-                VectorXd vals;
-                nn = dim * (dim + 1) / 2;
-                if (tag->type == FIFFT_DOUBLE) {
-                    vals = Map<const VectorXd>(tag->to_double(), nn);
-                } else if (tag->type == FIFFT_FLOAT) {
-                    vals = Map<const VectorXf>(tag->to_float(), nn).cast<double>();
-                } else {
-                    Log::debug("{}", tag->info());
-                    return false;
-                }
-
-                if (!Numerics::issparse({vals.data(), static_cast<std::size_t>(vals.size())})) {
-                    //
-                    //   Lower diagonal is stored
-                    //
-                    cov = MatrixXd::Zero(dim, dim);
-
-                    // XXX : should remove for loops
-                    std::int32_t q = 0;
-                    for (std::int32_t j = 0; j < dim; ++j) {
-                        for (std::int32_t k = 0; k <= j; ++k) {
-                            cov(j, k) = vals(q);
-                            ++q;
-                        }
-                    }
-                    for (std::int32_t j = 0; j < dim; ++j)
-                        for (std::int32_t k = j + 1; k < dim; ++k)
-                            cov(j, k) = cov(k, j);
-
-                    diagmat = false;
-                    Log::info("\t{} x {} full covariance (kind = {}) found.\n", dim, dim, cov_kind);
-
-                } else {
-                    diagmat = false;
-                    Log::debug("ToDo: FIFFStream::read_cov - this needs to be debugged.\n");
-                    cov = vals;
-                    Log::info("\t{} x {} sparse covariance (kind = {}) found.\n", dim, dim, cov_kind);
-                }
-                //MATLAB
-                //                    if ~issparse(tag.data)
-                //                        //
-                //                        //   Lower diagonal is stored
-                //                        //
-                //                        vals = tag.data;
-                //                        data = zeros(dim,dim);
-                //                        % XXX : should remove for loops
-                //                        q = 1;
-                //                        for j = 1:dim
-                //                            for k = 1:j
-                //                                data(j,k) = vals(q);
-                //                                q = q + 1;
-                //                            end
-                //                        end
-                //                        for j = 1:dim
-                //                            for k = j+1:dim
-                //                                data(j,k) = data(k,j);
-                //                            end
-                //                        end
-                //                        diagmat = false;
-                //                        fprintf('\t%d x %d full covariance (kind = %d) found.\n',dim,dim,cov_kind);
-                //                    else
-                //                        diagmat = false;
-                //                        data = tag.data;
-                //                        fprintf('\t%d x %d sparse covariance (kind = %d) found.\n',dim,dim,cov_kind);
-                //                    end
-                //MATLAB END
+            // FIFF_MNE_COV stores the lower triangle in row order, including zero entries. Numerical
+            // sparsity never changes that encoding. FIFF_MNE_COV_DIAG stores just the variances.
+            tag = current->find_tag(*this, FIFF_MNE_COV);
+            diagmat = !tag;
+            if (diagmat)
+                tag = current->find_tag(*this, FIFF_MNE_COV_DIAG);
+            if (!tag || dim <= 0 || (tag->type != FIFFT_DOUBLE && tag->type != FIFFT_FLOAT)) {
+                Log::warning("Expected a nonempty floating-point covariance matrix.");
+                return false;
             }
+            const auto dimension = static_cast<std::uint64_t>(dim);
+            const auto count = diagmat ? dimension : dimension * (dimension + 1) / 2;
+            if (tag->size() != count * (tag->type == FIFFT_DOUBLE ? sizeof(double) : sizeof(float))) {
+                Log::warning("Expected {} covariance values for dimension {}, got {} bytes.", count, dim, tag->size());
+                return false;
+            }
+            const auto unpack = [&](const auto* values) {
+                if (diagmat) {
+                    cov.resize(dim, 1);
+                    for (int j = 0; j < dim; ++j)
+                        cov(j, 0) = values[j];
+                } else {
+                    cov.resize(dim, dim);
+                    std::size_t offset = 0;
+                    for (int j = 0; j < dim; ++j)
+                        for (int k = 0; k <= j; ++k) {
+                            const double value = values[offset++];
+                            cov(j, k) = value;
+                            cov(k, j) = value;
+                        }
+                }
+            };
+            if (tag->type == FIFFT_DOUBLE)
+                unpack(tag->to_double());
+            else
+                unpack(tag->to_float());
+            Log::info("\t{} x {} {} covariance (kind = {}) found.\n", dim, dim, diagmat ? "diagonal" : "full", cov_kind);
             //
             //   Read the possibly precomputed decomposition
             //
             const auto tag1 = current->find_tag(*this, FIFF_MNE_COV_EIGENVALUES);
             const auto tag2 = tag1 ? current->find_tag(*this, FIFF_MNE_COV_EIGENVECTORS) : std::nullopt;
             if (tag1 && tag2) {
+                if (tag1->type != FIFFT_DOUBLE || tag1->size() != dimension * sizeof(double)) {
+                    Log::warning("Expected {} covariance eigenvalues.", dim);
+                    return false;
+                }
                 eig = VectorXd(Map<const VectorXd>(tag1->to_double(), dim));
                 eigvec = tag2->to_float_matrix().cast<double>();
+                if (eigvec.rows() != dim || eigvec.cols() != dim) {
+                    Log::warning("Covariance eigenvector dimensions do not match {} channels.", dim);
+                    return false;
+                }
                 eigvec.transposeInPlace();
             }
             //
@@ -919,12 +873,7 @@ bool FIFFStream::read_cov(const std::shared_ptr<FIFFDirNode>& p_Node, fiff_int_t
             p_covData.dim = dim;
             p_covData.names = names;
 
-            if (cov_diag.size() > 0)
-                p_covData.data = cov_diag;
-            else if (cov.size() > 0)
-                p_covData.data = cov;
-            else if (cov_sparse.size() > 0)
-                p_covData.data = cov_sparse;
+            p_covData.data = std::move(cov);
 
             p_covData.projs = projs;
             p_covData.bads = bads;

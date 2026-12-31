@@ -141,6 +141,7 @@ public:
     void copiesProcessingHistory();
     void attachesEnvironment();
     void readsFloatCovariance();
+    void readsPackedCovariance();
     void readsMeasInfo();
     void readsDamagedMeasInfo();
     void readsTagTypes();
@@ -519,6 +520,52 @@ void TestFiffStreamPython::attachesEnvironment()
     MNE_COMPARE(*nchan->to_int(), 3);
     r.close();
 }
+
+void TestFiffStreamPython::readsPackedCovariance()
+{
+    // An identity written by MNE-Python as a full covariance is mostly zeros. Its packed lower
+    // triangle contains 171 values but must still be expanded to an 18 x 18 matrix before whitening.
+    const auto path = m_dir.file_path("packed-cov.fif");
+    const auto writePacked = [&](int dim, int count, bool diagonal) {
+        auto writer = FIFFStream::start_file(path);
+        const fiff_int_t kind = FIFFV_MNE_NOISE_COV;
+        writer->start_block(FIFFB_MNE_COV);
+        writer->write_int(FIFF_MNE_COV_KIND, &kind);
+        writer->write_int(FIFF_MNE_COV_DIM, &dim);
+        std::vector<double> packed(172, 0.0);
+        for (int j = 0; j < 18; ++j)
+            packed[j * (j + 1) / 2 + j] = 1.0;
+        writer->write_double(diagonal ? FIFF_MNE_COV_DIAG : FIFF_MNE_COV, packed.data(), count);
+        writer->end_block(FIFFB_MNE_COV);
+        writer->end_file();
+        writer->close();
+    };
+    writePacked(18, 171, false);
+    Covariance cov;
+    {
+        FIFFStream stream(path);
+        MNE_VERIFY(stream.open());
+        MNE_VERIFY(stream.read_cov(stream.dirtree(), FIFFV_MNE_NOISE_COV, cov));
+        MNE_VERIFY(!cov.diag && cov.dim == 18);
+        MNE_COMPARE(cov.data.rows(), 18);
+        MNE_COMPARE(cov.data.cols(), 18);
+        MNE_VERIFY(cov.data.isIdentity(0.0));
+    }
+    for (bool diagonal : {false, true}) {
+        for (int shift : {-1, 1}) {
+            writePacked(18, (diagonal ? 18 : 171) + shift, diagonal);
+            FIFFStream stream(path);
+            MNE_VERIFY(stream.open());
+            MNE_VERIFY(!stream.read_cov(stream.dirtree(), FIFFV_MNE_NOISE_COV, cov));
+        }
+    }
+    writePacked(100000, 1, false);
+    FIFFStream stream(path);
+    MNE_VERIFY(stream.open());
+    MNE_VERIFY(!stream.read_cov(stream.dirtree(), FIFFV_MNE_NOISE_COV, cov));
+}
+
+//=============================================================================================================
 
 void TestFiffStreamPython::readsFloatCovariance()
 {
@@ -1191,4 +1238,4 @@ void TestFiffStreamPython::writesAnnotationsAndDevice()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestFiffStreamPython, MNE_TEST_DATA(sparseMatrices), MNE_TEST(intMatrix), MNE_TEST(namedMatrix), MNE_TEST(compensationCalibration), MNE_TEST(matrixAcrossChunks), MNE_TEST(projectors), MNE_TEST(coordTrans), MNE_TEST(copiesProcessingHistory), MNE_TEST(attachesEnvironment), MNE_TEST(readsFloatCovariance), MNE_TEST(readsMeasInfo), MNE_TEST(readsDamagedMeasInfo), MNE_TEST(readsTagTypes), MNE_TEST(tagByteOrder), MNE_TEST(readsSignedShortRaw), MNE_TEST(writesPhysicalRaw), MNE_TEST(rejectsDamagedRaw), MNE_TEST(printsDirectoryTree), MNE_TEST(refusesUnwritablePath), MNE_TEST(writesAnnotationsAndDevice))
+MNE_TEST_MAIN(TestFiffStreamPython, MNE_TEST_DATA(sparseMatrices), MNE_TEST(intMatrix), MNE_TEST(namedMatrix), MNE_TEST(compensationCalibration), MNE_TEST(matrixAcrossChunks), MNE_TEST(projectors), MNE_TEST(coordTrans), MNE_TEST(copiesProcessingHistory), MNE_TEST(attachesEnvironment), MNE_TEST(readsFloatCovariance), MNE_TEST(readsPackedCovariance), MNE_TEST(readsMeasInfo), MNE_TEST(readsDamagedMeasInfo), MNE_TEST(readsTagTypes), MNE_TEST(tagByteOrder), MNE_TEST(readsSignedShortRaw), MNE_TEST(writesPhysicalRaw), MNE_TEST(rejectsDamagedRaw), MNE_TEST(printsDirectoryTree), MNE_TEST(refusesUnwritablePath), MNE_TEST(writesAnnotationsAndDevice))
