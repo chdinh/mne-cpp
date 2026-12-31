@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10470 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10473 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -3395,6 +3395,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **gateway_port** `[var]` in [LauncherBackgroundState](/docs/api/engine/launcher-background-state) — The port of that channel; 0 if closed.
 - **gather_into** `[fn]` in [TileLayout](/docs/api/viz/tile-layout) — Gathers every tile of the layout as tabs into the stack of one tile, e.g.
 - **gather_into** `[fn]` in [TileWorkspace](/docs/api/viz/tile-workspace) — Gathers every tile of the layout as tabs into the stack of one tile (`TileLayout::gather_into()`), e.g.
+- **gating** `[var]` in [RecordingSessionOptions](/docs/api/acq/recording-session-options) — Allow replay producers to wait for every recorder.
 - **gating** `[var]` in [StreamReaderOptions](/docs/api/acq/stream-reader-options) — The writer never overwrites what this reader has not consumed: the device side of an output stream, or backpressure on an input stream (replay, conversion; a live device cannot wait).
 - **gating** `[var]` in [StreamRecorderOptions](/docs/api/acq/stream-recorder-options) — Let an unpaced replay wait for disk writes.
 - **gaussian** `[fn]` in [MeshInterpolation](/docs/api/viz/mesh-interpolation) — gaussian Gaussian interpolation function (sigma=1).
@@ -4734,6 +4735,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **location** `[var]` in [GPUVertexAttribute](/docs/api/viz/gpu-vertex-attribute) — Shader input location.
 - **location** `[var]` in [InstalledComponent](/docs/api/engine/installed-component) — The current version folder, or where the adopted copy is.
 - **location** `[fn]` in [LauncherAutostart](/docs/api/engine/launcher-autostart)
+- **location** `[var]` in [LSLChannelDescription](/docs/api/acq/lsl-channel-description) — Sensor and optode positions in metres of the FIFF head frame.
 - **location** `[var]` in [StreamChannelInfo](/docs/api/acq/stream-channel-info) — Where the sensor is (an EEG electrode, an fNIRS channel and its optodes); none if unknown.
 - **lock** `[var]` in [StreamTimebase](/docs/api/acq/stream-timebase) — See `ClockLockState`.
 - **locked_out** `[fn]` in [Launcher](/docs/api/engine/launcher)
@@ -10267,6 +10269,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **warp** `[fn]` in [BEMSurfaceSet](/docs/api/fwd/bem-surface-set) — Warps every surface with the thin-plate spline that maps the source landmarks onto the destination ones.
 - **watchdog_period** `[var]` in [RunOptions](/docs/api/engine/run-options) — How often the watchdog looks for hanging nodes, if a node has a hang timeout, and reads the timing rings, if the graph has timing.
 - **watched** `[fn]` in [CompiledGraph](/docs/api/engine/compiled-graph)
+- **wavelength** `[var]` in [LSLChannelDescription](/docs/api/acq/lsl-channel-description) — Optical wavelength in nm; 0 when absent, including HbO and HbR.
 - **wavelength** `[var]` in [StreamChannelInfo](/docs/api/acq/stream-channel-info) — fNIRS intensity and optical density channels: the light's wavelength in nm; 0 for other channels and haemoglobin concentrations.
 - **wavelengthNominal** `[var]` in [BIDSChannel](/docs/api/io/bids-channel) — NIRS: the nominal wavelength in nm, "n/a" for haemoglobin (REQUIRED for nirs).
 - **weight** `[fn]` in [FontFace](/docs/api/viz/font-face)
