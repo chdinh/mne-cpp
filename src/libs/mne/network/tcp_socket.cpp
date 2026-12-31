@@ -101,7 +101,18 @@ std::expected<TCPSocket, std::error_code> TCPSocket::connect(const std::string& 
     hints.ai_socktype = SOCK_STREAM;
     addrinfo* found = nullptr;
     const std::string service = std::to_string(port);
-    if (::getaddrinfo(host.c_str(), service.c_str(), &hints, &found) != 0 || found == nullptr) {
+    sockaddr_storage path{};
+    const bool local = host.starts_with("unix:");
+    if (local) {
+        socklen_t length = 0;
+        if (const auto error = local_address(host, port, path, length)) {
+            return std::unexpected(error);
+        }
+        hints.ai_family = path.ss_family;
+        hints.ai_addr = reinterpret_cast<sockaddr*>(&path);
+        hints.ai_addrlen = length;
+        found = &hints;
+    } else if (::getaddrinfo(host.c_str(), service.c_str(), &hints, &found) != 0 || found == nullptr) {
         return std::unexpected(std::make_error_code(std::errc::host_unreachable));
     }
     std::error_code why = std::make_error_code(std::errc::address_not_available);
@@ -141,12 +152,16 @@ std::expected<TCPSocket, std::error_code> TCPSocket::connect(const std::string& 
 #endif
             continue;
         }
-        int on = 1; // requests are small and answered one by one
-        ::setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof(on));
-        ::freeaddrinfo(found);
+        if (!local) {
+            int on = 1; // requests are small and answered one by one
+            ::setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof(on));
+            ::freeaddrinfo(found);
+        }
         return socket;
     }
-    ::freeaddrinfo(found);
+    if (!local) {
+        ::freeaddrinfo(found);
+    }
     return std::unexpected(why);
 }
 

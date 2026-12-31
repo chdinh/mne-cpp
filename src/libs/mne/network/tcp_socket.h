@@ -55,7 +55,7 @@ public:
     TCPSocket& operator=(const TCPSocket&) = delete;
 
     /**
-     * @param[in] host      Host name or address.
+     * @param[in] host      Host name or address. For a local socket use the server's unix: path with port 0.
      * @param[in] port      Port.
      * @param[in] timeout   Maximum wait for the connection.
      *

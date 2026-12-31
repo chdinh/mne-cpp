@@ -55,15 +55,16 @@ public:
     TCPServer& operator=(const TCPServer&) = delete;
 
     /**
-     * @param[in] address   Local IPv4 address to listen on, e.g. 0.0.0.0 for all.
+     * @param[in] address   Local IPv4 address or `unix:` followed by an absolute UTF-8 socket path.
+     *                      For a local socket pass port 0. The caller owns cleanup of the path.
      * @param[in] port      Local port; 0 lets the system choose one.
      *
-     * @return The listening socket, invalid_argument for an address that is no IPv4 address, or the system's
+     * @return The listening socket, invalid_argument for a malformed address, or the system's
      *         error (e.g. address_in_use).
      */
     [[nodiscard]] static std::expected<TCPServer, std::error_code> listen(const std::string& address, std::uint16_t port);
 
-    /** @return The local port the server listens on. */
+    /** @return The local port the server listens on, or zero for a local socket. */
     [[nodiscard]] std::uint16_t port() const noexcept;
 
     /**

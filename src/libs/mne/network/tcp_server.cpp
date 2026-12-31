@@ -22,6 +22,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstring>
 #include <utility>
 
 //=============================================================================================================
@@ -67,23 +68,35 @@ std::expected<TCPServer, std::error_code> TCPServer::listen(const std::string& a
     if (!started()) {
         return std::unexpected(std::make_error_code(std::errc::not_supported));
     }
-    sockaddr_in local{};
-    local.sin_family = AF_INET;
-    local.sin_port = htons(port);
-    if (::inet_pton(AF_INET, address.c_str(), &local.sin_addr) != 1) {
-        return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    sockaddr_in ipv4{};
+    sockaddr_storage path{};
+    const bool local = address.starts_with("unix:");
+    socklen_t length = sizeof(ipv4);
+    if (local) {
+        if (const auto error = local_address(address, port, path, length)) {
+            return std::unexpected(error);
+        }
+    } else {
+        ipv4.sin_family = AF_INET;
+        ipv4.sin_port = htons(port);
+        if (::inet_pton(AF_INET, address.c_str(), &ipv4.sin_addr) != 1) {
+            return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+        }
     }
-    const Native s = ::socket(AF_INET, SOCK_STREAM, 0);
+    const Native s = ::socket(local ? path.ss_family : AF_INET, SOCK_STREAM, 0);
     if (s == kInvalid) {
         return std::unexpected(last_error());
     }
     TCPServer server;
     server.m_socket = static_cast<Handle>(s);
 #ifndef _WIN32
-    const int on = 1; // a restarted server gets its port back while old connections linger
-    ::setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
+    if (!local) {
+        const int on = 1; // a restarted server gets its port back while old connections linger
+        ::setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
+    }
 #endif
-    if (::bind(s, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) != 0 || ::listen(s, SOMAXCONN) != 0 ||
+    const auto* endpoint = local ? reinterpret_cast<const sockaddr*>(&path) : reinterpret_cast<const sockaddr*>(&ipv4);
+    if (::bind(s, endpoint, length) != 0 || ::listen(s, SOMAXCONN) != 0 ||
         !set_non_blocking(s)) {
         return std::unexpected(last_error());
     }
@@ -94,12 +107,14 @@ std::expected<TCPServer, std::error_code> TCPServer::listen(const std::string& a
 
 std::uint16_t TCPServer::port() const noexcept
 {
-    sockaddr_in local{};
-    socklen_t length = sizeof(local);
-    if (::getsockname(static_cast<Native>(m_socket), reinterpret_cast<sockaddr*>(&local), &length) != 0) {
+    sockaddr_storage endpoint{};
+    socklen_t length = sizeof(endpoint);
+    if (::getsockname(static_cast<Native>(m_socket), reinterpret_cast<sockaddr*>(&endpoint), &length) != 0 || endpoint.ss_family != AF_INET) {
         return 0;
     }
-    return ntohs(local.sin_port);
+    sockaddr_in ipv4{};
+    std::memcpy(&ipv4, &endpoint, sizeof(ipv4));
+    return ntohs(ipv4.sin_port);
 }
 
 //=============================================================================================================
@@ -132,8 +147,10 @@ std::expected<TCPSocket, std::error_code> TCPServer::accept(std::chrono::millise
         int no_signal = 1;
         ::setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &no_signal, sizeof(no_signal));
 #endif
-        int on = 1;
-        ::setsockopt(client, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof(on));
+        if (port() != 0) {
+            int on = 1;
+            ::setsockopt(client, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof(on));
+        }
         return socket;
     }
 }

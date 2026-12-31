@@ -522,7 +522,7 @@ does not interrupt a recording.
 ### Control channel
 
 A running engine can open a control channel: JSON-RPC 2.0 over loopback TCP or a
-local socket (Unix socket or named pipe), using the transports in `mne_network`, with a
+local socket (AF_UNIX), using the transports in `mne_network`, with a
 random token. A WebSocket endpoint is added only for browser clients. The channel is
 off by default and enabled per launch (`--control`) or in the preferences. Methods are
 the registry entries plus `setup.*` and `observe.*`, and what only a running
@@ -539,11 +539,14 @@ Subscriptions push observations and registry changes.
 
 :::note In place
 `ControlServer` and `ControlClient` in `mne_engine` serve a `CommandRegistry` over loopback
-TCP (newline-delimited JSON-RPC 2.0, `control.hello` with the token first, then
+TCP or an opt-in local socket (newline-delimited JSON-RPC 2.0, `control.hello` with the token first, then
 `control.registry`, `control.subscribe`, `control.clients`, `control.grant`) and
 `ApplicationInstance` publishes the instance files; `mne_scan --headless --control` is the
-first service using both. Agents connect observe-only until an operator grants more (D67). The
-local socket and the WebSocket endpoint are still to come.
+first service using both. Agents connect observe-only until an operator grants more (D67).
+Use `ControlServer::Options::address = "local"` with port zero to select the local transport.
+The server owns a temporary directory for the socket. Discovery returns a `unix:` path
+in the host field and port zero, and `ControlClient::connect(instance, ...)` uses that path.
+The browser WebSocket endpoint remains open.
 :::
 
 ### Discovery

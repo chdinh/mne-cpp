@@ -105,7 +105,6 @@ import os
 import re
 import shutil
 import signal
-import socket
 import struct
 import subprocess
 import sys
@@ -120,6 +119,9 @@ try:  # numpy makes the pixel comparison fast; the sweep runs without it
     import numpy as np
 except ImportError:  # pragma: no cover - exercised where numpy is missing
     np = None
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from control_socket import connect_control  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 SAMPLE = REPO / "resources" / "data" / "MNE-sample-data"
@@ -663,7 +665,7 @@ class Application:
         if instance is None:
             self.stop()
             raise SweepError(f"{executable.name} did not open its control channel; see {self.log_path}")
-        self.socket = socket.create_connection((instance["host"], instance["port"]), timeout=900)
+        self.socket = connect_control(instance, timeout=900)
         self.stream = self.socket.makefile("rwb")
         self.number = 0
         self.call("control.hello", {"token": instance["token"], "client": {"name": "ui_effect_sweep.py", "kind": "operator"}})

@@ -17,6 +17,8 @@
 #include "control_channel.h"
 #include "application_instance.h"
 #include "command_dispatch_p.h"
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/network/tcp_server.h>
 #include <mne/network/tcp_socket.h>
 
@@ -27,6 +29,8 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <future>
 #include <map>
@@ -295,6 +299,7 @@ struct ControlServer::Impl
 
     CommandRegistry& registry;
     Options options;
+    std::unique_ptr<TemporaryDirectory> socketDirectory; /**< Local only. Outlives the listening socket. */
     TCPServer listener;
     std::thread acceptor;
     std::atomic<bool> stopping{false};
@@ -689,11 +694,41 @@ EngineExpected<std::unique_ptr<ControlServer>> ControlServer::start(CommandRegis
     if (options.token.empty()) {
         options.token = random_token();
     }
+    std::unique_ptr<TemporaryDirectory> directory;
+    const char* transport = std::getenv("MNE_CPP_CONTROL_TRANSPORT"); // NOLINT(concurrency-mt-unsafe): read-only
+    const bool local = options.address == "local" || (transport && std::string_view(transport) == "local");
+    if (options.address.starts_with("unix:")) {
+        return engine_error(EngineErrorCode::InvalidParameter, "Use address 'local' for a private socket. The server chooses its path.");
+    }
+    if (local) {
+        if (options.port != 0 || (options.address != "local" && options.address != "127.0.0.1")) {
+            return engine_error(EngineErrorCode::InvalidParameter, "A local control socket needs no TCP port or network address. Leave the port at zero.");
+        }
+        directory = std::make_unique<TemporaryDirectory>("mne");
+        if (!directory->is_valid()) {
+            return engine_error(EngineErrorCode::Failed, "Cannot create a temporary directory for the local control socket.");
+        }
+#ifndef _WIN32
+        std::error_code error;
+        std::filesystem::permissions(directory->path(), std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, error);
+        if (error) {
+            return engine_error(EngineErrorCode::Failed, std::format("Cannot make the local control directory private: {}", error.message()));
+        }
+#endif
+        options.address = "unix:" + utf8_from_path(directory->file_path("control"));
+    }
     auto listening = TCPServer::listen(options.address, options.port);
     if (!listening) {
+        if (local) {
+            const auto hint = listening.error() == std::errc::filename_too_long
+                ? "Choose a shorter temporary directory."
+                : "Check local socket support and write access to the temporary directory.";
+            return engine_error(EngineErrorCode::Failed, std::format("Cannot open a local control socket: {}. {}", listening.error().message(), hint));
+        }
         return engine_error(EngineErrorCode::Failed, std::format("cannot open the control channel on {}:{}: {}", options.address, options.port, listening.error().message()));
     }
     auto impl = std::make_unique<Impl>(registry, std::move(options));
+    impl->socketDirectory = std::move(directory);
     impl->listener = std::move(*listening);
     Impl* state = impl.get();
     impl->registrySubscription = registry.subscribe([state](std::uint64_t version) {
@@ -726,6 +761,7 @@ void ControlServer::stop()
         }
     }
     m_impl->listener = TCPServer();
+    m_impl->socketDirectory.reset();
 }
 
 //=============================================================================================================

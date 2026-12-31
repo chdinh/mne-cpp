@@ -3349,7 +3349,7 @@ EngineExpected<ApplicationInstance> ScanSession::open_control_channel(std::uint1
         channel->stop();
         return engine_error(EngineErrorCode::Failed, std::format("cannot write the instance file in {}", instances_dir().string()));
     }
-    log("session", "info", std::format("Control channel open on {}:{}", m_instance.host, m_instance.port),
+    log("session", "info", std::format("Control channel open on {}", m_instance.endpoint()),
         JSONObject{{"port", static_cast<std::int64_t>(m_instance.port)}, {"file", m_instance.file.string()}});
     return m_instance;
 }

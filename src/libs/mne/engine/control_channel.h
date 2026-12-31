@@ -16,8 +16,8 @@
  * parameters the entry's parameter object, its result the entry's result. Windows, scripts and the `mne mcp`
  * gateway are clients of the same interface.
  *
- * Wire format: JSON-RPC 2.0 messages, one per line (UTF-8 JSON without line breaks, terminated by "\n"), over TCP on
- * the loopback address. The first request of a connection must be
+ * Wire format: JSON-RPC 2.0 messages, one per line (UTF-8 JSON without line breaks, terminated by "\n"), over loopback
+ * TCP or a local filesystem socket. The first request of a connection must be
  *
  *     {"jsonrpc":"2.0","id":1,"method":"control.hello",
  *      "params":{"token":"<from the instance file>","client":{"name":"mne_scan window","kind":"operator"}}}
@@ -234,7 +234,7 @@ public:
     {
         std::string application{};        /**< Name in control.hello's result, e.g. "mne_scan". */
         std::string version{};            /**< Version in control.hello's result. */
-        std::string address{"127.0.0.1"}; /**< Address to listen on; loopback by design. */
+        std::string address{"127.0.0.1"}; /**< Loopback by default. Use "local" with port 0 for a private local socket. */
         std::uint16_t port = 0;           /**< Port; 0 lets the system choose one. */
         std::string token{};              /**< Token clients present; empty for a random one (random_token()). */
         bool agents_may_act = false;      /**< Whether the operator granted agents to act in this session from the start (e.g. --grant-agents). */
@@ -251,7 +251,8 @@ public:
 
     //=========================================================================================================
     /**
-     * Opens the channel.
+     * Opens the channel. MNE_CPP_CONTROL_TRANSPORT=local selects a local filesystem socket
+     * for the default address and port. The same token and grants apply to both transports.
      *
      * @param[in] registry   The application's registry; it must outlive the server.
      * @param[in] options    Address, port, token and the name of the application.
@@ -271,7 +272,7 @@ public:
     /** Closes every connection and the channel and waits for their threads; idempotent. */
     void stop();
 
-    /** @return The port the server listens on. */
+    /** @return The TCP port the server listens on, or zero for a local socket. */
     [[nodiscard]] std::uint16_t port() const noexcept;
 
     /** @return The address the server listens on. */

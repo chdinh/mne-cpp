@@ -222,6 +222,19 @@ part of each registry is remembered in `<settings>/mcp/<application>.registry.js
 registry export (`mne_scan --headless --registry-json <file>`) when the gateway starts, so the tools are described
 even while the application is not running; without any registry the gateway describes the actions itself.
 
+### Use a local socket
+
+Set `MNE_CPP_CONTROL_TRANSPORT=local` when starting an application to use
+an AF_UNIX socket instead of a loopback TCP port. For Scan, keep
+`--headless --control` and omit `--port`. The setting selects the transport
+only. Opening the channel and granting access remain separate decisions.
+
+The gateway reads the socket path from the same instance file. No port,
+token or path belongs in the MCP client configuration. The application
+removes its temporary socket when the channel closes. If the platform
+cannot open local sockets, check the temporary directory and its path
+length. Unset the variable to use loopback TCP with clients that require it.
+
 ### Use a device control
 
 Call `mne_device` with `{"action":"controls","device":"source"}` to see the

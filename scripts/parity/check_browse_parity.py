@@ -57,7 +57,6 @@ import argparse
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import time
@@ -66,6 +65,9 @@ from pathlib import Path
 import numpy as np
 
 import mne
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from control_socket import connect_control  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 SAMPLE = REPO / "resources" / "data" / "MNE-sample-data" / "MEG" / "sample"
@@ -91,7 +93,7 @@ class Browse:
             time.sleep(0.1)
         if instance is None:
             raise RuntimeError("mne_browse --headless did not start; see " + str(settings / "mne_browse.log"))
-        self.socket = socket.create_connection((instance["host"], instance["port"]))
+        self.socket = connect_control(instance)
         self.stream = self.socket.makefile("rwb")
         self.id = 0
         self.call("control.hello", {"token": instance["token"], "client": {"name": "check_browse_parity", "kind": "operator"}})

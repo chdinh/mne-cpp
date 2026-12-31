@@ -606,6 +606,52 @@ void TestEngineControlChannel::writesFindsAndRemovesInstanceFiles()
     MNE_VERIFY(remove_instance_file(instance));
     MNE_VERIFY(!remove_instance_file(instance));
     MNE_VERIFY(find_instances("test_app").empty());
+
+    // Local control uses the same registry, token and grants. Discovery follows
+    // the socket address in the instance file, with no secondary TCP listener.
+    ControlServer::Options local;
+    local.address = "local";
+    local.port = 11;
+    const auto invalid = ControlServer::start(registry, local);
+    MNE_VERIFY(!invalid && invalid.error().code == EngineErrorCode::InvalidParameter);
+    local.port = 0;
+    auto session = ControlServer::start(registry, local);
+    MNE_VERIFY2(session, session ? "" : session.error().message.c_str());
+    instance.host = (*session)->address();
+    instance.port = (*session)->port();
+    instance.token = (*session)->token();
+    MNE_COMPARE(instance.port, 0);
+    MNE_VERIFY(instance.host.starts_with("unix:"));
+    const auto endpoint = path_from_utf8(instance.host.substr(5));
+    MNE_VERIFY(endpoint.is_absolute() && std::filesystem::is_directory(endpoint.parent_path()));
+    MNE_COMPARE(instance.endpoint(), instance.host);
+#ifndef _WIN32
+    MNE_VERIFY(std::filesystem::is_socket(endpoint));
+    const auto access = std::filesystem::status(endpoint.parent_path()).permissions();
+    MNE_VERIFY((access & (std::filesystem::perms::group_all | std::filesystem::perms::others_all)) == std::filesystem::perms::none);
+#endif
+    MNE_VERIFY(write_instance_file(instance));
+    const auto sockets = find_instances(instance.application);
+    MNE_COMPARE(sockets.size(), std::size_t{1});
+    MNE_COMPARE(sockets.front().host, instance.host);
+    MNE_VERIFY(!TCPSocket::connect("unix:relative", 0, 100ms));
+    MNE_VERIFY(!TCPSocket::connect(instance.host + std::string(200, 'x'), 0, 100ms));
+    MNE_VERIFY(!TCPSocket::connect(instance.host, 1, 100ms));
+    const auto wrong = ControlClient::connect(instance.host, 0, "wrong", "unknown", ControlClientKind::Agent, 2s);
+    MNE_VERIFY(!wrong && wrong.error().message.contains("wrong token"));
+    auto connected = ControlClient::connect(sockets.front(), "finder", ControlClientKind::Agent);
+    MNE_VERIFY2(connected, connected ? "" : connected.error().message.c_str());
+    const auto echoed = (*connected)->call("test.echo", JSONObject{{"text", "local"}});
+    MNE_VERIFY(echoed && (*echoed)["echo"].to_string() == "local");
+    auto denied = (*connected)->call("test.set");
+    MNE_VERIFY(!denied && denied.error().code == "forbidden");
+    auto window = ControlClient::connect(sockets.front(), "operator", ControlClientKind::Operator);
+    MNE_VERIFY(window && (*window)->call("control.grant"));
+    MNE_VERIFY((*connected)->call("test.set"));
+    (*session)->stop();
+    MNE_VERIFY(!std::filesystem::exists(endpoint.parent_path()));
+    MNE_VERIFY(!ControlClient::connect(sockets.front(), "late", ControlClientKind::Agent, 200ms));
+    MNE_VERIFY(remove_instance_file(instance));
 }
 
 //=============================================================================================================

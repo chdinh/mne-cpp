@@ -132,6 +132,12 @@ EngineExpected<std::filesystem::path> mne::write_instance_file(ApplicationInstan
         // The token is for its user only: restrict the file before it holds the token
         std::filesystem::permissions(temporary, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
                                      std::filesystem::perm_options::replace, error);
+        if (error) {
+            out.close();
+            std::error_code ignored;
+            std::filesystem::remove(temporary, ignored);
+            return engine_error(EngineErrorCode::Failed, std::format("cannot restrict the instance file {}: {}", temporary.string(), error.message()));
+        }
         out << JSONDocument(instance.to_json()).to_json();
         if (!out.good()) {
             return engine_error(EngineErrorCode::Failed, std::format("cannot write {}", temporary.string()));

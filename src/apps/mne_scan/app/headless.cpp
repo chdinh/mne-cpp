@@ -455,7 +455,7 @@ int mne::run_headless(int argc, char* argv[])
             return reporter.error("control", instance.error().message, ScanExitControl);
         }
         reporter.line("control", JSONObject{{"port", static_cast<std::int64_t>(instance->port)}, {"instance_file", instance->file.string()}, {"agents", std::string(agent_grant_level_name(session.agent_grant().level()))}},
-                      std::format("mne_scan: control channel on {}:{} ({}){}", instance->host, instance->port, instance->file.string(),
+                      std::format("mne_scan: control channel on {} ({}){}", instance->endpoint(), instance->file.string(),
                                   grantAgents ? "; agents may act (--grant-agents)" : ""));
         if (grantAgents && session.agent_grant().level() == AgentGrantLevel::Refused) {
             reporter.line("warning", JSONObject{{"message", "--grant-agents grants nothing: the administrator's policy or the consent switch refuses agents"}},

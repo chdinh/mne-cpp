@@ -1961,7 +1961,7 @@ void ScanWindow::update_status_bar()
             const std::optional<ApplicationInstance> instance = m_link.instance();
             service.text = std::format("Acquisition service \xC2\xB7 pid {} \xC2\xB7 {}", instance ? instance->pid : 0, m_serviceState);
             service.severity = m_serviceState == "running" ? StatusSeverity::Positive : StatusSeverity::Info;
-            service.tooltip = instance ? std::format("{}:{}", instance->host, instance->port) : std::string();
+            service.tooltip = instance ? instance->endpoint() : std::string();
             break;
         }
         case ScanServiceLink::State::Failed:

@@ -145,7 +145,7 @@ void MCPInstanceHub::refresh()
     const std::lock_guard refreshing(m_refreshMutex);
     std::map<std::string, ApplicationInstance> found;
     for (ApplicationInstance& running : find_instances()) {
-        if (running.protocol == kProtocol && running.port != 0) {
+        if (running.protocol == kProtocol && (running.port != 0 || running.host.starts_with("unix:"))) {
             std::string id = instance_id(running);
             found.emplace(std::move(id), std::move(running));
         }

@@ -61,14 +61,20 @@ struct ENGINESHARED_EXPORT ApplicationInstance
     std::string application{};                  /**< Executable name, e.g. "mne_scan". */
     std::string version{};                      /**< Its version, e.g. "3.0.0". */
     std::int64_t pid = 0;                       /**< Its process id. */
-    std::string host = "127.0.0.1";             /**< Address of the control channel. */
-    std::uint16_t port = 0;                     /**< Port of the control channel. */
+    std::string host = "127.0.0.1";             /**< Address of the control channel, or unix: and the absolute path of a local socket. */
+    std::uint16_t port = 0;                     /**< Port of the control channel, zero for a local socket. */
     std::string token{};                        /**< Token a client presents in control.hello. */
     std::string protocol = "mne-cpp.control/1"; /**< Protocol of the channel. */
     std::vector<std::string> devices{};         /**< Names of the opened devices. */
     std::string setup{};                        /**< Name of the loaded setup; empty if none. */
     std::string started{};                      /**< When the application started, ISO 8601 UTC. */
     std::filesystem::path file{};               /**< The instance file it was read from or written to; not stored in it. */
+
+    /** @return A display address, without the token. @since 3.0.0 */
+    [[nodiscard]] std::string endpoint() const
+    {
+        return host.starts_with("unix:") ? host : host + ":" + std::to_string(port);
+    }
 
     /** @return The instance as the JSON of its file. */
     [[nodiscard]] JSONObject to_json() const;

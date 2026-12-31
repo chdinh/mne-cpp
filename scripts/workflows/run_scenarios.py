@@ -77,7 +77,6 @@ import os
 import platform
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -85,6 +84,9 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from control_socket import connect_control  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCENARIO_DIR = REPO_ROOT / "src" / "tests" / "workflows"
@@ -269,7 +271,7 @@ class OperatorClient:
         if not files:
             raise RunnerError(f"no instance file of process {pid} in {settings / 'instances'}")
         instance = json.loads(files[0].read_text(encoding="utf-8"))
-        self.connection = socket.create_connection((instance["host"], instance["port"]), timeout=timeout_s)
+        self.connection = connect_control(instance, timeout=timeout_s)
         self.stream = self.connection.makefile("rwb")
         self.counter = 0
         hello = self.call("control.hello", {"token": instance["token"], "client": {"name": "run_scenarios.py (operator)", "kind": "operator"}})

@@ -23,6 +23,10 @@
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#if __has_include(<afunix.h>)
+#include <afunix.h>
+#define MNE_HAS_LOCAL_SOCKETS 1
+#endif
 #else
 #include <arpa/inet.h>
 #include <cerrno>
@@ -32,6 +36,10 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
+#if !defined(__EMSCRIPTEN__) && __has_include(<sys/un.h>)
+#include <sys/un.h>
+#define MNE_HAS_LOCAL_SOCKETS 1
+#endif
 #include <unistd.h>
 #endif
 
@@ -41,6 +49,8 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstring>
+#include <string_view>
 #include <system_error>
 
 //=============================================================================================================
@@ -122,6 +132,41 @@ inline bool would_block(const std::error_code& error) noexcept
         error == std::errc::operation_would_block || error == std::errc::interrupted;
 }
 #endif
+
+/** Decode a local filesystem endpoint without DNS, truncation or abstract socket names. */
+inline std::error_code local_address(std::string_view endpoint, std::uint16_t port, sockaddr_storage& address, socklen_t& length) noexcept
+{
+#ifdef MNE_HAS_LOCAL_SOCKETS
+    const auto path = endpoint.substr(5); // unix:
+#ifdef _WIN32
+    const bool absolute = path.size() >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/');
+#else
+    const bool absolute = path.starts_with('/');
+#endif
+    if (!absolute || port != 0 || path.contains('\0')) {
+        return std::make_error_code(std::errc::invalid_argument);
+    }
+    sockaddr_un local{};
+    static_assert(sizeof(local) <= sizeof(address));
+    if (path.size() >= sizeof(local.sun_path)) {
+        return std::make_error_code(std::errc::filename_too_long);
+    }
+    local.sun_family = AF_UNIX;
+#ifdef __APPLE__
+    local.sun_len = sizeof(local);
+#endif
+    std::memcpy(local.sun_path, path.data(), path.size());
+    std::memcpy(&address, &local, sizeof(local));
+    length = sizeof(local);
+    return {};
+#else
+    (void)endpoint;
+    (void)port;
+    (void)address;
+    (void)length;
+    return std::make_error_code(std::errc::not_supported);
+#endif
+}
 
 inline constexpr auto kInvalidHandle = static_cast<Handle>(kInvalid);
 

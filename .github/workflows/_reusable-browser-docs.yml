@@ -385,6 +385,7 @@ jobs:
       run: |
         python3 scripts/workflows/run_scenarios.py --bin out/Release/bin --out "$RUNNER_TEMP/workflow-scenarios" --timeout 900
         python3 src/tests/test_scan_replay/data/check_synthetic_controls.py --bin out/Release/bin
+        MNE_CPP_CONTROL_TRANSPORT=local python3 src/tests/test_scan_replay/data/check_synthetic_controls.py --bin out/Release/bin
         python3 src/tests/test_scan_replay/data/make_scan_monitor_oracle.py \
           --recording "$RUNNER_TEMP/workflow-scenarios/mne-scan/setup-and-monitor/monitored_raw.fif"
 
