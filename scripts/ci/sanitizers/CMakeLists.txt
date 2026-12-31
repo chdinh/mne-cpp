@@ -43,18 +43,20 @@ foreach(_dir ${_acq_tests})
         target_link_libraries(${_name} PRIVATE mne_acq_fiff Eigen3::Eigen)
         target_compile_definitions(${_name} PRIVATE SESSION_CHECK_SCRIPT="${_dir}/check_session.py")
     elseif(_name STREQUAL "test_acq_stream_recorder")
-        target_link_libraries(${_name} PRIVATE mne_acq_fiff Eigen3::Eigen)
+        target_link_libraries(${_name} PRIVATE mne_acq_fiff mne_math Eigen3::Eigen)
         target_compile_definitions(${_name} PRIVATE STREAM_RECORDER_CHECK_SCRIPT="${_dir}/check_stream_recording.py")
     elseif(_name STREQUAL "test_acq_devices")
-        # The stand-ins for the eego SDK and BrainFlow libraries the drivers load at run time
+        # The stand-ins for the eego SDK, Unicorn and BrainFlow libraries the drivers load at run time
         target_link_libraries(${_name} PRIVATE Qt6::Core Qt6::Test mne_acq mne_base)
         add_library(eego_sdk_stub SHARED "${_dir}/eego_sdk_stub.cpp")
         set_target_properties(eego_sdk_stub PROPERTIES PREFIX "" OUTPUT_NAME "eego-SDK-stub")
+        add_library(unicorn_stub SHARED "${_dir}/unicorn_stub.cpp")
         add_library(brainflow_stub SHARED "${_dir}/brainflow_stub.cpp")
         add_library(brainflow_stub_old SHARED "${_dir}/brainflow_stub.cpp")
         target_compile_definitions(brainflow_stub_old PRIVATE STUB_VERSION="4.9.2")
-        add_dependencies(${_name} eego_sdk_stub brainflow_stub brainflow_stub_old)
-        target_compile_definitions(${_name} PRIVATE EEGO_SDK_STUB="$<TARGET_FILE:eego_sdk_stub>"
+        add_dependencies(${_name} eego_sdk_stub unicorn_stub brainflow_stub brainflow_stub_old)
+        target_compile_definitions(${_name} PRIVATE UNICORN_STUB="$<TARGET_FILE:unicorn_stub>"
+                                                     EEGO_SDK_STUB="$<TARGET_FILE:eego_sdk_stub>"
                                                     BRAINFLOW_STUB="$<TARGET_FILE:brainflow_stub>"
                                                     BRAINFLOW_STUB_OLD="$<TARGET_FILE:brainflow_stub_old>"
                                                     BRAINFLOW_STREAM_SCRIPT="${_dir}/brainflow_stream.py")

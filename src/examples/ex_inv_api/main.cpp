@@ -268,7 +268,7 @@ int main(int argc, char* argv[])
     CommandLineParser parser;
     parser.add_option({{"data"}, "MNE-CPP test data <dir>.", "dir", appDir + "/../resources/data/mne-cpp-test-data"});
 #ifdef MNE_INV_EXAMPLE_REPLAY
-    parser.add_option({{"replay"}, "Replay visual events from the short FIFF sample and check the left V1 dSPM peak."});
+    parser.add_option({{"replay"}, "Replay visual events from the short FIFF sample and check the left V1 dSPM peak.", {}, {}});
 #endif
     parser.process(argc, argv, "ex_inv_api", MNE_CPP_VERSION);
     const std::string data = parser.value("data");
@@ -323,7 +323,7 @@ int main(int argc, char* argv[])
     // The same resolution matrix from a prepared inverse; the forward is rotated to the inverse's surface basis
     InverseOperator prepared = inverse.prepare_inverse_operator(evoked.nave, lambda2, false, false);
     MatrixXd surfaceKernel;
-    SparseMatrix<double> noNormals;
+    Eigen::SparseMatrix<double> noNormals;
     std::vector<std::vector<VertexIndex>> kernelVertices;
     prepared.assemble_kernel(Label(), "MNE", false, surfaceKernel, noNormals, kernelVertices);
     prepared.getKernel() = surfaceKernel;
@@ -395,7 +395,7 @@ int main(int argc, char* argv[])
 
     //! [source_morph_usage]
     // Morph the 70 V1 sources onto 35 targets by averaging neighbouring pairs (a sphere-based morph map in practice).
-    SparseMatrix<double> pairAverage(35, 70);
+    Eigen::SparseMatrix<double> pairAverage(35, 70);
     for (int i = 0; i < 35; ++i) {
         pairAverage.insert(i, 2 * i) = 0.5;
         pairAverage.insert(i, 2 * i + 1) = 0.5;
