@@ -67,6 +67,7 @@
 //=============================================================================================================
 
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string_view>
 
@@ -110,11 +111,17 @@ struct StreamTimebase
     /**
      * @param[in] sample   Sample index of this stream.
      *
-     * @return Domain tick of that sample.
+     * @return Domain tick of that sample, clamped to the last signed tick.
+     *         The exact mapping functions retain the full product even beyond this limit.
      */
     [[nodiscard]] constexpr std::int64_t tickOf(std::uint64_t sample) const noexcept
     {
-        return originTick + static_cast<std::int64_t>(sample * ticksPerSample);
+        constexpr auto last = std::numeric_limits<std::int64_t>::max();
+        const auto room = static_cast<std::uint64_t>(last) - static_cast<std::uint64_t>(originTick);
+        if (ticksPerSample && sample > room / ticksPerSample) {
+            return last;
+        }
+        return static_cast<std::int64_t>(static_cast<std::uint64_t>(originTick) + sample * ticksPerSample);
     }
 };
 
@@ -144,6 +151,63 @@ enum class SampleRounding : std::uint8_t
     Ceil = 2   /**< First grid point at or after the instant. */
 };
 
+namespace detail
+{
+inline bool same_tick_domain(const StreamTimebase& a, const StreamTimebase& b) noexcept
+{
+    return a.domain && a.domain == b.domain && a.ticksPerSecond && a.ticksPerSecond == b.ticksPerSecond &&
+        a.ticksPerSample && b.ticksPerSample;
+}
+
+/**
+ * Map a sample when the timebase product or relative ticks require wider arithmetic.
+ * Called after domain and scheduling grid validation by map_sample_exact() and map_range_exact().
+ * @since 3.0.0
+ */
+[[nodiscard]] ACQSHARED_EXPORT StreamErrorCode wide_sample_position(const StreamTimebase& from, const StreamTimebase& to, std::uint64_t sample,
+                                                                    std::int64_t offset, std::uint32_t alignment, SampleRounding rounding, std::uint64_t& out) noexcept;
+
+inline StreamErrorCode round_sample(bool onGrid, std::uint32_t alignment, SampleRounding rounding, std::uint64_t& out) noexcept
+{
+    if (onGrid || rounding == SampleRounding::Floor) {
+        return StreamErrorCode::None;
+    }
+    if (rounding == SampleRounding::Exact) {
+        return StreamErrorCode::NotOnGrid;
+    }
+    if (out > std::numeric_limits<std::uint64_t>::max() - alignment) {
+        return StreamErrorCode::InvalidParameter;
+    }
+    out += alignment;
+    return StreamErrorCode::None;
+}
+
+inline StreamErrorCode sample_position(const StreamTimebase& from, const StreamTimebase& to, std::uint64_t sample,
+                                       std::int64_t offset, std::uint32_t alignment, SampleRounding rounding, std::uint64_t& out) noexcept
+{
+    // The usual device periods and session counters fit a single multiply.
+    // A product of two uint32 operands leaves 2^33 - 2 ticks of headroom,
+    // enough to add or subtract all three signed 32-bit offsets.
+    constexpr auto small = std::numeric_limits<std::uint32_t>::max();
+    const auto signed32 = [](std::int64_t value) {
+        return static_cast<std::int32_t>(value) == value;
+    };
+    if ((sample | from.ticksPerSample | to.ticksPerSample) > small || !signed32(from.originTick) || !signed32(to.originTick) || !signed32(offset)) {
+        return wide_sample_position(from, to, sample, offset, alignment, rounding, out);
+    }
+    const auto elapsed = sample * from.ticksPerSample;
+    const auto correction = from.originTick + offset - to.originTick;
+    if (correction < 0 && elapsed < static_cast<std::uint64_t>(-correction)) {
+        out = 0;
+        return StreamErrorCode::BeforeStart;
+    }
+    const auto ticks = elapsed + static_cast<std::uint64_t>(correction);
+    const auto grid = to.ticksPerSample * alignment;
+    out = ticks / grid * alignment;
+    return round_sample(ticks % grid == 0, alignment, rounding, out);
+}
+} // namespace detail
+
 //=============================================================================================================
 /**
  * Maps @p sample of stream @p from, shifted by @p offsetTicks, to the stream @p to of the same domain.
@@ -156,30 +220,21 @@ enum class SampleRounding : std::uint8_t
  * @param[in] rounding      Handling of instants off the grid of to.ticksPerSample * to.sampleAlignment.
  *
  * @return The sample index in @p to; NotSynchronized unless both are PhaseLocked in the same domain;
- *         BeforeStart before sample 0 of @p to; NotOnGrid for an off-grid instant with Exact.
+ *         BeforeStart before sample 0 of @p to, NotOnGrid for an off-grid instant with Exact,
+ *         InvalidParameter if the mapped sample index cannot be represented.
  */
 [[nodiscard]] inline StreamExpected<std::uint64_t> map_sample_exact(const StreamTimebase& from, const StreamTimebase& to,
                                                                     std::uint64_t sample, std::int64_t offsetTicks = 0,
                                                                     SampleRounding rounding = SampleRounding::Exact) noexcept
 {
-    if (from.domain == 0 || from.domain != to.domain || from.lock != ClockLockState::PhaseLocked ||
-        to.lock != ClockLockState::PhaseLocked || to.ticksPerSample == 0 || to.sampleAlignment == 0) {
+    if (!detail::same_tick_domain(from, to) || from.lock != ClockLockState::PhaseLocked || to.lock != ClockLockState::PhaseLocked || !to.sampleAlignment) {
         return StreamErrorCode::NotSynchronized;
     }
-    const std::int64_t delta = from.tickOf(sample) + offsetTicks - to.originTick;
-    if (delta < 0) {
-        return StreamErrorCode::BeforeStart;
+    std::uint64_t result;
+    if (const auto status = detail::sample_position(from, to, sample, offsetTicks, to.sampleAlignment, rounding, result); status != StreamErrorCode::None) {
+        return status;
     }
-    const std::uint64_t grid = to.ticksPerSample * to.sampleAlignment;
-    const auto ticks = static_cast<std::uint64_t>(delta);
-    std::uint64_t steps = ticks / grid;
-    if (ticks % grid != 0) {
-        if (rounding == SampleRounding::Exact) {
-            return StreamErrorCode::NotOnGrid;
-        }
-        steps += rounding == SampleRounding::Ceil ? 1U : 0U;
-    }
-    return steps * to.sampleAlignment;
+    return result;
 }
 
 //=============================================================================================================
@@ -207,30 +262,26 @@ struct SampleRange
  * @param[in] end     One past the last sample of the window in @p from.
  *
  * @return The range in @p to, NotSynchronized unless both are PhaseLocked in the same domain,
- *         InvalidParameter if @p end < @p first.
+ *         InvalidParameter if @p end < @p first or an endpoint cannot be represented.
  *
  * @snippet ex_acq_oddball/main.cpp acq_map_range
  */
 [[nodiscard]] inline StreamExpected<SampleRange> map_range_exact(const StreamTimebase& from, const StreamTimebase& to,
                                                                  std::uint64_t first, std::uint64_t end) noexcept
 {
-    if (from.domain == 0 || from.domain != to.domain || from.lock != ClockLockState::PhaseLocked ||
-        to.lock != ClockLockState::PhaseLocked || to.ticksPerSample == 0) {
+    if (!detail::same_tick_domain(from, to) || from.lock != ClockLockState::PhaseLocked || to.lock != ClockLockState::PhaseLocked) {
         return StreamErrorCode::NotSynchronized;
     }
     if (end < first) {
         return StreamErrorCode::InvalidParameter;
     }
-    // First sample of to at or after the instant of sample s of from.
-    const auto atOrAfter = [&](std::uint64_t s) -> std::uint64_t {
-        const std::int64_t delta = from.tickOf(s) - to.originTick;
-        if (delta <= 0) {
-            return 0;
-        }
-        const auto ticks = static_cast<std::uint64_t>(delta);
-        return ticks / to.ticksPerSample + (ticks % to.ticksPerSample != 0 ? 1U : 0U);
-    };
-    return SampleRange{atOrAfter(first), atOrAfter(end)};
+    // BeforeStart clips to zero for a window, unlike a scheduled output.
+    SampleRange range;
+    if (detail::sample_position(from, to, first, 0, 1, SampleRounding::Ceil, range.first) == StreamErrorCode::InvalidParameter ||
+        detail::sample_position(from, to, end, 0, 1, SampleRounding::Ceil, range.end) == StreamErrorCode::InvalidParameter) {
+        return StreamErrorCode::InvalidParameter;
+    }
+    return range;
 }
 
 //=============================================================================================================
@@ -260,7 +311,7 @@ struct SyncMarker
  *
  * @return The PhaseLocked target timebase (originUncertaintyTicks = observed spread), or NotSynchronized
  *         when the domains differ, the reference is not PhaseLocked, too few markers were given, or the
- *         implied origins drift by more than @p toleranceTicks.
+ *         implied origins drift by more than @p toleranceTicks or exceed the signed tick range.
  */
 [[nodiscard]] ACQSHARED_EXPORT StreamExpected<StreamTimebase> verify(const StreamTimebase& target,
                                                                      std::span<const SyncMarker> markers,

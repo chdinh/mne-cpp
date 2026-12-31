@@ -25,6 +25,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -92,6 +93,8 @@ public:
     void testMapOnGridAndRounding();
     void testMapBeforeStart();
     void testMapRange();
+    void testWideMappings();
+    void testWideMarkers();
     void testVerifyPromotesDeclared();
     void testVerifyDetectsDrift();
     void testVerifyRejectsInsufficientMarkers();
@@ -200,6 +203,79 @@ void TestStreamTimebase::testMapRange()
 
     MNE_VERIFY(map_range_exact(eeg, fnirs, 5, 4).error() == StreamErrorCode::InvalidParameter);
     MNE_VERIFY(map_range_exact(eeg, transmit(dom, ClockLockState::Declared), 0, 1).error() == StreamErrorCode::NotSynchronized);
+}
+
+//=============================================================================================================
+
+void TestStreamTimebase::testWideMappings()
+{
+    constexpr auto maxSample = std::numeric_limits<std::uint64_t>::max();
+    constexpr auto high = std::numeric_limits<std::int64_t>::max();
+    constexpr auto low = std::numeric_limits<std::int64_t>::min();
+    auto a = receive(clock_domain_id("counter"));
+    a.ticksPerSample = 1;
+    auto b = a;
+    b.originTick = low;
+    a.originTick = high;
+    // The full signed tick span is exactly UINT64_MAX target samples.
+    MNE_COMPARE(*map_sample_exact(a, b, 0), maxSample);
+    MNE_COMPARE(*map_sample_exact(a, b, 0, low), static_cast<std::uint64_t>(high));
+    MNE_COMPARE(map_sample_exact(b, a, 0).error().code(), StreamErrorCode::BeforeStart);
+    MNE_COMPARE(map_sample_exact(a, b, 1).error().code(), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(map_range_exact(a, b, 0, 1).error().code(), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(a.tickOf(1), high);
+    MNE_COMPARE(b.tickOf(maxSample), high);
+    b.sampleAlignment = 2;
+    MNE_COMPARE(*map_sample_exact(a, b, 0, 0, SampleRounding::Floor), maxSample - 1);
+    MNE_COMPARE(map_sample_exact(a, b, 0, 0, SampleRounding::Ceil).error().code(), StreamErrorCode::InvalidParameter);
+
+    // One scheduling step is 2^64 ticks. Computing that product in 64 bits gives a zero divisor.
+    a.originTick = b.originTick = 0;
+    a.ticksPerSample = b.ticksPerSample = 1ULL << 63;
+    MNE_COMPARE(*map_sample_exact(a, b, 2), 2ULL);
+    MNE_COMPARE(*map_sample_exact(a, b, 3, 0, SampleRounding::Floor), 2ULL);
+    MNE_COMPARE(*map_sample_exact(a, b, 3, 0, SampleRounding::Ceil), 4ULL);
+    MNE_COMPARE(map_sample_exact(a, b, 3).error().code(), StreamErrorCode::NotOnGrid);
+    // Adjacent samples remain distinct even when their absolute ticks are almost 2^128.
+    a.ticksPerSample = b.ticksPerSample = maxSample;
+    const auto range = map_range_exact(a, b, maxSample - 1, maxSample);
+    MNE_VERIFY(range);
+    MNE_COMPARE(range->first, maxSample - 1);
+    MNE_COMPARE(range->end, maxSample);
+    b.ticksPerSecond++;
+    MNE_COMPARE(map_sample_exact(a, b, 0).error().code(), StreamErrorCode::NotSynchronized);
+    MNE_COMPARE(map_range_exact(a, b, 0, 1).error().code(), StreamErrorCode::NotSynchronized);
+    a.ticksPerSecond = b.ticksPerSecond;
+    a.ticksPerSample = 0;
+    MNE_COMPARE(map_sample_exact(a, b, 0).error().code(), StreamErrorCode::NotSynchronized);
+}
+
+//=============================================================================================================
+
+void TestStreamTimebase::testWideMarkers()
+{
+    constexpr auto last = std::numeric_limits<std::uint64_t>::max();
+    constexpr auto high = std::numeric_limits<std::int64_t>::max();
+    constexpr auto low = std::numeric_limits<std::int64_t>::min();
+    auto reference = receive(clock_domain_id("markers"));
+    reference.ticksPerSample = last;
+    auto target = reference;
+    target.lock = ClockLockState::FrequencyLocked;
+    // Identical 128-bit elapsed times cancel exactly. Only the sub-tick shifts remain.
+    const std::array<SyncMarker, 2> markers{{{last - 1, last - 1, low}, {last, last, high}}};
+    MNE_COMPARE(verify(target, markers, reference, last - 1).error().code(), StreamErrorCode::NotSynchronized);
+    auto result = verify(target, markers, reference, last);
+    MNE_VERIFY(result);
+    MNE_COMPARE(result->originUncertaintyTicks, last);
+    MNE_COMPARE(result->originTick, -1LL);
+    const std::array<SyncMarker, 1> edge{{{last - 1, last, 0}}};
+    MNE_COMPARE(verify(target, edge, reference, 0).error().code(), StreamErrorCode::NotSynchronized);
+    reference.originTick = low;
+    result = verify(target, edge, reference, 0);
+    MNE_VERIFY(result);
+    MNE_COMPARE(result->originTick, high);
+    target.ticksPerSecond++;
+    MNE_COMPARE(verify(target, edge, reference, 0).error().code(), StreamErrorCode::NotSynchronized);
 }
 
 //=============================================================================================================
@@ -336,4 +412,4 @@ void TestStreamTimebase::testClockModelLargeCounters()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestStreamTimebase, MNE_TEST(testDomainId), MNE_TEST(testMapRequiresPhaseLock), MNE_TEST(testMapOnGridAndRounding), MNE_TEST(testMapBeforeStart), MNE_TEST(testMapRange), MNE_TEST(testVerifyPromotesDeclared), MNE_TEST(testVerifyDetectsDrift), MNE_TEST(testVerifyRejectsInsufficientMarkers), MNE_TEST(testVerifyFrequencyLockedSingleMarker), MNE_TEST(testClockModelRoundTrip), MNE_TEST(testClockModelLargeCounters))
+MNE_TEST_MAIN(TestStreamTimebase, MNE_TEST(testDomainId), MNE_TEST(testMapRequiresPhaseLock), MNE_TEST(testMapOnGridAndRounding), MNE_TEST(testMapBeforeStart), MNE_TEST(testMapRange), MNE_TEST(testWideMappings), MNE_TEST(testWideMarkers), MNE_TEST(testVerifyPromotesDeclared), MNE_TEST(testVerifyDetectsDrift), MNE_TEST(testVerifyRejectsInsufficientMarkers), MNE_TEST(testVerifyFrequencyLockedSingleMarker), MNE_TEST(testClockModelRoundTrip), MNE_TEST(testClockModelLargeCounters))
