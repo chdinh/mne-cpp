@@ -23,10 +23,12 @@
 #include <mne/io/fiff/fiff_raw_io.h>
 #include <mne/acq/lsl/lsl_stream_discovery.h>
 #include <mne/acq/lsl/lsl_stream_inlet.h>
+#include <mne/acq/lsl/lsl_stream_outlet.h>
 #include <mne/base/temporary_directory.h>
 #include <mne/base/byte_stream.h>
 #include <mne/base/raster_image.h>
 #include <mne/base/process.h>
+#include <mne/base/json.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -34,6 +36,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -497,6 +500,19 @@ void TestMneAcqTool::streamEndsWithTheSource()
     MNE_VERIFY2(stream.exitCode == 0, (stream.out + stream.err));
     MNE_VERIFY2(stream.out.contains(std::format("LSL stream \"{}\" (5 channels, 500 Hz, float32)", name)), stream.out);
     MNE_VERIFY2(stream.out.contains(std::string("Published 500 samples")), stream.out);
+    // This unpaced source exceeds the ring many times. LSL must see the whole recording.
+    const auto unpaced = runTool({"stream", "synthetic://?eeg=4&sfreq=500&duration=180&realtime=0", "--lsl", "--name", name, "--json"});
+    MNE_VERIFY2(unpaced.exitCode == 0, unpaced.err);
+    const auto report = mne::JSONDocument::from_json(unpaced.out).object();
+    MNE_COMPARE(report.value("samples").to_integer(-1), 90000);
+    MNE_COMPARE(report.value("unsent_samples").to_integer(-1), 0);
+    MNE_COMPARE(report.value("advertised_sfreq_hz").to_double(), 500.0);
+
+    // Fewer than one complete packet never sends on the network and cannot report success.
+    const auto tiny = runTool({"stream", "synthetic://?eeg=2&sfreq=250&duration=0.008&realtime=0", "--brainflow-multicast", "225.1.1.1:6677", "--json"},
+                              60000, {{"BRAINFLOW_BATCH_SIZE", "3"}});
+    MNE_COMPARE(tiny.exitCode, 2);
+    MNE_COMPARE(mne::JSONDocument::from_json(tiny.err).object().value("code").to_std_string(), std::string("publish"));
 }
 
 //=============================================================================================================
@@ -527,14 +543,16 @@ void TestMneAcqTool::convertBrainFlowFile()
 
 void TestMneAcqTool::streamPublishesBrainFlow_data()
 {
-    mne::test::add_column<bool>("replay");
-    mne::test::new_row("synthetic") << false;
-    mne::test::new_row("fiff") << true;
+    mne::test::add_column<std::string>("scheme");
+    for (const auto* name : {"synthetic", "fiff", "lsl"}) {
+        mne::test::new_row(name) << std::string(name);
+    }
 }
 
 void TestMneAcqTool::streamPublishesBrainFlow()
 {
-    MNE_FETCH(bool, replay);
+    MNE_FETCH(std::string, scheme);
+    const bool replay = scheme == "fiff";
     const std::filesystem::path exe = python();
     if (exe.empty()) {
         MNE_SKIP("no python");
@@ -564,18 +582,45 @@ void TestMneAcqTool::streamPublishesBrainFlow()
     }
     mne::test::ChildProcess consumer(exe, {std::string(MNE_ACQ_BRAINFLOW_RECEIVE), std::string("225.1.1.1"), port, std::string("-1"), std::string("4"), received});
     MNE_VERIFY(consumer.wait_for_started());
-    std::this_thread::sleep_for(1000ms); // the consumer joins the group before the first packet
+    if (!consumer.wait_for_output("READY", 30s)) {
+        MNE_VERIFY2(!consumer.running(), "Timed out waiting for BrainFlow to join the multicast group.");
+        const auto result = consumer.result();
+        if (result.exit_code == 2) {
+            MNE_SKIP(std::string(mne::trimmed(result.std_out)));
+        }
+        MNE_FAIL(result.std_out + result.std_err);
+    }
+
+    std::unique_ptr<LSLStreamOutlet> outlet;
+    std::jthread producer;
+    if (scheme == "lsl") {
+        const auto name = std::format("mixed-units-{}", mne::current_process_id());
+        LSLStreamInfo info(name, "EEG", 3, 250, LSLChannelFormat::Float32, name);
+        info.set_channels({{"Fz", "EEG", "microvolts"}, {"Cz", "EEG", "millivolts"}, {"Pz", "EEG", "volts"}});
+        outlet = std::make_unique<LSLStreamOutlet>(info);
+        uri = "lsl://" + name + "?timeout=5";
+        producer = std::jthread([&](std::stop_token token) {
+            const std::vector<std::vector<float>> chunk(5, {17.5F, -0.5F, 1.0F / 1024});
+            while (!token.stop_requested()) {
+                if (outlet->have_consumers()) {
+                    outlet->push_chunk(chunk);
+                }
+                std::this_thread::sleep_for(20ms);
+            }
+        });
+    }
 
     const auto started = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
     const ToolResult tool = runTool({std::string("stream"), uri,
                                      std::string("--brainflow-multicast"), std::string("225.1.1.1:") + port,
                                      std::string("--duration"), std::string("4")});
+    if (producer.joinable()) {
+        producer.request_stop();
+        producer.join();
+    }
     MNE_VERIFY(consumer.wait_for_finished(60000ms));
     const mne::ProcessResult consumerRun = consumer.result();
     const std::string& consumerOut = consumerRun.std_out;
-    if (consumerRun.exit_code == 2) {
-        MNE_SKIP(std::string(mne::trimmed(consumerOut)));
-    }
     MNE_VERIFY2(tool.exitCode == 0, (tool.out + tool.err));
     MNE_VERIFY2(tool.out.contains(std::string("as board -1 (Synthetic)")), tool.out);
     MNE_VERIFY2(consumerRun.exit_code == 0, (consumerOut + consumerRun.std_err));
@@ -596,6 +641,16 @@ void TestMneAcqTool::streamPublishesBrainFlow()
     const auto at = [&](std::size_t row, std::size_t sample) {
         return data[row * count + sample];
     };
+
+    if (scheme == "lsl") {
+        // BrainFlow EEG rows are always in microvolts, independently of the LSL channel units.
+        for (std::size_t i = 0; i < count; ++i) {
+            MNE_COMPARE(at(1, i), 17.5);
+            MNE_COMPARE(at(2, i), -500.0);
+            MNE_COMPARE(at(3, i), 976.5625);
+        }
+        return;
+    }
 
     // STREAMING_BOARD joins mid-stream: locate its first sample by the EEG rows (microvolts), then compare all.
     const Source source = readSource(reference);
@@ -640,6 +695,22 @@ void TestMneAcqTool::streamPublishesBrainFlow()
         }
     }
     MNE_VERIFY2(markers > 0, "no trigger reached the stim row");
+    if (replay) {
+        // One 3-sample packet and two unsent frames. Both omitted channels and the receiver's
+        // different nominal rate must be discoverable without parsing human-facing messages.
+        const auto shortRun = runTool({"stream", "synthetic://?eeg=17&sfreq=500&duration=0.01&realtime=0", "--brainflow-multicast",
+                                       "225.1.1.1:" + port, "--json"},
+                                      60000, {{"BRAINFLOW_BATCH_SIZE", "3"}});
+        MNE_VERIFY2(shortRun.exitCode == 0, shortRun.err);
+        const auto report = mne::JSONDocument::from_json(shortRun.out).object();
+        MNE_COMPARE(report.value("samples").to_integer(-1), 3);
+        MNE_COMPARE(report.value("unsent_samples").to_integer(-1), 2);
+        MNE_COMPARE(report.value("batch_samples").to_integer(-1), 3);
+        MNE_COMPARE(report.value("source_channels").to_integer(-1), 18);
+        MNE_COMPARE(report.value("mapped_channels").to_integer(-1), 16);
+        MNE_COMPARE(report.value("source_sfreq_hz").to_double(), 500.0);
+        MNE_COMPARE(report.value("advertised_sfreq_hz").to_double(), 250.0);
+    }
 }
 
 //=============================================================================================================

@@ -262,6 +262,12 @@ int info(const std::string& uri, const CommandLineParser& parser)
 
 //=============================================================================================================
 
+/** Replay and synthetic producers can wait for a slow disk or socket without dropping samples. */
+bool can_wait_for_reader(const DeviceDescription& device)
+{
+    return device.backend == "synthetic" || device.backend == "fiff" || device.backend == "brainflow_file";
+}
+
 int record(const std::string& uri, std::filesystem::path path, double duration, const CommandLineParser& parser)
 {
     const std::string format = to_lower(parser.value("format"));
@@ -321,6 +327,7 @@ int record(const std::string& uri, std::filesystem::path path, double duration, 
     } else {
         StreamRecorderOptions options;
         options.device = device->description();
+        options.gating = can_wait_for_reader(options.device);
         options.stimChannel = extension == ".fif";
         auto started = StreamRecorder::start(streams.front(), path, options);
         if (!started) {
@@ -384,7 +391,7 @@ struct Block
 
 /** Hands every block of @p reader to @p sink until the duration (0: none), the end of the source or Ctrl+C. */
 template<typename Sink>
-int pump(AcquisitionDevice& device, StreamReader& reader, double duration, const CommandLineParser& parser, Sink sink)
+int pump(AcquisitionDevice& device, StreamReader& reader, double duration, const CommandLineParser& parser, const BrainFlowStreamer* board, Sink sink)
 {
     if (const StreamError started = device.start(); !started.ok()) {
         return parser.fail("acquisition", started.text(), {}, kRunError);
@@ -392,7 +399,11 @@ int pump(AcquisitionDevice& device, StreamReader& reader, double duration, const
     const std::size_t channels = reader.channelCount();
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(duration);
     Block block;
-    std::uint64_t published = 0;
+    const double sourceHz = reader.stream().info()->sfreq;
+    const auto mapped = board ? std::min(channels, board->eeg_rows().size()) : channels;
+    const auto batch = board ? board->batch() : 1;
+    const auto advertisedHz = board ? board->sampling_rate() : sourceHz;
+    std::uint64_t accepted = 0;
     bool ended = false;
     while (!ended && !g_interrupted.load() && (duration <= 0.0 || std::chrono::steady_clock::now() < deadline)) {
         auto view = reader.acquire(1, 100ms);
@@ -421,13 +432,24 @@ int pump(AcquisitionDevice& device, StreamReader& reader, double duration, const
         if (const auto sent = sink(block); !sent.ok()) {
             return parser.fail("publish", sent.text(), "Check the stream destination.", kRunError);
         }
-        published += block.samples;
+        accepted += block.samples;
     }
     device.close();
+    // STREAMING_BOARD only accepts complete fixed-size datagrams. Padding a short packet
+    // would invent observations. Report the exact tail that stayed in the send buffer.
+    const auto unsent = accepted % batch;
+    const auto published = accepted - unsent;
+    if (published == 0 && unsent != 0) {
+        return parser.fail("publish", std::format("Only {} samples were available for a packet of {}. No packet was sent.", accepted, batch),
+                           "Stream more samples or use a smaller BRAINFLOW_BATCH_SIZE on both endpoints.", kRunError);
+    }
     if (parser.json_output()) {
-        parser.print_result(JSONObject{{"command", "stream"}, {"protocol", parser.is_set("lsl") ? "lsl" : "brainflow"}, {"samples", static_cast<std::int64_t>(published)}});
+        parser.print_result(JSONObject{{"command", "stream"}, {"protocol", board ? "brainflow" : "lsl"}, {"samples", static_cast<std::int64_t>(published)}, {"unsent_samples", static_cast<std::int64_t>(unsent)}, {"batch_samples", static_cast<std::int64_t>(batch)}, {"source_channels", static_cast<std::int64_t>(channels)}, {"mapped_channels", static_cast<std::int64_t>(mapped)}, {"source_sfreq_hz", sourceHz}, {"advertised_sfreq_hz", advertisedHz}});
     } else {
         std::print("Published {} samples\n", published);
+        if (unsent != 0) {
+            std::print(stderr, "The last {} samples did not fill a {}-sample BrainFlow packet and were not sent.\n", unsent, batch);
+        }
     }
     return 0;
 }
@@ -448,7 +470,7 @@ int streamLsl(AcquisitionDevice& device, StreamReader& reader, const std::string
         std::fflush(stdout);
     }
     std::vector<std::vector<float>> chunk;
-    return pump(device, reader, duration, parser, [&](const Block& block) {
+    return pump(device, reader, duration, parser, nullptr, [&](const Block& block) {
         chunk.assign(block.samples, std::vector<float>(channels));
         for (std::size_t s = 0; s < block.samples; ++s) {
             for (std::size_t c = 0; c < channels; ++c) {
@@ -484,7 +506,16 @@ int streamBrainFlow(AcquisitionDevice& device, StreamReader& reader, const std::
     const auto streamInfo = reader.stream().info();
     const std::size_t channels = streamInfo->channels.size();
     const std::size_t mapped = std::min(channels, streamer->eeg_rows().size());
+    if (mapped == 0) {
+        return parser.fail("usage", "No source channels fit the selected BrainFlow layout.", "Choose a master board with EEG rows.", kUsageError);
+    }
     if (!parser.json_output()) {
+        if (mapped < channels) {
+            std::print(stderr, "The selected board has only {} EEG rows. {} trailing source channels will be omitted.\n", mapped, channels - mapped);
+        }
+        if (streamInfo->sfreq != streamer->sampling_rate()) {
+            std::print(stderr, "The source runs at {:g} Hz. BrainFlow reports {:g} Hz for this board. Use the timestamp row for timing. No resampling is applied.\n", streamInfo->sfreq, streamer->sampling_rate());
+        }
         std::print("Publishing {} in BrainFlow's format to {} as board {} ({}): channels 1-{} of {} on its EEG rows, volts "
                    "as microvolts, {} samples per packet\n",
                    device.description().uri, target, board, streamer->board_name(), mapped, channels, batch);
@@ -494,7 +525,11 @@ int streamBrainFlow(AcquisitionDevice& device, StreamReader& reader, const std::
     std::vector<double> scale(mapped, 1.0);
     for (std::size_t c = 0; c < mapped; ++c) {
         if (streamInfo->channels[c].unit == StreamUnit::Volt) {
-            scale[c] = 1e6;
+            // Decoded values retain their declared SI prefix. BrainFlow EEG rows use microvolts.
+            scale[c] = std::pow(10.0, 6.0 + streamInfo->channels[c].unitExponent);
+            if (!(scale[c] > 0) || !std::isfinite(scale[c])) {
+                return parser.fail("acquisition", "Cannot convert the source channel units to microvolts.", {}, kRunError);
+            }
         }
     }
     std::vector<double> eeg(mapped);
@@ -504,7 +539,7 @@ int streamBrainFlow(AcquisitionDevice& device, StreamReader& reader, const std::
     fallback.sfreq = streamInfo->sfreq;
     fallback.anchorHostNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     fallback.utcOffsetNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - fallback.anchorHostNs;
-    return pump(device, reader, duration, parser, [&](const Block& block) {
+    return pump(device, reader, duration, parser, &*streamer, [&](const Block& block) {
         const auto& clock = block.clock.anchorHostNs != 0 || block.clock.utcOffsetNs != 0 ? block.clock : fallback;
         const double rate = clock.sfreq * clock.rateCorrection;
         if (!(rate > 0) || !std::isfinite(rate)) {
@@ -580,7 +615,7 @@ int main(int argc, char* argv[])
         fields.insert("command", JSONObject{{"type", "string"}, {"const", command}});
         return JSONObject{{"type", "object"}, {"properties", fields}, {"required", JSONArray::from_string_list(fields.keys())}};
     };
-    parser.add_json_option(JSONObject{{"type", "object"}, {"oneOf", JSONArray{branch("list", {{"schemes", schemes}, {"sources", sources}}), branch("info", {{"backend", text}, {"backend_version", text}, {"device", text}, {"streams", streams}}), branch("record", {{"recordings", recordings}}), branch("stream", {{"protocol", text}, {"samples", count}}), branch("view", {{"window_s", number}})}}});
+    parser.add_json_option(JSONObject{{"type", "object"}, {"oneOf", JSONArray{branch("list", {{"schemes", schemes}, {"sources", sources}}), branch("info", {{"backend", text}, {"backend_version", text}, {"device", text}, {"streams", streams}}), branch("record", {{"recordings", recordings}}), branch("stream", {{"protocol", text}, {"samples", count}, {"unsent_samples", count}, {"batch_samples", count}, {"source_channels", count}, {"mapped_channels", count}, {"source_sfreq_hz", number}, {"advertised_sfreq_hz", number}}), branch("view", {{"window_s", number}})}}});
     parser.set_effects({"acquire", "record", "write_file"});
     parser.process(argc, argv, "mne_acq", MNE_CPP_VERSION);
 
@@ -618,7 +653,9 @@ int main(int argc, char* argv[])
         if (!device) {
             return parser.fail("device", device.error().text(), "Run mne_acq list to see available sources.", kRunError);
         }
-        auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
+        StreamReaderOptions options;
+        options.gating = can_wait_for_reader(device->description());
+        auto reader = device->stream().reader(StreamReader::ReadMode::Lossless, options);
         if (!reader) {
             return parser.fail("acquisition", reader.error().text(), {}, kRunError);
         }
