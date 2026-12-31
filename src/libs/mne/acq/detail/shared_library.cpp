@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "shared_library.h"
+#include <mne/base/process.h>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -28,7 +29,8 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdio>
+#include <array>
+#include <chrono>
 #include <cstdlib>
 #include <utility>
 
@@ -78,16 +80,6 @@ void* lookup(void* handle, const char* name) noexcept
 {
     return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(handle), name));
 }
-
-FILE* openPipe(const char* command)
-{
-    return _popen(command, "r");
-}
-
-void closePipe(FILE* pipe)
-{
-    _pclose(pipe);
-}
 #else
 void* open(const std::string& path, std::string& error)
 {
@@ -108,36 +100,7 @@ void* lookup(void* handle, const char* name) noexcept
 {
     return dlsym(handle, name);
 }
-
-FILE* openPipe(const char* command)
-{
-    return popen(command, "r"); // NOLINT(bugprone-command-processor): fixed command, identifiers checked by the caller
-}
-
-void closePipe(FILE* pipe)
-{
-    pclose(pipe);
-}
 #endif
-
-/** @return The first output line of @p command, empty on failure. */
-std::string firstLine(const std::string& command)
-{
-    FILE* pipe = openPipe(command.c_str());
-    if (pipe == nullptr) {
-        return {};
-    }
-    std::string line;
-    char buffer[512];
-    if (std::fgets(buffer, sizeof(buffer), pipe) != nullptr) {
-        line = buffer;
-        while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
-            line.pop_back();
-        }
-    }
-    closePipe(pipe);
-    return line;
-}
 
 } // namespace
 
@@ -215,25 +178,39 @@ const std::string& SharedLibrary::path() const noexcept
 // DEFINE GLOBAL METHODS
 //=============================================================================================================
 
-std::string mne::detail::acqPythonPackageDir(const std::string& package, const std::string& subdirectory)
+std::string mne::detail::acqPythonPackageDir(const std::string& package, const std::string& subdirectory, std::chrono::milliseconds timeout)
 {
     const auto identifier = [](const std::string& text) {
         return !text.empty() && std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isalnum(c) != 0 || c == '_'; });
     };
     if (!identifier(package) || !identifier(subdirectory)) {
-        return {}; // nothing but identifiers may reach the shell
+        return {};
     }
-    const std::string script = "\"import importlib.util,os;s=importlib.util.find_spec('" + package +
-        "');print(os.path.join(os.path.dirname(s.origin),'" + subdirectory + "') if s and s.origin else '')\"";
-#if defined(_WIN32)
-    const char* const quiet = " 2>NUL";
-#else
-    const char* const quiet = " 2>/dev/null";
-#endif
+    // Use one discovery budget across both interpreters. Never import the package or look it up
+    // relative to the application's working directory.
+    const std::array<std::string, 6> args{
+        "-X", "utf8", "-c",
+        "import sys;sys.path=[p for p in sys.path if p];import importlib.util,os;"
+        "s=importlib.util.find_spec(sys.argv[1]);"
+        "print(os.path.join(os.path.dirname(s.origin),sys.argv[2]) if s and s.origin else '')",
+        package, subdirectory};
+    const auto start = std::chrono::steady_clock::now();
     for (const char* python : {"python3", "python"}) {
-        std::string dir = firstLine(std::string(python) + " -c " + script + quiet);
-        if (!dir.empty()) {
-            return dir;
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+        if (timeout <= elapsed) {
+            break;
+        }
+        ProcessOptions options;
+        options.timeout = timeout - elapsed;
+        auto result = run_process(python, args, options);
+        if (result.ok()) {
+            auto& dir = result.std_out;
+            while (!dir.empty() && (dir.back() == '\n' || dir.back() == '\r')) {
+                dir.pop_back();
+            }
+            if (!dir.empty() && dir.find_first_of("\r\n") == std::string::npos) {
+                return dir;
+            }
         }
     }
     return {};

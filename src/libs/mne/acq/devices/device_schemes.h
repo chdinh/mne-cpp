@@ -141,7 +141,8 @@ ACQSHARED_EXPORT StreamError register_babymeg_scheme();
 
 /**
  * Registers the brainflow:// scheme (any board BrainFlow supports, through BrainFlow's library loaded at run time)
- * with DeviceRegistry::instance(), as register_brainamp_scheme() does for brainamp://.
+ * with DeviceRegistry::instance(), as register_brainamp_scheme() does for brainamp://. Discovery lists the
+ * synthetic board and local runtime version or an installation diagnostic. It never opens a board session.
  *
  * @return Success, or the error of the registration.
  */

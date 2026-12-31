@@ -23,6 +23,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -69,10 +70,11 @@ private:
 };
 
 /**
+ * @param[in] timeout   Shared time budget for both interpreter lookups.
  * @return The library directory of a Python package, from python3 (then python) on the PATH: e.g. "pylsl" and
  *         "lib" give .../site-packages/pylsl/lib. Empty if Python or the package is missing.
  */
-std::string acqPythonPackageDir(const std::string& package, const std::string& subdirectory);
+std::string acqPythonPackageDir(const std::string& package, const std::string& subdirectory, std::chrono::milliseconds timeout = std::chrono::seconds(5));
 
 /** @return The platform file name of library @p base: liblsl.dylib, liblsl.so, lsl.dll for "lsl". */
 std::string acqSharedLibraryName(const std::string& base);

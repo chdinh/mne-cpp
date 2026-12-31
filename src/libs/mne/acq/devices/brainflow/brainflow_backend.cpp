@@ -280,6 +280,24 @@ private:
     std::atomic<bool> m_stop{false};
 };
 
+/** Query the local runtime and its synthetic board descriptor only. Never prepare or probe a physical board. */
+std::vector<DiscoveredDevice> discover(std::chrono::milliseconds timeout)
+{
+    DiscoveredDevice device{"brainflow://synthetic", "BrainFlow synthetic board", "brainflow", {}, false};
+    const auto library = BrainFlowLibrary::load(brainflow_library_candidates(timeout));
+    if (!library) {
+        device.detail = library.error().context();
+    } else if (const auto board = (*library)->description(-1)) {
+        device.available = true;
+        device.detail = std::format("BrainFlow {}, {} ch, {} Hz", (*library)->version(), board->rows, board->sampling_rate);
+    } else {
+        device.detail = board.error().context();
+    }
+    return {std::move(device)};
+}
+
+//=============================================================================================================
+
 DeviceSchemeInfo schemeInfo()
 {
     DeviceSchemeInfo info;
@@ -319,6 +337,6 @@ DeviceSchemeInfo schemeInfo()
 
 StreamError mne::register_brainflow_scheme()
 {
-    static const StreamError result = DeviceRegistry::instance().registerScheme(schemeInfo(), &BrainFlowBackend::open);
+    static const StreamError result = DeviceRegistry::instance().registerScheme(schemeInfo(), &BrainFlowBackend::open, &discover);
     return result;
 }

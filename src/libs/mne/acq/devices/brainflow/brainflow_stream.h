@@ -61,7 +61,7 @@ ACQSHARED_EXPORT std::optional<std::pair<int, BrainFlowDescription>> builtin_bra
 ACQSHARED_EXPORT StreamExpected<std::pair<int, BrainFlowDescription>> brainflow_board(std::string_view board);
 
 /** @return The places to look for BrainFlow's BoardController: MNE_CPP_BRAINFLOW_LIB, pip's brainflow, the system. */
-std::vector<std::string> brainflow_library_candidates();
+std::vector<std::string> brainflow_library_candidates(std::chrono::milliseconds timeout = std::chrono::seconds(5));
 
 /**
  * @param[in] description   The board.

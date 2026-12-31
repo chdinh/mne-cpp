@@ -140,10 +140,10 @@ StreamExpected<std::pair<int, BrainFlowDescription>> mne::detail::brainflow_boar
 
 //=============================================================================================================
 
-std::vector<std::string> mne::detail::brainflow_library_candidates()
+std::vector<std::string> mne::detail::brainflow_library_candidates(std::chrono::milliseconds timeout)
 {
     std::vector<std::string> candidates = {acqEnvironment("MNE_CPP_BRAINFLOW_LIB")};
-    if (const std::string pip = acqPythonPackageDir("brainflow", "lib"); !pip.empty()) {
+    if (const std::string pip = acqPythonPackageDir("brainflow", "lib", timeout); !pip.empty()) {
         candidates.push_back(pip + "/" + acqSharedLibraryName("BoardController"));
     }
     candidates.push_back(acqSharedLibraryName("BoardController"));
