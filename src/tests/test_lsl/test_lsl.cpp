@@ -29,6 +29,7 @@
 //=============================================================================================================
 
 #include <cmath>
+#include <limits>
 #include <algorithm>
 #include <numeric>
 #include <array>
@@ -532,6 +533,8 @@ void TestLsl::testTimeCorrectionOutlastsSlowReplies()
     auto responder = mne::UDPSocket::bind("127.0.0.1", 0);
     MNE_VERIFY(responder);
     constexpr int kSlowReplies = 12;
+    std::atomic<bool> resetting{true};
+    std::atomic<int> invalidSent{0};
     std::atomic<bool> stop{false};
     std::atomic<int> sendErrors{0};
     std::thread server([&] {
@@ -551,6 +554,20 @@ void TestLsl::testTimeCorrectionOutlastsSlowReplies()
             while (!request.empty() && (request.back() == '\n' || request.back() == '\r')) {
                 request.pop_back();
             }
+            if (resetting.load()) {
+                // Both directions of a remote discontinuity are impossible
+                // within a single sub-second round trip on the local clock.
+                const double now = mne::local_clock();
+                for (const double jump : {60.0, -60.0}) {
+                    const auto reply = std::format(" {} {:.17g} {:.17g}", request, now, now + jump);
+                    if (responder->send_to(std::as_bytes(std::span(reply)), datagram->address, datagram->port)) {
+                        ++sendErrors;
+                    } else {
+                        ++invalidSent;
+                    }
+                }
+                continue;
+            }
             if (answered++ < kSlowReplies) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
@@ -565,10 +582,16 @@ void TestLsl::testTimeCorrectionOutlastsSlowReplies()
     info.set_data_host("127.0.0.1");
     info.set_service_port(responder->port());
     LSLStreamInlet inlet(info);
+    const double invalid = inlet.time_correction(0.75);
+    resetting = false;
     const double correction = inlet.time_correction(5.0);
     stop = true;
     server.join();
     MNE_COMPARE(sendErrors.load(), 0);
+    MNE_VERIFY(invalidSent.load() > 0);
+    MNE_VERIFY(std::isnan(invalid));
+    MNE_VERIFY(std::isnan(inlet.time_correction(std::numeric_limits<double>::quiet_NaN())));
+    MNE_VERIFY(std::isnan(inlet.time_correction(std::numeric_limits<double>::max())));
     MNE_VERIFY2(std::abs(correction) < 1e-3, std::format("correction {} ms", correction * 1e3));
 }
 

@@ -218,6 +218,10 @@ public:
 
     double timeCorrection(double timeout)
     {
+        if (!(timeout > 0.0 && timeout < std::chrono::duration<double>(Clock::duration::max()).count())) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        const auto budget = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(timeout));
         const int port = m_info.service_port();
         if (port <= 0 || port > 65535 || m_info.data_host().empty()) {
             return std::numeric_limits<double>::quiet_NaN();
@@ -233,7 +237,11 @@ public:
         constexpr double kPromptRtt = 1e-3;
         double bestRtt = std::numeric_limits<double>::infinity();
         double best = std::numeric_limits<double>::quiet_NaN();
-        const Clock::time_point deadline = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(timeout));
+        const auto start = Clock::now();
+        if (start > Clock::time_point::max() - budget) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        const auto deadline = start + budget;
         std::array<std::byte, 512> buffer{};
         for (int wave = 0; wave < kMaxProbes && Clock::now() < deadline && (wave < kMinProbes || bestRtt > kPromptRtt); ++wave) {
             const double t0 = local_clock();
@@ -256,9 +264,16 @@ public:
                 const double t1 = to_double(reply[2]).value_or(std::numeric_limits<double>::quiet_NaN());
                 const double t2 = to_double(reply[3]).value_or(std::numeric_limits<double>::quiet_NaN());
                 const double rtt = (t3 - t0) - (t2 - t1);
+                // A reset during a probe can reverse the remote timestamps
+                // or make remote processing longer than the entire exchange.
+                // Neither is a fast round trip, even if its computed RTT is negative.
+                const double correction = 0.5 * (t0 - t1) + 0.5 * (t3 - t2);
+                if (t2 < t1 || !(rtt >= 0.0) || !std::isfinite(correction)) {
+                    continue;
+                }
                 if (rtt < bestRtt) {
                     bestRtt = rtt;
-                    best = -((t1 - t0) + (t2 - t3)) / 2.0; // remote clock minus local clock, negated
+                    best = correction;
                 }
                 answered = true;
             }
