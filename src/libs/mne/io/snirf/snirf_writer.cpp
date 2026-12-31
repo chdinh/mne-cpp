@@ -27,7 +27,10 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <system_error>
 #include <vector>
 
@@ -47,7 +50,10 @@ struct SNIRFWriter::Impl
     std::filesystem::path path;
     std::int64_t firstSample = 0;
     double sfreq = 0.0;
+    std::int32_t optodeFrame = 0;
     FIFFRawWriter spool;
+    std::vector<double> calibrations;
+    std::vector<double> physical;
     bool begun = false;
     bool finished = false;
     bool converted = false;
@@ -90,7 +96,11 @@ Expected<void> SNIRFWriter::begin(const std::filesystem::path& path, const Info&
     d.path = path;
     d.firstSample = options.firstSample;
     d.sfreq = static_cast<double>(info.sfreq);
+    // FIFF stores loc, but its channel tags do not explicitly encode the fNIRS
+    // coordinate frame. Keep the validated probe frame through spool conversion.
+    d.optodeFrame = info.chs.front().coord_frame;
     // The spool starts at the first sample, dated as the SNIRF file will be: first_samp 0, meas_date of that sample.
+    d.calibrations = stored_calibrations(info);
     Info spool = info;
     if (const auto start = file_start(info, options.firstSample)) {
         spool.set_meas_date(*start);
@@ -98,6 +108,11 @@ Expected<void> SNIRFWriter::begin(const std::filesystem::path& path, const Info&
     // SNIRF names a wavelength for HbO and HbR as well, and MNE-Python needs two: haemoglobin channels without one
     // (streams deliver none) get 1 (HbO) and 2 (HbR), as Kernel's SNIRF files of HbO and HbR have them.
     for (ChannelInfo& ch : spool.chs) {
+        // The spool is always in SI units. Dividing a physical value by the
+        // float calibration and multiplying it back on read can change a bit.
+        ch.cal = 1.0F;
+        ch.range = 1.0F;
+        ch.unit_mul = FIFF_UNITM_NONE;
         const bool hb = ch.chpos.coil_type == FIFFV_COIL_FNIRS_HBO || ch.chpos.coil_type == FIFFV_COIL_FNIRS_HBR;
         if (hb && !(ch.chpos.ez[0] > 0.0f)) {
             ch.chpos.ez[0] = ch.chpos.coil_type == FIFFV_COIL_FNIRS_HBO ? 1.0f : 2.0f;
@@ -124,7 +139,29 @@ Expected<void> SNIRFWriter::append(std::size_t stream, const RawBlockView& block
     if (!d.begun || d.finished) {
         return fail(ErrorCode::InvalidArgument, "the writer is not writing");
     }
-    return d.spool.append(stream, block);
+    if (block.units() == RawBlockUnits::Physical) {
+        return d.spool.append(stream, block);
+    }
+    if (stream != 0 || block.samples() < 0 || static_cast<std::size_t>(block.channels()) != d.calibrations.size()) {
+        return fail(ErrorCode::InvalidArgument, "Invalid SNIRF block size or stream index");
+    }
+    // Bound the temporary space when callers provide uncalibrated integer or floating samples.
+    const std::size_t channels = d.calibrations.size();
+    const auto batch = static_cast<std::ptrdiff_t>(std::max<std::size_t>(1, 65536 / channels));
+    for (std::ptrdiff_t first = 0; first < block.samples();) {
+        const auto count = std::min<std::ptrdiff_t>(batch, block.samples() - first);
+        d.physical.resize(channels * static_cast<std::size_t>(count));
+        std::size_t next = 0;
+        for_each_physical(block.columns(first, count), d.calibrations, [&](auto, auto, double value) {
+            d.physical[next++] = value;
+        });
+        const RawBlockView values(d.physical.data(), block.channels(), count, 1, block.channels(), RawBlockUnits::Physical);
+        if (auto result = d.spool.append(stream, values); !result) {
+            return result;
+        }
+        first += count;
+    }
+    return {};
 }
 
 //=============================================================================================================
@@ -159,6 +196,9 @@ Expected<void> SNIRFWriter::finish()
     auto raw = read_raw_fif(spool);
     if (!raw) {
         return std::unexpected(raw.error());
+    }
+    for (auto& ch : raw->info.chs) {
+        ch.coord_frame = d.optodeFrame;
     }
     if (auto e = write_raw_snirf(d.path, *raw, d.sfreq); !e) {
         return e; // the spool stays: the recording is not lost

@@ -31,6 +31,8 @@
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 #include <mne/core/raw.h>
+#include <mne/core/constants.h>
+#include <mne/math/matrix.h>
 #include <mne/io/bids/bids_path.h>
 #include <mne/io/brainvision/brainvision_reader.h>
 #include <mne/io/edf/edf_reader.h>
@@ -51,6 +53,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <memory>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -372,6 +375,7 @@ public:
     void recordsEdf();
     void recordsXdf();
     void recordsSnirf();
+    void recordsOpticalIntensity();
     void recordsLostSamples();
     void recordsBidsEeg();
     void refusesFormats();
@@ -594,6 +598,121 @@ void TestStreamRecorder::recordsSnirf()
 
 //=============================================================================================================
 
+void TestStreamRecorder::recordsOpticalIntensity()
+{
+    // Eight source-detector pairs share two detectors. The two wavelengths of
+    // each pair carry distinct positive raw intensities in microvolts.
+    StreamInfo info = makeInfo(SampleFormat::Float32, 0, 10.0);
+    info.name = "fnirs";
+    for (int pair = 0; pair < 8; ++pair) {
+        const double side = pair < 4 ? -1.0 : 1.0;
+        const double x = (pair % 4 - 1.5) / 64;
+        for (const int nm : {760, 850}) {
+            StreamChannelInfo channel;
+            channel.name = std::format("S{}_D{} {}", pair + 1, pair / 4 + 1, nm);
+            channel.kind = StreamChannelKind::Fnirs;
+            channel.unit = StreamUnit::Volt;
+            channel.unitExponent = -6;
+            channel.wavelength = nm;
+            channel.location = StreamChannelLocation{{x / 2, side * 3 / 64, 1.0 / 16}, {x, side / 16, 1.0 / 16}, {0, side / 32, 1.0 / 16}};
+            info.channels.push_back(channel);
+        }
+    }
+    const auto path = m_dir.file_path("intensity.snirf");
+    auto writer = StreamWriter::create(info);
+    MNE_VERIFY(writer);
+    ClockModel clock;
+    clock.sfreq = info.sfreq;
+    clock.anchorHostNs = 1'000'000'000;
+    clock.utcOffsetNs = 1'699'999'999'000'000'000LL;
+    writer->setClock(clock);
+    StreamRecorderOptions options;
+    options.bufferSamples = 10;
+    auto recorder = StreamRecorder::start(writer->stream(), std::make_unique<SNIRFWriter>(), path, options);
+    MNE_VERIFY2(recorder, recorder ? "" : recorder.error().text());
+    constexpr std::size_t count = 31;
+    auto block = writer->beginWrite(count);
+    MNE_VERIFY(block && block->part(0).samples == count);
+    Recorded expected;
+    expected.channels = info.channelCount();
+    for (std::size_t s = 0; s < count; ++s) {
+        for (std::size_t c = 0; c < expected.channels; ++c) {
+            const auto value = static_cast<float>((c + 1) * 1000 + s);
+            std::memcpy(block->part(0).at(c, s), &value, sizeof(value));
+            expected.physical.push_back(value * 1e-6);
+        }
+    }
+    MNE_VERIFY(writer->pushEvent({20, 3, 1}).ok());
+    writer->commit(count);
+    writer->finish();
+    const auto status = recorder->stop();
+    MNE_VERIFY2(status.ok(), status.text());
+    expected.info = recorder->info();
+    expected.stats = recorder->stats();
+    const auto raw = read_raw_snirf(path);
+    MNE_VERIFY2(raw, raw ? std::string() : std::string(raw.error().what()));
+    MNE_COMPARE(raw->info.sfreq, 10.0F);
+    MNE_COMPARE(raw->info.chs.size(), expected.channels);
+    MNE_COMPARE(raw->annotations.size(), 1u);
+    MNE_COMPARE(raw->annotations[0].onset, 2.0);
+    for (std::size_t i = 0; i < expected.channels; ++i) {
+        const auto& ch = raw->info.chs[i];
+        MNE_COMPARE(ch.ch_name, info.channels[i].name);
+        MNE_COMPARE(ch.coord_frame, FIFFV_COORD_HEAD);
+        MNE_COMPARE(ch.chpos.ez[0], info.channels[i].wavelength);
+        for (int axis = 0; axis < 3; ++axis) {
+            const auto k = static_cast<std::size_t>(axis);
+            MNE_COMPARE(ch.chpos.ex[axis], info.channels[i].location->source[k]);
+            MNE_COMPARE(ch.chpos.ey[axis], info.channels[i].location->detector[k]);
+            MNE_COMPARE(ch.chpos.r0[axis], info.channels[i].location->position[k]);
+        }
+    }
+    Matrix<double> physical(expected.channels, count);
+    MNE_VERIFY(raw->read_samples(physical.view(), 0));
+    for (std::size_t i = 0; i < expected.physical.size(); ++i) {
+        MNE_COMPARE((physical[i % expected.channels, i / expected.channels]), expected.physical[i]);
+    }
+
+    // The writer also accepts stored values and must multiply by each channel's
+    // own calibration once. Alternate stored and physical blocks in the same file.
+    SNIRFWriter mixed;
+    const auto mixedPath = m_dir.file_path("mixed.snirf");
+    auto calibrated = expected.info;
+    for (std::size_t i = 0; i < expected.channels; ++i) {
+        calibrated.chs[i].cal = static_cast<float>(i + 1);
+        calibrated.chs[i].range = 0.5F;
+    }
+    MNE_VERIFY(mixed.begin(mixedPath, calibrated, {}));
+    const auto width = static_cast<std::ptrdiff_t>(expected.channels);
+    std::vector<std::int16_t> counts(expected.channels * 2, 4);
+    MNE_VERIFY(mixed.append(0, RawBlockView(counts.data(), width, 2, 1, width, RawBlockUnits::Stored)));
+    MNE_VERIFY(mixed.append(0, RawBlockView(expected.physical.data(), width, 1, 1, width, RawBlockUnits::Physical)));
+    MNE_VERIFY(mixed.finish());
+    const auto back = read_raw_snirf(mixedPath);
+    MNE_VERIFY(back);
+    Matrix<double> values(expected.channels, 3);
+    MNE_VERIFY(back->read_samples(values.view(), 0));
+    for (std::size_t i = 0; i < expected.channels; ++i) {
+        MNE_COMPARE((values[i, 0]), 2.0 * static_cast<double>(i + 1));
+        MNE_COMPARE((values[i, 1]), 2.0 * static_cast<double>(i + 1));
+        MNE_COMPARE((values[i, 2]), expected.physical[i]);
+    }
+
+    auto check = spec(m_dir, expected, path, std::vector<double>(expected.channels, 0.0), {});
+    check["sfreq"] = info.sfreq;
+    JSONArray annotations;
+    annotations.append(JSONArray{2.0, 0.3, "standard"});
+    check["annotations"] = annotations;
+    check["optical_intensity"] = true;
+    const auto result = checkWithMne(m_dir, check);
+    if (result.starts_with("SKIP")) {
+        MNE_SKIP(result.c_str());
+    }
+    MNE_VERIFY2(result == "OK", result);
+}
+
+//=============================================================================================================
+
 void TestStreamRecorder::recordsLostSamples()
 {
     // A tiny ring and a producer that never waits: the recorder loses samples, which it writes as zeros under
@@ -698,4 +817,4 @@ void TestStreamRecorder::refusesFormats()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestStreamRecorder, MNE_TEST_DATA(recordsBrainVision), MNE_TEST_DATA(recordsEdf), MNE_TEST(recordsXdf), MNE_TEST(recordsSnirf), MNE_TEST(recordsLostSamples), MNE_TEST(recordsBidsEeg), MNE_TEST(refusesFormats))
+MNE_TEST_MAIN(TestStreamRecorder, MNE_TEST_DATA(recordsBrainVision), MNE_TEST_DATA(recordsEdf), MNE_TEST(recordsXdf), MNE_TEST(recordsSnirf), MNE_TEST(recordsOpticalIntensity), MNE_TEST(recordsLostSamples), MNE_TEST(recordsBidsEeg), MNE_TEST(refusesFormats))

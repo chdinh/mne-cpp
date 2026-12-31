@@ -7,7 +7,7 @@ project(test_acq_stream_recorder LANGUAGES CXX)
 
 add_executable(${PROJECT_NAME} test_acq_stream_recorder.cpp)
 
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_acq_fiff mne_io mne_core mne_base Eigen3::Eigen)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_acq_fiff mne_io mne_core mne_base mne_math Eigen3::Eigen)
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     STREAM_RECORDER_CHECK_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/check_stream_recording.py")
 if(NOT BUILD_SHARED_LIBS)

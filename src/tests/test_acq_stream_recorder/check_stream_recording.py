@@ -68,6 +68,19 @@ def check_mne(spec):
         fail(f"sfreq {raw.info['sfreq']} != {spec['sfreq']}")
     if "ch_types" in spec and raw.get_channel_types() != spec["ch_types"]:
         fail(f"ch_types {raw.get_channel_types()} != {spec['ch_types']}")
+    if spec.get("optical_intensity"):
+        if raw.get_channel_types() != ["fnirs_cw_amplitude"] * 16:
+            fail("expected eight source-detector pairs measured at two wavelengths")
+        for index, channel in enumerate(raw.info["chs"]):
+            pair, wavelength = divmod(index, 2)
+            side = -1 if pair < 4 else 1
+            source = np.array([(pair % 4 - 1.5) / 64, side / 16, 1 / 16])
+            detector = np.array([0, side / 32, 1 / 16])
+            expected = np.r_[(source + detector) / 2, source, detector, (760, 850)[wavelength]]
+            if channel["coord_frame"] != mne.io.constants.FIFF.FIFFV_COORD_HEAD:
+                fail(f"wrong coordinate frame for {channel['ch_name']}")
+            if not np.array_equal(channel["loc"][:10], expected):
+                fail(f"optodes or wavelength changed for {channel['ch_name']}")
     check_data(raw.get_data(), spec)
     meas = raw.info["meas_date"]
     stamp = [int(meas.timestamp() // 1), meas.microsecond]
