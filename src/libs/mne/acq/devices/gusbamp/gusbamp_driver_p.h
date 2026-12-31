@@ -30,6 +30,13 @@
 namespace mne::detail
 {
 
+#if defined(_WIN32)
+class SharedLibrary;
+
+/** Open an already loaded SDK. Production loads only from the Windows system directory. @since 3.0.0 */
+StreamExpected<std::unique_ptr<GUSBampTransport>> open_gusbamp_library(SharedLibrary library, std::span<const std::string> serials);
+#endif
+
 inline constexpr std::size_t kGusbampQueue = 4; // transfers per unit, so none is lost while one is copied
 
 /**

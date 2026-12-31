@@ -13,11 +13,14 @@ target_link_libraries(${PROJECT_NAME} PRIVATE mne_acq)
 # supply its own SDK handle. The installed TMSi backend only loads the system driver.
 if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     add_library(tmsi_sdk_stub SHARED tmsi_sdk_stub.cpp)
-    add_dependencies(${PROJECT_NAME} tmsi_sdk_stub)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE TMSI_SDK_STUB="$<TARGET_FILE:tmsi_sdk_stub>")
+    add_library(gusbamp_sdk_stub SHARED gusbamp_sdk_stub.cpp)
+    add_dependencies(${PROJECT_NAME} tmsi_sdk_stub gusbamp_sdk_stub)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE TMSI_SDK_STUB="$<TARGET_FILE:tmsi_sdk_stub>"
+        GUSBAMP_SDK_STUB="$<TARGET_FILE:gusbamp_sdk_stub>")
     if(BUILD_SHARED_LIBS)
         target_sources(${PROJECT_NAME} PRIVATE
             ../../libs/mne/acq/devices/tmsi/tmsi_driver_win32.cpp
+            ../../libs/mne/acq/devices/gusbamp/gusbamp_driver_win32.cpp
             ../../libs/mne/acq/detail/shared_library.cpp)
     endif()
 endif()

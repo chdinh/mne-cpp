@@ -20,6 +20,7 @@
 #include <mne/acq/devices/tmsi/tmsi_driver_p.h>
 #if defined(TMSI_SDK_STUB)
 #include <mne/acq/detail/shared_library.h>
+#include <mne/base/temporary_directory.h>
 #endif
 
 //=============================================================================================================
@@ -30,6 +31,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -437,8 +439,77 @@ public:
         }
     }
 
+#if defined(GUSBAMP_SDK_STUB)
+    void gusbampNativeTransfers()
+    {
+        TemporaryDirectory folder;
+        MNE_VERIFY(folder.is_valid());
+        const auto file = folder.file_path("transfers.bin");
+        std::array<char, 136> bytes{};
+        const std::array<float, 9> first{1, 2, 0, -3, 4, 17, 5, 6, 0};
+        const std::array<float, 6> second{11, 12, 13, 14, 15, -16};
+        std::memcpy(bytes.data() + 38, first.data(), sizeof(first));
+        std::memcpy(bytes.data() + 74 + 38, second.data(), sizeof(second));
+        {
+            std::ofstream out(file, std::ios::binary);
+            out.write(bytes.data(), bytes.size());
+            MNE_VERIFY(out.good());
+        }
+        auto control = SharedLibrary::load({GUSBAMP_SDK_STUB});
+        MNE_VERIFY(control);
+        const auto configure = reinterpret_cast<int(__stdcall*)(const wchar_t*, int)>(control->symbol("test_config"));
+        MNE_VERIFY(configure);
+        for (int scenario = 0; scenario <= 4; ++scenario) {
+            MNE_COMPARE(configure(file.c_str(), scenario), 0);
+            auto sdk = SharedLibrary::load({GUSBAMP_SDK_STUB});
+            MNE_VERIFY(sdk);
+            const std::vector<std::string> units = scenario == 1 || scenario == 4 ? std::vector<std::string>{} : std::vector<std::string>{"UB-A", "UB-B"};
+            auto opened = open_gusbamp_library(std::move(*sdk), units);
+            if (scenario == 1) {
+                MNE_VERIFY(!opened && opened.error() == StreamErrorCode::DeviceIo);
+                continue;
+            }
+            MNE_VERIFY2(opened, opened ? "" : opened.error().text());
+            auto& device = **opened;
+            if (scenario == 4) {
+                MNE_COMPARE(device.serials(), std::vector<std::string>({"UB-A"}));
+                continue;
+            }
+            const GUSBampSetup setup{{2, 15}, 1200, 3, true};
+            const auto ohms = device.impedances(setup.inputs);
+            MNE_VERIFY(ohms);
+            MNE_COMPARE(*ohms, std::vector<double>({5002, 5015, 6002, 6015}));
+            const auto started = device.start(setup);
+            if (scenario == 2) {
+                MNE_VERIFY(!started.ok() && started.text().contains("817"));
+                continue;
+            }
+            MNE_VERIFY2(started.ok(), started.text());
+            if (scenario == 3) {
+                const auto failed = device.read(1s);
+                MNE_VERIFY(!failed && failed.error().text().contains("58 of 62 bytes"));
+                continue;
+            }
+            // Cross two complete wraps of the real Windows OVERLAPPED queue.
+            for (int i = 0; i < 10; ++i) {
+                const auto transfer = device.read(1s);
+                MNE_VERIFY(transfer && transfer->size() == 2);
+                MNE_COMPARE((*transfer)[0].size(), 74U);
+                MNE_COMPARE((*transfer)[1].size(), 62U);
+                MNE_COMPARE(std::memcmp((*transfer)[0].data(), bytes.data(), 74), 0);
+                MNE_COMPARE(std::memcmp((*transfer)[1].data(), bytes.data() + 74, 62), 0);
+            }
+            device.stop();
+        }
+        MNE_COMPARE(configure(file.c_str(), -1), 0);
+    }
+#endif
+
     void gusbampSynchronizedTransfers()
     {
+#if defined(GUSBAMP_SDK_STUB)
+        gusbampNativeTransfers();
+#endif
         UnitTrace trace;
         GUSBampDriver<FakeUnit> driver;
         driver.addUnit({trace, "A"});

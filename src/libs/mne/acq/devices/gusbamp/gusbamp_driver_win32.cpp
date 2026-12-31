@@ -25,6 +25,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <array>
 #include <format>
 
@@ -124,6 +125,7 @@ struct Api
         WORD code = 0;
         std::array<char, 1024> text{};
         if (getLastError != nullptr && getLastError(&code, text.data())) {
+            text.back() = '\0';
             return {StreamErrorCode::DeviceIo, std::format("{}: {} (g.USBamp error {})", what, text.data(), code)};
         }
         return {StreamErrorCode::DeviceIo, what};
@@ -140,7 +142,7 @@ StreamError resolve(const SharedLibrary& library, Function& function, const char
     return {};
 }
 
-StreamExpected<std::shared_ptr<const Api>> loadApi()
+StreamExpected<SharedLibrary> load_library()
 {
     // Only from the system directory, where the driver installs it, so no other copy can be planted
     char system[MAX_PATH] = {};
@@ -153,8 +155,13 @@ StreamExpected<std::shared_ptr<const Api>> loadApi()
         return StreamError(StreamErrorCode::BackendUnavailable,
                            "the g.USBamp API is not installed; install the amplifier's driver (" + library.error().text() + ")");
     }
+    return library;
+}
+
+StreamExpected<std::shared_ptr<const Api>> resolve_api(SharedLibrary library)
+{
     auto api = std::make_shared<Api>();
-    api->library = std::move(*library);
+    api->library = std::move(library);
     const SharedLibrary& l = api->library;
     for (const StreamError& e :
          {resolve(l, api->openDevice, "GT_OpenDevice"), resolve(l, api->openDeviceEx, "GT_OpenDeviceEx"),
@@ -273,6 +280,29 @@ struct Unit
     }
 };
 
+StreamExpected<std::vector<std::string>> list_units(const Api& api)
+{
+    std::vector<std::string> serials;
+    for (int port = 0; port < kPorts; ++port) {
+        HANDLE handle = api.openDevice(port);
+        if (handle == nullptr) {
+            continue;
+        }
+        std::array<char, 16> serial{};
+        if (api.getSerial(handle, serial.data(), static_cast<UINT>(serial.size()))) {
+            // The serial is used to reopen the selected amplifier. Never pass a
+            // truncated identifier or read past the fixed SDK buffer.
+            if (serial.front() == '\0' || std::ranges::find(serial, '\0') == serial.end()) {
+                api.closeDevice(&handle);
+                return StreamError(StreamErrorCode::DeviceIo, "the g.USBamp returned an invalid serial number");
+            }
+            serials.emplace_back(serial.data());
+        }
+        api.closeDevice(&handle);
+    }
+    return serials;
+}
+
 } // namespace
 
 //=============================================================================================================
@@ -281,36 +311,37 @@ struct Unit
 
 StreamExpected<std::vector<std::string>> mne::detail::list_gusbamp_units()
 {
-    auto api = loadApi();
+    auto library = load_library();
+    if (!library) {
+        return library.error();
+    }
+    auto api = resolve_api(std::move(*library));
     if (!api) {
         return api.error();
     }
-    std::vector<std::string> serials;
-    for (int port = 0; port < kPorts; ++port) {
-        HANDLE handle = (*api)->openDevice(port);
-        if (handle == nullptr) {
-            continue;
-        }
-        std::array<char, 16> serial{};
-        if ((*api)->getSerial(handle, serial.data(), static_cast<UINT>(serial.size()))) {
-            serials.emplace_back(serial.data());
-        }
-        (*api)->closeDevice(&handle);
-    }
-    return serials;
+    return list_units(**api);
 }
 
 //=============================================================================================================
 
 StreamExpected<std::unique_ptr<GUSBampTransport>> mne::detail::open_gusbamp_driver(std::span<const std::string> serials)
 {
-    auto api = loadApi();
+    auto library = load_library();
+    if (!library) {
+        return library.error();
+    }
+    return open_gusbamp_library(std::move(*library), serials);
+}
+
+StreamExpected<std::unique_ptr<GUSBampTransport>> mne::detail::open_gusbamp_library(SharedLibrary library, std::span<const std::string> serials)
+{
+    auto api = resolve_api(std::move(library));
     if (!api) {
         return api.error();
     }
     std::vector<std::string> wanted(serials.begin(), serials.end());
     if (wanted.empty()) {
-        auto units = list_gusbamp_units();
+        auto units = list_units(**api);
         if (!units) {
             return units.error();
         }
