@@ -16,21 +16,18 @@
 
 #include "orica_p.h"
 #include <mne/math/linalg_kernels.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 namespace mne::detail
 {
@@ -75,47 +72,66 @@ struct ORICA::State
 
     bool update()
     {
-        using Eigen::MatrixXd;
-        using Eigen::VectorXd;
-        const auto channels = static_cast<Eigen::Index>(sources.size());
-        const Eigen::Map<const VectorXd> v(whitened.data_handle(), channels);
-        const Eigen::Map<const VectorXd> y(sources.data_handle(), channels);
-        static_assert(!MatrixXd::IsRowMajor);
-        Eigen::Map<MatrixXd> m(whitening.data_handle(), channels, channels);
-        Eigen::Map<MatrixXd> w(weights.data_handle(), channels, channels);
-
+        const auto channels = sources.size();
+        const auto v = whitened.view();
+        const auto y = sources.view();
+        std::array<double, 64> buffer{};
+        VectorView<double> score(buffer.data(), channels);
         // Hsu et al. (2016), Eq. 7 and II-B.3. A non-positive Eq. 4 denominator crosses a pole.
-        const double lambda = 1.0 / (20.0 * static_cast<double>(v.size()) * std::pow(static_cast<double>(updates) + 1.0, 0.25));
+        const double lambda = 1.0 / (20.0 * static_cast<double>(channels) * std::pow(static_cast<double>(updates) + 1.0, 0.25));
         const double decay = 1.0 - lambda;
-        const VectorXd score = -2.0 * y.array().tanh();
-        const double denominator = decay + lambda * score.dot(y);
+        for (std::size_t row = 0; row < channels; ++row) {
+            score[row] = -2.0 * std::tanh(y[row]);
+        }
+        const double denominator = decay + lambda * linalg::dot(score, y);
         if (!(denominator > std::sqrt(std::numeric_limits<double>::epsilon()))) {
             return false;
         }
 
         // Eqs. 1 and 4: factor out 1/(1-lambda) and evaluate both rank-one corrections on the old state.
-        const double scale = lambda / (decay + lambda * v.squaredNorm());
-        const MatrixXd nextWhitening = (m - scale * v * (v.transpose() * m)) / decay;
-        const MatrixXd raw = (w - (lambda / denominator) * y * (score.transpose() * w)) / decay;
-        const MatrixXd gram = raw * raw.transpose();
-        if (!nextWhitening.allFinite() || !gram.allFinite()) {
+        const double scale = lambda / (decay + lambda * linalg::dot(v, v));
+        Matrix<double> nextWhitening(channels, channels), raw(channels, channels);
+        for (std::size_t j = 0; j < channels; ++j) {
+            const VectorView<const double> m(whitening.data_handle() + j * channels, channels);
+            const VectorView<const double> w(weights.data_handle() + j * channels, channels);
+            double vm = 0, fw = 0;
+            for (std::size_t i = 0; i < channels; ++i) {
+                vm += v[i] * m[i];
+                fw += score[i] * w[i];
+            }
+            for (std::size_t i = 0; i < channels; ++i) {
+                nextWhitening[i, j] = (m[i] - scale * v[i] * vm) / decay;
+                raw[i, j] = (w[i] - (lambda / denominator) * y[i] * fw) / decay;
+            }
+        }
+        const auto gram = raw * raw.T();
+        const auto finite = [](const Matrix<double>& matrix) {
+            return std::ranges::all_of(std::span(matrix.data_handle(), matrix.size()), [](double value) { return std::isfinite(value); });
+        };
+        if (!finite(nextWhitening) || !finite(gram)) {
             return false;
         }
 
         // Eq. 5: (raw raw^T)^(-1/2) raw. Do not commit a partially learned or singular update.
-        VectorXd values(channels);
-        MatrixXd vectors(channels, channels);
-        if (!linalg::eigh(MatrixView<const double>(gram.data(), channels, channels), {values.data(), sources.size()},
-                          MatrixView<double>(vectors.data(), channels, channels)) ||
+        Vector<double> values(channels);
+        Matrix<double> vectors(channels, channels);
+        if (!linalg::eigh(gram.view(), values.view(), vectors.view()) ||
             values[0] <= std::numeric_limits<double>::epsilon() * values[channels - 1]) {
             return false;
         }
-        const MatrixXd nextWeights = vectors * values.array().rsqrt().matrix().asDiagonal() * vectors.transpose() * raw;
-        if (!nextWeights.allFinite()) {
+        const auto transpose = vectors.T();
+        for (std::size_t j = 0; j < channels; ++j) {
+            const double factor = 1.0 / std::sqrt(values[j]);
+            for (std::size_t i = 0; i < channels; ++i) {
+                vectors[i, j] *= factor;
+            }
+        }
+        auto nextWeights = vectors * transpose * raw;
+        if (!finite(nextWeights)) {
             return false;
         }
-        m = nextWhitening;
-        w = nextWeights;
+        whitening = std::move(nextWhitening);
+        weights = std::move(nextWeights);
         ++updates;
         return true;
     }

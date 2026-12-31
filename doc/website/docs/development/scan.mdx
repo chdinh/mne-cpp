@@ -240,6 +240,29 @@ transport. Even strong suppression can remove much of the desired signal.
 Inspect the original alongside any estimate and measure both effects on
 held-out data before considering this method for a workflow.
 
+## Check component identity after ORICA adaptation
+
+Online recursive independent component analysis (ORICA) estimates components
+whose signs and order can change. Keep rejection decisions separate. The
+private worker kernel supports the following checks before an operator
+reviews a changed decomposition.
+
+1. Copy the trained `ORICA` on the control thread and freeze the copy. A
+   checkpoint preserves both transforms and the learning-rate schedule.
+2. Train a candidate on suitable data and freeze it. Run both frozen models
+   on exactly the same held-out observations, in identical time order.
+3. Pass the two matrices of component traces to `ORICA::matchComponents`.
+   Each row is a component. Choose a minimum absolute Pearson correlation and
+   a positive margin over the next best match using calibration data.
+4. Read the candidate row and signed correlation for each reference row.
+   A negative correlation indicates reversed polarity. An empty result means
+   the mapping is unavailable. Check probe rank, sample alignment and
+   competing matches before continuing.
+
+The matcher requires agreement in both directions. It never transfers an
+artifact label or removes a component. Run only `processFrozen` on a
+real-time callback and stop that callback before modifying its model.
+
 ## Tests
 
 | Test | Covers |
