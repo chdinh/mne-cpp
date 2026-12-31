@@ -445,6 +445,15 @@ void TestToolInverseEstimates::testRawInverseRejectsBadInput()
     MNE_VERIFY(std::filesystem::is_directory(mne::path_from_utf8(prefix + "-lh.stc")));
     MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(prefix + "-rh.stc")));
 
+    // Reject conflicting options, a wholly invalid label selection and failed label writes.
+    const mne::StringList base{"--in", fixture("point-ave.fif"), "--inv", fixture("point-inv.fif"), "--out", scratch("invalid")};
+    for (const auto& args : {mne::StringList{"--spm", "--sloreta"}, mne::StringList{"--snr", "nan"}, mne::StringList{"--nave", "0"},
+                             mne::StringList{"--bmin", "-10"}, mne::StringList{"--label", m_sV1Label}})
+        MNE_COMPARE(run("mne_compute_raw_inverse", base + args).exitCode, 1);
+    const mne::StringList labelBase{"--in", m_sAveFile, "--inv", m_sInvFile, "--set", "0", "--out", scratch("no-dir/label")};
+    MNE_COMPARE(run("mne_compute_raw_inverse", labelBase + mne::StringList{"--label", scratch("missing.label")}).exitCode, 1);
+    MNE_COMPARE(run("mne_compute_raw_inverse", labelBase + mne::StringList{"--label", m_sV1Label}).exitCode, 1);
+
     // A label directory without labels
     MNE_VERIFY(mne::test::make_path(mne::path_from_utf8(scratch("nolabels"))));
     MNE_COMPARE(run("mne_compute_raw_inverse", {"--in", m_sAveFile, "--inv", m_sInvFile, "--set", "0", "--labeldir", scratch("nolabels"), "--out", scratch("none")}).exitCode, 1);

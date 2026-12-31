@@ -26,7 +26,7 @@ mne_compute_raw_inverse [options]
 | `--inv <file>` | Inverse operator file **(required)** |
 | `--snr <value>` | SNR value to use for regularization (default: 1.0) |
 | `--nave <number>` | Number of averages (default: 1 for raw, from data for evoked) |
-| `--set <number>` | Evoked data set number to process (default: process all) |
+| `--set <number>` | Zero-based evoked data set index (default: process all) |
 | `--bmin <time/ms>` | Baseline starting time in milliseconds |
 | `--bmax <time/ms>` | Baseline ending time in milliseconds |
 | `--label <file>` | Label file to restrict processing to (can specify multiple) |
@@ -35,9 +35,9 @@ mne_compute_raw_inverse [options]
 | `--picknormalcomp` | Pick current component normal to cortex only |
 | `--spm` | Use dSPM noise-normalization method |
 | `--sloreta` | Use sLORETA noise-normalization method |
-| `--mricoord` | Output source locations in MRI coordinates |
+| `--mricoord` | Report source peak positions in MRI coordinates |
 | `--orignames` | Use original label file names in channel names |
-| `--align_z` | Align waveform signs using surface normal information |
+| `--align_z` | Align waveform signs by surface normals for label-directory averages |
 | `--labellist <file>` | Output label name list to specified file |
 
 ## Description
@@ -115,3 +115,18 @@ mne_compute_raw_inverse \
 - [mne_forward_solution](tools-forward-solution.mdx) — Compute the forward solution needed for inverse operator creation
 - [mne_dipole_fit](tools-dipole-fit.mdx) — Alternative source localization via dipole fitting
 - [The Minimum-Norm Estimates](inverse.mdx) — Mathematical background for MNE, dSPM, and sLORETA
+
+## Inspect the results
+
+Use `--json` for the method, number of sources and channels, skipped labels,
+and a list of written estimates. Each entry includes its time base in seconds,
+number of averages and sample count. Nonzero point estimates also report
+the mesh or grid vertex, signed peak value, peak time, FIFF coordinate frame
+and position in metres. A label mean has a row and a name, with no unique
+vertex position. `--align_z` uses the same normal-based sign alignment as
+MNE-Python's `mean_flip`.
+
+Cortical estimates use `-lh.stc` and `-rh.stc`. A single volume or discrete
+space uses `-vl.stc`. Evoked filenames include the condition name.
+Choose a separate output prefix for each run. A label selection with no
+usable sources fails, and any skipped labels appear in the JSON report.

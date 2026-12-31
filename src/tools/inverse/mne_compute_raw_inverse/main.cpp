@@ -40,11 +40,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <limits>
+#include <set>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <memory>
-#include <print>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -141,10 +143,10 @@ static std::string fileNameOf(const std::string& file)
     return utf8_from_path(path_from_utf8(file).filename());
 }
 
-// A number like QString::toFloat(): 0 if the text is not a number
+// Invalid values are rejected by the caller.
 static float floatValue(const std::string& text)
 {
-    return static_cast<float>(to_double(text).value_or(0.0));
+    return static_cast<float>(to_double(text).value_or(std::numeric_limits<double>::quiet_NaN()));
 }
 
 //=============================================================================================================
@@ -276,7 +278,7 @@ static SourceEstimate processLabelDir(const std::string& labelDir,
                                       float lambda2,
                                       const std::string& method,
                                       int nave,
-                                      StringList& labelNames)
+                                      StringList& labelNames, bool alignSigns, JSONArray& skipped)
 {
     const StringList labelFiles = findLabelsInDir(labelDir);
     if (labelFiles.empty()) {
@@ -306,12 +308,14 @@ static SourceEstimate processLabelDir(const std::string& labelDir,
     for (int i = 0; i < std::ssize(labelFiles); ++i) {
         Label label;
         if (!Label::read(path_from_utf8(labelFiles[i]), label)) {
+            skipped += labelFiles[i];
             Log::warning("  Skipping unreadable label: {}", labelFiles[i]);
             continue;
         }
 
         int hemi = labelHemisphere(labelFiles[i]);
         if (hemi < 0) {
+            skipped += labelFiles[i];
             Log::warning("  Skipping label with unknown hemisphere: {}", labelFiles[i]);
             continue;
         }
@@ -321,20 +325,24 @@ static SourceEstimate processLabelDir(const std::string& labelDir,
         const std::vector<SourceIndex> labelIndices = fullStc.indices_by_label(std::span(&label, 1));
 
         if (labelIndices.empty()) {
+            skipped += labelFiles[i];
             Log::warning("  No source vertices found in label: {}", labelFiles[i]);
             continue;
         }
 
         // Compute average of source waveforms across label vertices
-        RowVectorXd avg = RowVectorXd::Zero(fullStc.data.cols());
-        for (const SourceIndex source : labelIndices) {
-            avg += fullStc.data.row(source.value());
+        if (alignSigns) {
+            const auto timeCourse = LabelTimeCourse::extract(fullStc, {label}, invOp.src, "mean_flip");
+            if (!timeCourse)
+                return SourceEstimate();
+            avgData.row(validLabels) = timeCourse->row(0);
+        } else {
+            for (const SourceIndex source : labelIndices)
+                avgData.row(validLabels) += fullStc.data.row(source.value());
+            avgData.row(validLabels) /= static_cast<double>(labelIndices.size());
         }
-        avg /= static_cast<double>(labelIndices.size());
 
-        avgData.row(validLabels) = avg;
-
-        // Use vertex closest to center of mass
+        // Preserve the historic first-member ID on disk. A label average is not a point location.
         avgVertices.push_back(fullStc.vertices[static_cast<std::size_t>(labelIndices.front().value())]);
 
         labelNames.push_back(fileNameOf(labelFiles[i]));
@@ -385,34 +393,34 @@ int main(int argc, char* argv[])
     parser.add_version_option();
 
     // --in: Input raw or evoked FIFF file
-    parser.add_option({{"in"}, "The raw or evoked data input file.", "file", {}});
+    parser.add_option({{"in"}, "The raw or evoked data input file.", "file", {}, CommandLineValueInfo::input_file(true)});
 
     // --inv: Inverse operator file
-    parser.add_option({{"inv"}, "The inverse operator file.", "file", {}});
+    parser.add_option({{"inv"}, "The inverse operator file.", "file", {}, CommandLineValueInfo::input_file(true)});
 
     // --snr: SNR estimate
-    parser.add_option({{"snr"}, "SNR to use (default: 1.0).", "value", "1.0"});
+    parser.add_option({{"snr"}, "SNR to use (default: 1.0).", "value", "1.0", CommandLineValueInfo::number(0)});
 
     // --nave: Number of averages
-    parser.add_option({{"nave"}, "Number of averages (default: 1 for raw, from data for evoked).", "number", {}});
+    parser.add_option({{"nave"}, "Number of averages (default: 1 for raw, from data for evoked).", "number", {}, CommandLineValueInfo::integer(1)});
 
     // --set: Evoked data set number (-1 or omitted = process all sets)
-    parser.add_option({{"set"}, "Evoked data set number to use (default: process all sets).", "number", {}});
+    parser.add_option({{"set"}, "Zero-based evoked data set index (default: process all sets).", "number", {}, CommandLineValueInfo::integer(0)});
 
     // --bmin: Baseline start time in ms
-    parser.add_option({{"bmin"}, "Baseline starting time in ms.", "time/ms", {}});
+    parser.add_option({{"bmin"}, "Baseline starting time in ms.", "time/ms", {}, CommandLineValueInfo::number()});
 
     // --bmax: Baseline end time in ms
-    parser.add_option({{"bmax"}, "Baseline ending time in ms.", "time/ms", {}});
+    parser.add_option({{"bmax"}, "Baseline ending time in ms.", "time/ms", {}, CommandLineValueInfo::number()});
 
     // --label: Label file(s) to process (can be specified multiple times)
-    parser.add_option({{"label"}, "Label file to process (can have multiple).", "file", {}});
+    parser.add_option({{"label"}, "Label file to process (can have multiple).", "file", {}, CommandLineValueInfo::input_file()});
 
     // --labeldir: Process all labels in this directory
-    parser.add_option({{"labeldir"}, "Create file with average waveform for each label in this directory.", "dir", {}});
+    parser.add_option({{"labeldir"}, "Create file with average waveform for each label in this directory.", "dir", {}, CommandLineValueInfo::input_file()});
 
     // --out: Output file name
-    parser.add_option({{"out"}, "Output file name (needed for --labeldir, optional otherwise).", "file", {}});
+    parser.add_option({{"out"}, "Output file name (needed for --labeldir, optional otherwise).", "file", {}, CommandLineValueInfo::output_file()});
 
     // --picknormalcomp: Pick normal component
     parser.add_option({{"picknormalcomp"}, "Pick the current component normal to the cortex.", {}, {}});
@@ -424,16 +432,38 @@ int main(int argc, char* argv[])
     parser.add_option({{"sloreta"}, "Use sLORETA method.", {}, {}});
 
     // --mricoord: Use MRI coordinates
-    parser.add_option({{"mricoord"}, "List source locations in MRI coordinates instead of head coordinates.", {}, {}});
+    parser.add_option({{"mricoord"}, "Report peak source coordinates in MRI space instead of the inverse coordinate frame.", {}, {}});
 
     // --orignames: Use original label file names
-    parser.add_option({{"orignames"}, "Use original label file names in channel names with --labeldir.", {}, {}});
+    parser.add_option({{"orignames"}, "Preserve original label file names with --labeldir (the default).", {}, {}});
 
     // --align_z: Align waveform signs
-    parser.add_option({{"align_z"}, "Try to align waveform signs using normal information.", {}, {}});
+    parser.add_option({{"align_z"}, "Align label waveforms by cortical normals before averaging with --labeldir.", {}, {}});
 
     // --labellist: Output label name list
-    parser.add_option({{"labellist"}, "Output the names of labels used from --labeldir to this file.", "file", {}});
+    parser.add_option({{"labellist"}, "Output the names of labels used from --labeldir to this file.", "file", {}, CommandLineValueInfo::output_file()});
+
+    const JSONObject integer{{"type", "integer"}};
+    const JSONObject seconds{{"type", "number"}, {"x-unit", "s"}};
+    const JSONObject stringType{{"type", "string"}};
+    const JSONObject entry{{"type", "object"},
+                           {"properties",
+                            JSONObject{
+                                {"file", stringType}, {"kind", stringType}, {"samples", integer}, {"rows", integer}, {"nave", integer}, {"tmin_s", seconds}, {"tstep_s", seconds}, {"peak_time_s", seconds}, {"peak_value", JSONObject{{"type", "number"}}}, {"peak_row", integer}, {"peak_vertex", integer}, {"fiff_coord_frame", integer}, {"peak_position_m", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"minItems", 3}, {"maxItems", 3}, {"x-unit", "m"}}}, {"labels", JSONObject{{"type", "array"}, {"items", stringType}}}}},
+                           {"required", JSONArray{"file", "kind", "samples", "rows", "nave", "tmin_s", "tstep_s"}}};
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"files", JSONObject{{"type", "array"}, {"items", entry}, {"minItems", 1}}},
+                                                  {"input", JSONObject{{"type", "string"}}},
+                                                  {"channels", JSONObject{{"type", "integer"}}},
+                                                  {"sources", JSONObject{{"type", "integer"}}},
+                                                  {"method", JSONObject{{"type", "string"}}},
+                                                  {"snr", JSONObject{{"type", "number"}}},
+                                                  {"normal", JSONObject{{"type", "boolean"}}},
+                                                  {"sets", JSONObject{{"type", "integer"}}},
+                                                  {"skipped_labels", JSONObject{{"type", "array"}, {"items", stringType}}}}},
+                                      {"required", JSONArray{"files", "input", "channels", "sources", "method", "snr", "normal", "sets", "skipped_labels"}}});
+    parser.set_effects({"write_file"});
 
     parser.process(argc, argv, "mne_compute_raw_inverse", PROGRAM_VERSION);
 
@@ -442,14 +472,10 @@ int main(int argc, char* argv[])
     //=========================================================================================================
 
     if (!parser.is_set("in")) {
-        Log::critical("Error: --in option is required.");
-        std::print("{}", parser.help_text("mne_compute_raw_inverse"));
-        return 1;
+        return parser.fail("usage", "Error: --in option is required.");
     }
     if (!parser.is_set("inv")) {
-        Log::critical("Error: --inv option is required.");
-        std::print("{}", parser.help_text("mne_compute_raw_inverse"));
-        return 1;
+        return parser.fail("usage", "Error: --inv option is required.");
     }
 
     const std::string inName = parser.value("in");
@@ -461,18 +487,25 @@ int main(int argc, char* argv[])
     const std::string outName = parser.value("out");
 
     if (!labelDir.empty() && outName.empty()) {
-        Log::critical("Error: --out option must be specified with --labeldir.");
-        std::print("{}", parser.help_text("mne_compute_raw_inverse"));
-        return 1;
+        return parser.fail("usage", "Error: --out option must be specified with --labeldir.");
     }
 
     // SNR
     float snr = floatValue(parser.value("snr"));
-    if (snr <= 0.0f) {
-        Log::critical("Error: SNR must be positive.");
-        return 1;
+    if (!std::isfinite(snr) || snr <= 0.0f) {
+        return parser.fail("usage", "Error: SNR must be positive.");
     }
     float lambda2 = 1.0f / (snr * snr);
+    if (!std::isfinite(lambda2) || lambda2 <= 0)
+        return parser.fail("usage", "Choose a less extreme --snr for finite regularization.");
+    if (parser.is_set("spm") && parser.is_set("sloreta"))
+        return parser.fail("usage", "Choose only one of --spm and --sloreta.");
+    if (!labelFiles.empty() && !labelDir.empty())
+        return parser.fail("usage", "Choose either --label or --labeldir.");
+    if (labelDir.empty() && (parser.is_set("align_z") || parser.is_set("labellist") || parser.is_set("orignames")))
+        return parser.fail("usage", "Use --align_z, --orignames or --labellist with --labeldir.");
+    if (parser.is_set("bmin") != parser.is_set("bmax"))
+        return parser.fail("usage", "Supply both --bmin and --bmax in milliseconds.");
 
     // Method
     std::string method = "MNE";
@@ -484,7 +517,7 @@ int main(int argc, char* argv[])
 
     // Set number for evoked data (-1 means process all sets)
     bool processAllSets = !parser.is_set("set");
-    int setNo = processAllSets ? -1 : to_int(parser.value("set")).value_or(0);
+    int setNo = processAllSets ? -1 : to_int(parser.value("set")).value_or(-1);
 
     // Baseline
     float bmin = static_cast<float>(BIG_TIME), bmax = static_cast<float>(BIG_TIME);
@@ -492,6 +525,8 @@ int main(int argc, char* argv[])
     if (parser.is_set("bmin") && parser.is_set("bmax")) {
         bmin = floatValue(parser.value("bmin")) / 1000.0f;
         bmax = floatValue(parser.value("bmax")) / 1000.0f;
+        if (!std::isfinite(bmin) || !std::isfinite(bmax) || bmin >= bmax)
+            return parser.fail("usage", "Choose an increasing, finite baseline in milliseconds.");
         doBaseline = true;
     }
 
@@ -499,6 +534,8 @@ int main(int argc, char* argv[])
     bool pickNormal = parser.is_set("picknormalcomp");
     int nave = parser.is_set("nave") ? to_int(parser.value("nave")).value_or(0) : -1;
 
+    if (parser.is_set("nave") && nave <= 0)
+        return parser.fail("usage", "Use a positive integer for --nave.");
     // With --labeldir, always pick normal component
     if (!labelDir.empty()) {
         pickNormal = true;
@@ -540,8 +577,7 @@ int main(int argc, char* argv[])
     Log::info("\nReading the inverse operator...");
     auto inverseOperatorRead = InverseOperator::read(path_from_utf8(invName));
     if (!inverseOperatorRead) {
-        Log::critical("{}", inverseOperatorRead.error().what());
-        return 1;
+        return parser.fail(inverseOperatorRead.error());
     }
     InverseOperator& inverseOperator = *inverseOperatorRead;
     Log::info("  Inverse operator read successfully.");
@@ -554,9 +590,88 @@ int main(int argc, char* argv[])
     // Processing lambda: compute inverse and write results for one data set
     //=========================================================================================================
 
-    auto processInverseResults = [&inverseOperator, &lambda2, &method, &pickNormal,
-                                  &labelDir, &labelFiles, &labelListName, &inName](const MatrixXd& inputData, float tmin, float tstep,
-                                                                                   int curNave, const std::string& curOutName) -> int {
+    const auto& spaces = inverseOperator.src;
+    const bool cortical = spaces.size() == 2 && spaces[0].type == FIFFV_MNE_SPACE_SURFACE &&
+        spaces[1].type == FIFFV_MNE_SPACE_SURFACE && spaces.hemiOf(0) == 0 && spaces.hemiOf(1) == 1;
+    const bool grid = spaces.size() == 1 && (spaces[0].type == FIFFV_MNE_SPACE_VOLUME || spaces[0].type == FIFFV_MNE_SPACE_DISCRETE);
+    if (!cortical && !grid)
+        return parser.fail("format", "Expected left and right cortical source spaces or one volume or discrete space.");
+    if (grid && (!labelFiles.empty() || !labelDir.empty()))
+        return parser.fail("usage", "Cortical labels require a surface inverse.");
+    if (inverseOperator.nsource <= 0 || inverseOperator.noise_cov.names.empty() || std::ssize(spaces.all_vertices()) != inverseOperator.nsource)
+        return parser.fail("format", "Invalid source or channel dimensions in the inverse.");
+    const bool isRaw = isRawFile(inName);
+    if (isRaw && (!processAllSets || doBaseline))
+        return parser.fail("usage", "Use --set and baseline options only with evoked data.");
+    const bool useMri = parser.is_set("mricoord");
+    if (useMri && !labelDir.empty())
+        return parser.fail("usage", "Label averages have no single MRI position. Use --mricoord on individual sources.");
+    JSONArray files, skipped;
+    std::set<std::filesystem::path> written;
+    int setsWritten = 0;
+    auto reserveOutput = [&](const std::string& file) {
+        const auto output = path_from_utf8(file);
+        std::error_code ec;
+        for (const auto& input : {inName, invName})
+            if (std::filesystem::equivalent(output, path_from_utf8(input), ec))
+                return false;
+        for (const auto& input : labelFiles)
+            if (std::filesystem::equivalent(output, path_from_utf8(input), ec))
+                return false;
+        for (const auto& other : written)
+            if (std::filesystem::equivalent(output, other, ec))
+                return false;
+        return written.insert(output.lexically_normal()).second;
+    };
+    auto processInverseResults = [&](const MatrixXd& inputData, float tmin, float tstep, int curNave, const std::string& curOutName) -> int {
+        if (curNave < 1 || !std::isfinite(tmin) || !std::isfinite(tstep) || tstep <= 0.f || inputData.cols() == 0 || !inputData.allFinite())
+            return parser.fail("format", "Expected finite samples, valid timing and a positive number of averages.");
+        ++setsWritten;
+        auto saveEstimate = [&](const SourceEstimate& estimate, const std::string& path, const std::string& kind, int space, const StringList& labels) -> int {
+            if (estimate.empty() || !estimate.data.allFinite() || estimate.data.rows() != std::ssize(estimate.vertices))
+                return parser.fail("computation", "The estimate has invalid data or vertex counts.");
+            JSONObject report{{"file", path}, {"kind", kind}, {"nave", curNave}, {"rows", static_cast<int>(estimate.data.rows())}, {"samples", static_cast<int>(estimate.data.cols())}, {"tmin_s", estimate.tmin}, {"tstep_s", estimate.tstep}};
+            Index row = 0, sample = 0;
+            const double peak = estimate.data.cwiseAbs().maxCoeff(&row, &sample);
+            if (peak > 0) {
+                report["peak_row"] = static_cast<int>(row);
+                report["peak_time_s"] = estimate.tmin + static_cast<double>(sample) * estimate.tstep;
+                report["peak_value"] = estimate.data(row, sample);
+                if (space >= 0) {
+                    const auto& src = spaces[space];
+                    const int vertex = estimate.vertices[static_cast<std::size_t>(row)].value();
+                    if (vertex < 0 || vertex >= src.rr.rows() || !src.rr.row(vertex).allFinite())
+                        return parser.fail("format", "The source peak is outside its mesh or grid.");
+                    int frame = src.coord_frame;
+                    auto position = src.rr.row(vertex).transpose().eval();
+                    if (useMri && frame != FIFFV_COORD_MRI) {
+                        const auto& trans = inverseOperator.mri_head_t;
+                        if (frame != FIFFV_COORD_HEAD || trans.from != FIFFV_COORD_MRI || trans.to != FIFFV_COORD_HEAD || !trans.invtrans.allFinite())
+                            return parser.fail("format", "Missing MRI to head transform for --mricoord.");
+                        position = (trans.invrot() * position + trans.invmove()).eval();
+                        frame = FIFFV_COORD_MRI;
+                    }
+                    report["fiff_coord_frame"] = frame;
+                    report["peak_vertex"] = vertex;
+                    report["peak_position_m"] = JSONArray{position[0], position[1], position[2]};
+                    if (useMri)
+                        Log::info("Peak at vertex {} in {}: ({}, {}, {}) m in MRI coordinates", vertex, path, position[0], position[1], position[2]);
+                }
+            }
+            if (!labels.empty()) {
+                JSONArray names;
+                for (const auto& label : labels)
+                    names += label;
+                report["labels"] = names;
+            }
+            if (!reserveOutput(path))
+                return parser.fail("usage", std::format("Choose distinct input and output paths. Conflict at {}.", path));
+            if (!estimate.write(path_from_utf8(path)))
+                return parser.fail("io", std::format("Failed to write STC file: {}", path));
+            Log::info("  Wrote {} ({} rows, {} time points)", path, estimate.data.rows(), estimate.data.cols());
+            files += report;
+            return 0;
+        };
         if (!labelDir.empty()) {
             //-----------------------------------------------------------------------------------------------------
             // Label directory mode: compute average waveform for each label
@@ -566,42 +681,35 @@ int main(int argc, char* argv[])
             StringList labelNames;
             SourceEstimate stc = processLabelDir(labelDir, inverseOperator,
                                                  inputData, tmin, tstep,
-                                                 lambda2, method, curNave, labelNames);
+                                                 lambda2, method, curNave, labelNames, parser.is_set("align_z"), skipped);
 
             if (stc.empty()) {
-                Log::critical("Error: Label directory processing failed.");
-                return 1;
+                return parser.fail("computation", "Error: Label directory processing failed.");
             }
 
             // Write the STC result
             // Ensure output has proper extension
             std::string stcOut = curOutName;
-            if (!stcOut.ends_with(".stc") && !stcOut.ends_with(".fif")) {
+            if (!stcOut.ends_with(".stc")) {
                 stcOut += "-lh.stc";
             }
 
-            if (!stc.write(path_from_utf8(stcOut))) {
-                Log::critical("Error: Failed to write STC file: {}", stcOut);
-                return 1;
+            if (const int code = saveEstimate(stc, stcOut, "label_means", -1, labelNames))
+                return code;
+            if (!labelListName.empty() && setsWritten == 1) {
+                if (!reserveOutput(labelListName))
+                    return parser.fail("usage", "Use a unique path for --labellist.");
+                std::string text;
+                for (const auto& label : labelNames)
+                    text += label + "\n";
+                if (const auto status = write_text_file(path_from_utf8(labelListName), text); !status)
+                    return parser.fail(status.error());
             }
-            Log::info("\nWrote {} ({} labels, {} time points)", stcOut, static_cast<int>(stc.data.rows()), static_cast<int>(stc.data.cols()));
-
-            // Write label list if requested
-            if (!labelListName.empty() && !labelNames.empty()) {
-                std::ofstream labelListFile(path_from_utf8(labelListName));
-                if (labelListFile) {
-                    for (const std::string& name : labelNames) {
-                        labelListFile << name << "\n";
-                    }
-                    labelListFile.close();
-                    Log::info("Label names output to {}", labelListName);
-                }
-            }
-
         } else if (!labelFiles.empty()) {
             //-----------------------------------------------------------------------------------------------------
             // Individual label mode: process each label file separately
             //-----------------------------------------------------------------------------------------------------
+            bool produced = false;
             for (const std::string& labelFile : labelFiles) {
                 Log::info("\nProcessing label: {}", labelFile);
 
@@ -610,6 +718,7 @@ int main(int argc, char* argv[])
                                                   lambda2, method, curNave, pickNormal);
 
                 if (stc.empty()) {
+                    skipped += labelFile;
                     Log::warning("Warning: Skipping label {} (no result).", labelFile);
                     continue;
                 }
@@ -622,7 +731,9 @@ int main(int argc, char* argv[])
                 if (!curOutName.empty() && labelFiles.size() == 1) {
                     stcOut = curOutName;
                 } else {
-                    stcOut = directoryOf(labelFile) + "/" + stemOf(labelFile) + "-" + tag;
+                    stcOut = !curOutName.empty() && (!outName.empty() || (!isRaw && processAllSets))
+                        ? curOutName + "-" + stemOf(labelFile)
+                        : directoryOf(labelFile) + "/" + stemOf(labelFile) + "-" + tag;
                     // Determine hemisphere suffix
                     int hemi = labelHemisphere(labelFile);
                     if (hemi == 0) {
@@ -632,13 +743,13 @@ int main(int argc, char* argv[])
                     }
                 }
 
-                if (!stc.write(path_from_utf8(stcOut))) {
-                    Log::critical("Error: Failed to write STC file: {}", stcOut);
-                    continue;
-                }
-                Log::info("  Wrote {} ({} sources, {} time points)", stcOut, static_cast<int>(stc.data.rows()), static_cast<int>(stc.data.cols()));
+                const int hemi = labelHemisphere(labelFile);
+                if (const int code = saveEstimate(stc, stcOut, hemi == 0 ? "lh" : "rh", hemi, {fileNameOf(labelFile)}))
+                    return code;
+                produced = true;
             }
-
+            if (!produced)
+                return parser.fail("format", "No requested label contained a usable source.");
         } else {
             //-----------------------------------------------------------------------------------------------------
             // Full source space mode: compute inverse for all sources
@@ -651,8 +762,7 @@ int main(int argc, char* argv[])
             SourceEstimate stc = minimumNorm.calculateInverse(inputData, tmin, tstep, pickNormal);
 
             if (stc.empty()) {
-                Log::critical("Error: Full source space inverse computation failed.");
-                return 1;
+                return parser.fail("computation", "Error: Full source space inverse computation failed.");
             }
 
             // Compose output base name
@@ -669,50 +779,20 @@ int main(int argc, char* argv[])
                 stcOut = directoryOf(inName) + "/" + stemOf(inName) + "-" + tag;
             }
 
-            // Split the combined source estimate into lh and rh hemispheres.
-            // The inverse operator's source space tells us how many sources
-            // belong to each hemisphere.
-            int nSrcLh = inverseOperator.src[0].nuse;
-            int nSrcRh = inverseOperator.src[1].nuse;
-            int nSrcTotal = static_cast<int>(stc.data.rows());
-
-            if (nSrcLh + nSrcRh != nSrcTotal) {
-                Log::warning("Warning: Source count mismatch (lh={} + rh={} != {}). Writing combined STC to lh file.", nSrcLh, nSrcRh, nSrcTotal);
-
-                const std::string stcOutLh = stcOut + "-lh.stc";
-                if (!stc.write(path_from_utf8(stcOutLh))) {
-                    Log::critical("Error: Failed to write STC file: {}", stcOutLh);
-                    return 1;
-                }
-                Log::info("  Wrote {} ({} sources, {} time points)", stcOutLh, nSrcTotal, static_cast<int>(stc.data.cols()));
-            } else {
-                // Write left hemisphere STC
-                if (nSrcLh > 0) {
-                    SourceEstimate stcLh(stc.data.topRows(nSrcLh),
-                                         std::vector<VertexIndex>(stc.vertices.begin(), stc.vertices.begin() + nSrcLh),
-                                         stc.tmin, stc.tstep);
-
-                    const std::string stcOutLh = stcOut + "-lh.stc";
-                    if (!stcLh.write(path_from_utf8(stcOutLh))) {
-                        Log::critical("Error: Failed to write LH STC file: {}", stcOutLh);
-                        return 1;
-                    }
-                    Log::info("  Wrote {} ({} sources, {} time points)", stcOutLh, nSrcLh, static_cast<int>(stc.data.cols()));
-                }
-
-                // Write right hemisphere STC
-                if (nSrcRh > 0) {
-                    SourceEstimate stcRh(stc.data.bottomRows(nSrcRh),
-                                         std::vector<VertexIndex>(stc.vertices.end() - nSrcRh, stc.vertices.end()),
-                                         stc.tmin, stc.tstep);
-
-                    const std::string stcOutRh = stcOut + "-rh.stc";
-                    if (!stcRh.write(path_from_utf8(stcOutRh))) {
-                        Log::critical("Error: Failed to write RH STC file: {}", stcOutRh);
-                        return 1;
-                    }
-                    Log::info("  Wrote {} ({} sources, {} time points)", stcOutRh, nSrcRh, static_cast<int>(stc.data.cols()));
-                }
+            if (stc.data.rows() != inverseOperator.nsource || stc.vertices != spaces.all_vertices())
+                return parser.fail("format", "The STC rows do not match the ordered inverse vertices.");
+            if (grid)
+                return saveEstimate(stc, stcOut + "-vl.stc", spaces[0].type == FIFFV_MNE_SPACE_VOLUME ? "volume" : "discrete", 0, {});
+            Index first = 0;
+            for (int h = 0; h < 2; ++h) {
+                const auto& vertices = spaces[h].vertno;
+                const auto count = std::ssize(vertices);
+                if (count == 0)
+                    continue;
+                SourceEstimate part(stc.data.middleRows(first, count), vertices, stc.tmin, stc.tstep);
+                if (const int code = saveEstimate(part, stcOut + (h == 0 ? "-lh.stc" : "-rh.stc"), h == 0 ? "lh" : "rh", h, {}))
+                    return code;
+                first += count;
             }
         }
 
@@ -723,7 +803,6 @@ int main(int argc, char* argv[])
     // Detect and read input data (raw or evoked), then process
     //=========================================================================================================
 
-    bool isRaw = isRawFile(inName);
 
     if (isRaw) {
         Log::info("\nReading raw data file: {}", inName);
@@ -732,7 +811,10 @@ int main(int argc, char* argv[])
             nave = 1;
         Log::info("  nave = {}", nave);
 
-        Raw raw = read_raw_fif(path_from_utf8(inName)).value();
+        auto rawRead = read_raw_fif(path_from_utf8(inName));
+        if (!rawRead)
+            return parser.fail(rawRead.error());
+        Raw& raw = *rawRead;
 
         // Pick the raw channels of the inverse operator, in the operator's channel order
         const StringList& invChNames = inverseOperator.noise_cov.names;
@@ -740,8 +822,7 @@ int main(int argc, char* argv[])
         for (int i = 0; i < static_cast<int>(invChNames.size()); ++i) {
             picks(i) = mne::channel_index(raw.info.ch_names, invChNames[i]);
             if (picks(i) < 0) {
-                Log::critical("Error: The raw data has no channel {} of the inverse operator.", invChNames[i]);
-                return 1;
+                return parser.fail("format", std::format("Error: The raw data has no channel {} of the inverse operator.", invChNames[i]));
             }
         }
 
@@ -756,8 +837,7 @@ int main(int argc, char* argv[])
         MatrixXd inputData;
         MatrixXd times;
         if (!raw.read_raw_segment(inputData, times, raw.first_samp, raw.last_samp, picks)) {
-            Log::critical("Error: Failed to read raw data segment.");
-            return 1;
+            return parser.fail("io", "Error: Failed to read raw data segment.");
         }
 
         float tstep = 1.0f / raw.info.sfreq;
@@ -781,14 +861,12 @@ int main(int argc, char* argv[])
         }
         auto read = read_evokeds(path_from_utf8(inName), {}, baseline);
         if (!read) {
-            Log::critical("{}", read.error().what());
-            return 1;
+            return parser.fail(read.error());
         }
         EvokedSet& evokedSet = *read;
 
         if (evokedSet.evoked.empty()) {
-            Log::critical("Error: No evoked data sets found in {}", inName);
-            return 1;
+            return parser.fail("format", std::format("Error: No evoked data sets found in {}", inName));
         }
 
         // Determine which sets to process
@@ -801,8 +879,7 @@ int main(int argc, char* argv[])
             }
         } else {
             if (setNo < 0 || setNo >= std::ssize(evokedSet.evoked)) {
-                Log::critical("Error: Set {} out of range (file has {} sets, 0-{})", setNo, static_cast<int>(evokedSet.evoked.size()), static_cast<int>(evokedSet.evoked.size()) - 1);
-                return 1;
+                return parser.fail("usage", std::format("Error: Set {} out of range (file has {} sets, 0-{})", setNo, static_cast<int>(evokedSet.evoked.size()), static_cast<int>(evokedSet.evoked.size()) - 1));
             }
             setsToProcess.push_back(setNo);
         }
@@ -818,20 +895,19 @@ int main(int argc, char* argv[])
             int curNave = (nave > 0) ? nave : evoked.nave;
             Log::info("  nave = {}", curNave);
 
-            // Pick channels matching inverse operator
-            Evoked pickedEvoked = evoked.pick_channels(inverseOperator.noise_cov.names);
-            Log::info("  Picked {} channels from evoked data", pickedEvoked.info.nchan);
-
-            if (doBaseline) {
-                Log::info("  Baseline correction: {:10.2f} ... {:10.2f} ms", 1000.0f * bmin, 1000.0f * bmax);
-            } else {
-                Log::info("  No baseline setting in effect.");
+            // The input can contain more channels in a different order than the inverse.
+            const auto& names = inverseOperator.noise_cov.names;
+            MatrixXd inputData(std::ssize(names), evoked.data.cols());
+            for (int k = 0; k < std::ssize(names); ++k) {
+                const int channel = mne::channel_index(evoked.info.ch_names, names[k]);
+                if (channel < 0 || channel >= evoked.data.rows())
+                    return parser.fail("format", std::format("Missing inverse channel {} in set {}.", names[k], setIdx));
+                inputData.row(k) = evoked.data.row(channel);
             }
-
-            MatrixXd inputData = pickedEvoked.data;
-            float tmin = pickedEvoked.times(0);
-            float tstep = 1.0f / pickedEvoked.info.sfreq;
-
+            if (evoked.times.size() == 0)
+                return parser.fail("format", "Empty response time axis.");
+            const float tmin = evoked.times(0);
+            const float tstep = 1.0f / evoked.info.sfreq;
             Log::info("  Read {} time points ({} channels)", static_cast<int>(inputData.cols()), static_cast<int>(inputData.rows()));
 
             // Compose per-set output name with set description
@@ -852,5 +928,14 @@ int main(int argc, char* argv[])
     }
 
     Log::info("\nFinished.");
+    parser.print_result(JSONObject{{"files", files},
+                                   {"input", isRaw ? "raw" : "evoked"},
+                                   {"channels", static_cast<int>(inverseOperator.noise_cov.names.size())},
+                                   {"sources", inverseOperator.nsource},
+                                   {"method", method},
+                                   {"snr", snr},
+                                   {"normal", pickNormal || inverseOperator.isFixedOrient()},
+                                   {"sets", setsWritten},
+                                   {"skipped_labels", skipped}});
     return 0;
 }

@@ -313,6 +313,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_compute_raw_inverse": ["--in", str(point / "point-ave.fif"), "--inv", str(point / "point-inv.fif"),
+                                    "--set", "0", "--snr", "3", "--out", "rotating"],
         "mne_inverse_operator": ["--fwd", str(forward / "fwd_a-fwd.fif"), "--noisecov", str(point / "point-cov.fif"),
                                  "--reg", "0", "--inv", "assembled-inv.fif"],
         "mne_map_data": ["--from", str(point / "point-ave.fif"), "--inv", str(point / "point-inv.fif"),
@@ -447,6 +449,8 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_compute_raw_inverse": {"input": "evoked", "method": "MNE", "normal": False, "sets": 1, "channels": 18,
+                                    "sources": 8, "snr": 3, "skipped_labels": []},
         "mne_inverse_operator": {"file": "assembled-inv.fif", "channels": 18, "sources": 8, "components": 24,
                                  "fiff_coord_frame": 4, "fixed": False, "depth_limit": 10, "source_variances": 0,
                                  "projectors": 1, "diagonal_noise": False},
@@ -499,6 +503,27 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_compute_raw_inverse":
+        oracle = json.loads((forward.parents[1] / "test_tool_inverse_estimates/data/point.json").read_text())
+        if len(result["files"]) != 1:
+            return "a single discrete space must produce one STC"
+        report = result["files"][0]
+        if (report["file"] != "rotating-rotating_point-vl.stc" or report["kind"] != "discrete"
+                or report["samples"] != 6 or report["nave"] != 4 or report["rows"] != 8
+                or report["peak_row"] != 0 or report["peak_vertex"] != 0 or report["fiff_coord_frame"] != 4
+                or abs(report["peak_time_s"] - 0.01) > 1e-8
+                or any(abs(c - d) > 1e-8 for c, d in zip(report["peak_position_m"], (0, 0, 0.05)))):
+            return "unexpected discrete source mapping, sample, peak or position"
+        data = output.read_bytes()
+        header = struct.unpack_from(">ff10i", data)
+        if (abs(header[0] + 10) > 1e-5 or abs(header[1] - 5) > 1e-5
+                or header[2:] != (8, *oracle["vertices"], 6)):
+            return "unexpected STC times or vertex sequence"
+        samples = struct.unpack(">48f", data[48:])
+        reference = [v for time in zip(*oracle["magnitude"]) for v in time]
+        if (max(abs(a - b) for a, b in zip(samples, reference)) > 1e-5 * max(reference)
+                or abs(report["peak_value"] - max(reference)) > 1e-5 * max(reference)):
+            return "STC values differ from MNE-Python apply_inverse"
     if name == "mne_inverse_operator":
         # MNE-Python make_inverse_operator on this synthetic fixture. Average EEG reference removes one dimension.
         if (abs(result["largest_singular_value"] - 3.6623864) > 3.6623864e-5
