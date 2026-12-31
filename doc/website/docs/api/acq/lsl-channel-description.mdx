@@ -19,6 +19,8 @@ struct mne::LSLChannelDescription
 
 Description of one channel, as liblsl's stream description carries it in desc/channels/channel.
 
+The optional XML fields `wavelength_nm` and `mne_head_m` carry the optical wavelength and the head-frame position. The latter holds `position` and, for fNIRS, `source` and `detector` with `x`, `y` and `z` children in metres. Generic locations with no frame are never interpreted.
+
 ```cpp title="src/examples/ex_lsl/main.cpp"
 LSLStreamInfo described("ex_lsl_labelled", "EEG", 2, 250.0, LSLChannelFormat::Float32, "ex_lsl_labelled");
 described.set_channels({{"Fz", "EEG", "microvolts"}, {"Cz", "EEG", "microvolts"}}); // sent with the full info
