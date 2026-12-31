@@ -182,6 +182,29 @@ Pull a chunk of double data with the timestamp of every sample.
 
 ---
 
+### pull_chunk_double(samples, timestamps, timeout)
+
+Read a bounded chunk from a numeric stream into caller-owned storage.
+
+Wait for the first complete frame, then return as many complete buffered frames as fit without waiting for more data. The next pull resumes at the first unread frame. Values retain the outlet's units. As in the vector overload, converting 64-bit integers outside the exact integer range of double may lose precision.
+
+**Parameters:**
+
+- **samples** : *std::span&lt; double &gt;*
+  Channels vary fastest. Frame `s` and channel `c` are stored at `s*channel_count+c`. Provide exactly channel_count doubles per timestamp.
+
+- **timestamps** : *std::span&lt; double &gt;*
+  Nonempty storage, separate from `samples`. Each entry holds one frame's timestamp in seconds on the outlet host's `local_clock()`.
+
+- **timeout** : *std::chrono::milliseconds*
+  Maximum wait for the first complete frame in milliseconds. Zero polls once.
+
+**Returns:**
+
+- *[StreamExpected](/docs/api/acq/stream-expected)&lt; std::size_t &gt;* — Number of frames written (1 through timestamps.size()). Unused entries stay unchanged. ShapeMismatch for a wrong buffer size, InvalidParameter for overlap or an invalid timeout, UnsupportedFormat for nonnumeric channels, Timeout if no frame arrived, EndOfStream after the last complete frame, or DeviceIo for malformed or truncated data.
+
+---
+
 ### pull_chunk_string(timestamps)
 
 Pull complete string markers without interpreting labels or identifiers as numbers.

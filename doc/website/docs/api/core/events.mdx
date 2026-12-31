@@ -180,6 +180,27 @@ Sample numbers in the result are absolute. Reads in blocks, carrying the previou
 
 ---
 
+### stimulus_channel(raw, name, allow_sti_label)
+
+Resolves a digital trigger channel without silently selecting an ambiguous name or a scaled signal.
+
+**Parameters:**
+
+- **raw** : *const [Raw](/docs/api/core/raw) &*
+  [`Recording`](/docs/api/mna/recording) to inspect.
+
+- **name** : *std::string_view*
+  Explicit channel name. An exact match precedes matches by `same_channel()`.
+
+- **allow_sti_label** : *bool*
+  For formats without channel types, also accept an STI label with three digits.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; int &gt;* — Index of an unscaled stimulus channel (unitless or FIFF volts), or an error identifying a missing, ambiguous or unsuitable channel. The sample values still require integer validation.
+
+---
+
 ### match_event(cat, events, event_idx)
 
 Checks whether an event matches an averaging category, as MNE-C's mne_process_raw does.

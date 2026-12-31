@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10478 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10480 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -6637,6 +6637,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **pull_chunk** `[fn]` in [LSLStreamInlet](/docs/api/acq/lsl-stream-inlet) — Pull a chunk of multichannel data from the inlet.
 - **pull_chunk_double** `[fn]` in [LSLStreamInlet](/docs/api/acq/lsl-stream-inlet) — Pull a chunk of double data: the native values of float32, double64, int32, int16 and int8 streams.
 - **pull_chunk_double** `[fn]` in [LSLStreamInlet](/docs/api/acq/lsl-stream-inlet) — Pull a chunk of double data with the timestamp of every sample.
+- **pull_chunk_double** `[fn]` in [LSLStreamInlet](/docs/api/acq/lsl-stream-inlet) — Read a bounded chunk from a numeric stream into caller-owned storage.
 - **pull_chunk_float** `[fn]` in [LSLStreamInlet](/docs/api/acq/lsl-stream-inlet) — Pull a chunk of float data (non-template version).
 - **pull_chunk_float** `[fn]` in [LSLStreamInlet](/docs/api/acq/lsl-stream-inlet) — Pull a chunk of float data with the timestamp of every sample.
 - **pull_chunk_string** `[fn]` in [LSLStreamInlet](/docs/api/acq/lsl-stream-inlet) — Pull complete string markers without interpreting labels or identifiers as numbers.
@@ -9048,6 +9049,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **stim_sample** `[var]` in [AverageTile](/docs/api/viz/average-tile) — Sample of the stimulus.
 - **stimChannel** `[var]` in [StreamRecorderOptions](/docs/api/acq/stream-recorder-options) — Add the stim channel "STI 101" with the event codes when the stream has none (MNE's convention, [`FIFFRecorder`](/docs/api/acq/fiff-recorder)'s default).
 - **stimIgnore** `[var]` in [RejectionParams](/docs/api/core/rejection-params) — Ignore this many seconds around the stimulus.
+- **stimulus_channel** `[fn]` in [Events](/docs/api/core/events) — Resolves a digital trigger channel without silently selecting an ambiguous name or a scaled signal.
 - **stop** `[fn]` in [AcquisitionDevice](/docs/api/acq/acquisition-device) — Stops acquisition and output and joins the backend threads.
 - **stop** `[fn]` in [BlockExecutor](/docs/api/engine/block-executor) — Ends `run()` after the current block; thread-safe.
 - **stop** `[fn]` in [ControlServer](/docs/api/engine/control-server) — Closes every connection and the channel and waits for their threads; idempotent.
