@@ -570,6 +570,10 @@ void TestScanHeadless::rejectsInvalidReplay()
         return scan_replay_raw_ubm(JSONObject{{"probe", probe}, {"report", input}}, changed["recording_id"].to_std_string(), "missing.onnx");
     };
     // With or without supplied embeddings, a valid raw request reaches file checks, not scoring.
+    auto noGeometry = changed;
+    noGeometry["channels"] = JSONArray{JSONObject{{"name", "MEG 001"}, {"median", 0}, {"iqr_scale", 1}}};
+    const auto unbound = reencode(noGeometry);
+    MNE_VERIFY(!unbound && unbound.error().code == "invalid_params");
     const auto missing = reencode(changed);
     MNE_VERIFY(!missing && missing.error().code == "io_error");
     changed["held_out_embeddings"] = "ignored";

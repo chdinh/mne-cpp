@@ -74,7 +74,7 @@ inline bool write_p300_recording(const std::string& path, const JSONObject& exam
 
 // Deliberately reverse C3 and C4 in the file and give them different scale factors.
 // The trigger pulse and EEG cross both the 83-sample file buffers and replay commits.
-inline bool write_imagery_recording(const std::string& path, const JSONArray& trials)
+inline bool write_imagery_recording(const std::string& path, const JSONArray& trials, int leftCode = 769, int rightCode = 770)
 {
     StreamInfo info;
     info.name = "imagery";
@@ -108,7 +108,7 @@ inline bool write_imagery_recording(const std::string& path, const JSONArray& tr
                     c4 = trials[n]["c4_v"][j].to_double() * 8;
                 }
                 if (j < 80) {
-                    pulse = n % 2 == 0 ? 769 : 770;
+                    pulse = n % 2 == 0 ? leftCode : rightCode;
                 }
             }
             std::memcpy(block.at(0, i), &c4, sizeof(double));

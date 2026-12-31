@@ -1090,7 +1090,7 @@ private:
         // The recorded examples require an open file and stopped acquisition. Write the same
         // sampled signals as the inline examples and run the real reader through the gateway.
         const bool p300 = id == "scan.p300.replay_fif";
-        const bool imagery = id == "scan.imagery.replay_fif";
+        const bool imagery = id == "scan.imagery.replay_fif" || id == "scan.alpha.replay_fif";
         std::string replayDevice;
         if (p300 || imagery) {
             const auto plan = m_registry.find(p300 ? "scan.p300.replay" : "scan.imagery.replay");
@@ -1100,9 +1100,9 @@ private:
             }
             const auto source = plan->second["examples"][0].to_object();
             replayDevice = entry["examples"][0]["device"].to_string();
-            const auto file = utf8_from_path(m_work.path() / (replayDevice + "_raw.fif"));
+            const auto file = utf8_from_path(m_work.path() / (id + "_raw.fif"));
             const bool written = p300 ? mne::test::write_p300_recording(file, source, false, false)
-                                      : mne::test::write_imagery_recording(file, source["trials"].to_array());
+                                      : mne::test::write_imagery_recording(file, source["trials"].to_array(), entry["examples"][0]["left_code"].to_int(1), entry["examples"][0]["right_code"].to_int(2));
             if (!written) {
                 fail(id + ": could not prepare the replay recording");
                 return;
@@ -1625,7 +1625,7 @@ Contract scan_contract()
     // The simulated digitizer with points taken and saved; devices opened and closed while nothing runs; the auditory
     // setup loaded, saved, started and recorded; the rest while it runs, the window in its Record step; stopped at the end
     c.first = {"digitize.connect", "digitize.montage", "digitize.hpi_coils", "digitize.take", "digitize.save", "digitize.save_bids", "digitize.verify", "digitize.skip", "digitize.undo", "digitize.redo",
-               "device.open", "device.impedances", "device.list", "device.close", "scan.p300.replay_fif", "scan.imagery.replay_fif", "setup.list", "setup.load", "setup.save", "scan.start", "recording.start",
+               "device.open", "device.impedances", "device.list", "device.close", "scan.p300.replay_fif", "scan.imagery.replay_fif", "scan.alpha.replay_fif", "setup.list", "setup.load", "setup.save", "scan.start", "recording.start",
                "marker.add", "recording.pause", "recording.resume", "observe.result"};
     c.before = {{"ui.commands", {{"ui.invoke", JSONObject{{"command", "step.record"}}}}}};
     c.last = {"digitize.remove", "digitize.clear", "digitize.disconnect", "recording.stop", "scan.stop"};

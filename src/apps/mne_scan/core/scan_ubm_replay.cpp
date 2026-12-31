@@ -344,7 +344,7 @@ CommandOutcome replay(const JSONObject& params, const RawPaths* paths)
 
 JSONObject synthetic_example()
 {
-    const JSONArray channels{JSONObject{{"name", "MEG 001"}, {"median", 0}, {"iqr_scale", 1}}};
+    const JSONArray channels{JSONObject{{"name", "MEG 001"}, {"median", 0}, {"iqr_scale", 1}, {"mni305", JSONArray{0, 0, 0.11, 0, 0, 1, 1, 0}}}};
     const JSONObject identity{{"model_id", "synthetic-meg"}, {"mne_cpp.device", "meg"}, {"mne_cpp.weights", "synthetic"}, {"mne_cpp.weights_licence", "none (synthetic)"}, {"mne_cpp.weights_sha256", ""}, {"mne_cpp.attribution", ""}, {"feature_id", ubm_event_recipe(channels)}, {"dimensions", 1}};
     const JSONArray ids{41, 7, 13, 5};
     const JSONObject probe{{"schema", "mne-cpp.ubm-linear-probe/1"}, {"features", identity}, {"condition_ids", ids}, {"training_end", 1080}, {"shrinkage", 0.1}, {"origin", JSONArray{0}}, {"weights", JSONArray{4, -4, 8}}, {"bias", JSONArray{0, -8, -8, -32}}};
