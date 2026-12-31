@@ -30,12 +30,6 @@
 #include <mne/ml/decoding/ssd.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -48,6 +42,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -92,59 +87,6 @@ std::vector<std::int64_t> shape_of(const JSONValue& array)
     return out;
 }
 
-/** A rows x cols matrix from the C-order data of an oracle array. */
-Eigen::MatrixXd matrix_of(const JSONValue& array)
-{
-    const std::vector<double> v = values_of(array);
-    const std::vector<std::int64_t> s = shape_of(array);
-    const Eigen::Index rows = s.front();
-    const Eigen::Index cols = s.size() > 1 ? static_cast<Eigen::Index>(v.size()) / rows : 1;
-    Eigen::MatrixXd m(rows, cols);
-    for (Eigen::Index r = 0; r < rows; ++r) {
-        for (Eigen::Index c = 0; c < cols; ++c) {
-            m(r, c) = v[static_cast<std::size_t>(r * cols + c)];
-        }
-    }
-    return m;
-}
-
-/** The epochs (n_channels x n_times each) of an oracle array of shape (n_epochs, n_channels, n_times). */
-std::vector<Eigen::MatrixXd> epochs_of(const JSONValue& array)
-{
-    const std::vector<double> v = values_of(array);
-    const std::vector<std::int64_t> s = shape_of(array);
-    std::vector<Eigen::MatrixXd> out;
-    for (std::int64_t e = 0; e < s[0]; ++e) {
-        Eigen::MatrixXd m(s[1], s[2]);
-        for (std::int64_t r = 0; r < s[1]; ++r) {
-            for (std::int64_t c = 0; c < s[2]; ++c) {
-                m(r, c) = v[static_cast<std::size_t>((e * s[1] + r) * s[2] + c)];
-            }
-        }
-        out.push_back(std::move(m));
-    }
-    return out;
-}
-
-/** Whether two matrices are bit for bit equal. */
-bool identical(const Eigen::MatrixXd& a, const Eigen::MatrixXd& b, double tolerance = 0.0)
-{
-    if (a.rows() != b.rows() || a.cols() != b.cols()) {
-        return false;
-    }
-    if (tolerance > 0.0) {
-        // Relative to the largest magnitude, for values a fit computed on this platform
-        const double scale = std::max(a.cwiseAbs().maxCoeff(), b.cwiseAbs().maxCoeff());
-        return a.size() == 0 || (a - b).cwiseAbs().maxCoeff() <= tolerance * scale;
-    }
-    for (Eigen::Index i = 0; i < a.size(); ++i) {
-        if (std::bit_cast<std::uint64_t>(a.data()[i]) != std::bit_cast<std::uint64_t>(b.data()[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /** The largest relative error of the transforms checked so far, reported at the end. */
 double g_largestError = 0.0;
 
@@ -157,36 +99,15 @@ double relative_error(const std::vector<double>& got, const std::vector<double>&
     double scale = 0.0;
     double error = 0.0;
     for (std::size_t i = 0; i < got.size(); ++i) {
+        if (!std::isfinite(got[i]) || !std::isfinite(expected[i])) {
+            return INFINITY;
+        }
         scale = std::max(scale, std::abs(expected[i]));
         error = std::max(error, std::abs(got[i] - expected[i]));
     }
     error /= std::max(scale, 1e-300);
     g_largestError = std::max(g_largestError, error);
     return error;
-}
-
-/** The elements of a matrix in C order. */
-std::vector<double> c_order(const Eigen::MatrixXd& m)
-{
-    std::vector<double> out;
-    for (Eigen::Index r = 0; r < m.rows(); ++r) {
-        for (Eigen::Index c = 0; c < m.cols(); ++c) {
-            out.push_back(m(r, c));
-        }
-    }
-    return out;
-}
-
-/** The C-order elements of a stack of per-epoch results. */
-template<class F>
-std::vector<double> per_epoch(const std::vector<Eigen::MatrixXd>& epochs, F f)
-{
-    std::vector<double> out;
-    for (const Eigen::MatrixXd& epoch : epochs) {
-        const std::vector<double> part = c_order(f(epoch));
-        out.insert(out.end(), part.begin(), part.end());
-    }
-    return out;
 }
 
 /** Compare a native channel matrix with its C-order oracle without a storage conversion. */
@@ -217,7 +138,7 @@ bool identical(VectorView<const double> actual, const JSONValue& oracle, double 
     return identical(MatrixView<const double>(actual.data(), actual.size(), 1), oracle, tolerance);
 }
 
-std::vector<Matrix<double>> power_epochs(const JSONValue& array)
+std::vector<Matrix<double>> epochs_of(const JSONValue& array)
 {
     const auto values = values_of(array);
     const auto shape = shape_of(array);
@@ -264,7 +185,7 @@ std::string check_power_decoder(const Decoder& decoder, const JSONObject& o, con
     return error <= kTolerance ? std::string() : std::format("transform differs by {:.3g}", error);
 }
 
-std::string check_ssd(const SSD& ssd, const JSONObject& o, const std::vector<Eigen::MatrixXd>& epochs, double tolerance = 0.0)
+std::string check_ssd(const SSD& ssd, const JSONObject& o, const std::vector<Matrix<double>>& epochs, double tolerance = 0.0)
 {
     if (!identical(ssd.allFilters(), o["filters_"], tolerance) || !identical(ssd.allPatterns(), o["patterns_"], tolerance)) {
         return "filters_ or patterns_ differ";
@@ -275,8 +196,7 @@ std::string check_ssd(const SSD& ssd, const JSONObject& o, const std::vector<Eig
     const auto compare = [&](bool apply) {
         std::vector<double> output;
         for (const auto& epoch : epochs) {
-            const MatrixView<const double> samples(epoch.data(), static_cast<std::size_t>(epoch.rows()), static_cast<std::size_t>(epoch.cols()));
-            const auto result = apply ? ssd.apply(samples) : ssd.transform(samples);
+            const auto result = apply ? ssd.apply(epoch) : ssd.transform(epoch);
             for (std::size_t row = 0; row < result.extent(0); ++row) {
                 for (std::size_t t = 0; t < result.extent(1); ++t) {
                     output.push_back(result[row, t]);
@@ -292,7 +212,7 @@ std::string check_ssd(const SSD& ssd, const JSONObject& o, const std::vector<Eig
     return error <= kTolerance ? std::string() : std::format("transform or apply differs by {:.3g}", error);
 }
 
-std::string check_xdawn(const XdawnTransformer& xdawn, const JSONObject& o, const std::vector<Eigen::MatrixXd>& epochs)
+std::string check_xdawn(const XdawnTransformer& xdawn, const JSONObject& o, const std::vector<Matrix<double>>& epochs)
 {
     // filters_ and patterns_ are (classes, components, channels); each class's Xdawn holds one per column
     const std::vector<double> f = values_of(o["filters_"]);
@@ -301,24 +221,34 @@ std::string check_xdawn(const XdawnTransformer& xdawn, const JSONObject& o, cons
     if (static_cast<std::int64_t>(xdawn.classXdawns.size()) != s[0] || xdawn.nComponents != o["n_components"].to_integer()) {
         return "classes or n_components differ";
     }
-    for (std::int64_t c = 0; c < s[0]; ++c) {
-        const Xdawn& x = xdawn.classXdawns[static_cast<std::size_t>(c)];
-        Eigen::MatrixXd filters(s[2], s[1]);
-        Eigen::MatrixXd patterns(s[2], s[1]);
-        for (std::int64_t e = 0; e < s[1]; ++e) {
-            for (std::int64_t ch = 0; ch < s[2]; ++ch) {
-                filters(ch, e) = f[static_cast<std::size_t>((c * s[1] + e) * s[2] + ch)];
-                patterns(ch, e) = p[static_cast<std::size_t>((c * s[1] + e) * s[2] + ch)];
+    if (!identical(xdawn.vecClasses, o["classes_"], 0.) || !identical(xdawn.matEigenvalues, o["evals_"], 0.)) {
+        return "classes_ or evals_ differ";
+    }
+    std::vector<double> projections;
+    for (std::size_t c = 0; c < xdawn.classXdawns.size(); ++c) {
+        const auto& x = xdawn.classXdawns[c];
+        if (!x.bValid || x.iTargetEvent != xdawn.vecClasses[c] || !std::cmp_equal(x.matFilters.extent(0), s[2]) ||
+            !std::cmp_equal(x.matFilters.extent(1), s[1]) || x.matPatterns.view().extents() != x.matFilters.view().extents()) {
+            return std::format("Class {} event or spatial dimensions differ", c);
+        }
+        for (std::size_t e = 0; e < x.matFilters.extent(1); ++e) {
+            if (x.vecEigenvalues.size() != x.matFilters.extent(1) || x.vecEigenvalues[e] != xdawn.matEigenvalues[c, e]) {
+                return std::format("Class {} eigenvalues differ", c);
+            }
+            for (std::size_t ch = 0; ch < x.matFilters.extent(0); ++ch) {
+                const auto at = (c * x.matFilters.extent(1) + e) * x.matFilters.extent(0) + ch;
+                if (std::bit_cast<std::uint64_t>(x.matFilters[ch, e]) != std::bit_cast<std::uint64_t>(f.at(at)) ||
+                    std::bit_cast<std::uint64_t>(x.matPatterns[ch, e]) != std::bit_cast<std::uint64_t>(p.at(at))) {
+                    return std::format("filters_ or patterns_ of class {} differ", c);
+                }
             }
         }
-        if (!identical(x.matFilters, filters) || !identical(x.matPatterns, patterns)) {
-            return std::format("filters_ or patterns_ of class {} differ", c);
-        }
     }
-    if (!identical(xdawn.matEigenvalues, matrix_of(o["evals_"]))) {
-        return "evals_ differ";
+    for (const auto& epoch : epochs) {
+        const auto values = c_order(xdawn.transform(epoch));
+        projections.insert(projections.end(), values.begin(), values.end());
     }
-    const double error = relative_error(per_epoch(epochs, [&xdawn](const Eigen::MatrixXd& e) { return xdawn.transform(e); }), values_of(o["transform"]));
+    const double error = relative_error(projections, values_of(o["transform"]));
     return error <= kTolerance ? std::string() : std::format("transform differs by {:.3g}", error);
 }
 
@@ -336,18 +266,18 @@ struct Written
 
 Written written_decoders(const JSONDocument& oracle)
 {
-    const auto epochs = power_epochs(oracle.object()["x_epochs"]);
-    const std::vector<Eigen::MatrixXd> raw = epochs_of(oracle.object()["x_raw"]);
+    const auto epochs = epochs_of(oracle.object()["x_epochs"]);
+    const auto raw = epochs_of(oracle.object()["x_raw"]);
     Written w{CSP(2), SPoC(2), SSD(4), read_csp(kData / "csp.h5").value(), read_spoc(kData / "spoc.h5").value(), read_ssd(kData / "ssd.h5").value(), read_xdawn_transformer(kData / "xdawn_transformer.h5").value()};
     const std::array labels{0, 0, 1, 1, 1};
     w.csp.fit(epochs, labels);
     const std::array target{0.5, -1.0, 2.0, 0.0, 1.5};
     w.spoc.fit(epochs, target);
-    const auto channels = static_cast<std::size_t>(raw.front().rows());
-    const auto samples = static_cast<std::size_t>(raw.front().cols());
+    const auto channels = raw.front().extent(0);
+    const auto samples = raw.front().extent(1);
     Matrix<double> continuous(channels, 3 * samples);
     for (std::size_t epoch = 0; epoch < 3; ++epoch) {
-        std::copy_n(raw[epoch].data(), channels * samples, continuous.data_handle() + epoch * channels * samples);
+        std::copy_n(raw[epoch].data_handle(), channels * samples, continuous.data_handle() + epoch * channels * samples);
     }
     w.ssd.fit(continuous, 250.0, 9.0, 12.0, 8.0, 13.0);
     return w;
@@ -377,17 +307,16 @@ void TestDspDecoderIOPython::readsMNEPythonDecoders()
     try {
         const JSONDocument oracle = load("decoder_oracle.json");
         const JSONObject& decoders = oracle.object()["decoders"].to_object();
-        const std::vector<Eigen::MatrixXd> epochs = epochs_of(oracle.object()["x_epochs"]);
-        const auto power = power_epochs(oracle.object()["x_epochs"]);
-        const std::vector<Eigen::MatrixXd> raw = epochs_of(oracle.object()["x_raw"]);
+        const auto epochs = epochs_of(oracle.object()["x_epochs"]);
+        const auto raw = epochs_of(oracle.object()["x_raw"]);
         for (const char* name : {"csp", "csp_zscore", "csp_space"}) {
-            const std::string diff = check_power_decoder(read_csp(kData / (std::string(name) + ".h5")).value(), decoders[name].to_object(), power);
+            const std::string diff = check_power_decoder(read_csp(kData / (std::string(name) + ".h5")).value(), decoders[name].to_object(), epochs);
             MNE_VERIFY2(diff.empty(), std::format("{}: {}", name, diff).c_str());
         }
         const CSP zscore = read_csp(kData / "csp_zscore.h5").value();
         MNE_VERIFY(!zscore.usesLog());
         MNE_COMPARE(read_csp(kData / "csp_space.h5").value().transformMode(), CSP::TransformMode::CspSpace);
-        std::string diff = check_power_decoder(read_spoc(kData / "spoc.h5").value(), decoders["spoc"].to_object(), power);
+        std::string diff = check_power_decoder(read_spoc(kData / "spoc.h5").value(), decoders["spoc"].to_object(), epochs);
         MNE_VERIFY2(diff.empty(), ("spoc: " + diff).c_str());
         const SSD ssd = read_ssd(kData / "ssd.h5").value();
         diff = check_ssd(ssd, decoders["ssd"].to_object(), raw);
@@ -423,9 +352,8 @@ void TestDspDecoderIOPython::writesDecodersMNEPythonReads()
         const JSONDocument read = load("mnecpp_written_oracle.json");
         const JSONObject& decoders = read.object()["decoders"].to_object();
         MNE_COMPARE(decoders.size(), std::size_t{7});
-        const std::vector<Eigen::MatrixXd> epochs = epochs_of(oracle.object()["x_epochs"]);
-        const auto power = power_epochs(oracle.object()["x_epochs"]);
-        const std::vector<Eigen::MatrixXd> raw = epochs_of(oracle.object()["x_raw"]);
+        const auto epochs = epochs_of(oracle.object()["x_epochs"]);
+        const auto raw = epochs_of(oracle.object()["x_raw"]);
         for (const auto& member : decoders) {
             const std::string& name = member.key();
             // A decoder MNE-CPP fitted here differs in the last bits between platforms (the committed files were
@@ -438,9 +366,9 @@ void TestDspDecoderIOPython::writesDecodersMNEPythonReads()
             const JSONObject& o = member.value().to_object();
             std::string diff;
             if (name == "mnecpp_csp_fitted.h5" || name == "mnecpp_csp_roundtrip.h5") {
-                diff = check_power_decoder(name == "mnecpp_csp_fitted.h5" ? w.csp : w.cspRoundTrip, o, power, tolerance);
+                diff = check_power_decoder(name == "mnecpp_csp_fitted.h5" ? w.csp : w.cspRoundTrip, o, epochs, tolerance);
             } else if (name == "mnecpp_spoc_fitted.h5" || name == "mnecpp_spoc_roundtrip.h5") {
-                diff = check_power_decoder(name == "mnecpp_spoc_fitted.h5" ? w.spoc : w.spocRoundTrip, o, power, tolerance);
+                diff = check_power_decoder(name == "mnecpp_spoc_fitted.h5" ? w.spoc : w.spocRoundTrip, o, epochs, tolerance);
             } else if (name == "mnecpp_ssd_fitted.h5" || name == "mnecpp_ssd_roundtrip.h5") {
                 diff = check_ssd(name == "mnecpp_ssd_fitted.h5" ? w.ssd : w.ssdRoundTrip, o, raw, tolerance);
             } else {
@@ -449,7 +377,7 @@ void TestDspDecoderIOPython::writesDecodersMNEPythonReads()
             MNE_VERIFY2(diff.empty(), (name + ": " + diff).c_str());
         }
         // And MNE-CPP reads its own files back
-        const std::string diff = check_power_decoder(read_csp(out / "mnecpp_csp_roundtrip.h5").value(), oracle.object()["decoders"].to_object()["csp"].to_object(), power);
+        const std::string diff = check_power_decoder(read_csp(out / "mnecpp_csp_roundtrip.h5").value(), oracle.object()["decoders"].to_object()["csp"].to_object(), epochs);
         MNE_VERIFY2(diff.empty(), diff.c_str());
     } catch (const std::exception& e) {
         MNE_FAIL(e.what());
@@ -470,6 +398,18 @@ void TestDspDecoderIOPython::refusesIncompleteFiles()
         const auto notDecoder = read_xdawn_transformer(kData / "make_decoder_oracle.py");
         MNE_VERIFY(!notDecoder && notDecoder.error().code == ErrorCode::Format);
         const TemporaryDirectory dir("test_dsp_decoder_io_python");
+        const auto model = read_xdawn_transformer(kData / "xdawn_transformer.h5").value();
+        auto invalid = model;
+        const auto path = dir.file_path("invalid.h5");
+        invalid.vecClasses[0] = invalid.vecClasses[1];
+        MNE_VERIFY(!write_xdawn_transformer(path, invalid));
+        invalid = model;
+        invalid.nComponents = -1;
+        MNE_VERIFY(!write_xdawn_transformer(path, invalid));
+        invalid = model;
+        invalid.classXdawns[1].matPatterns[0, 0] = std::numeric_limits<double>::quiet_NaN();
+        MNE_VERIFY(!write_xdawn_transformer(path, invalid));
+        MNE_VERIFY(!std::filesystem::exists(path));
         const auto unfitted = write_csp(dir.file_path("unfitted.h5"), CSP());
         MNE_VERIFY(!unfitted && unfitted.error().code == ErrorCode::InvalidArgument);
     } catch (const std::exception& e) {

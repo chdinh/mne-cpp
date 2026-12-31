@@ -15,7 +15,10 @@
 #include <mne/core/epochs.h>
 #include <mne/dsp/xdawn.h>
 
-#include <Eigen/Dense>
+#include <array>
+#include <algorithm>
+#include <limits>
+#include <span>
 
 #include <random>
 #include <format>
@@ -23,7 +26,6 @@
 #include <cmath>
 
 using namespace mne;
-using namespace Eigen;
 
 namespace
 {
@@ -31,10 +33,9 @@ namespace
 struct SyntheticXdawnData
 {
     std::vector<EpochData> epochs;
-    MatrixXd targetTemplate;
 };
 
-SyntheticXdawnData makeSyntheticEpochs()
+SyntheticXdawnData make_synthetic_epochs()
 {
     const int nEpochs = 40;
     const int nCh = 6;
@@ -44,17 +45,8 @@ SyntheticXdawnData makeSyntheticEpochs()
     std::mt19937 rng(42);
     std::normal_distribution<double> noiseDist(0.0, 0.8);
 
-    VectorXd spatialPattern(nCh);
-    spatialPattern << 2.2, -1.3, 0.8, 0.0, 0.4, -0.2;
-
-    RowVectorXd erp = RowVectorXd::Zero(nSamp);
-    for (int t = 0; t < nSamp; ++t) {
-        const double x = (static_cast<double>(t) - 70.0) / 10.0;
-        erp(t) = std::exp(-0.5 * x * x);
-    }
-
+    constexpr std::array spatialPattern{2.2, -1.3, 0.8, 0.0, 0.4, -0.2};
     SyntheticXdawnData out;
-    out.targetTemplate = spatialPattern * erp;
     out.epochs.reserve(nEpochs);
 
     for (int i = 0; i < nEpochs; ++i) {
@@ -63,16 +55,13 @@ SyntheticXdawnData makeSyntheticEpochs()
         ep.tmin = -0.1f;
         ep.tmax = 0.5f;
         ep.bReject = false;
-        ep.data = MatrixXd::Zero(nCh, nSamp);
+        ep.data.resize(nCh, nSamp);
 
         for (int ch = 0; ch < nCh; ++ch) {
             for (int t = 0; t < nSamp; ++t) {
-                ep.data(ch, t) = noiseDist(rng);
+                const double x = (static_cast<double>(t) - 70.) / 10.;
+                ep.data(ch, t) = noiseDist(rng) + (ep.event == targetEvent ? spatialPattern[ch] * std::exp(-0.5 * x * x) : 0.0);
             }
-        }
-
-        if (ep.event == targetEvent) {
-            ep.data += out.targetTemplate;
         }
 
         out.epochs.push_back(ep);
@@ -81,25 +70,22 @@ SyntheticXdawnData makeSyntheticEpochs()
     return out;
 }
 
-[[maybe_unused]] double correlation(const RowVectorXd& a, const RowVectorXd& b)
+MatrixView<const double> samples_of(const EpochData& epoch)
 {
-    RowVectorXd ac = a.array() - a.mean();
-    RowVectorXd bc = b.array() - b.mean();
-    const double denom = ac.norm() * bc.norm();
-    if (denom < 1e-12) {
-        return 0.0;
-    }
-    return ac.dot(bc) / denom;
+    return MatrixView<const double>{epoch.data.data(), static_cast<std::size_t>(epoch.data.rows()), static_cast<std::size_t>(epoch.data.cols())};
 }
 
-double rayleighQuotient(const VectorXd& w, const MatrixXd& signalCov, const MatrixXd& noiseCov)
+double rayleigh_quotient(const Xdawn& model, std::size_t component)
 {
-    const double denom = (w.transpose() * noiseCov * w)(0, 0);
-    if (std::abs(denom) < 1e-12) {
-        return 0.0;
+    double signal = 0.0, noise = 0.0;
+    for (std::size_t i = 0; i < model.matFilters.extent(0); ++i) {
+        for (std::size_t j = 0; j < model.matFilters.extent(0); ++j) {
+            const double weights = model.matFilters[i, component] * model.matFilters[j, component];
+            signal += weights * model.matSignalCov[i, j];
+            noise += weights * model.matNoiseCov[i, j];
+        }
     }
-
-    return (w.transpose() * signalCov * w)(0, 0) / denom;
+    return signal / noise;
 }
 
 } // anonymous namespace
@@ -109,48 +95,41 @@ class TestDspXdawn
 public:
     void fit_resultDimensions()
     {
-        SyntheticXdawnData synth = makeSyntheticEpochs();
+        SyntheticXdawnData synth = make_synthetic_epochs();
         Xdawn res = Xdawn::fit(synth.epochs, 1, 3);
 
         MNE_VERIFY(res.bValid);
-        MNE_COMPARE(res.matFilters.rows(), 6);
-        MNE_COMPARE(res.matFilters.cols(), 3);
-        MNE_COMPARE(res.matPatterns.rows(), 6);
-        MNE_COMPARE(res.matPatterns.cols(), 3);
-        MNE_COMPARE(res.matTargetEvoked.rows(), 6);
-        MNE_COMPARE(res.matTargetEvoked.cols(), 160);
+        MNE_COMPARE(res.matFilters.extent(0), 6);
+        MNE_COMPARE(res.matFilters.extent(1), 3);
+        MNE_COMPARE(res.matPatterns.extent(0), 6);
+        MNE_COMPARE(res.matPatterns.extent(1), 3);
+        MNE_COMPARE(res.matTargetEvoked.extent(0), 6);
+        MNE_COMPARE(res.matTargetEvoked.extent(1), 160);
     }
 
     void apply_componentDimensions()
     {
-        SyntheticXdawnData synth = makeSyntheticEpochs();
+        SyntheticXdawnData synth = make_synthetic_epochs();
         Xdawn res = Xdawn::fit(synth.epochs, 1, 4);
-        MatrixXd comp = res.apply(synth.epochs.front().data);
+        const auto comp = res.apply(samples_of(synth.epochs.front()));
 
-        MNE_COMPARE(comp.rows(), 4);
-        MNE_COMPARE(comp.cols(), 160);
+        MNE_COMPARE(comp.extent(0), 4);
+        MNE_COMPARE(comp.extent(1), 160);
     }
 
     void firstComponent_maximizesGeneralizedSnr()
     {
-        SyntheticXdawnData synth = makeSyntheticEpochs();
+        SyntheticXdawnData synth = make_synthetic_epochs();
         Xdawn res = Xdawn::fit(synth.epochs, 1, 4);
         MNE_VERIFY(res.bValid);
 
-        const VectorXd firstFilter = res.matFilters.col(0);
-        const VectorXd secondFilter = res.matFilters.col(1);
-
-        const double firstScore = rayleighQuotient(firstFilter, res.matSignalCov, res.matNoiseCov);
-        const double secondScore = rayleighQuotient(secondFilter, res.matSignalCov, res.matNoiseCov);
-
+        const double firstScore = rayleigh_quotient(res, 0);
+        const double secondScore = rayleigh_quotient(res, 1);
         double meanRawScore = 0.0;
-        for (int ch = 0; ch < res.matFilters.rows(); ++ch) {
-            VectorXd sensorAxis = VectorXd::Zero(res.matFilters.rows());
-            sensorAxis(ch) = 1.0;
-            meanRawScore += rayleighQuotient(sensorAxis, res.matSignalCov, res.matNoiseCov);
+        for (std::size_t ch = 0; ch < res.matFilters.extent(0); ++ch) {
+            meanRawScore += res.matSignalCov[ch, ch] / res.matNoiseCov[ch, ch];
         }
-        meanRawScore /= static_cast<double>(res.matFilters.rows());
-
+        meanRawScore /= static_cast<double>(res.matFilters.extent(0));
         MNE_VERIFY2(firstScore >= secondScore,
                     std::format("First xDAWN filter score ({}) should be >= second filter score ({}).", firstScore, secondScore));
         MNE_VERIFY2(firstScore > meanRawScore,
@@ -159,7 +138,7 @@ public:
 
     void fit_missingTarget_returnsInvalid()
     {
-        SyntheticXdawnData synth = makeSyntheticEpochs();
+        SyntheticXdawnData synth = make_synthetic_epochs();
         Xdawn res = Xdawn::fit(synth.epochs, 99, 2);
 
         MNE_VERIFY(!res.bValid);
@@ -174,23 +153,74 @@ public:
         std::vector<EpochData> empty(1);
         MNE_VERIFY(!Xdawn::fit(empty, 0, 2).bValid);
         std::vector<EpochData> mismatched = synth.epochs;
-        mismatched.back().data.conservativeResize(mismatched.back().data.rows() - 1, Eigen::NoChange);
+        mismatched.back().data.resize(5, 160);
         MNE_VERIFY(!Xdawn::fit(mismatched, 1, 2).bValid);
+        mismatched = synth.epochs;
+        mismatched.back().tmin += 0.01;
+        MNE_VERIFY(!Xdawn::fit(mismatched, 1, 2).bValid);
+        mismatched.back().bUserReject = true;
+        mismatched.back().data(0, 0) = std::numeric_limits<double>::quiet_NaN();
+        const auto manuallyRejected = Xdawn::fit(mismatched, 1, 2);
+        MNE_VERIFY(manuallyRejected.bValid);
+        mismatched.pop_back();
+        const auto reference = Xdawn::fit(mismatched, 1, 2);
+        MNE_VERIFY((manuallyRejected.matNoiseCov - reference.matNoiseCov).norm() == 0.0);
+        mismatched.back().data(0, 0) = std::numeric_limits<double>::quiet_NaN();
+        MNE_VERIFY(!Xdawn::fit(mismatched, 1, 2).bValid);
+        MNE_VERIFY(!Xdawn::fit(synth.epochs, 1, 2, -1.0).bValid);
+        MNE_VERIFY(!Xdawn::fit(synth.epochs, 1, 2, std::numeric_limits<double>::infinity()).bValid);
 
-        // An invalid result passes epochs through denoising and yields no components
-        const MatrixXd& epoch = synth.epochs.front().data;
-        MNE_COMPARE(res.denoise(epoch), epoch);
-        MNE_COMPARE(res.apply(epoch).size(), Index(0));
-
-        // A valid one refuses other channel counts and clamps the number of components
-        const Xdawn fitted = Xdawn::fit(synth.epochs, 1, 2);
+        const auto epoch = samples_of(synth.epochs.front());
+        const auto unchanged = res.denoise(epoch);
+        MNE_COMPARE(unchanged.size(), epoch.size());
+        MNE_VERIFY(std::equal(unchanged.data_handle(), unchanged.data_handle() + unchanged.size(), epoch.data_handle()));
+        MNE_COMPARE(res.apply(epoch).size(), std::size_t{0});
+        const auto fitted = Xdawn::fit(synth.epochs, 1, 2);
         MNE_VERIFY(fitted.bValid);
-        const MatrixXd fewer = epoch.topRows(epoch.rows() - 1);
-        MNE_COMPARE(fitted.apply(fewer).size(), Index(0));
-        MNE_COMPARE(fitted.denoise(fewer).size(), Index(0));
-        MNE_COMPARE(fitted.denoise(epoch, 0), fitted.denoise(epoch, 99));
-        MNE_COMPARE(fitted.denoiseEpochs(synth.epochs, 1).front().data, fitted.denoise(epoch, 1));
+        const Matrix<double> fewer(epoch.extent(0) - 1, epoch.extent(1));
+        MNE_COMPARE(fitted.apply(fewer).size(), std::size_t{0});
+        MNE_COMPARE(fitted.denoise(fewer).size(), std::size_t{0});
+        MNE_VERIFY((fitted.denoise(epoch, 0) - fitted.denoise(epoch, 99)).norm() == 0.0);
+        const auto clean = fitted.denoiseEpochs(synth.epochs, 1);
+        MNE_COMPARE(clean.size(), synth.epochs.size());
+        const auto expected = fitted.denoise(epoch, 1);
+        MNE_VERIFY(std::equal(expected.data_handle(), expected.data_handle() + expected.size(), clean.front().data.data()));
+        MNE_COMPARE(clean.front().tmin, synth.epochs.front().tmin);
+        MNE_COMPARE(clean.front().event, synth.epochs.front().event);
+    }
+
+    void fitPhysicalUnits()
+    {
+        // Target a=(1,2), residual covariance B=diag(4,1), hence the leading eigenpair
+        // is (a^T B^-1 a, B^-1 a / sqrt(a^T B^-1 a)). No sign convention is required.
+        constexpr std::array events{5, 5};
+        for (const double scale : {1., 1e-6, 1e-12, 1e-15}) {
+            Matrix<double> first(2, 4), second(2, 4);
+            for (std::size_t t = 0; t < 4; ++t) {
+                const double signal = t % 2 ? 1. : -1.;
+                const double noise0 = t < 2 ? 2. : -2.;
+                const double noise1 = signal * noise0 / 2;
+                first[0, t] = scale * (signal + noise0);
+                first[1, t] = scale * (2 * signal + noise1);
+                second[0, t] = scale * (signal - noise0);
+                second[1, t] = scale * (2 * signal - noise1);
+            }
+            const std::array<MatrixView<const double>, 2> views{first, second};
+            const auto model = Xdawn::fit(views, events, 5, 1, 0.);
+            MNE_VERIFY(model.bValid);
+            const double sign = std::copysign(1., model.matFilters[0, 0]);
+            const double root = std::sqrt(17.);
+            MNE_VERIFY(std::abs(model.vecEigenvalues[0] - 17. / 4.) < 1e-12);
+            MNE_VERIFY(std::abs(model.matFilters[0, 0] * scale - sign / (2 * root)) < 1e-12);
+            MNE_VERIFY(std::abs(model.matFilters[1, 0] * scale - 4 * sign / root) < 1e-12);
+            MNE_VERIFY(std::abs(model.matPatterns[0, 0] / scale - 2 * sign / root) < 1e-12);
+            MNE_VERIFY(std::abs(model.matPatterns[1, 0] / scale - 4 * sign / root) < 1e-12);
+            const auto clean = model.denoise(model.matTargetEvoked);
+            MNE_VERIFY((clean - model.matTargetEvoked).norm() < 1e-12 * model.matTargetEvoked.norm());
+            MNE_VERIFY(!Xdawn::fit(views, std::span(events).first(1), 5).bValid);
+            MNE_VERIFY(!Xdawn::fit(std::span(views).first(1), std::span(events).first(1), 5).bValid);
+        }
     }
 };
 
-MNE_TEST_MAIN(TestDspXdawn, MNE_TEST(fit_resultDimensions), MNE_TEST(apply_componentDimensions), MNE_TEST(firstComponent_maximizesGeneralizedSnr), MNE_TEST(fit_missingTarget_returnsInvalid))
+MNE_TEST_MAIN(TestDspXdawn, MNE_TEST(fitPhysicalUnits), MNE_TEST(fit_resultDimensions), MNE_TEST(apply_componentDimensions), MNE_TEST(firstComponent_maximizesGeneralizedSnr), MNE_TEST(fit_missingTarget_returnsInvalid))

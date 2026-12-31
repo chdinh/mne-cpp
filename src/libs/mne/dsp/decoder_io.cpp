@@ -36,6 +36,7 @@
 #include <limits>
 #include <format>
 #include <initializer_list>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -143,25 +144,9 @@ H5ioValue decoder_array(VectorView<const double> vector)
     return H5ioValue::array(HDF5Value::fromFloats(std::vector<double>(vector.begin(), vector.end()), {vector.size()}));
 }
 
-Expected<Eigen::MatrixXd> matrix_of(const H5ioValue& state, std::string_view key)
+bool valid_event_code(double event)
 {
-    const H5ioValue* value = state.find(key);
-    if (value == nullptr || value->kind() != H5ioKind::Array) {
-        return damaged(std::format("the decoder has no array {}", key));
-    }
-    return value->toMatrix();
-}
-
-Expected<Eigen::VectorXd> vector_of(const H5ioValue& state, std::string_view key)
-{
-    const H5ioValue* value = state.find(key);
-    if (value == nullptr || value->isNone()) {
-        return Eigen::VectorXd();
-    }
-    if (value->kind() != H5ioKind::Array) {
-        return damaged(std::format("the decoder's {} is not an array", key));
-    }
-    return value->toVector();
+    return std::isfinite(event) && event >= std::numeric_limits<int>::min() && event <= std::numeric_limits<int>::max() && event == std::trunc(event);
 }
 
 std::int64_t integer_of(const H5ioValue& state, std::string_view key, std::int64_t fallback)
@@ -422,30 +407,57 @@ Expected<XdawnTransformer> mne::read_xdawn_transformer(const std::filesystem::pa
     if (shape.size() != 3 || patterns->array().shape() != shape || !f || !p) {
         return damaged(std::format("{}: filters_ and patterns_ are not (classes, components, channels) arrays of one shape", utf8_from_path(path.filename())));
     }
-    auto classes = vector_of(*state, "classes_");
-    auto eigenvalues = matrix_of(*state, "evals_");
+    auto classes = decoder_vector(*state, "classes_");
+    auto eigenvalues = decoder_matrix(*state, "evals_");
     if (!classes || !eigenvalues) {
         return std::unexpected(!classes ? classes.error() : eigenvalues.error());
     }
-    const auto nClasses = static_cast<Eigen::Index>(shape[0]);
-    const auto nEvecs = static_cast<Eigen::Index>(shape[1]);
-    const auto nChannels = static_cast<Eigen::Index>(shape[2]);
+    const auto count = integer_of(*state, "n_components", 2);
+    if (!shape[0] || !shape[1] || !shape[2] || shape[0] > f->size() / shape[2] / shape[1] ||
+        f->size() != shape[0] * shape[1] * shape[2] || p->size() != f->size() ||
+        !std::in_range<int>(count) || count <= 0 || std::cmp_greater(count, shape[1]) ||
+        !std::in_range<int>(shape[0]) || eigenvalues->extent(0) != shape[0] || eigenvalues->extent(1) != shape[1] ||
+        (classes->size() && classes->size() != shape[0])) {
+        return damaged(std::format("{}: inconsistent xDAWN classes, components or channels", utf8_from_path(path.filename())));
+    }
+    const auto nClasses = static_cast<std::size_t>(shape[0]);
+    const auto nEvecs = static_cast<std::size_t>(shape[1]);
+    const auto nChannels = static_cast<std::size_t>(shape[2]);
     XdawnTransformer out;
-    out.nComponents = static_cast<int>(integer_of(*state, "n_components", 2));
+    out.nComponents = static_cast<int>(count);
     out.matEigenvalues = *std::move(eigenvalues);
+    if (!classes->size()) {
+        // Older files may lack classes_. Preserve their original class-index convention.
+        *classes = Vector<double>(nClasses);
+        for (std::size_t c = 0; c < nClasses; ++c) {
+            (*classes)[c] = static_cast<double>(c);
+        }
+    }
     out.vecClasses = *std::move(classes);
-    for (Eigen::Index c = 0; c < nClasses; ++c) {
+    std::set<int> events;
+    for (std::size_t c = 0; c < nClasses; ++c) {
+        if (!valid_event_code(out.vecClasses[c]) || !events.insert(static_cast<int>(out.vecClasses[c])).second) {
+            return damaged(std::format("{}: expected one unique integer event code per xDAWN class", utf8_from_path(path.filename())));
+        }
         Xdawn x;
-        x.matFilters.resize(nChannels, nEvecs);
-        x.matPatterns.resize(nChannels, nEvecs);
-        for (Eigen::Index e = 0; e < nEvecs; ++e) {
-            for (Eigen::Index ch = 0; ch < nChannels; ++ch) {
-                const auto at = static_cast<std::size_t>((c * nEvecs + e) * nChannels + ch);
-                x.matFilters(ch, e) = (*f)[at];
-                x.matPatterns(ch, e) = (*p)[at];
+        x.matFilters = Matrix<double>(nChannels, nEvecs);
+        x.matPatterns = Matrix<double>(nChannels, nEvecs);
+        x.vecEigenvalues = Vector<double>(nEvecs);
+        for (std::size_t e = 0; e < nEvecs; ++e) {
+            x.vecEigenvalues[e] = out.matEigenvalues[c, e];
+            if (!std::isfinite(x.vecEigenvalues[e])) {
+                return damaged(std::format("{}: nonfinite xDAWN eigenvalue", utf8_from_path(path.filename())));
+            }
+            for (std::size_t ch = 0; ch < nChannels; ++ch) {
+                const auto at = (c * nEvecs + e) * nChannels + ch;
+                if (!std::isfinite((*f)[at]) || !std::isfinite((*p)[at])) {
+                    return damaged(std::format("{}: nonfinite xDAWN filter or pattern", utf8_from_path(path.filename())));
+                }
+                x.matFilters[ch, e] = (*f)[at];
+                x.matPatterns[ch, e] = (*p)[at];
             }
         }
-        x.iTargetEvent = c < out.vecClasses.size() ? static_cast<int>(std::lround(out.vecClasses(c))) : static_cast<int>(c);
+        x.iTargetEvent = static_cast<int>(out.vecClasses[c]);
         x.bValid = true;
         out.classXdawns.push_back(std::move(x));
     }
@@ -459,46 +471,56 @@ Expected<void> mne::write_xdawn_transformer(const std::filesystem::path& path, c
     if (xdawn.classXdawns.empty()) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, "write_xdawn_transformer: no classes"));
     }
-    const Eigen::Index nChannels = xdawn.classXdawns.front().matFilters.rows();
-    const Eigen::Index nEvecs = xdawn.classXdawns.front().matFilters.cols();
-    const auto nClasses = static_cast<Eigen::Index>(xdawn.classXdawns.size());
+    const auto nChannels = xdawn.classXdawns.front().matFilters.extent(0);
+    const auto nEvecs = xdawn.classXdawns.front().matFilters.extent(1);
+    const auto nClasses = xdawn.classXdawns.size();
+    if (!nChannels || xdawn.nComponents <= 0 || std::cmp_greater(xdawn.nComponents, nEvecs) ||
+        (xdawn.vecClasses.size() && xdawn.vecClasses.size() != nClasses) ||
+        (xdawn.matEigenvalues.size() && (xdawn.matEigenvalues.extent(0) != nClasses || xdawn.matEigenvalues.extent(1) != nEvecs))) {
+        return std::unexpected(Error(ErrorCode::InvalidArgument, "write_xdawn_transformer: inconsistent class or component count"));
+    }
+    Vector<double> classes(nClasses);
+    Matrix<double> eigenvalues(nClasses, nEvecs);
+    std::set<int> events;
     std::vector<double> filters;
     std::vector<double> patterns;
-    for (const Xdawn& x : xdawn.classXdawns) {
-        if (x.matFilters.rows() != nChannels || x.matFilters.cols() != nEvecs || x.matPatterns.rows() != nChannels || x.matPatterns.cols() != nEvecs) {
-            return std::unexpected(Error(ErrorCode::InvalidArgument, "write_xdawn_transformer: the classes differ in channels or components"));
+    std::vector<std::int64_t> sorter;
+    for (std::size_t c = 0; c < nClasses; ++c) {
+        const auto& x = xdawn.classXdawns[c];
+        if (!x.bValid || x.matFilters.extent(0) != nChannels || x.matFilters.extent(1) != nEvecs ||
+            x.matFilters.view().extents() != x.matPatterns.view().extents() ||
+            (x.vecEigenvalues.size() && x.vecEigenvalues.size() != nEvecs)) {
+            return std::unexpected(Error(ErrorCode::InvalidArgument, "write_xdawn_transformer: expected fitted classes with matching channels and components"));
         }
-        for (Eigen::Index e = 0; e < nEvecs; ++e) {
-            for (Eigen::Index ch = 0; ch < nChannels; ++ch) {
-                filters.push_back(x.matFilters(ch, e));
-                patterns.push_back(x.matPatterns(ch, e));
+        classes[c] = xdawn.vecClasses.size() ? xdawn.vecClasses[c] : x.iTargetEvent;
+        if (!valid_event_code(classes[c]) || classes[c] != x.iTargetEvent || !events.insert(x.iTargetEvent).second) {
+            return std::unexpected(Error(ErrorCode::InvalidArgument, "write_xdawn_transformer: use unique event codes in class order"));
+        }
+        for (std::size_t e = 0; e < nEvecs; ++e) {
+            sorter.push_back(static_cast<std::int64_t>(e));
+            eigenvalues[c, e] = xdawn.matEigenvalues.size() ? xdawn.matEigenvalues[c, e] : (x.vecEigenvalues.size() ? x.vecEigenvalues[e] : 0.);
+            if (!std::isfinite(eigenvalues[c, e])) {
+                return std::unexpected(Error(ErrorCode::InvalidArgument, "write_xdawn_transformer: nonfinite eigenvalue"));
+            }
+            for (std::size_t ch = 0; ch < nChannels; ++ch) {
+                if (!std::isfinite(x.matFilters[ch, e]) || !std::isfinite(x.matPatterns[ch, e])) {
+                    return std::unexpected(Error(ErrorCode::InvalidArgument, "write_xdawn_transformer: nonfinite filter or pattern"));
+                }
+                filters.push_back(x.matFilters[ch, e]);
+                patterns.push_back(x.matPatterns[ch, e]);
             }
         }
     }
-    const std::vector<std::uint64_t> shape = {static_cast<std::uint64_t>(nClasses), static_cast<std::uint64_t>(nEvecs), static_cast<std::uint64_t>(nChannels)};
-    Eigen::VectorXd classes = xdawn.vecClasses;
-    if (classes.size() != nClasses) {
-        classes.resize(nClasses);
-        for (Eigen::Index c = 0; c < nClasses; ++c) {
-            classes(c) = xdawn.classXdawns[static_cast<std::size_t>(c)].iTargetEvent;
-        }
-    }
-    std::vector<std::int64_t> sorter;
-    for (Eigen::Index c = 0; c < nClasses; ++c) {
-        for (Eigen::Index e = 0; e < nEvecs; ++e) {
-            sorter.push_back(e);
-        }
-    }
-    const bool eigenvaluesFit = xdawn.matEigenvalues.rows() == nClasses && xdawn.matEigenvalues.cols() == nEvecs;
+    const std::vector<std::uint64_t> shape = {nClasses, nEvecs, nChannels};
     H5ioValue state = H5ioValue::dict();
-    state.insert("classes_", H5ioValue::vector(classes));
+    state.insert("classes_", decoder_array(classes));
     state.insert("cov_method_params", H5ioValue::none());
     state.insert("dec_type", H5ioValue::string("multi"));
-    state.insert("evals_", H5ioValue::matrix(eigenvaluesFit ? xdawn.matEigenvalues : Eigen::MatrixXd::Zero(nClasses, nEvecs)));
+    state.insert("evals_", decoder_array(eigenvalues));
     state.insert("filters_", H5ioValue::array(HDF5Value::fromFloats(std::move(filters), shape)));
     state.insert("info", H5ioValue::none());
     state.insert("n_components", H5ioValue::integer(xdawn.nComponents));
-    state.insert("n_features_in_", H5ioValue::integer(nChannels));
+    state.insert("n_features_in_", H5ioValue::integer(static_cast<std::int64_t>(nChannels)));
     state.insert("patterns_", H5ioValue::array(HDF5Value::fromFloats(std::move(patterns), shape)));
     state.insert("rank", H5ioValue::string("full"));
     state.insert("reg", H5ioValue::none());

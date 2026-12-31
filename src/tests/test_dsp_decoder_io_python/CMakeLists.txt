@@ -14,7 +14,7 @@ if(MNE_TEST_SKIPPED)
 endif()
 
 add_executable(${PROJECT_NAME} test_dsp_decoder_io_python.cpp)
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_dsp mne_ml mne_math mne_io mne_base Eigen3::Eigen)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_dsp mne_ml mne_math mne_io mne_base)
 target_compile_definitions(${PROJECT_NAME} PRIVATE DECODER_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

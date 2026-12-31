@@ -18,27 +18,26 @@
 
 #include <mne/base/log.h>
 #include <mne/core/epochs.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Dense>
+#include <mne/math/linalg.h>
+#include <mne/math/linalg_kernels.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
-#include <vector>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <map>
+#include <stdexcept>
+#include <utility>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // PRIVATE HELPERS
@@ -47,225 +46,244 @@ using namespace Eigen;
 namespace
 {
 
-MatrixXd computePatterns(const MatrixXd& filters, const MatrixXd& dataCov)
+MatrixView<const double> epoch_samples(const EpochData& epoch)
 {
-    if (filters.size() == 0 || dataCov.size() == 0) {
-        return {};
-    }
-
-    MatrixXd gram = filters.transpose() * dataCov * filters;
-    CompleteOrthogonalDecomposition<MatrixXd> cod(gram);
-    return dataCov * filters * cod.pseudoInverse();
+    return MatrixView<const double>{epoch.data.data(), static_cast<std::size_t>(epoch.data.rows()), static_cast<std::size_t>(epoch.data.cols())};
 }
 
-} // anonymous namespace
+bool finite_samples(MatrixView<const double> samples)
+{
+    return std::ranges::all_of(std::span(samples.data_handle(), samples.size()), [](double value) { return std::isfinite(value); });
+}
+
+Matrix<double> project(MatrixView<const double> filters, MatrixView<const double> epoch)
+{
+    if (!filters.size() || filters.extent(0) != epoch.extent(0) || !epoch.size() || !finite_samples(epoch) || !finite_samples(filters)) {
+        return {};
+    }
+    Matrix<double> weights(filters.extent(1), filters.extent(0));
+    for (std::size_t ch = 0; ch < filters.extent(0); ++ch) {
+        for (std::size_t k = 0; k < filters.extent(1); ++k) {
+            weights[k, ch] = filters[ch, k];
+        }
+    }
+    Matrix<double> result(weights.extent(0), epoch.extent(1));
+    if (!linalg::matrix_product(weights.view(), epoch, result.view()) || !finite_samples(result)) {
+        return {};
+    }
+    return result;
+}
+
+} // namespace
 
 //=============================================================================================================
 // MEMBER DEFINITIONS
 //=============================================================================================================
 
-Xdawn Xdawn::fit(const std::vector<EpochData>& epochs,
-                 int targetEvent,
-                 int nComponents,
-                 double dReg)
+Xdawn Xdawn::fit(std::span<const EpochData> epochs, int targetEvent, int nComponents, double dReg)
+{
+    std::vector<MatrixView<const double>> accepted;
+    std::vector<int> events;
+    const EpochData* reference = nullptr;
+    for (const auto& epoch : epochs) {
+        if (epoch.isRejected()) {
+            continue;
+        }
+        if (!reference) {
+            reference = &epoch;
+        }
+        if (!std::isfinite(epoch.tmin) || !std::isfinite(epoch.tmax) || epoch.tmax < epoch.tmin ||
+            epoch.tmin != reference->tmin || epoch.tmax != reference->tmax) {
+            Log::warning("Xdawn::fit: accepted epochs must share a finite time grid.");
+            Xdawn invalid;
+            invalid.iTargetEvent = targetEvent;
+            return invalid;
+        }
+        accepted.push_back(epoch_samples(epoch));
+        events.push_back(epoch.event);
+    }
+    return fit(accepted, events, targetEvent, nComponents, dReg);
+}
+
+//=============================================================================================================
+
+Xdawn Xdawn::fit(std::span<const MatrixView<const double>> epochs, VectorView<const int> events,
+                 int targetEvent, int nComponents, double dReg)
 {
     Xdawn result;
     result.iTargetEvent = targetEvent;
-
-    if (epochs.empty()) {
-        Log::warning("Xdawn::fit: empty epoch list.");
+    if (epochs.empty() || !epochs.front().size() || events.size() != epochs.size() || nComponents <= 0 || !std::isfinite(dReg) || dReg < 0) {
+        Log::warning("Xdawn::fit: provide accepted epochs, one event per epoch, positive component count and nonnegative regularization.");
         return result;
     }
-
-    std::vector<int> goodIdx;
-    goodIdx.reserve(epochs.size());
-    for (int i = 0; i < std::ssize(epochs); ++i) {
-        if (!epochs[i].bReject) {
-            goodIdx.push_back(i);
-        }
-    }
-
-    if (goodIdx.empty()) {
-        Log::warning("Xdawn::fit: no non-rejected epochs available.");
-        return result;
-    }
-
-    const int nCh = static_cast<int>(epochs[goodIdx[0]].data.rows());
-    const int nSamp = static_cast<int>(epochs[goodIdx[0]].data.cols());
-    if (nCh == 0 || nSamp == 0) {
-        Log::warning("Xdawn::fit: epoch matrices are empty.");
-        return result;
-    }
-
-    for (int idx : goodIdx) {
-        if (epochs[idx].data.rows() != nCh || epochs[idx].data.cols() != nSamp) {
-            Log::warning("Xdawn::fit: epoch dimension mismatch.");
+    const auto channels = epochs.front().extent(0);
+    const auto samples = epochs.front().extent(1);
+    struct ClassAverage
+    {
+        Matrix<double> evoked;
+        std::size_t count = 0;
+    };
+    std::map<int, ClassAverage> classes;
+    for (std::size_t i = 0; i < epochs.size(); ++i) {
+        const auto epoch = epochs[i];
+        if (epoch.extents() != epochs.front().extents() || !finite_samples(epoch)) {
+            Log::warning("Xdawn::fit: epochs must have matching shapes and finite samples.");
             return result;
         }
-    }
-
-    nComponents = std::max(1, std::min(nComponents, nCh));
-
-    std::map<int, MatrixXd> classSums;
-    std::map<int, int> classCounts;
-    MatrixXd targetSum = MatrixXd::Zero(nCh, nSamp);
-    int nTarget = 0;
-
-    for (int idx : goodIdx) {
-        const EpochData& ep = epochs[idx];
-        auto [sum, added] = classSums.try_emplace(ep.event, ep.data);
-        if (!added) {
-            sum->second += ep.data;
+        auto& average = classes[events[i]];
+        if (!average.count) {
+            average.evoked = Matrix<double>(channels, samples);
         }
-        classCounts[ep.event] += 1;
-
-        if (ep.event == targetEvent) {
-            targetSum += ep.data;
-            ++nTarget;
+        ++average.count;
+        for (std::size_t j = 0; j < epoch.size(); ++j) {
+            average.evoked.data_handle()[j] += epoch.data_handle()[j];
         }
     }
-
-    if (nTarget == 0) {
-        Log::warning("Xdawn::fit: no target epochs found for event {}", targetEvent);
+    if (!classes.contains(targetEvent)) {
+        Log::warning("Xdawn::fit: no accepted epochs for target event {}.", targetEvent);
         return result;
     }
 
-    result.matTargetEvoked = targetSum / static_cast<double>(nTarget);
-
-    MatrixXd noiseCov = MatrixXd::Zero(nCh, nCh);
-    MatrixXd dataCov = MatrixXd::Zero(nCh, nCh);
-    long long nNoiseSamples = 0;
-    long long nDataSamples = 0;
-
-    // The sums become the class means
-    for (auto& [event, sum] : classSums) {
-        sum /= static_cast<double>(classCounts[event]);
+    // Within-class residuals sum to zero. Total second moment = residual moment + class means' moment.
+    Matrix<double> evokedMoment(channels, channels);
+    for (auto& entry : classes) {
+        auto& average = entry.second;
+        const double count = static_cast<double>(average.count);
+        average.evoked /= count;
+        evokedMoment += count * (average.evoked * average.evoked.T());
     }
-
-    for (int idx : goodIdx) {
-        const EpochData& ep = epochs[idx];
-        const MatrixXd residual = ep.data - classSums.at(ep.event);
-
-        dataCov += ep.data * ep.data.transpose();
-        noiseCov += residual * residual.transpose();
-        nDataSamples += nSamp;
-        nNoiseSamples += nSamp;
+    Matrix<double> noise(channels, channels), residual(channels, samples);
+    for (std::size_t i = 0; i < epochs.size(); ++i) {
+        const auto& mean = classes.at(events[i]).evoked;
+        for (std::size_t j = 0; j < residual.size(); ++j) {
+            residual.data_handle()[j] = epochs[i].data_handle()[j] - mean.data_handle()[j];
+        }
+        noise += residual * residual.T();
     }
+    const double n = static_cast<double>(epochs.size()) * static_cast<double>(samples);
+    const auto dataCov = (noise + evokedMoment) / n;
+    result.matNoiseCov = noise / n;
+    result.matTargetEvoked = std::move(classes.at(targetEvent).evoked);
+    result.matSignalCov = result.matTargetEvoked * result.matTargetEvoked.T() / static_cast<double>(samples);
 
-    if (nNoiseSamples <= 0 || nDataSamples <= 0) {
-        Log::warning("Xdawn::fit: failed to accumulate covariance samples.");
+    // All thresholds and loading must respect the physical signal units, including tesla.
+    double trace = 0.0;
+    for (std::size_t ch = 0; ch < channels; ++ch) {
+        trace += result.matNoiseCov[ch, ch];
+    }
+    if (!(trace > 0.0) || !std::isfinite(trace)) {
+        Log::warning("Xdawn::fit: no measurable residual noise. Provide repeated trials per class.");
         return result;
     }
-
-    result.matSignalCov = result.matTargetEvoked * result.matTargetEvoked.transpose() / static_cast<double>(nSamp);
-    result.matNoiseCov = noiseCov / static_cast<double>(nNoiseSamples);
-    dataCov = dataCov / static_cast<double>(nDataSamples);
-
-    const double traceNoise = result.matNoiseCov.trace();
-    const double regValue = std::max(dReg, 0.0) * ((traceNoise > 0.0) ? traceNoise / static_cast<double>(nCh) : 1.0);
-    MatrixXd regNoiseCov = result.matNoiseCov;
-    regNoiseCov.diagonal().array() += regValue;
-
-    SelfAdjointEigenSolver<MatrixXd> noiseEig(regNoiseCov);
-    if (noiseEig.info() != Success) {
-        Log::warning("Xdawn::fit: noise covariance eigendecomposition failed.");
+    auto regularized = result.matNoiseCov;
+    const double loading = dReg * (trace / static_cast<double>(channels));
+    for (std::size_t ch = 0; ch < channels; ++ch) {
+        regularized[ch, ch] += loading;
+    }
+    Matrix<double> eigenvectors(channels, channels);
+    Vector<double> values(channels);
+    if (!linalg::generalized_eigh(result.matSignalCov.view(), regularized.view(), values.view(), eigenvectors.view()) || !(values[channels - 1] > 0.0)) {
+        Log::warning("Xdawn::fit: check the target evoked response and residual rank, or increase regularization.");
         return result;
     }
-
-    VectorXd noiseVals = noiseEig.eigenvalues().cwiseMax(1e-12);
-    MatrixXd noiseVecs = noiseEig.eigenvectors();
-    MatrixXd invSqrtNoise = noiseVecs * noiseVals.cwiseInverse().cwiseSqrt().asDiagonal() * noiseVecs.transpose();
-
-    MatrixXd whitenedSignal = invSqrtNoise * result.matSignalCov * invSqrtNoise;
-    SelfAdjointEigenSolver<MatrixXd> signalEig(whitenedSignal);
-    if (signalEig.info() != Success) {
-        Log::warning("Xdawn::fit: signal covariance eigendecomposition failed.");
-        return result;
-    }
-
-    result.matFilters.resize(nCh, nComponents);
-    const MatrixXd signalVecsAsc = signalEig.eigenvectors().rightCols(nComponents);
-    MatrixXd signalVecs(signalVecsAsc.rows(), signalVecsAsc.cols());
-    for (int i = 0; i < nComponents; ++i) {
-        signalVecs.col(i) = signalVecsAsc.col(nComponents - 1 - i);
-    }
-
-    result.matFilters = invSqrtNoise * signalVecs;
-
-    for (int col = 0; col < result.matFilters.cols(); ++col) {
-        const double noiseNorm = std::sqrt(result.matFilters.col(col).transpose() * regNoiseCov * result.matFilters.col(col));
-        if (noiseNorm > 1e-12) {
-            result.matFilters.col(col) /= noiseNorm;
+    const auto keep = std::min(channels, static_cast<std::size_t>(nComponents));
+    Matrix<double> filters(channels, keep);
+    Vector<double> spectrum(keep);
+    for (std::size_t i = 0; i < keep; ++i) {
+        const auto j = channels - 1 - i;
+        spectrum[i] = values[j];
+        for (std::size_t ch = 0; ch < channels; ++ch) {
+            filters[ch, i] = eigenvectors[ch, j];
         }
     }
-
-    result.matPatterns = computePatterns(result.matFilters, dataCov);
+    const auto projected = dataCov * filters;
+    const auto gram = filters.T() * projected;
+    try {
+        result.matPatterns = projected * Linalg::pinv(gram);
+    } catch (const std::runtime_error& error) {
+        Log::warning("Xdawn::fit: pattern estimation failed: {}", error.what());
+        return result;
+    }
+    if (!finite_samples(result.matPatterns)) {
+        Log::warning("Xdawn::fit: pattern estimation exceeded the numeric range.");
+        return result;
+    }
+    result.matFilters = std::move(filters);
+    result.vecEigenvalues = std::move(spectrum);
     result.bValid = true;
     return result;
 }
 
 //=============================================================================================================
 
-MatrixXd Xdawn::apply(const MatrixXd& matEpoch) const
+Matrix<double> Xdawn::apply(MatrixView<const double> matEpoch) const
 {
-    if (!bValid || matFilters.size() == 0) {
-        return {};
-    }
-
-    if (matEpoch.rows() != matFilters.rows()) {
-        Log::warning("Xdawn::apply: channel count mismatch.");
-        return {};
-    }
-
-    return matFilters.transpose() * matEpoch;
+    return bValid ? project(matFilters, matEpoch) : Matrix<double>{};
 }
 
 //=============================================================================================================
 
-MatrixXd Xdawn::denoise(const MatrixXd& matEpoch, int nComponents) const
+Matrix<double> Xdawn::denoise(MatrixView<const double> matEpoch, int nComponents) const
 {
-    if (!bValid || matFilters.size() == 0 || matPatterns.size() == 0) {
-        return matEpoch;
+    if (!bValid) {
+        Matrix<double> unchanged(matEpoch.extent(0), matEpoch.extent(1));
+        std::copy_n(matEpoch.data_handle(), matEpoch.size(), unchanged.data_handle());
+        return unchanged;
     }
-
-    if (matEpoch.rows() != matFilters.rows()) {
-        Log::warning("Xdawn::denoise: channel count mismatch.");
+    if (!matFilters.size() || matFilters.view().extents() != matPatterns.view().extents() || matFilters.extent(0) != matEpoch.extent(0)) {
         return {};
     }
-
-    if (nComponents <= 0 || nComponents > matFilters.cols()) {
-        nComponents = matFilters.cols();
+    const auto keep = nComponents > 0 ? std::min(static_cast<std::size_t>(nComponents), matFilters.extent(1)) : matFilters.extent(1);
+    const auto components = project(MatrixView<const double>{matFilters.data_handle(), matFilters.extent(0), keep}, matEpoch);
+    if (!components.size()) {
+        return {};
     }
-
-    MatrixXd filters = matFilters.leftCols(nComponents);
-    MatrixXd patterns = matPatterns.leftCols(nComponents);
-
-    return patterns * (filters.transpose() * matEpoch);
+    Matrix<double> result(matEpoch.extent(0), matEpoch.extent(1));
+    const MatrixView<const double> patterns(matPatterns.data_handle(), matPatterns.extent(0), keep);
+    if (!linalg::matrix_product(patterns, components.view(), result.view()) || !finite_samples(result)) {
+        return {};
+    }
+    return result;
 }
 
 //=============================================================================================================
 
-std::vector<EpochData> Xdawn::denoiseEpochs(std::vector<EpochData> epochs,
-                                            int nComponents) const
+std::vector<EpochData> Xdawn::denoiseEpochs(std::vector<EpochData> epochs, int nComponents) const
 {
-    for (EpochData& epoch : epochs) {
-        epoch.data = denoise(epoch.data, nComponents);
+    if (!bValid) {
+        return epochs;
+    }
+    for (auto& epoch : epochs) {
+        const auto clean = denoise(epoch_samples(epoch), nComponents);
+        if (!clean.size()) {
+            Log::warning("Xdawn::denoiseEpochs: incompatible channel count or nonfinite samples.");
+            return {};
+        }
+        std::copy_n(clean.data_handle(), clean.size(), epoch.data.data());
     }
     return epochs;
 }
 
 //=============================================================================================================
 
-MatrixXd XdawnTransformer::transform(const MatrixXd& matEpoch) const
+Matrix<double> XdawnTransformer::transform(MatrixView<const double> matEpoch) const
 {
-    MatrixXd out(0, matEpoch.cols());
-    for (const Xdawn& x : classXdawns) {
-        const Eigen::Index n = std::min<Eigen::Index>(nComponents, x.matFilters.cols());
-        if (x.matFilters.rows() != matEpoch.rows()) {
+    if (nComponents <= 0 || classXdawns.empty() || !matEpoch.size()) {
+        return {};
+    }
+    const auto keep = static_cast<std::size_t>(nComponents);
+    if (classXdawns.size() > std::numeric_limits<std::size_t>::max() / keep) {
+        return {};
+    }
+    for (const auto& model : classXdawns) {
+        if (!model.bValid || model.matFilters.extent(0) != matEpoch.extent(0) || model.matFilters.extent(1) < keep) {
             return {};
         }
-        out.conservativeResize(out.rows() + n, Eigen::NoChange);
-        out.bottomRows(n) = x.matFilters.leftCols(n).transpose() * matEpoch;
     }
-    return out;
+    Matrix<double> filters(matEpoch.extent(0), classXdawns.size() * keep);
+    const auto block = matEpoch.extent(0) * keep;
+    for (std::size_t c = 0; c < classXdawns.size(); ++c) {
+        std::copy_n(classXdawns[c].matFilters.data_handle(), block, filters.data_handle() + c * block);
+    }
+    return project(filters, matEpoch);
 }

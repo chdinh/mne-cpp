@@ -41,8 +41,8 @@ The documented classes this example uses most:
 | [`DisplayList`](../../api/viz/display-list.mdx) | Visualization |
 | [`EpochData`](../../api/core/epoch-data.mdx) | Data Model |
 | [`Epochs`](../../api/core/epochs.mdx) | Data Model |
+| [`Expected`](../../api/base/expected.mdx) | Base |
 | [`FigureWriter`](../../api/viz/figure-writer.mdx) | Visualization |
-| [`ICA`](../../api/dsp/ica.mdx) | Signal Processing |
 
 ## Used in the API reference
 
@@ -98,6 +98,7 @@ The documented classes this example uses most:
 //=============================================================================================================
 
 #include <array>
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <format>
@@ -279,11 +280,29 @@ int main()
 
     //! [xdawn_fit]
     const Xdawn xdawn = Xdawn::fit(epochs, 1, 1); // enhance the response to event code 1
-    const MatrixXd component = xdawn.apply(epochs[0].data);
+    if (!xdawn.bValid) {
+        std::println("xDAWN requires repeated, aligned trials of the target event.");
+        return EXIT_FAILURE;
+    }
+    const auto& samples = epochs.front().data;
+    const MatrixView<const double> trial(samples.data(), static_cast<std::size_t>(samples.rows()), static_cast<std::size_t>(samples.cols()));
+    const auto component = xdawn.apply(trial);
     //! [xdawn_fit]
-    const VectorXd pattern = xdawn.matPatterns.col(0) / xdawn.matPatterns.col(0).cwiseAbs().maxCoeff();
-    ok &= expect(xdawn.bValid && component.rows() == 1 && std::fabs(std::fabs(pattern(1) / pattern(0)) - 0.5) < 0.1 && std::fabs(pattern(2)) < 0.15,
-                 std::format("xDAWN pattern ratio ch1/ch0 {:g} (0.5), ch2 {:g} (0)", pattern(1) / pattern(0), pattern(2)));
+    std::vector<double> pattern(xdawn.matPatterns.extent(0));
+    double peak = 0.0;
+    for (std::size_t ch = 0; ch < pattern.size(); ++ch) {
+        pattern[ch] = xdawn.matPatterns[ch, 0];
+        peak = std::max(peak, std::abs(pattern[ch]));
+    }
+    if (pattern.size() != 4 || peak == 0 || pattern[0] == 0) {
+        std::println("Expected a four-channel xDAWN pattern with a response on channel 0.");
+        return EXIT_FAILURE;
+    }
+    for (double& weight : pattern) {
+        weight /= peak;
+    }
+    ok &= expect(component.extent(0) == 1 && std::fabs(std::fabs(pattern[1] / pattern[0]) - 0.5) < 0.1 && std::fabs(pattern[2]) < 0.15,
+                 std::format("xDAWN pattern ratio ch1/ch0 {:g} (0.5), ch2 {:g} (0)", pattern[1] / pattern[0], pattern[2]));
 
     // The xDAWN filters as MNE-Python's XdawnTransformer holds them (one Xdawn per class), saved in its HDF5 format
     //! [xdawn_transformer_files]
@@ -294,7 +313,7 @@ int main()
     const Expected<void> saved = write_xdawn_transformer(dir.file_path("xdawn.h5"), transformer); // read_xdawn_transformer() of MNE-Python loads it
     const Expected<XdawnTransformer> loaded = read_xdawn_transformer(dir.file_path("xdawn.h5"));
     //! [xdawn_transformer_files]
-    ok &= expect(saved && loaded && loaded->transform(epochs[0].data).isApprox(component, 1e-12), "the xDAWN filters read back from their HDF5 file give the same component");
+    ok &= expect(saved && loaded && (loaded->transform(trial) - component).norm() <= 1e-12 * component.norm(), "the xDAWN filters read back from their HDF5 file give the same component");
 
     //! [channel_derivation_usage]
     const StringList names = {"LH1", "LH2", "LH3", "RA1"};
@@ -386,11 +405,16 @@ int main()
 
     // xDAWN pattern and surface Laplacian, side by side
     const std::vector<double> channelAxis = {0.0, 1.0, 2.0, 3.0};
-    const VectorXd signedPattern = pattern * (pattern(0) < 0.0 ? -1.0 : 1.0); // a pattern's sign is arbitrary
+    auto signedPattern = pattern;
+    if (pattern[0] < 0.0) {
+        for (double& weight : signedPattern) {
+            weight = -weight;
+        }
+    }
     viz::LineChart xdawnChart;
     xdawnChart.set_title("xDAWN spatial pattern");
     xdawnChart.set_x_label("channel");
-    xdawnChart.add_series(channelAxis, {signedPattern.data(), signedPattern.data() + signedPattern.size()}, "xDAWN", viz::Color{20, 90, 180});
+    xdawnChart.add_series(channelAxis, signedPattern, "xDAWN", viz::Color{20, 90, 180});
     std::vector<double> plantedPattern(plantedAmplitude.begin(), plantedAmplitude.end());
     for (double& weight : plantedPattern) {
         weight /= plantedAmplitude[0];
@@ -407,7 +431,7 @@ int main()
     viz::FigureWriter::save(patterns, "xdawn_csd",
                             std::format("Left: the xDAWN pattern of the target response matches the planted channel weights 1 : 0.5 : 0 : 0 (ratio {:.2f}); "
                                         "right: the current source density of eight electrodes equals mne.preprocessing.compute_current_source_density.",
-                                        pattern(1) / pattern(0)));
+                                        pattern[1] / pattern[0]));
 
     std::println("{}", ok ? "All dsp preprocessing checks passed." : "dsp preprocessing checks FAILED.");
     return ok ? EXIT_SUCCESS : EXIT_FAILURE;
