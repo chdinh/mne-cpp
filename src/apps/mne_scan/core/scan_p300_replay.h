@@ -17,12 +17,14 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "scan_frame_schedule.h"
 #include <mne/engine/engine.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstdint>
 #include <functional>
 #include <span>
 #include <string>
@@ -37,6 +39,19 @@ namespace mne
  * @since 3.0.0
  */
 [[nodiscard]] CommandOutcome scan_evaluate_p300(const JSONObject& params, std::span<const double> eeg);
+
+/**
+ * Build a scheduled selection from a held-out P300 decision. Verify the winner against all
+ * four scores, independently of target labels. The sample is the end of the last response.
+ * @param[in] event Frame event ID from the replay log.
+ * @param[in] decision One row of the replay report's decisions array.
+ * @param[in] adaptive Use the adaptive log odds and winner, otherwise the frozen model.
+ * @param[in] decided Host decision time supplied by the replay, distinct from the EEG time.
+ * @return Request to submit even on invalid data, which blanks and disarms the schedule.
+ * @since 3.0.0
+ */
+[[nodiscard]] ScanFrameSchedule::Request scan_p300_selection(std::uint64_t event, const JSONObject& decision,
+                                                             bool adaptive, ScanFrameSchedule::Time decided);
 
 /** @return Offline P300 calibration, selection and supervised replay. No participant output. @since 3.0.0 */
 [[nodiscard]] CommandEntry scan_p300_replay_command();

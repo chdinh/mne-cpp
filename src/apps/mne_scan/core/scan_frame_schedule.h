@@ -107,7 +107,20 @@ public:
         bool target = false;                /**< Fixation target, independent of image visibility. */
     };
 
-    using Visual = std::variant<std::monostate, Cue, Gauge, Rsvp, Target, Cursor>; /**< monostate is always blank. */
+    /** One of four P300 symbols, or a neutral grid between flashes. Target labels are never supplied. @since 3.0.0 */
+    struct P300Flash
+    {
+        std::optional<std::uint8_t> symbol;
+    };
+
+    /** A P300 classifier decision. An absent symbol means the scores tied. @since 3.0.0 */
+    struct P300Selection
+    {
+        std::optional<std::uint8_t> symbol;
+        Time decided = Time::min();
+    };
+
+    using Visual = std::variant<std::monostate, Cue, Gauge, Rsvp, Target, Cursor, P300Flash, P300Selection>; /**< monostate is always blank. */
 
     struct Request
     {

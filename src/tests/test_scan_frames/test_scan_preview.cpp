@@ -18,6 +18,7 @@
 #include <scan_alpha_replay.h>
 #include <scan_frame_preview.h>
 #include <scan_frame_schedule.h>
+#include <scan_p300_replay.h>
 #include <mne/base/raster_image.h>
 #include <mne/viz/figures/display_list.h>
 #include <mne/viz/figures/raster_renderer.h>
@@ -200,6 +201,75 @@ public:
         MNE_VERIFY(blank(paint(first + 500ms)));
     }
 
+    void p300Selection()
+    {
+        Schedule schedule;
+        const auto paint = [&](Schedule::Time now = first) {
+            return scan_frame_preview(schedule, now, Source::Ready, 400, 240);
+        };
+        const auto tile = [](const RasterImage& image, int symbol) {
+            return image.pixel(symbol % 2 == 0 ? 120 : 220, symbol < 2 ? 40 : 140);
+        };
+        constexpr RGB neutral{66, 83, 105};
+        MNE_VERIFY(prepare(schedule, Schedule::P300Flash{}));
+        const auto rest = to_raster(paint());
+        for (std::uint8_t symbol = 0; symbol < 4; ++symbol) {
+            MNE_VERIFY(tile(rest, symbol) == neutral);
+            MNE_VERIFY(prepare(schedule, Schedule::P300Flash{symbol}));
+            const auto flash = to_raster(paint());
+            for (int i = 0; i < 4; ++i) {
+                MNE_VERIFY(tile(flash, i) == (i == symbol ? white : neutral));
+            }
+        }
+        MNE_VERIFY(!prepare(schedule, Schedule::P300Flash{4}) && blank(paint()));
+        MNE_VERIFY(!prepare(schedule, Schedule::P300Selection{4, first}) && blank(paint()));
+        MNE_VERIFY(!prepare(schedule, Schedule::P300Selection{0, first - 11ms}) && blank(paint()));
+
+        const auto command = scan_p300_replay_command();
+        const auto report = command.handler(command.examples.front());
+        MNE_VERIFY(report);
+        auto row = (*report)["decisions"][0].to_object();
+        row["target"] = 3; // The label may not choose the feedback tile.
+        for (bool adaptive : {true, false}) {
+            const auto request = scan_p300_selection(41, row, adaptive, first);
+            MNE_COMPARE(request.sample, 1519);
+            MNE_VERIFY(schedule.armByOperator(first, 20ms, 10ms));
+            const auto frame = schedule.submit(first, Source::Ready, request);
+            MNE_COMPARE(frame.event, 41u);
+            const auto selection = to_raster(paint());
+            for (int i = 0; i < 4; ++i) {
+                MNE_VERIFY(tile(selection, i) == (i == 2 ? teal : neutral));
+            }
+            const auto response = schedule.captureResponse(first + 2ms, 1, 1520);
+            MNE_VERIFY(response && response->event == 41 && response->frame_sample == 1519);
+            MNE_VERIFY(!schedule.captureResponse(first + 3ms, 1, 1521));
+            MNE_VERIFY(!blank(paint(first + 10ms)));
+            MNE_VERIFY(blank(paint(first + 10ms + 1ns)) && !schedule.nextRequest());
+        }
+        const auto submit = [&] {
+            return schedule.armByOperator(first, 20ms, 10ms) &&
+                schedule.submit(first, Source::Ready, scan_p300_selection(42, row, false, first)).status == Schedule::Status::OnTime;
+        };
+        row["frozen_symbol"] = 3;
+        MNE_VERIFY(!submit() && blank(paint())); // Report disagrees with scores.
+        auto flashes = row["flashes"].to_array();
+        auto flash = flashes[0].to_object();
+        flash["frozen_log_odds"] = flashes[1]["frozen_log_odds"];
+        flashes[0] = flash;
+        row["flashes"] = flashes;
+        row["frozen_symbol"] = nullptr;
+        MNE_VERIFY(submit());
+        const auto tie = to_raster(paint());
+        MNE_VERIFY(tie.pixel(205, 120) == white);
+        for (int i = 0; i < 4; ++i) {
+            MNE_VERIFY(tile(tie, i) == neutral);
+        }
+        flash["symbol"] = flashes[1]["symbol"];
+        flashes[0] = flash;
+        row["flashes"] = flashes;
+        MNE_VERIFY(!submit() && blank(paint()));
+    }
+
     void fixation()
     {
         Schedule schedule;
@@ -231,4 +301,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanPreview, MNE_TEST(placement), MNE_TEST(interlocks), MNE_TEST(alphaPlayback), MNE_TEST(fixation))
+MNE_TEST_MAIN(TestScanPreview, MNE_TEST(placement), MNE_TEST(interlocks), MNE_TEST(alphaPlayback), MNE_TEST(p300Selection), MNE_TEST(fixation))

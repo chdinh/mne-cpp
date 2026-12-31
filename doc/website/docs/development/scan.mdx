@@ -69,7 +69,7 @@ Decision, submission and response times are replay inputs, not measurements of p
 ### Preview frames offscreen
 
 Run `test_scan_preview` to check the actual pixels of numeric cues, alpha gauges,
-motor imagery targets and cursors, and rapid serial visual presentation (RSVP).
+motor imagery targets and cursors, P300 symbols and rapid serial visual presentation (RSVP).
 The test uses the software rasterizer. It never opens a window or drives an output.
 
 In Scan UI code, submit a slot to the operator-armed schedule and call
@@ -82,6 +82,20 @@ marks the target in this preview.
 A `ScanAlphaReplay` can be passed directly in place of the schedule after submitting
 a meter result. The preview checks both host decision age and the elapsed time since
 submission plus any age already reported by the meter. Either can expire the gauge.
+
+For the four-symbol P300 task, submit `ScanFrameSchedule::P300Flash{2}` to
+highlight symbol 2 in white. Supply an empty `P300Flash{}` between flashes.
+The grid stays fixed, with 0 and 1 above 2 and 3. The visual never receives a
+target label.
+
+To review a selection, call `scan_p300_selection(event, decision, adaptive, decided)`
+with one row of the replay report's `decisions` array. Use the logged frame event
+ID and host decision time. Choose the frozen classifier with `adaptive = false`.
+Submit the returned request, even on invalid evidence. It checks the reported
+winner against all four log odds and uses the last response sample as the EEG
+reference. A teal tile with a check mark identifies the winner. Ties leave all
+tiles neutral with a dash at the centre. Invalid or stale selections blank the
+preview and require a new operator arm.
 
 Submit the next slot before its deadline refresh. On every paint the schedule
 checks the source, slot deadline and decision age again. A lost source, expired

@@ -88,6 +88,15 @@ ScanFrameSchedule::Status ScanFrameSchedule::classify(Time now, Source source, c
             return Status::Invalid;
         }
         decided = cursor->decided;
+    } else if (const auto* selection = std::get_if<P300Selection>(&request.visual)) {
+        if (selection->symbol && *selection->symbol > 3) {
+            return Status::Invalid;
+        }
+        decided = selection->decided;
+    } else if (const auto* flash = std::get_if<P300Flash>(&request.visual)) {
+        if (flash->symbol && *flash->symbol > 3) {
+            return Status::Invalid;
+        }
     } else if (const auto* target = std::get_if<Target>(&request.visual)) {
         if (!validTarget(*target)) {
             return Status::Invalid;
@@ -148,8 +157,9 @@ ScanFrameSchedule::Visual ScanFrameSchedule::refresh(Time now, Source source) no
     }
     const auto* gauge = std::get_if<Gauge>(&m_frame.visual);
     const auto* cursor = std::get_if<Cursor>(&m_frame.visual);
+    const auto* selection = std::get_if<P300Selection>(&m_frame.visual);
     if (now < m_lastRefresh || now >= *m_frame.responseEnd ||
-        (gauge && now - gauge->decided > m_maxAge) || (cursor && now - cursor->decided > m_maxAge)) {
+        (gauge && now - gauge->decided > m_maxAge) || (cursor && now - cursor->decided > m_maxAge) || (selection && now - selection->decided > m_maxAge)) {
         static_cast<void>(stop(now));
         return {};
     }

@@ -24,6 +24,8 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
 
@@ -54,6 +56,37 @@ void draw_target(Canvas& canvas, Point center, double unit, Schedule::Target tar
     canvas.draw_polygon(std::array{Point{x + sign * radius * 1.9, y},
                                    Point{x + sign * radius * 1.35, y - radius * 0.55},
                                    Point{x + sign * radius * 1.35, y + radius * 0.55}});
+}
+
+void draw_p300(Canvas& canvas, Point center, double side, std::optional<std::uint8_t> symbol, bool decision)
+{
+    // Fixed positions throughout the run. The classifier sees independent
+    // target labels, but neither a flash nor the feedback reveals them.
+    const double cell = side * 0.34;
+    const double offset = side * 0.21;
+    canvas.set_font(Font{.pixel_size = 0.17 * side, .bold = true});
+    for (std::uint8_t i = 0; i < 4; ++i) {
+        const double x = center.x + (i % 2 == 0 ? -offset : offset);
+        const double y = center.y + (i < 2 ? -offset : offset);
+        const bool active = symbol && *symbol == i;
+        const Rect tile{x - 0.5 * cell, y - 0.5 * cell, cell, cell};
+        canvas.set_pen(Pen::none());
+        canvas.set_brush(Brush::solid(active ? (decision ? accent : Color::white()) : track));
+        canvas.draw_rounded_rect(tile, 0.04 * side, 0.04 * side);
+        canvas.set_pen(active ? Color::black() : Color::white());
+        canvas.draw_text(tile, Align::Center, std::to_string(i));
+        if (decision && active) {
+            canvas.set_pen(Pen{Color::black(), 0.012 * side});
+            canvas.draw_polyline(std::array{Point{x + 0.07 * side, y + 0.10 * side}, Point{x + 0.09 * side, y + 0.12 * side}, Point{x + 0.13 * side, y + 0.07 * side}});
+        }
+    }
+    canvas.set_pen(Pen::none());
+    canvas.set_brush(Brush::solid(Color::white()));
+    if (decision && !symbol) {
+        canvas.draw_rect({center.x - 0.03 * side, center.y - 0.005 * side, 0.06 * side, 0.01 * side});
+    } else {
+        canvas.draw_ellipse(center, 0.01 * side, 0.01 * side);
+    }
 }
 
 bool draw_rsvp(Canvas& canvas, Point center, double side, const Schedule::Rsvp& stimulus, std::span<const std::shared_ptr<const Image>> images)
@@ -133,6 +166,10 @@ DisplayList draw_preview(auto& schedule, Schedule::Time now, Schedule::Source so
         }
         canvas.set_brush(Brush::solid(Color::white()));
         canvas.draw_ellipse({center.x + 0.5 * cursor->position * span, center.y}, unit * 0.026, unit * 0.026);
+    } else if (const auto* flash = std::get_if<Schedule::P300Flash>(&visual)) {
+        draw_p300(canvas, center, std::min(width, height), flash->symbol, false);
+    } else if (const auto* selection = std::get_if<Schedule::P300Selection>(&visual)) {
+        draw_p300(canvas, center, std::min(width, height), selection->symbol, true);
     } else if (const auto* stimulus = std::get_if<Schedule::Rsvp>(&visual)) {
         if (!draw_rsvp(canvas, center, std::min(width, height), *stimulus, images)) {
             static_cast<void>(schedule.refresh(now, Schedule::Source::Invalid));

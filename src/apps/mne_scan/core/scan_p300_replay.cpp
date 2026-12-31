@@ -361,6 +361,42 @@ CommandOutcome mne::scan_evaluate_p300(const JSONObject& params, std::span<const
 
 //=============================================================================================================
 
+ScanFrameSchedule::Request mne::scan_p300_selection(std::uint64_t event, const JSONObject& decision, bool adaptive,
+                                                    ScanFrameSchedule::Time decided)
+{
+    ScanFrameSchedule::Request request{event, -1, {}};
+    const auto& flashes = decision["flashes"].to_array();
+    if (flashes.size() != 4) {
+        return request;
+    }
+    std::array<bool, 4> seen{};
+    Prediction prediction;
+    for (std::size_t i = 0; i < flashes.size(); ++i) {
+        const auto& flash = flashes[i];
+        const auto& id = flash["symbol"];
+        const auto& sample = flash["sample"];
+        const auto& end = flash["decision_sample"];
+        const auto& odds = flash[adaptive ? "adaptive_log_odds" : "frozen_log_odds"];
+        if (!id.is_integer() || id.to_integer() < 0 || id.to_integer() > 3 || seen[id.to_int()] ||
+            !sample.is_integer() || sample.to_integer() <= request.sample || !end.is_integer() || end.to_integer() < sample.to_integer() ||
+            !odds.is_number() || !std::isfinite(odds.to_double())) {
+            return request;
+        }
+        seen[id.to_int()] = true;
+        request.sample = end.to_integer();
+        prediction.add(i, id.to_int(), 0, odds.to_double());
+    }
+    const auto& reported = decision[adaptive ? "adaptive_symbol" : "frozen_symbol"];
+    if (prediction.symbol < 0 && reported.is_null()) {
+        request.visual = ScanFrameSchedule::P300Selection{std::nullopt, decided};
+    } else if (prediction.symbol >= 0 && reported.is_integer() && reported.to_integer() == prediction.symbol) {
+        request.visual = ScanFrameSchedule::P300Selection{static_cast<std::uint8_t>(prediction.symbol), decided};
+    }
+    return request;
+}
+
+//=============================================================================================================
+
 CommandEntry mne::scan_p300_replay_command()
 {
     CommandEntry entry;
