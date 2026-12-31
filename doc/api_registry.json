@@ -23910,6 +23910,18 @@
         "level": "start",
         "library": "acq"
       },
+      "ex_acq_realtime_feature": {
+        "title": "Track EEG alpha power during FIFF replay",
+        "tasks": [
+          "real-time",
+          "signal-analysis"
+        ],
+        "modalities": [
+          "eeg"
+        ],
+        "level": "start",
+        "library": "acq"
+      },
       "ex_acq_record": {
         "title": "Record a running source to FIFF and BIDS",
         "tasks": [

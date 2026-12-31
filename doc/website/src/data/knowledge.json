@@ -168,6 +168,29 @@
       "topics": []
     },
     {
+      "name": "ex_acq_realtime_feature",
+      "title": "Track EEG alpha power during FIFF replay",
+      "brief": "Track alpha power on each EEG channel as a FIFF recording plays",
+      "url": "/docs/examples/acq/ex_acq_realtime_feature/",
+      "library": "acq",
+      "libraries": [
+        "acq",
+        "viz",
+        "io",
+        "core",
+        "base"
+      ],
+      "tasks": [
+        "real-time",
+        "signal-analysis"
+      ],
+      "modalities": [
+        "eeg"
+      ],
+      "level": "start",
+      "topics": []
+    },
+    {
       "name": "ex_acq_record",
       "title": "Record a running source to FIFF and BIDS",
       "brief": "Record an acquisition source to FIFF and to a BIDS dataset while it runs, and read the file back",
