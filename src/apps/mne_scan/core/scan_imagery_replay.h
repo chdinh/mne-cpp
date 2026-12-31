@@ -17,6 +17,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "scan_frame_schedule.h"
 #include <mne/engine/engine.h>
 
 //=============================================================================================================
@@ -43,6 +44,18 @@ struct ScanImageryRecording
 
 /** Evaluate a validated absolute trial schedule without serializing the recording. @since 3.0.0 */
 [[nodiscard]] CommandOutcome scan_evaluate_imagery(const JSONObject& params, const ScanImageryRecording& recording);
+
+/**
+ * Build a scheduled motor imagery cursor from a verified decision.
+ * @param[in] event Frame event ID from the replay log.
+ * @param[in] decision One held-out trial from the replay report's decisions array.
+ * @param[in] adaptive Use the adaptive model, otherwise the frozen classifier.
+ * @param[in] decided Host decision time supplied by the replay, distinct from the EEG time.
+ * @return Request to submit even on invalid data, which blanks and disarms the schedule.
+ * @since 3.0.0
+ */
+[[nodiscard]] ScanFrameSchedule::Request scan_imagery_cursor(std::uint64_t event, const JSONObject& decision,
+                                                             bool adaptive, ScanFrameSchedule::Time decided);
 
 /** @return Offline motor imagery calibration, cursor decisions and supervised drift evaluation. @since 3.0.0 */
 [[nodiscard]] CommandEntry scan_imagery_replay_command();

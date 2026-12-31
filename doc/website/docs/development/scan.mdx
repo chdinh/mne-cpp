@@ -83,6 +83,14 @@ A `ScanAlphaReplay` can be passed directly in place of the schedule after submit
 a meter result. The preview checks both host decision age and the elapsed time since
 submission plus any age already reported by the meter. Either can expire the gauge.
 
+For a motor imagery trial, call `scan_imagery_cursor(event, decision, adaptive, decided)`
+with one row of the imagery report's `decisions` array. Use the logged frame
+event ID and host decision time. The request keeps the cue on its instructed
+side and derives the cursor independently from the distances. For example,
+the final synthetic trial has a right target. The frozen score moves the cursor
+left and the adaptive score moves it right. A tie puts the cursor in the centre.
+Submit invalid requests too, so inconsistent scores clear the previous visual.
+
 For the four-symbol P300 task, submit `ScanFrameSchedule::P300Flash{2}` to
 highlight symbol 2 in white. Supply an empty `P300Flash{}` between flashes.
 The grid stays fixed, with 0 and 1 above 2 and 3. The visual never receives a

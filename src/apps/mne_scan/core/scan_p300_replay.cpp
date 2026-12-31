@@ -374,11 +374,14 @@ ScanFrameSchedule::Request mne::scan_p300_selection(std::uint64_t event, const J
     for (std::size_t i = 0; i < flashes.size(); ++i) {
         const auto& flash = flashes[i];
         const auto& id = flash["symbol"];
+        const auto& baseline = flash["baseline_begin"];
         const auto& sample = flash["sample"];
+        const auto& response = flash["response_begin"];
         const auto& end = flash["decision_sample"];
         const auto& odds = flash[adaptive ? "adaptive_log_odds" : "frozen_log_odds"];
         if (!id.is_integer() || id.to_integer() < 0 || id.to_integer() > 3 || seen[id.to_int()] ||
-            !sample.is_integer() || sample.to_integer() <= request.sample || !end.is_integer() || end.to_integer() < sample.to_integer() ||
+            !baseline.is_integer() || baseline.to_integer() <= request.sample || !sample.is_integer() || sample.to_integer() <= baseline.to_integer() ||
+            !response.is_integer() || response.to_integer() <= sample.to_integer() || !end.is_integer() || end.to_integer() < response.to_integer() ||
             !odds.is_number() || !std::isfinite(odds.to_double())) {
             return request;
         }

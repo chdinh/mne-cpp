@@ -18,6 +18,7 @@
 #include <scan_alpha_replay.h>
 #include <scan_frame_preview.h>
 #include <scan_frame_schedule.h>
+#include <scan_imagery_replay.h>
 #include <scan_p300_replay.h>
 #include <mne/base/raster_image.h>
 #include <mne/viz/figures/display_list.h>
@@ -264,10 +265,63 @@ public:
         for (int i = 0; i < 4; ++i) {
             MNE_VERIFY(tile(tie, i) == neutral);
         }
+        flash["decision_sample"] = flashes[1]["baseline_begin"];
+        flashes[0] = flash;
+        row["flashes"] = flashes;
+        MNE_VERIFY(!submit() && blank(paint())); // Epochs share one sample.
+        flash["decision_sample"] = 1324;
         flash["symbol"] = flashes[1]["symbol"];
         flashes[0] = flash;
         row["flashes"] = flashes;
         MNE_VERIFY(!submit() && blank(paint()));
+    }
+
+    void imageryCursor()
+    {
+        const auto command = scan_imagery_replay_command();
+        const auto report = command.handler(command.examples.front());
+        MNE_VERIFY(report);
+        auto trial = (*report)["decisions"][5].to_object();
+        Schedule schedule;
+        const auto paint = [&](Schedule::Time now = first) {
+            return scan_frame_preview(schedule, now, Source::Ready, 400, 240);
+        };
+        const auto submit = [&](bool adaptive) {
+            return schedule.armByOperator(first, 20ms, 10ms) &&
+                schedule.submit(first, Source::Ready, scan_imagery_cursor(52, trial, adaptive, first)).status == Schedule::Status::OnTime;
+        };
+        // MNE-Python/SciPy reference positions -0.155431 and +0.545133.
+        // On this image x=200+144*position. The same target stays at right.
+        for (const bool adaptive : {false, true}) {
+            MNE_VERIFY(submit(adaptive));
+            const auto image = to_raster(paint());
+            MNE_VERIFY(image.pixel(adaptive ? 279 : 178, 120) == white);
+            MNE_VERIFY(image.pixel(adaptive ? 178 : 279, 120) != white);
+            MNE_VERIFY(has_ink(image, 367, 400));
+            const auto response = schedule.captureResponse(first + 2ms, 1, 2270);
+            MNE_VERIFY(response && response->event == 52 && response->frame_sample == 2269);
+            MNE_VERIFY(blank(paint(first + 10ms + 1ns)) && !schedule.nextRequest());
+        }
+        trial["target"] = "left";
+        MNE_VERIFY(submit(true));
+        const auto swapped = to_raster(paint());
+        MNE_VERIFY(swapped.pixel(279, 120) == white && has_ink(swapped, 0, 33));
+        auto scores = trial["adaptive"].to_object();
+        scores["cursor"] = -scores["cursor"].to_double();
+        trial["adaptive"] = scores;
+        MNE_VERIFY(!submit(true) && blank(paint()));
+        scores["cursor"] = 0;
+        scores["left_distance"] = scores["right_distance"];
+        trial["adaptive"] = scores;
+        MNE_VERIFY(!submit(true) && blank(paint())); // Tie reported as a win.
+        scores["prediction"] = nullptr;
+        trial["adaptive"] = scores;
+        MNE_VERIFY(submit(true) && to_raster(paint()).pixel(200, 120) == white);
+        trial.remove("adaptive");
+        MNE_VERIFY(!submit(true) && blank(paint()));
+        MNE_VERIFY(submit(false));
+        trial["decision_sample"] = trial["window_begin"];
+        MNE_VERIFY(!submit(false) && blank(paint()));
     }
 
     void fixation()
@@ -301,4 +355,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanPreview, MNE_TEST(placement), MNE_TEST(interlocks), MNE_TEST(alphaPlayback), MNE_TEST(p300Selection), MNE_TEST(fixation))
+MNE_TEST_MAIN(TestScanPreview, MNE_TEST(placement), MNE_TEST(interlocks), MNE_TEST(alphaPlayback), MNE_TEST(p300Selection), MNE_TEST(imageryCursor), MNE_TEST(fixation))

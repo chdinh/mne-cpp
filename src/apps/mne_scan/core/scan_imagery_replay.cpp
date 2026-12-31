@@ -157,6 +157,21 @@ struct Counts
     }
 };
 
+struct CursorDecision
+{
+    int prediction;
+    double position;
+};
+
+// Negative means the participant's left. The instructed target never enters the decoder.
+CursorDecision imagery_decision(double a, double b)
+{
+    if (std::abs(a - b) <= 64 * std::numeric_limits<double>::epsilon() * std::max({1.0, a, b})) {
+        return {abstain, 0.0};
+    }
+    return {a < b ? left : right, (a - b) / (a + b)};
+}
+
 struct Evaluation
 {
     Counts total, before, after;
@@ -166,13 +181,10 @@ struct Evaluation
         const auto distances = decoder.distances(trial.covariance.view());
         const double a = distances.at(left);
         const double b = distances.at(right);
-        const bool tied = std::abs(a - b) <= 64 * std::numeric_limits<double>::epsilon() * std::max({1.0, a, b});
-        const int chosen = tied ? abstain : a < b ? left
-                                                  : right;
+        const auto [chosen, position] = imagery_decision(a, b);
         ++total.confusion[trial.target][chosen];
         ++(shifted ? after : before).confusion[trial.target][chosen];
-        // ScanFrameSchedule::Cursor uses the participant's left as -1, right as +1.
-        return {{"left_distance", a}, {"right_distance", b}, {"cursor", tied ? 0.0 : (a - b) / (a + b)}, {"prediction", tied ? JSONValue(nullptr) : JSONValue(chosen == left ? "left" : "right")}};
+        return {{"left_distance", a}, {"right_distance", b}, {"cursor", position}, {"prediction", chosen == abstain ? JSONValue(nullptr) : JSONValue(chosen == left ? "left" : "right")}};
     }
 
     JSONObject report(bool drift) const
@@ -301,6 +313,38 @@ CommandOutcome mne::scan_evaluate_imagery(const JSONObject& params, const ScanIm
         return invalid("Check the C3/C4 sample counts, recording origin and trial length.");
     }
     return evaluate(params, &recording);
+}
+
+//=============================================================================================================
+
+ScanFrameSchedule::Request mne::scan_imagery_cursor(std::uint64_t event, const JSONObject& decision, bool adaptive,
+                                                    ScanFrameSchedule::Time decided)
+{
+    ScanFrameSchedule::Request request{event, -1, {}};
+    const auto& first = decision["first_sample"];
+    const auto& window = decision["window_begin"];
+    const auto& sample = decision["decision_sample"];
+    const auto target = decision["target"].to_string();
+    if (!first.is_integer() || first.to_integer() < 0 || !window.is_integer() || window.to_integer() <= first.to_integer() ||
+        !sample.is_integer() || sample.to_integer() <= window.to_integer() || (target != "left" && target != "right")) {
+        return request;
+    }
+    request.sample = sample.to_integer();
+    const auto& scores = decision[adaptive ? "adaptive" : "frozen"];
+    const double a = scores["left_distance"].to_double(-1);
+    const double b = scores["right_distance"].to_double(-1);
+    if (a < 0 || b < 0 || !std::isfinite(a + b)) {
+        return request;
+    }
+    const auto [chosen, position] = imagery_decision(a, b);
+    const auto& reported = scores["prediction"];
+    if (!scores["cursor"].is_number() || scores["cursor"].to_double() != position ||
+        (chosen == abstain ? !reported.is_null() : reported.to_string() != (chosen == left ? "left" : "right"))) {
+        return request;
+    }
+    using Target = ScanFrameSchedule::Target;
+    request.visual = ScanFrameSchedule::Cursor{position, decided, target == "left" ? Target::Left : Target::Right};
+    return request;
 }
 
 //=============================================================================================================
