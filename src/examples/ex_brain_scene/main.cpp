@@ -397,8 +397,8 @@ int main(int argc, char* argv[])
                  "GeometryInfo projects the sensors onto vertices 0 and 15; geodesic distances match scipy");
 
     //! [interpolation_usage]
-    std::shared_ptr<SparseMatrix<float>> weights = MeshInterpolation::createInterpolationMat(projected, distances, MeshInterpolation::linear); // inverse-distance weights
-    const VectorXf atVertices = MeshInterpolation::interpolateSignal(*weights, Vector2f(1.0f, 4.0f));                                          // one value per sensor
+    auto weights = MeshInterpolation::createInterpolationMat(projected, distances, MeshInterpolation::linear); // inverse-distance weights
+    const VectorXf atVertices = MeshInterpolation::interpolateSignal(*weights, Vector2f(1.0f, 4.0f));          // one value per sensor
     //! [interpolation_usage]
     // vertex 5: weights 1/2 and 1/4, normalised to 2/3 and 1/3 -> 1 * 2/3 + 4 * 1/3 = 2; vertex 3 is equidistant -> 2.5
     ok &= expect(std::fabs(atVertices(0) - 1.0f) < 1e-6f && std::fabs(atVertices(15) - 4.0f) < 1e-6f && std::fabs(atVertices(5) - 2.0f) < 1e-6f && std::fabs(atVertices(3) - 2.5f) < 1e-6f,

@@ -343,7 +343,7 @@ int main(int argc, char* argv[])
     };
     //! [label_adjacency_usage]
     // Which cortical regions touch along the triangles of the oct-6 source space (mne.label_adjacency)
-    const Expected<SparseMatrix<int>> touching = label_adjacency(aparc, src);
+    const auto touching = label_adjacency(aparc, src);
     //! [label_adjacency_usage]
     // The superior temporal gyrus touches the transverse temporal gyrus (Heschl's), not the lateral occipital cortex
     ok &= expect(touching && touching->coeff(aparcIndex("superiortemporal-lh"), aparcIndex("transversetemporal-lh")) == 1 && touching->coeff(aparcIndex("superiortemporal-lh"), aparcIndex("lateraloccipital-lh")) == 0,
