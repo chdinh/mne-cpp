@@ -370,8 +370,12 @@ Call `mne_data` with each of these JSON objects in order, replacing `raw-1` with
   closing it. The output must be new, have the same file extension and be on a filesystem that supports hard
   links. Saving a BrainVision header alone would omit the data. A BIDS recording opened with sidecars
   also needs its metadata, so this action refuses to save either as a standalone file.
+  A save reports progress in bytes and supports the Tasks extension. Cancelling during the copy removes
+  the temporary file. The final filename appears only when the complete copy is ready.
 - **Close** releases the handle. Reopen a recording if its source file or a companion file changes.
-  Closing the client session releases all its recordings.
+  Closing the client session releases all its recordings. If a granted folder disappears or points elsewhere,
+  the next data operation closes all handles. Restore the original folders and reopen the recording, or
+  restart the gateway with the new folders.
 
 ### Applications: `mne_app_<name>`
 

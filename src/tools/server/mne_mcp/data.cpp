@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "data.h"
+#include "cli_tools.h"
 #include <mne/core/core.h>
 #include <mne/engine/engine.h>
 #include <mne/io/io.h>
@@ -329,14 +330,17 @@ JSONObject number_field(std::string_view description, int minimum, int maximum)
 
 struct MCPData::State
 {
+    Roots granted;
     Roots readable;
     Roots writable;
+    const MCPCallContext* active = nullptr; /**< Borrowed only for a synchronous registry invocation under mutex. */
     std::mutex mutex;
     std::map<std::string, Recording> recordings;
     std::uint64_t next = 1;
     CommandRegistry registry;
 
     State(const Roots& readRoots, const Roots& writeRoots);
+    [[nodiscard]] bool roots_valid() const;
     CommandOutcome open(const JSONObject& params);
     CommandOutcome inspect(const JSONObject& params, const Recording& recording) const;
     CommandOutcome preview(const JSONObject& params, const Recording& recording) const;
@@ -345,9 +349,11 @@ struct MCPData::State
 };
 
 MCPData::State::State(const Roots& readRoots, const Roots& writeRoots)
-: readable(existing_roots(readRoots))
+: granted(readRoots)
+, readable(existing_roots(readRoots))
 , writable(existing_roots(writeRoots))
 {
+    granted.insert(granted.end(), writeRoots.begin(), writeRoots.end());
     readable.insert(readable.end(), writable.begin(), writable.end());
     const auto handle = text_field("The handle returned by open in this session.");
     const JSONObject strings{{"type", "array"}, {"items", text_field("Channel name.")}, {"minItems", 1}, {"maxItems", 64}};
@@ -388,6 +394,13 @@ MCPData::State::State(const Roots& readRoots, const Roots& writeRoots)
     if (!registry.add_all(std::move(commands))) {
         throw std::logic_error("Cannot register the gateway's data commands.");
     }
+}
+
+bool MCPData::State::roots_valid() const
+{
+    // Match the exact destinations at startup, including grants through a
+    // link. A newly appearing directory must not become a fresh grant.
+    return granted.size() == readable.size() && existing_roots(granted) == readable;
 }
 
 CommandOutcome MCPData::State::open(const JSONObject& params)
@@ -604,21 +617,71 @@ CommandOutcome MCPData::State::save(const JSONObject& params, const Recording& r
     TemporaryDirectory staging(utf8_from_path(output.parent_path() / ".mne-data"));
     std::error_code error;
     const auto temporary = staging.file_path("recording");
-    if (!staging.is_valid() || staging.path().parent_path() != output.parent_path() ||
-        !fs::copy_file(recording.file, temporary, fs::copy_options::none, error) ||
-        fs::file_size(temporary, error) != recording.bytes || error || !recording.unchanged(readable)) {
+    const auto incomplete = [] {
         return std::unexpected(CommandError{"io", "Cannot stage a complete recording.", "Check the source, output directory and free space."});
+    };
+    if (!staging.is_valid() || staging.path().parent_path() != output.parent_path()) {
+        return incomplete();
+    }
+    std::ifstream input(recording.file, std::ios::binary);
+    std::ofstream staged(temporary, std::ios::binary);
+    if (!input || !staged) {
+        return incomplete();
+    }
+#ifndef _WIN32
+    fs::permissions(temporary, fs::perms::owner_read | fs::perms::owner_write, error);
+    if (error) {
+        return incomplete();
+    }
+#endif
+    // Long copies use bounded memory. Check cancellation between blocks,
+    // revalidate both roots before publication and never replace a file.
+    constexpr std::uintmax_t blockBytes = 4U * 1024U * 1024U;
+    std::vector<char> buffer(static_cast<std::size_t>(std::min(blockBytes, recording.bytes)));
+    const auto total = static_cast<double>(recording.bytes);
+    std::uintmax_t copied = 0;
+    while (copied < recording.bytes) {
+        if (active->is_cancelled()) {
+            return std::unexpected(CommandError{"cancelled", "The copy was cancelled.", "No output was published."});
+        }
+        if (copied % (16 * blockBytes) == 0) {
+            active->report(static_cast<double>(copied), total, "Copying recording (bytes)");
+        }
+        const auto count = static_cast<std::streamsize>(std::min(blockBytes, recording.bytes - copied));
+        if (!input.read(buffer.data(), count) || !staged.write(buffer.data(), count)) {
+            return incomplete();
+        }
+        copied += static_cast<std::uintmax_t>(count);
+    }
+    staged.close();
+    if (!staged || fs::file_size(temporary, error) != recording.bytes || error || !recording.unchanged(readable)) {
+        return incomplete();
+    }
+    if (!roots_valid() || permitted(writable, output, true) != output) {
+        return refused("The output is no longer available.", "Check both granted folders and choose an unused output path.");
+    }
+    if (active->is_cancelled()) {
+        return std::unexpected(CommandError{"cancelled", "The copy was cancelled.", "No output was published."});
     }
     // A hard link publishes the completed copy atomically without replacing a pre-existing destination.
     fs::create_hard_link(temporary, output, error);
     if (error) {
         return std::unexpected(CommandError{"io", "Cannot publish the recording.", "Use an unused output path on a filesystem that supports hard links."});
     }
+    active->report(total, total, "Recording saved (bytes)");
     return JSONObject{{"handle", params["handle"]}, {"file", utf8_from_path(output)}, {"bytes", static_cast<std::int64_t>(recording.bytes)}};
 }
 
 CommandOutcome MCPData::State::run(const std::string& action, const JSONObject& params)
 {
+    if (action != "close" && !roots_valid()) {
+        recordings.clear();
+        return refused("A granted folder is unavailable or points to a different location. All recording handles were closed.",
+                       "Restore the original folders and reopen the recording, or restart the gateway with the intended roots.");
+    }
+    if (active->is_cancelled()) {
+        return std::unexpected(CommandError{"cancelled", "The call was cancelled before it ran.", "Check agent access before retrying."});
+    }
     if (action == "open") {
         return open(params);
     }
@@ -683,13 +746,15 @@ JSONObject MCPData::tool() const
     return JSONObject{{"name", "mne_data"}, {"title", "Raw recordings"}, {"description", description}, {"inputSchema", input}, {"outputSchema", JSONObject{{"type", "object"}, {"oneOf", results}}}, {"annotations", JSONObject{{"readOnlyHint", effects == EffectObserve}, {"destructiveHint", writes}, {"openWorldHint", false}, {"idempotentHint", false}}}};
 }
 
-JSONObject MCPData::call(const JSONObject& arguments)
+JSONObject MCPData::call(const JSONObject& arguments, const MCPCallContext& context)
 {
     std::lock_guard lock(m_state->mutex);
     auto params = arguments;
     const std::string action = params.take("action").to_std_string();
     const auto id = "data." + action;
+    m_state->active = &context;
     auto outcome = m_state->registry.invoke(id, params);
+    m_state->active = nullptr;
     if (action == "save" && m_state->writable.empty()) {
         outcome = refused("Saving requires an explicit write root.", "Start mne mcp with --write-root for an authorized folder.");
     }

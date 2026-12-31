@@ -1481,6 +1481,9 @@ JSONArray MCPToolCatalog::tools() const
 
 bool MCPToolCatalog::is_job(std::string_view name, const JSONObject& arguments) const
 {
+    if (name == "mne_data" && m_options.data != nullptr) {
+        return arguments["action"].to_string() == "save";
+    }
     if (m_options.cli_tools != nullptr && m_options.cli_tools->has(name)) {
         return true;
     }
@@ -1502,7 +1505,7 @@ std::expected<JSONObject, MCPProtocolError> MCPToolCatalog::call(std::string_vie
     static const std::atomic<bool> never{false};
     const std::atomic<bool>& cancelled = context.cancelled != nullptr ? *context.cancelled : never;
     if (name == "mne_data" && m_options.data != nullptr) {
-        return m_options.data->call(arguments);
+        return m_options.data->call(arguments, context);
     }
     if (m_options.cli_tools != nullptr && m_options.cli_tools->has(name)) {
         return m_options.cli_tools->call(name, arguments, context);

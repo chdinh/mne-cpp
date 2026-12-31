@@ -34,6 +34,8 @@
 namespace mcpgateway
 {
 
+struct MCPCallContext;
+
 /**
  * @brief The mne_data registry and its session-scoped handles. No user application or acquisition state is shared.
  * @since 3.0.0
@@ -49,7 +51,7 @@ public:
     [[nodiscard]] mne::JSONObject tool() const;
 
     /** @return A CallToolResult, including a structured error for a refused action. */
-    [[nodiscard]] mne::JSONObject call(const mne::JSONObject& arguments);
+    [[nodiscard]] mne::JSONObject call(const mne::JSONObject& arguments, const MCPCallContext& context);
 
 private:
     struct State;

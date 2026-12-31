@@ -703,7 +703,9 @@ void TestMneMcp::readsLocalRecordings()
     mne::TemporaryDirectory empty;
     MNE_VERIFY(readable.is_valid() && writable.is_valid() && empty.is_valid());
     const auto raw = readable.file_path("auditory raw.fif");
-    const auto copy = writable.file_path("copy_raw.fif");
+    const auto granted = writable.file_path("granted");
+    MNE_VERIFY(fs::create_directory(granted));
+    const auto copy = granted / "copy_raw.fif";
     const auto source = fixtures / "test_fiff_raw_formats_python/data/raw_single_raw.fif";
     MNE_VERIFY(fs::copy_file(source, raw));
     const auto brain = fixtures / "test_io_raw_writer_python/data";
@@ -715,7 +717,7 @@ void TestMneMcp::readsLocalRecordings()
     // Put the tools in an empty directory to exercise only the gateway's data registry.
     Gateway session;
     MNE_VERIFY(session.start({"mcp", "--no-apps", "--tools-dir", utf8_from_path(empty.path()), "--read-root", utf8_from_path(readable.path()),
-                              "--write-root", utf8_from_path(writable.path())},
+                              "--write-root", utf8_from_path(granted)},
                              true, "mne"));
     const auto call = [&](JSONObject params) {
         return session.call("mne_data", params);
@@ -743,8 +745,32 @@ void TestMneMcp::readsLocalRecordings()
     MNE_COMPARE(error_code(call(JSONObject{{"action", "save"}, {"handle", handle}, {"output", utf8_from_path(readable.file_path("refused.fif"))}})),
                 std::string("forbidden"));
     const JSONObject save{{"action", "save"}, {"handle", handle}, {"output", utf8_from_path(copy)}};
-    MNE_VERIFY(!call(save)["isError"].to_bool(true));
+    JSONObject meta = modern_meta();
+    meta.insert("progressToken", "copy");
+    meta.insert("io.modelcontextprotocol/clientCapabilities", JSONObject{{"extensions", JSONObject{{"io.modelcontextprotocol/tasks", JSONObject()}}}});
+    const auto task = session.request("tools/call", JSONObject{{"name", "mne_data"}, {"arguments", save}, {"_meta", meta}})["result"]["taskId"].to_std_string();
+    MNE_VERIFY(!task.empty());
+    JSONObject state;
+    MNE_VERIFY(eventually([&] {
+        state = session.request("tasks/get", JSONObject{{"taskId", task}})["result"].to_object();
+        return state["status"].to_string() != "working";
+    },
+                          10s));
+    MNE_COMPARE(state["status"].to_std_string(), std::string("completed"));
+    MNE_VERIFY(!state["result"]["isError"].to_bool(true));
+    for (const double bytes : {0.0, static_cast<double>(fs::file_size(raw))}) {
+        const auto progress = session.notification("notifications/progress", 5s)["params"].to_object();
+        MNE_COMPARE(progress["progressToken"].to_std_string(), std::string("copy"));
+        MNE_COMPARE(progress["progress"].to_double(), bytes);
+        MNE_COMPARE(progress["total"].to_double(), static_cast<double>(fs::file_size(raw)));
+    }
     MNE_COMPARE(fs::file_size(copy), fs::file_size(raw));
+    {
+        std::ifstream original(raw, std::ios::binary);
+        std::ifstream saved(copy, std::ios::binary);
+        using Byte = std::istreambuf_iterator<char>;
+        MNE_VERIFY(original && saved && std::equal(Byte(original), Byte(), Byte(saved), Byte()));
+    }
     MNE_COMPARE(error_code(call(save)), std::string("forbidden"));
     MNE_VERIFY(!call(JSONObject{{"action", "close"}, {"handle", handle}})["isError"].to_bool(true));
     MNE_COMPARE(error_code(call(JSONObject{{"action", "inspect"}, {"handle", handle}})), std::string("not_found"));
@@ -779,7 +805,7 @@ void TestMneMcp::readsLocalRecordings()
     MNE_COMPARE(merged["bids"]["events"][1]["sample_offset"].to_int(), 14);
     MNE_COMPARE(merged["bids"]["events"][1]["trial_type"].to_std_string(), std::string("test2"));
     MNE_COMPARE(merged["bids"]["events"][1]["onset_s"].to_double(), 0.0466188830702905);
-    MNE_COMPARE(error_code(call(JSONObject{{"action", "save"}, {"handle", bidsHandle}, {"output", utf8_from_path(writable.file_path("standalone.fif"))}})), std::string("unsupported"));
+    MNE_COMPARE(error_code(call(JSONObject{{"action", "save"}, {"handle", bidsHandle}, {"output", utf8_from_path(granted / "standalone.fif")}})), std::string("unsupported"));
     std::ofstream(events, std::ios::app) << "0.01\t0\ttest2\t2\t75\n";
     MNE_COMPARE(error_code(call(inspectBids)), std::string("forbidden"));
     MNE_COMPARE(error_code(call(inspectBids)), std::string("not_found"));
@@ -830,6 +856,17 @@ void TestMneMcp::readsLocalRecordings()
         std::ofstream(readable.file_path("unsafe.vhdr")) << header;
         MNE_COMPARE(error_code(call(JSONObject{{"action", "open"}, {"file", "unsafe.vhdr"}})), std::string("forbidden"));
     }
+    // Loss of a folder invalidates old handles even when the path returns.
+    const auto held = writable.file_path("held");
+    const auto edfHandle = edf["structuredContent"]["result"]["handle"];
+    const JSONObject inspectEdf{{"action", "inspect"}, {"handle", edfHandle}};
+    fs::rename(granted, held);
+    MNE_COMPARE(error_code(call(inspectEdf)), std::string("forbidden"));
+    fs::rename(held, granted);
+    MNE_COMPARE(error_code(call(inspectEdf)), std::string("not_found"));
+    const auto fresh = call(JSONObject{{"action", "open"}, {"file", "mnecpp.edf"}});
+    MNE_VERIFY(!fresh["isError"].to_bool(true));
+    MNE_VERIFY(fresh["structuredContent"]["result"]["handle"] != edfHandle);
     MNE_COMPARE(session.finish(), 0);
 
     Gateway readOnly;
