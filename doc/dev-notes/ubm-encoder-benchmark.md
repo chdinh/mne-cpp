@@ -239,3 +239,32 @@ with the committed `ubm_encoder_oracle.json` before investigating inference. The
     ctest --test-dir build/dev -R test_ml_ubm_encoder_python                       # CPU parity
     MNE_CPP_UBM_PARITY_COREML=all ctest --test-dir build/dev -R test_ml_ubm_encoder_python   # with Core ML
     python3 scripts/ml/benchmark_ubm.py --example out/Release/examples/ex_ubm_encoder --models build/dev/ubm_parity --out build/ubm_bench
+
+## Native 200 Hz Scan training and held-out event replay
+
+Build the optional reference executable with the ONNX Runtime backend enabled. In the locked export
+environment, supply the existing local parity cache and the full, unfiltered sample recording.
+
+```sh
+cmake --build build/dev --config Release --target scan_ubm_native_reference
+python scripts/ml/check_ubm_native.py out/Release/bin/scan_ubm_native_reference \
+    --models build/dev/ubm_parity --raw "$MNE_DATA/MNE-sample-data/MEG/sample/sample_audvis_raw.fif"
+```
+
+The Python driver checks the seed-33 model bytes against the original and Windows CPU pins before
+inference. It creates a temporary SI stream using the preprocessing oracle's channel order and MNI305
+features. A forward-only 121-tap FIR at 80 Hz precedes sampling on a 200 Hz grid. Each tick uses the
+last available input sample. The anchor is the first tick at or after the STI 014 onset plus the FIR's
+60-input-sample group delay. This conversion creates a reproducible fixture. Its clock starts at zero.
+
+Each balanced round has one context per condition, selected chronologically without overlap. Three
+rounds train the calibration and probe. The fourth tests frozen predictions on the same clock, without
+updating statistics. Scan receives each test context in blocks of up to 73 samples and discards old
+context across omitted intervals. A decision needs six seconds of signal after its anchor.
+
+NumPy computes the training quantiles, scales and clips each channel, averages patches four and five
+over real channels, and evaluates the regularized discriminant from the within-class covariance.
+Python and C++ both use ONNX Runtime for the neural network. The comparison requires every anchor and
+predicted ID to agree and checks every relative score with the offline application thresholds
+(`atol=0.01`, `rtol=5e-4`). This exercise cannot establish pretrained accuracy, continuous
+acquisition timing, or the original export's cross-platform compatibility.

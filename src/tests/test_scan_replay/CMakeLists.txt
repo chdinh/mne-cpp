@@ -12,6 +12,12 @@ mne_add_test(test_scan_ubm_stream LABELS integration TIMEOUT 60 REQUIRES_TARGETS
 if(NOT MNE_TEST_SKIPPED)
     add_executable(test_scan_ubm_stream test_scan_ubm_stream.cpp)
     target_link_libraries(test_scan_ubm_stream PRIVATE mne_scan_core mne_ml)
+    if(TARGET mne_ml_onnx)
+        # Explicit local parity run via scripts/ml/check_ubm_native.py. Neither sample data nor models are distributed.
+        add_executable(scan_ubm_native_reference EXCLUDE_FROM_ALL scan_ubm_native_reference.cpp)
+        target_link_libraries(scan_ubm_native_reference PRIVATE mne_scan_core mne_ml mne_ml_onnx)
+        set_target_properties(scan_ubm_native_reference PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE)
+    endif()
     set_target_properties(test_scan_ubm_stream PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE)
 endif()
 

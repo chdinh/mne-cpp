@@ -1,0 +1,136 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     scan_ubm_native_reference.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    Replay SI contexts prepared by scripts/ml/check_ubm_native.py through Scan.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "scan_ubm_stream.h"
+#include <mne/acq/sample_stream.h>
+#include <mne/ml/backends/onnx/onnx_backend.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace mne;
+
+namespace
+{
+using Stream = ScanUBMStream;
+
+template<typename T>
+T require_value(Expected<T> value)
+{
+    if (!value) {
+        throw std::runtime_error(value.error().what());
+    }
+    return std::move(*value);
+}
+
+void replay(const char* model, std::istream& fixture)
+{
+    std::size_t rows{}, count{}, width{};
+    fixture >> rows >> count >> width;
+    if (!rows || rows > 306 || !count || count > 60000 || (width != 3 && width != 8)) {
+        throw std::runtime_error("Expected a complete 200 Hz sample recording and EEG or MEG features.");
+    }
+    StreamInfo info;
+    info.sfreq = 200;
+    info.format = SampleFormat::Float64;
+    info.replayFirstSample = 0;
+    std::vector<Stream::ChannelFeatures> features(rows);
+    for (auto& channel : features) {
+        fixture >> std::quoted(channel.name);
+        channel.position.resize(width);
+        for (auto& v : channel.position) {
+            fixture >> v;
+        }
+        auto& row = info.channels.emplace_back();
+        row.name = channel.name;
+        row.kind = width == 3 ? StreamChannelKind::Eeg : StreamChannelKind::Meg;
+        row.unit = width == 3 ? StreamUnit::Volt : (channel.position[6] == 1 ? StreamUnit::Tesla : StreamUnit::TeslaPerMeter);
+    }
+
+    std::array<Stream::Stimulus, 16> events{};
+    std::int64_t end = 0;
+    for (auto& e : events) {
+        fixture >> e.sample >> e.conditionId;
+        if (e.sample < end + 400 || e.sample > static_cast<std::int64_t>(count) - 1200 || e.conditionId < 1 || e.conditionId > 4) {
+            throw std::runtime_error("Invalid or overlapping context in sample fixture.");
+        }
+        end = e.sample + 1200;
+    }
+    std::vector<double> samples(rows * count);
+    if (fixture.get() != '\n' || !fixture.read(reinterpret_cast<char*>(samples.data()), static_cast<std::streamsize>(samples.size() * sizeof(double))) ||
+        fixture.peek() != std::char_traits<char>::eof()) {
+        throw std::runtime_error("Unexpected sample fixture size.");
+    }
+    if (!register_onnx_backend()) {
+        throw std::runtime_error("Could not register the ONNX Runtime backend.");
+    }
+    const ModelVariant variant{.file = model, .format = "onnx", .backend = "", .device = InferenceDevice::Cpu, .precision = ModelPrecision::Float32};
+    auto encoder = require_value(Stream::bind(require_value(UniversalBrainEncoder::load(std::span(&variant, 1), {}, InferencePlacement{.threads = 2, .spinning = false}))));
+    constexpr std::array ids{1, 2, 3, 4};
+    auto calibration = require_value(Stream::fitProbe(info, features, samples, ids, std::span(events).first(12), encoder));
+    auto worker = require_value(Stream::prepare(info, std::move(calibration.channels), 200, calibration.probeJson, std::move(encoder)));
+    for (const auto& event : std::span(events).last(4)) {
+        // Preserve the 200 Hz clock across deliberately omitted inter-event intervals.
+        const auto start = static_cast<std::size_t>(event.sample - 400);
+        for (std::size_t offset = 0; offset < 1600; offset += 73) {
+            const auto length = std::min<std::size_t>(73, 1600 - offset);
+            if (!worker->push({start + offset, length}, std::span(samples).subspan((start + offset) * rows, length * rows))) {
+                throw std::runtime_error("Scan rejected an input block.");
+            }
+        }
+        worker->drain();
+        const auto report = worker->report();
+        if (!report.latest || report.failed || report.dropped || report.latest->window.sample != event.sample ||
+            report.latest->blockEnd != event.sample + 1200) {
+            throw std::runtime_error("Expected a fresh decision exactly six seconds after the stimulus.");
+        }
+        std::cout << "decision " << report.latest->window.sample << ' ' << report.latest->predicted;
+        for (const double score : report.latest->scores) {
+            std::cout << ' ' << std::setprecision(17) << score;
+        }
+        std::cout << '\n';
+    }
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+    if (argc != 3) {
+        std::cerr << "Use scripts/ml/check_ubm_native.py to prepare the local sample fixture.\n";
+        return 2;
+    }
+    try {
+        std::ifstream fixture(argv[2], std::ios::binary);
+        replay(argv[1], fixture);
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}
