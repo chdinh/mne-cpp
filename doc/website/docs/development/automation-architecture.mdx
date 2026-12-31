@@ -507,10 +507,12 @@ samples, sampling frequency and epoch times. Run the validator against your inst
 python scripts/validate_tool_descriptions.py out/Release/bin --list-json
 ```
 
-`mne_make_morph_maps` reports progress. `test_tool_smoke` checks every description.
-CI runs the validator with `--check-results` and the Python `jsonschema` package to
-check actual fixture outputs against each tool's declared result schema. Not yet: `run_standalone`, the `mne` dispatcher, `--control` and
-`--mcp` per tool, `--overwrite` everywhere.
+`test_tool_smoke` checks every description. CI runs the validator with
+`--check-results` and Python's `jsonschema` package. For every tool it validates
+the result on a fixture, checks progress from zero to completion and verifies
+that an unknown option produces a structured usage error. The Windows run
+covered all 87 tools. Per-tool `--control` and `--mcp` and consistent
+`--overwrite` support remain open.
 :::
 
 Only one engine owns a device at a time. Long term, acquisition runs in a process of
