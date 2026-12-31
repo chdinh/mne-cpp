@@ -100,14 +100,26 @@ public:
      * Records a change whose actions can be refused, e.g. when a required file has been replaced.
      * Returning an error leaves the change on its original stack for retry. The actions run on the
      * application's thread and must not edit the history themselves.
+     * @param[in] command Registry id of the command that made the change.
+     * @param[in] label Description shown in the undo and redo controls.
+     * @param[in] undo Restore the preceding state or explain why it cannot be restored.
+     * @param[in] redo Reapply the change or explain why it cannot be applied.
      * @since 3.0.0
      */
     void push_checked(std::string command, std::string label, CheckedAction undo, CheckedAction redo);
 
-    /** Like undo(), with an explanation on refusal. The reason is empty on success or an empty stack. @since 3.0.0 */
+    /** Try to undo the next change without advancing past a refusal.
+     * @param[out] reason Explanation on refusal, empty on success or when the stack is empty.
+     * @return Label of the applied change, or no value when nothing changed.
+     * @since 3.0.0
+     */
     std::optional<std::string> try_undo(std::string& reason);
 
-    /** Like redo(), with an explanation on refusal. The reason is empty on success or an empty stack. @since 3.0.0 */
+    /** Try to redo the next change without advancing past a refusal.
+     * @param[out] reason Explanation on refusal, empty on success or when the stack is empty.
+     * @return Label of the applied change, or no value when nothing changed.
+     * @since 3.0.0
+     */
     std::optional<std::string> try_redo(std::string& reason);
 
     //=========================================================================================================

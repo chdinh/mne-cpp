@@ -107,7 +107,12 @@ public:
     int (*stop_stream)(int, const char*) = nullptr;
     int (*release_session)(int, const char*) = nullptr;
 
-    /** Only the default preset is exposed. BrainFlow 5.0 had no preset argument. */
+    /** Read the default preset. BrainFlow 5.0 had no preset argument.
+     * @param[out] count Available samples in the board buffer.
+     * @param[in] board BrainFlow board identifier.
+     * @param[in] params Serialized connection parameters for the session.
+     * @return BrainFlow status code, zero on success.
+     */
     [[nodiscard]] int dataCount(int* count, int board, const char* params) const
     {
         return m_count50 ? m_count50(count, board, params) : m_count(0, count, board, params);
