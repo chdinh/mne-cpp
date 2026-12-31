@@ -357,7 +357,11 @@ EngineExpected<std::vector<SignalInfo>> RecordingOutput::prepare(std::span<const
                     return engine_error(EngineErrorCode::Source, std::format("cannot record source triggers: {}", reader.error().text()));
                 }
                 d.triggers = std::move(*reader);
-                info.channels.push_back(StreamChannelInfo{.name = "STI 101", .kind = StreamChannelKind::Stim, .unit = StreamUnit::None});
+                StreamChannelInfo stimulus;
+                stimulus.name = "STI 101";
+                stimulus.kind = StreamChannelKind::Stim;
+                stimulus.unit = StreamUnit::None;
+                info.channels.push_back(std::move(stimulus));
             }
             auto writer = StreamWriter::create(info, options);
             if (!writer) {
