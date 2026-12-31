@@ -40,6 +40,38 @@ class TestSSVEPTrials(unittest.TestCase):
             trial["data"][0][:8] = [1000] * 8
         verify(reference(data, step["params"]), result)
 
+    def test_saved_trials_preserve_independent_sensor_support(self):
+        params = dict(frequencies=[8, 12], harmonics=2, threshold=.8, filter_bank=[6, 14, 25])
+        for change in (dict(id=100), dict(begin=26071), dict(begin=2**63 - 70), dict(begin=26100.),
+                       dict(channels=["Cz"]), dict(data=[[0.] * 71]), dict(data=[[float("nan")] * 72]),
+                       dict(data=[[True] * 72]), dict(held_out=1), dict(frequency_hz=9)):
+            data = example()
+            data["trials"][3].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                reference(data, params)
+        # Overlap only in the calibration tail, before latency-adjusted scoring begins.
+        data = example()
+        data["trials"][2]["data"][0].extend([0.] * 29)
+        with self.assertRaisesRegex(ValueError, "overlaps"):
+            reference(data, params)
+        data = example()
+        data["trials"][2]["held_out"] = True
+        with self.assertRaisesRegex(ValueError, "no-control"):
+            reference(data, params)
+
+    def test_invalid_frequency_or_forced_intersection(self):
+        params = dict(frequencies=[8, 12], harmonics=2, threshold=.8, filter_bank=[6, 14, 25])
+        for change in (dict(harmonics=3), dict(frequencies=[8, 8]), dict(filter_bank=[6, 6, 25]),
+                       dict(filter_bank=[6, 14, 32]), dict(threshold=0)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                reference(example(), dict(params, **change))
+        data = example()
+        data["durations"] = [5]
+        with self.assertRaisesRegex(ValueError, "Too few samples"):
+            reference(data, params)
+        with self.assertRaisesRegex(ValueError, "Rank-deficient"):
+            score(np.arange(32.)[None, :], 64, [1.e-14], 1)
+
     def test_phase_and_harmonic(self):
         phase = np.arange(128) * 2 * np.pi / 128
         for offset in (0, 0.53, np.pi / 2):

@@ -89,6 +89,16 @@ def from_raw(path, labels):
         return extract_trials(raw, labels)
 
 
+def window_settings(labels):
+    latency = labels["latency_samples"]
+    durations = labels["durations"]
+    if (type(latency) is not int or latency < 0 or not isinstance(durations, list) or not 1 <= len(durations) <= 32
+            or any(type(n) is not int or n < 2 for n in durations) or durations != sorted(set(durations))
+            or latency + durations[-1] > 16384):
+        raise ValueError("Use nonnegative latency and increasing durations within 16384 samples")
+    return latency, durations
+
+
 def extract_trials(raw, labels):
     """Validate labels and windows before passing any observations to Analyze."""
     bases = {"channels", "latency_samples", "durations"}
@@ -99,12 +109,7 @@ def extract_trials(raw, labels):
     if (not isinstance(channels, list) or not 1 <= len(channels) <= 128 or not all(isinstance(ch, str) for ch in channels)
             or len(set(channels)) != len(channels) or not set(channels).issubset(eeg)):
         raise ValueError("Choose 1–128 distinct, good EEG channels from the recording")
-    latency = labels["latency_samples"]
-    durations = labels["durations"]
-    if (type(latency) is not int or latency < 0 or not isinstance(durations, list) or not 1 <= len(durations) <= 32
-            or any(type(n) is not int or n < 2 for n in durations) or durations != sorted(set(durations))
-            or latency + durations[-1] > 16384):
-        raise ValueError("Use nonnegative latency and increasing durations within 16384 samples")
+    latency, durations = window_settings(labels)
     size = latency + durations[-1]
     rows = event_trials(raw, labels["events"]) if "events" in labels else labels["trials"]
     if not isinstance(rows, list) or not rows:
@@ -151,18 +156,80 @@ def extract_trials(raw, labels):
                 latency_samples=latency, durations=durations, trials=trials)
 
 
+def validate_trials(data, params):
+    """Check the complete recorded support, including latency and unused trial tails."""
+    if (not isinstance(data, dict) or set(data) != {"schema", "sfreq", "unit", "latency_samples", "durations", "trials"}
+            or data["schema"] != "mne-analyze/ssvep-trials-1" or data["unit"] != "V"):
+        raise ValueError("Supply mne-analyze/ssvep-trials-1 with EEG in volts")
+    rate, trials = data["sfreq"], data["trials"]
+    latency, durations = window_settings(data)
+    if type(rate) not in (int, float) or not np.isfinite(rate) or rate <= 0:
+        raise ValueError("Supply a finite positive EEG sample rate in Hz")
+    harmonics, frequencies = params["harmonics"], params["frequencies"]
+    bank, threshold = params["filter_bank"], params["threshold"]
+    if (type(harmonics) is not int or not 1 <= harmonics <= 8 or not isinstance(frequencies, list)
+            or not 2 <= len(frequencies) <= 64
+            or any(type(f) not in (int, float) or not 0 < harmonics * f < rate / 2 for f in frequencies)
+            or len(set(frequencies)) != len(frequencies)):
+        raise ValueError("Use 2–64 distinct positive frequencies and 1–8 harmonics strictly below Nyquist")
+    if (type(threshold) not in (int, float) or not 0 < threshold <= 1 or not isinstance(bank, list)
+            or not 3 <= len(bank) <= 9 or any(type(f) not in (int, float) or not 0 < f < rate / 2 for f in bank)
+            or bank != sorted(set(bank))):
+        raise ValueError("Use a threshold in (0, 1] and 3–9 increasing filter bank edges below Nyquist")
+    if not isinstance(trials, list) or not trials or len(trials) * len(durations) * (len(frequencies) + 1) > 16384:
+        raise ValueError("Require trials with trials × durations × (targets + 1) at most 16384")
+    channels = trials[0]["channels"]
+    if (not isinstance(channels, list) or not 1 <= len(channels) <= 128
+            or not all(isinstance(ch, str) and ch for ch in channels) or len(set(channels)) != len(channels)):
+        raise ValueError("Use 1–128 distinct, nonempty EEG channel names")
+    previous_end = 0
+    ids = set()
+    partitions = {False: set(), True: set()}
+    for row in trials:
+        if (not isinstance(row, dict) or set(row) != {"id", "begin", "channels", "data", "held_out", "frequency_hz"}
+                or type(row["id"]) is not int or not 0 <= row["id"] < 2**32 or row["id"] in ids
+                or type(row["held_out"]) is not bool or row["channels"] != channels):
+            raise ValueError("Match channel order, unique unsigned trial IDs, explicit held_out and target labels")
+        frequency = row["frequency_hz"]
+        if frequency is not None and (type(frequency) not in (int, float) or frequency not in frequencies):
+            raise ValueError(f"Unknown target frequency for trial {row['id']}")
+        rows = row["data"]
+        if (not isinstance(rows, list) or len(rows) != len(channels) or not isinstance(rows[0], list)
+                or not latency + durations[-1] <= len(rows[0]) <= 16384
+                or any(not isinstance(values, list) or len(values) != len(rows[0])
+                       or any(type(value) not in (float, int) for value in values) for values in rows)
+                or not np.isfinite(np.asarray(rows, float)).all()):
+            raise ValueError(f"Trial {row['id']} needs finite equal EEG rows covering latency and all windows")
+        start = row["begin"]
+        if type(start) is not int or start < previous_end or start + len(rows[0]) >= 2**63:
+            raise ValueError(f"Trial {row['id']} overlaps its predecessor or leaves the original sample range")
+        previous_end = start + len(rows[0])
+        ids.add(row["id"])
+        partitions[row["held_out"]].add(frequency)
+    if any(group != {*frequencies, None} for group in partitions.values()):
+        raise ValueError("Both partitions require every target and an explicit no-control condition")
+
+
 def score(data, rate, frequencies, harmonics):
     """Principal angles using a rank-revealing SVD of EEG and QR of harmonic pairs."""
     n = data.shape[1]
     anchored = (data - data[:, :1]).T
     basis = linalg.orth(anchored - anchored.mean(axis=0))
+    if basis.shape[1] + 2 * harmonics >= n:
+        raise ValueError("Too few samples for independent centered EEG and harmonic subspaces")
     correlations = []
     for frequency in frequencies:
         phase = 2 * np.pi * frequency * np.outer(np.arange(n) / rate, np.arange(1, harmonics + 1))
-        # Deliberately rotate the phase origin. A complete sine/cosine pair spans the same subspace.
-        phase += 0.731
-        references = np.c_[np.sin(phase), np.cos(phase)]
-        q, _ = np.linalg.qr(references - references.mean(axis=0))
+        # Check the measured basis first. Adding an offset before sampling the sinusoids can
+        # give a numerically flat cosine a spurious second dimension at tiny frequencies.
+        sine, cosine = np.sin(phase), np.cos(phase) - 1
+        sine -= sine.mean(axis=0)
+        cosine -= cosine.mean(axis=0)
+        if np.linalg.matrix_rank(np.c_[sine, cosine]) != 2 * harmonics:
+            raise ValueError(f"Rank-deficient harmonic reference at {frequency} Hz")
+        # Deliberately rotate the phase after centering. Each pair spans the same subspace.
+        s, c = np.sin(.731), np.cos(.731)
+        q, _ = np.linalg.qr(np.c_[sine*c + cosine*s, cosine*c - sine*s])
         rho = np.linalg.svd(basis.T @ q, compute_uv=False)[0] if basis.shape[1] else 0
         correlations.append(rho)
     return basis.shape[1], np.array(correlations)
@@ -177,6 +244,7 @@ def decision(scores, frequencies, threshold, n):
 
 
 def reference(data, params):
+    validate_trials(data, params)
     frequencies = params["frequencies"]
     harmonics = params["harmonics"]
     edges = params["filter_bank"]
@@ -252,24 +320,40 @@ if __name__ == "__main__":
     parser.add_argument("--threshold", type=float, default=0.8)
     parser.add_argument("--harmonics", type=int, default=2)
     target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--prepare", type=Path, help="New private folder for validated Analyze trials and parameters")
     target.add_argument("--mcp", type=Path, help="Local mne_mcp beside mne_analyze")
     target.add_argument("--result", type=Path, help="Compare a saved app.job result")
     args = parser.parse_args()
     if bool(args.raw) != bool(args.labels):
         parser.error("--raw and --labels must be used together")
-    if args.raw:
-        try:
+    try:
+        if args.raw:
             labels = json.loads(args.labels.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
             data = from_raw(args.raw, labels)
-        except (ValueError, OSError) as exc:
-            parser.error(str(exc))
-    elif args.input:
-        data = json.loads(args.input.read_text(encoding="utf-8"))
-    else:
-        data = example()
-    params = dict(frequencies=args.frequencies, harmonics=args.harmonics, threshold=args.threshold, filter_bank=args.filter_bank)
-    result = run(args.mcp.resolve(strict=True), data, params, "analyze.decode.ssvep") if args.mcp else json.loads(args.result.read_text(encoding="utf-8"))
-    verify(result, reference(data, params))
+        elif args.input:
+            data = json.loads(args.input.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+        else:
+            data = example()
+        params = dict(frequencies=args.frequencies, harmonics=args.harmonics, threshold=args.threshold, filter_bank=args.filter_bank)
+        payload = json.dumps(data, allow_nan=False).encode("utf-8")
+        if len(payload) > 16 * 1024**2:
+            parser.error("Choose fewer trials or channels to fit Analyze's 16 MiB limit")
+        expected = reference(data, params)
+        if args.prepare:
+            args.prepare.mkdir(mode=0o700, parents=True, exist_ok=False)
+            path = args.prepare / "ssvep-trials.json"
+            path.write_bytes(payload)
+            settings = dict(file=str(path.resolve()), **params)
+            (args.prepare / "parameters.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
+            print("Prepared ssvep-trials.json and parameters.json for analyze.decode.ssvep. Keep both private.")
+            raise SystemExit(0)
+        if args.mcp:
+            result = run(args.mcp.resolve(strict=True), data, params, "analyze.decode.ssvep")
+        else:
+            result = json.loads(args.result.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+        verify(result, expected)
+    except (OSError, KeyError, TypeError, IndexError, ValueError, OverflowError, RuntimeError, AssertionError, np.linalg.LinAlgError) as error:
+        parser.error(str(error))
     for group in result["durations"]:
         print(f"{group['seconds']:.3g} s held out")
         for method, values in group["test"].items():

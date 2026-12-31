@@ -1210,6 +1210,23 @@ codes and windows crossing a BAD or EDGE boundary, including cuts of
 zero duration. Both partitions need every target and a no-control trial.
 Use your recording's actual codes, sampling rate and onset times.
 
+To inspect the trial selection before starting Analyze, prepare a new private folder.
+
+```sh
+python scripts/ml/check_ssvep_trials.py --raw recording_raw.fif --labels labels.json \
+  --frequencies 8 12 --harmonics 2 --filter-bank 6 14 25 --threshold 0.8 \
+  --prepare /private/ssvep-study
+```
+
+Open `ssvep-trials.json` in **SSVEP**. Use the values in `parameters.json`, including
+the prespecified threshold. The folder contains EEG samples and a local file path.
+Keep both files private. To check a saved Analyze job, run the checker with the same
+parameters, replacing `--raw` and `--labels` with `--input /private/ssvep-study/ssvep-trials.json`
+and `--prepare` with `--result /private/result.json`. The checker validates the full
+trial intervals, including unused samples, before comparing the saved scores. If a
+duration forces the centered EEG and reference subspaces to overlap, use a longer
+duration or fewer harmonics. Such an overlap can force a perfect score by construction.
+
 ### Reconstruct an envelope and compare two candidate streams
 
 Choose **Envelope**. Save these aligned synthetic blocks as `speech-envelope.json`:
