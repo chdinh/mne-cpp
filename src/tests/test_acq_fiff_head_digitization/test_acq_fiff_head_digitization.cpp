@@ -724,7 +724,9 @@ public:
             const DigitizationTarget target = digitization.next_target();
             MNE_VERIFY(digitization.take(*digitizer.touch(target.kind, target.ident)).has_value());
         }
-        const auto position = [&](std::string_view label) { return digitization.points()[*digitization.find(label)].reference; };
+        const auto position = [&](std::string_view label) {
+            return digitization.points()[*digitization.find(label)].reference;
+        };
 
         // LPA and RPA taken the wrong way round: they exchange types, the positions stay, the head frame mirrors
         const Eigen::Vector3d lpa = position("LPA");

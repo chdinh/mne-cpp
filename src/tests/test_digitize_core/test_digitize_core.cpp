@@ -363,7 +363,9 @@ public:
         MNE_VERIFY(!registry.invoke("digitize.skip", JSONObject{{"label", "Nasion"}}).has_value());
 
         // A point of the wrong type gets its type and keeps its position; undo and redo take changes back and forth
-        const auto at = [&session](std::string_view label) { return session.digitization().points()[*session.digitization().find(label)].reference; };
+        const auto at = [&session](std::string_view label) {
+            return session.digitization().points()[*session.digitization().find(label)].reference;
+        };
         const Eigen::Vector3d lpa = at("LPA");
         MNE_VERIFY(registry.invoke("digitize.reassign", JSONObject{{"label", "LPA"}, {"to", "RPA"}}).has_value());
         MNE_VERIFY(at("RPA").isApprox(lpa));
