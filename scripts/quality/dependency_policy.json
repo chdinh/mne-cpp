@@ -129,7 +129,9 @@
     "Apple::AppKit"
   ],
   "$allowed_external_by_library_comment": "D73: the optional system LP64 LAPACK backend belongs to mne_math only. It is off by default and private to the compiled implementation.",
+  "$windows_timer_comment": "Only mne_acq links the Windows SDK winmm library privately. The legacy BrainFlow synthetic board scopes timeBeginPeriod and timeEndPeriod to its acquisition thread lifetime. There is no additional redistributable or SDK header dependency for clients.",
   "allowed_external_by_library": {
+    "mne_acq": ["winmm"],
     "mne_math": ["LAPACK::LAPACK"]
   },
   "ignored_variables": [
