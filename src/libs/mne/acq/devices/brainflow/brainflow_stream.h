@@ -81,6 +81,14 @@ public:
     BrainFlowRowWriter() = default;
     BrainFlowRowWriter(StreamWriter& writer, const BrainFlowDescription& description);
 
+    /** Make the original UTC epoch of a file available before a recorder opens its output. */
+    void anchorFile(const double* first)
+    {
+        if (m_timestamp_row) {
+            publishClock(0, first[*m_timestamp_row]);
+        }
+    }
+
     /** Anchors the clock at the next write, as after a start. */
     void restart() noexcept
     {

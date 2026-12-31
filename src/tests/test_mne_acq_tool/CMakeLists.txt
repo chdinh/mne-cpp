@@ -27,6 +27,13 @@ if(TARGET mne_acq_tool)
     add_dependencies(${PROJECT_NAME} mne_acq_tool)
 endif()
 
+if(TARGET mne_brainflow2fiff)
+    add_dependencies(${PROJECT_NAME} mne_brainflow2fiff)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE
+        MNE_ACQ_BRAINFLOW_CONVERTER="$<TARGET_FILE:mne_brainflow2fiff>"
+        MNE_ACQ_BRAINFLOW_ORACLE="${CMAKE_CURRENT_SOURCE_DIR}/brainflow_convert.py")
+endif()
+
 mne_add_test(${PROJECT_NAME}
     LABELS integration
     TIMEOUT 180)

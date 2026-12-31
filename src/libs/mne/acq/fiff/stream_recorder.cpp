@@ -820,7 +820,9 @@ struct StreamRecorder::Impl
         bufferSamples = options.bufferSamples > 0 ? options.bufferSamples
                                                   : std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(sfreq)));
 
-        auto attached = source.reader(StreamReader::ReadMode::Lossless);
+        StreamReaderOptions readerOptions;
+        readerOptions.gating = options.gating;
+        auto attached = source.reader(StreamReader::ReadMode::Lossless, readerOptions);
         if (!attached) {
             return attached.error();
         }

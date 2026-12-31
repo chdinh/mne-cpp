@@ -3734,6 +3734,11 @@ void TestAcqDevices::testBrainFlowFileReplays()
     auto device = AcquisitionDevice::open(std::format("brainflow_file://{}?board=ganglion&realtime=0", path));
     MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     MNE_COMPARE(device->description().backend, std::string("brainflow_file"));
+    // FIFF recorders create their headers before starting acquisition.
+    const auto clock = device->stream().clock();
+    MNE_COMPARE(clock.source, ClockSource::Device);
+    MNE_COMPARE(clock.anchorSample, std::uint64_t(0));
+    MNE_COMPARE(clock.physicalNs(0) + clock.utcOffsetNs, 1800000000000000000LL);
     const auto info = device->stream().info();
     MNE_COMPARE(info->channelCount(), std::size_t(15));
     MNE_COMPARE(info->sfreq, 200.0);

@@ -168,6 +168,7 @@ public:
             return writer.error();
         }
         backend->m_writer = BrainFlowRowWriter(**writer, description);
+        backend->m_writer.anchorFile(backend->m_samples.data());
         return std::unique_ptr<DeviceBackend>(std::move(backend));
     }
 

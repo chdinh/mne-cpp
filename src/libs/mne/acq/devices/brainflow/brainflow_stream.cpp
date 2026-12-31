@@ -238,10 +238,10 @@ StreamError BrainFlowRowWriter::commit(const SampleBlockWriter& view, const doub
             }
         }
     }
-    m_writer->commit(samples);
     if (m_timestamp_row) {
         publishClock(first + samples - 1, data[(samples - 1) * sampleStride + *m_timestamp_row * rowStride]);
     }
+    m_writer->commit(samples);
     return {};
 }
 
@@ -253,15 +253,29 @@ void BrainFlowRowWriter::publishClock(std::uint64_t sample, double timestamp)
     if (m_clocked && steady - m_last_clock < kClockRefresh) {
         return;
     }
-    m_clocked = true;
-    m_last_clock = steady;
     const auto steadyNs = std::chrono::duration_cast<std::chrono::nanoseconds>(steady.time_since_epoch()).count();
     const auto utcNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     ClockModel clock;
     clock.sfreq = m_sfreq;
     clock.anchorSample = sample;
     clock.utcOffsetNs = utcNs - steadyNs;
-    clock.anchorHostNs = std::llround(timestamp * 1e9) - clock.utcOffsetNs;
+    // Split whole seconds before scaling. Multiplying today's UTC epoch by 1e9 in a
+    // double can move an exactly representable fraction across a FIFF microsecond boundary.
+    constexpr std::int64_t billion = 1000000000;
+    constexpr auto low = std::numeric_limits<std::int64_t>::min();
+    constexpr auto high = std::numeric_limits<std::int64_t>::max();
+    if (!std::isfinite(timestamp) || std::abs(timestamp) >= static_cast<double>(high / billion)) {
+        return;
+    }
+    const auto seconds = static_cast<std::int64_t>(timestamp);
+    const auto sampleNs = seconds * billion + std::llround((timestamp - static_cast<double>(seconds)) * 1e9);
+    if ((clock.utcOffsetNs > 0 && sampleNs < low + clock.utcOffsetNs) ||
+        (clock.utcOffsetNs < 0 && sampleNs > high + clock.utcOffsetNs)) {
+        return;
+    }
+    clock.anchorHostNs = sampleNs - clock.utcOffsetNs;
+    m_clocked = true;
+    m_last_clock = steady;
     clock.source = ClockSource::Device;
     m_writer->setClock(clock);
 }

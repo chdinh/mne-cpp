@@ -259,6 +259,7 @@ public:
     void recordFailsOnUnwritablePath();
     void streamPublishesLsl();
     void streamEndsWithTheSource();
+    void convertBrainFlowFile();
     void streamPublishesBrainFlow_data();
     void streamPublishesBrainFlow();
     void viewShowsLiveTraces();
@@ -500,6 +501,30 @@ void TestMneAcqTool::streamEndsWithTheSource()
 
 //=============================================================================================================
 
+void TestMneAcqTool::convertBrainFlowFile()
+{
+#if defined(MNE_ACQ_BRAINFLOW_CONVERTER)
+    const auto exe = python();
+    const bool required = mne::test::environment_variable("MNE_REQUIRE_PYTHON") == "true";
+    if (exe.empty() && !required) {
+        MNE_SKIP("Python unavailable");
+    }
+    MNE_VERIFY(!exe.empty());
+    mne::ProcessOptions options;
+    options.timeout = 60s;
+    const std::array<std::string, 2> args{MNE_ACQ_BRAINFLOW_ORACLE, MNE_ACQ_BRAINFLOW_CONVERTER};
+    const auto run = mne::run_process(exe, args, options);
+    if (run.exit_code == 77 && !required) {
+        MNE_SKIP(run.std_out);
+    }
+    MNE_VERIFY2(run.started && !run.crashed && !run.timed_out && run.exit_code == 0, (run.std_out + run.std_err));
+#else
+    MNE_SKIP("mne_brainflow2fiff was not built");
+#endif
+}
+
+//=============================================================================================================
+
 void TestMneAcqTool::streamPublishesBrainFlow_data()
 {
     mne::test::add_column<bool>("replay");
@@ -672,4 +697,4 @@ void TestMneAcqTool::viewReportsUnwritableScreenshot()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneAcqTool, MNE_TEST(usageErrors), MNE_TEST(listShowsSchemesAndSources), MNE_TEST(infoShowsStreamsAndChannels), MNE_TEST(infoFailsOnBadUri), MNE_TEST(recordWritesTheSource), MNE_TEST(recordFormats), MNE_TEST(recordStopsOnTerminate), MNE_TEST(recordFailsOnUnwritablePath), MNE_TEST(streamPublishesLsl), MNE_TEST(streamEndsWithTheSource), MNE_TEST_DATA(streamPublishesBrainFlow), MNE_TEST(viewShowsLiveTraces), MNE_TEST(viewReportsUnwritableScreenshot))
+MNE_TEST_MAIN(TestMneAcqTool, MNE_TEST(usageErrors), MNE_TEST(listShowsSchemesAndSources), MNE_TEST(infoShowsStreamsAndChannels), MNE_TEST(infoFailsOnBadUri), MNE_TEST(recordWritesTheSource), MNE_TEST(recordFormats), MNE_TEST(recordStopsOnTerminate), MNE_TEST(recordFailsOnUnwritablePath), MNE_TEST(streamPublishesLsl), MNE_TEST(streamEndsWithTheSource), MNE_TEST(convertBrainFlowFile), MNE_TEST_DATA(streamPublishesBrainFlow), MNE_TEST(viewShowsLiveTraces), MNE_TEST(viewReportsUnwritableScreenshot))

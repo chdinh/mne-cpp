@@ -199,6 +199,11 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     shutil.copyfile(conversion / "mnecpp_dig.hpts", montage_dir / "head.hpts")
     (work / "noise.ncov").write_text("#!ascii\n0 3 42\n4e-12 1e-12 0\n1e-12 3e-12 0\n0 0 2e-12\n",
                                       encoding="utf-8")
+    # Ganglion stores 15 values per sample, including UTC seconds and the original marker.
+    with (work / "ganglion.tsv").open("w", encoding="ascii") as output:
+        for i in range(401):
+            rows = [i % 256, *range(1, 13), 1_700_000_000 + i / 200, {42: 7, 120: 2.5, 400: 9}.get(i, 0)]
+            print(*rows, file=output, sep="\t")
     (work / "epoch-events.txt").write_text("50 0 1\n110 0 1\n200 0 2\n", encoding="utf-8")
     evoked = str(preproc / "evoked_nobase-ave.fif")
     shutil.copyfile(preproc / "run1_raw.fif", work / "add-raw.fif")
@@ -309,6 +314,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
         "mne_convert_surface": ["--smf", "tetra.smf", "--outsurf", "inner_skull.surf"],
         "mne_brain_vision2fiff": ["--vhdr", str(tests / "test_io_raw_writer_python/data/mnecpp_int16.vhdr"),
                                   "--out", "bv-raw.fif"],
+        "mne_brainflow2fiff": ["--fileIn", "ganglion.tsv", "--board", "ganglion", "--fileOut", "ganglion-raw.fif"],
         "mne_edf2fiff": ["--fileIn", str(tests / "test_io_raw_writer_python/data/mnecpp.edf"),
                          "--fileOut", "edf-raw.fif"],
         "mne_convert_lspcov": ["--meas", str(conversion / "lspcov-meas-raw.fif"),
@@ -463,6 +469,7 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                 "fiff_coord_frame": 5},
         "mne_brain_vision2fiff": {"file": "bv-raw.fif", "channels": 6, "samples": 3500, "sfreq_hz": 1000,
                                   "annotations": 3},
+        "mne_brainflow2fiff": {"files": ["ganglion-raw.fif"], "samples": 401, "sfreq_hz": 200, "events": 2},
         "mne_edf2fiff": {"file": "edf-raw.fif", "channels": 6, "samples": 4000, "sfreq_hz": 1000, "annotations": 4},
         "mne_convert_lspcov": {"files": ["converted.txt", "converted-cov.fif"], "channels": 3,
                                "channel_names": ["EEG 001", "EEG 002", "EEG 003"]},

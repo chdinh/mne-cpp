@@ -108,6 +108,7 @@ struct StreamRecorderOptions
     bool streamEvents = true;                /**< Record the events of the stream; false records only those of addEvent() (a BIDS session that maps the events of another modality). */
     bool closeAtEndOfStream = true;          /**< Complete the file when the stream ends; false keeps it open for annotate() and addEvent() until stop() (RecordingSession). */
     std::optional<RawSampleType> sampleType; /**< Stored type where the format offers a choice; none for the stream's own type where the format stores it as is (FIFF, XDF), else the format's default (BrainVision float32). */
+    bool gating = false;                     /**< Let an unpaced replay wait for disk writes. Leave off for live hardware. @since 3.0.0 */
     double resolution = 0.0;                 /**< BrainVision Int16: physical units per bit in SI units; 0 for 0.1 uV. */
 };
 

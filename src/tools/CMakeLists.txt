@@ -437,6 +437,7 @@ if(NOT WASM)
   # Acquisition
   if(BUILD_MNE_ACQ_TOOL AND TARGET mne_acq_fiff)
     add_subdirectory(acquisition/mne_acq)
+    add_subdirectory(conversion/mne_brainflow2fiff)
   endif()
   if(BUILD_MNE_ACQ_BENCH)
     add_subdirectory(acquisition/mne_acq_bench)
