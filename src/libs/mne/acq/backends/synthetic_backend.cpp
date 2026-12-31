@@ -295,6 +295,7 @@ enum class Modality : std::uint8_t
 
 struct Config
 {
+    std::string profile = "generic";
     std::size_t eeg = 8;
     std::size_t meg = 0;
     bool stim = true;
@@ -345,10 +346,17 @@ StreamExpected<Config> parseConfig(const DeviceURI& uri)
     if (!uri.target.empty()) {
         return invalid("target '" + uri.target + "': synthetic:// takes no target, only parameters");
     }
-    const auto eeg = paramInt(uri, "eeg", 8, 0, 4096);
+    c.profile = std::string(uri.param("profile").value_or("generic"));
+    const bool hiamp = c.profile == "ghiamp";
+    const bool optical = c.profile == "gnautilus-fnirs";
+    const bool nautilus = optical || c.profile == "gnautilus";
+    if (!hiamp && !nautilus && c.profile != "generic") {
+        return invalid("profile must be generic, ghiamp, gnautilus or gnautilus-fnirs");
+    }
+    const auto eeg = paramInt(uri, "eeg", hiamp ? 256 : 8, 0, 4096);
     const auto meg = paramInt(uri, "meg", 0, 0, 4096);
     const auto stim = paramBool(uri, "stim", true);
-    const auto sfreq = paramDouble(uri, "sfreq", 1000.0, 0.001, 1e6);
+    const auto sfreq = paramDouble(uri, "sfreq", nautilus ? 250.0 : (hiamp ? 1200.0 : 1000.0), 0.001, 1e6);
     const auto block = paramInt(uri, "block", 0, 1, 1 << 20);
     const auto realtime = paramBool(uri, "realtime", true);
     const auto speed = paramDouble(uri, "speed", 1.0, 0.01, 1e4);
@@ -359,7 +367,7 @@ StreamExpected<Config> parseConfig(const DeviceURI& uri)
     const auto interval = paramDouble(uri, "interval", 1.0, 0.0, 3600.0);
     const auto targets = paramDouble(uri, "targets", 0.2, 0.0, 1.0);
     const auto evoked = paramDouble(uri, "evoked", 1.0, 0.0, 1e3);
-    const auto fnirs = paramInt(uri, "fnirs", 0, 0, 1024);
+    const auto fnirs = paramInt(uri, "fnirs", optical ? 8 : 0, 0, 1024);
     const auto ecog = paramInt(uri, "ecog", 0, 0, 4096);
     const auto erg = paramInt(uri, "erg", 0, 0, 64);
     const auto fnirsSfreq = paramDouble(uri, "fnirs_sfreq", 10.0, 3.0, 1e3);
@@ -420,6 +428,23 @@ StreamExpected<Config> parseConfig(const DeviceURI& uri)
     c.evoked = *evoked;
     c.pulse = static_cast<std::uint64_t>(std::max(1.0, std::ceil(kPulseSeconds * c.sfreq - 1e-9)));
 
+    if (hiamp && (c.eeg == 0 || c.eeg > 256 || c.sfreq > 38400.0)) {
+        return invalid("profile=ghiamp simulates 1 to 256 EEG channels at up to 38400 Hz");
+    }
+    if (nautilus) {
+        if (c.eeg != 8 && c.eeg != 16 && c.eeg != 32 && c.eeg != 64) {
+            return invalid("g.Nautilus profiles require eeg=8, 16, 32 or 64");
+        }
+        if (c.sfreq != 250.0 && !(c.sfreq == 500.0 && c.eeg != 64)) {
+            return invalid("g.Nautilus profiles require sfreq=250 or 500 Hz, or 250 Hz for 64 EEG channels");
+        }
+        if (optical && (c.fnirs != 8 || c.fnirsSfreq != 10.0)) {
+            return invalid("profile=gnautilus-fnirs requires fnirs=8 and fnirs_sfreq=10 Hz");
+        }
+    }
+    if ((hiamp || nautilus) && (c.meg || c.ecog || c.erg || c.fus || c.fnirsShort || (!optical && c.fnirs) || c.triggerOut)) {
+        return invalid("Use profile=generic for additional modalities, short-separation pairs or trigger outputs");
+    }
     if (c.fnirs + c.fnirsShort > 0 && c.fnirsSfreq <= 2.0 * c.heartRate / 60.0) {
         return invalid("fnirs_sfreq=" + std::to_string(c.fnirsSfreq) + " must lie above twice the heart rate of " + std::to_string(c.heartRate / 60.0) + " Hz");
     }
@@ -700,6 +725,9 @@ public:
     /** @return The source and detector numbers of pair @p i, from 1. */
     [[nodiscard]] std::pair<std::size_t, std::size_t> optodes(std::size_t i) const noexcept
     {
+        if (m_c.profile == "gnautilus-fnirs") {
+            return {i + 1, i / 4 + 1};
+        }
         if (i < m_count) {
             return {i + 1, i + 1};
         }
@@ -917,6 +945,25 @@ private:
         const std::size_t pairs = m_count + m_short;
         m_locations.reserve(pairs);
         m_motionGain.reserve(pairs);
+        if (m_c.profile == "gnautilus-fnirs") {
+            // Idealised bilateral sensorimotor montage on a spherical head. Each detector has
+            // four transmitters at 30 mm chord distance. These are simulated, not measured cap positions.
+            const double arc = 2.0 * std::asin(kLongSeparation / (2.0 * kHeadRadius));
+            for (std::size_t i = 0; i < pairs; ++i) {
+                const double angle = i < 4 ? -theta : theta;
+                StreamChannelLocation location;
+                location.detector = on_head(angle, 0.0);
+                const double bearing = static_cast<double>(i % 4) * kPi / 2.0;
+                const std::array<double, 3> tangent{std::cos(angle) * std::cos(bearing), std::sin(bearing), -std::sin(angle) * std::cos(bearing)};
+                for (std::size_t k = 0; k < 3; ++k) {
+                    location.source[k] = std::cos(arc) * location.detector[k] + kHeadRadius * std::sin(arc) * tangent[k];
+                    location.position[k] = (location.source[k] + location.detector[k]) / 2.0;
+                }
+                m_locations.push_back(location);
+                m_motionGain.push_back(0.5 + uniform(hash(m_c.seed, MotionStream, 1000000 + i)));
+            }
+            return;
+        }
         for (std::size_t i = 0; i < pairs; ++i) {
             const std::size_t ring = i < m_count ? i : (m_count > 0 ? (i - m_count) % m_count : i - m_count);
             const std::size_t ringSize = std::max<std::size_t>(m_count, 1);
@@ -1193,6 +1240,9 @@ public:
     DeviceDescription description() const override
     {
         std::string text = "Synthetic oddball session, seed " + std::to_string(m_config.seed);
+        if (m_config.profile != "generic") {
+            text += ", simulated " + m_config.profile + " layout";
+        }
         for (const ModalityStream& stream : m_streams) {
             constexpr std::array<const char*, 4> names{"fNIRS", "ECoG", "ERG", "fUS"};
             text += ", " + std::string(names[static_cast<std::size_t>(stream.model.modality())]) + " at " +
@@ -1805,6 +1855,9 @@ DeviceSchemeInfo schemeInfo()
                        "rates on the same clock.";
     info.exampleUri = "synthetic://";
     info.parameters = {
+        {"profile", "enum:generic|ghiamp|gnautilus|gnautilus-fnirs", "generic",
+         "Simulated layouts only. ghiamp defaults to 256 EEG at 1200 Hz. gnautilus defaults to 8 EEG at 250 Hz. "
+         "gnautilus-fnirs adds 8 HbO/HbR pairs at 10 Hz with simulated optode positions."},
         {"eeg", "int", "8", "EEG channels (V)."},
         {"meg", "int", "0", "Magnetometer channels (T)."},
         {"stim", "bool", "1", "Add the trigger channel STI 014."},

@@ -322,6 +322,7 @@ public:
     void testSyntheticInvalidParameters_data();
     void testSyntheticInvalidParameters();
     void testSyntheticMultiRateStreams();
+    void testAmplifierProfiles();
     void testSyntheticMultiRateResponses();
     void testSyntheticCoprimeRates();
     void testSyntheticFnirsRealism();
@@ -959,6 +960,73 @@ void TestAcquisitionDevice::testSyntheticRestartClock()
 
 //=============================================================================================================
 
+void TestAcquisitionDevice::testAmplifierProfiles()
+{
+    auto highDensity = AcquisitionDevice::open("synthetic://?profile=ghiamp");
+    MNE_VERIFY(highDensity);
+    MNE_COMPARE(highDensity->stream().info()->sfreq, 1200.0);
+    MNE_COMPARE(highDensity->stream().info()->channelCount(), std::size_t(257));
+    MNE_COMPARE(highDensity->stream().info()->channels[255].unit, StreamUnit::Volt);
+    MNE_COMPARE(highDensity->stream().info()->channels[256].kind, StreamChannelKind::Stim);
+    highDensity->close();
+
+    for (int eeg : {8, 16, 32, 64}) {
+        auto wireless = AcquisitionDevice::open(std::format("synthetic://?profile=gnautilus&eeg={}", eeg));
+        MNE_VERIFY(wireless);
+        MNE_COMPARE(wireless->streams().size(), std::size_t(1));
+        MNE_COMPARE(wireless->stream().info()->sfreq, 250.0);
+        MNE_COMPARE(wireless->stream().info()->channelCount(), static_cast<std::size_t>(eeg + 1));
+    }
+
+    const std::string uri = "synthetic://?profile=gnautilus-fnirs&eeg=32&sfreq=500&realtime=0&duration=4&seed=7&block=47";
+    auto device = AcquisitionDevice::open(uri);
+    MNE_VERIFY(device);
+    MNE_COMPARE(device->description().backend, std::string("synthetic"));
+    MNE_COMPARE(device->streams().size(), std::size_t(2));
+    const auto optical = device->stream(1).info();
+    MNE_COMPARE(optical->sfreq, 10.0);
+    MNE_COMPARE(optical->channelCount(), std::size_t(16));
+    MNE_COMPARE(device->stream(1).timebase().domain, device->stream(0).timebase().domain);
+    MNE_COMPARE(device->stream(1).timebase().lock, ClockLockState::PhaseLocked);
+    for (std::size_t i = 0; i < optical->channels.size(); ++i) {
+        const auto& channel = optical->channels[i];
+        MNE_COMPARE(channel.name, std::format("S{}_D{} {}", i / 2 + 1, i / 8 + 1, i % 2 == 0 ? "hbo" : "hbr"));
+        MNE_COMPARE(channel.kind, StreamChannelKind::Fnirs);
+        MNE_COMPARE(channel.unit, StreamUnit::Molar);
+        MNE_VERIFY(channel.location.has_value());
+        const auto& location = *channel.location;
+        MNE_COMPARE(location.detector, optical->channels[(i / 8) * 8].location->detector);
+        MNE_COMPARE(location.source, optical->channels[i - i % 2].location->source);
+        MNE_VERIFY(i < 8 ? location.detector[0] < 0 : location.detector[0] > 0);
+        double separation = 0.0;
+        double radius = 0.0;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const double delta = location.source[k] - location.detector[k];
+            separation += delta * delta;
+            radius += location.source[k] * location.source[k];
+            MNE_COMPARE(location.position[k], (location.source[k] + location.detector[k]) / 2.0);
+        }
+        MNE_VERIFY(std::abs(std::sqrt(separation) - 0.030) < 1e-12);
+        MNE_VERIFY(std::abs(std::sqrt(radius) - 0.090) < 1e-12);
+    }
+    device->close();
+    const auto streams = recordAll(uri);
+    MNE_COMPARE(streams.size(), std::size_t(2));
+    MNE_COMPARE(streams[0].samples.size(), std::size_t(2000 * 33));
+    MNE_COMPARE(streams[1].samples.size(), std::size_t(40 * 16));
+    MNE_COMPARE(streams[0].lost + streams[1].lost, std::uint64_t(0));
+    MNE_VERIFY(!streams[0].events.empty());
+    MNE_COMPARE(streams[0].events.size(), streams[1].events.size());
+    for (std::size_t e = 0; e < streams[0].events.size(); ++e) {
+        const auto& trigger = streams[0].events[e];
+        MNE_COMPARE(streams[1].events[e].sample, (trigger.sample + 49) / 50);
+        MNE_COMPARE(streams[1].events[e].code, trigger.code);
+        MNE_COMPARE(streams[0].samples[trigger.sample * 33 + 32], static_cast<float>(trigger.code));
+    }
+}
+
+//=============================================================================================================
+
 void TestAcquisitionDevice::testSyntheticMultiRateStreams()
 {
     // EEG at 1 kHz, fNIRS at 10 Hz, ECoG and ERG at 2 kHz: four streams on one clock domain.
@@ -1407,6 +1475,14 @@ void TestAcquisitionDevice::testSyntheticInvalidParameters_data()
     mne::test::new_row("fNIRS below cardiac Nyquist") << "synthetic://?fnirs=2&fnirs_sfreq=2" << "fnirs_sfreq";
     mne::test::new_row("fractional fNIRS rate") << "synthetic://?fnirs=2&fnirs_sfreq=7.8125" << "fnirs_sfreq";
     mne::test::new_row("fNIRS below a fast pulse") << "synthetic://?fnirs=2&fnirs_sfreq=4&heart_rate=150" << "fnirs_sfreq";
+    mne::test::new_row("unknown profile") << "synthetic://?profile=unsupported" << "profile";
+    mne::test::new_row("too many EEG inputs") << "synthetic://?profile=ghiamp&eeg=257" << "256";
+    mne::test::new_row("high density rate") << "synthetic://?profile=ghiamp&sfreq=38401" << "38400";
+    mne::test::new_row("wireless count") << "synthetic://?profile=gnautilus&eeg=24" << "eeg=";
+    mne::test::new_row("wireless rate") << "synthetic://?profile=gnautilus&eeg=64&sfreq=500" << "sfreq=";
+    mne::test::new_row("wireless optical rate") << "synthetic://?profile=gnautilus-fnirs&fnirs_sfreq=20" << "fnirs_sfreq";
+    mne::test::new_row("wireless optical probes") << "synthetic://?profile=gnautilus-fnirs&fnirs=6" << "fnirs=";
+    mne::test::new_row("profile modality conflict") << "synthetic://?profile=gnautilus&fnirs=8" << "generic";
     mne::test::new_row("unknown design") << "synthetic://?fnirs=2&design=mixed" << "design";
     mne::test::new_row("short task block") << "synthetic://?fnirs=2&design=blocks&task_block=0.5" << "task_block";
     mne::test::new_row("clock rate overflow") << "synthetic://?sfreq=999983&fnirs=1&fnirs_sfreq=997&ecog=1&ecog_sfreq=999979&erg=1&erg_sfreq=999961" << "erg_sfreq";
@@ -1747,4 +1823,4 @@ void TestAcquisitionDevice::testSyntheticControls()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestAcquisitionDevice, MNE_TEST(testRegistryListsCompiledSchemes), MNE_TEST(testUriParse), MNE_TEST_DATA(testUriInvalid), MNE_TEST(testUriRoundTrip), MNE_TEST(testRegistryErrors), MNE_TEST(testRegistryCustomScheme), MNE_TEST(testDiscover), MNE_TEST(testBackendStreamCreationErrors), MNE_TEST(testDeviceLifeCycle), MNE_TEST(testDeviceStartFailure), MNE_TEST(testDeviceReportedError), MNE_TEST(testDeviceOutputStream), MNE_TEST(testDeviceStreamsLookup), MNE_TEST(testDeviceMove), MNE_TEST(testSyntheticDefaults), MNE_TEST(testSyntheticDeterministic), MNE_TEST(testSyntheticDurationAndEvents), MNE_TEST(testSyntheticNoiseAndRhythm), MNE_TEST(testSyntheticOddballResponses), MNE_TEST(testSyntheticMeg), MNE_TEST(testSyntheticRealtimePacing), MNE_TEST(testSyntheticStopRestart), MNE_TEST(testSyntheticRestartClock), MNE_TEST_DATA(testSyntheticInvalidParameters), MNE_TEST(testSyntheticMultiRateStreams), MNE_TEST(testSyntheticCoprimeRates), MNE_TEST(testSyntheticMultiRateResponses), MNE_TEST(testSyntheticFnirsRealism), MNE_TEST(testSyntheticTaskIntervals), MNE_TEST(testSyntheticFunctionalUltrasound), MNE_TEST(testRealtimeRecordingIsComplete), MNE_TEST(testBackpressureReplayIsLossless), MNE_TEST(testImpedances), MNE_TEST(testControlQueueUnderContention), MNE_TEST(testControlsAreChecked), MNE_TEST(testBackendControlDefaults), MNE_TEST(testCommandTimeout), MNE_TEST(testSyntheticControls))
+MNE_TEST_MAIN(TestAcquisitionDevice, MNE_TEST(testRegistryListsCompiledSchemes), MNE_TEST(testUriParse), MNE_TEST_DATA(testUriInvalid), MNE_TEST(testUriRoundTrip), MNE_TEST(testRegistryErrors), MNE_TEST(testRegistryCustomScheme), MNE_TEST(testDiscover), MNE_TEST(testBackendStreamCreationErrors), MNE_TEST(testDeviceLifeCycle), MNE_TEST(testDeviceStartFailure), MNE_TEST(testDeviceReportedError), MNE_TEST(testDeviceOutputStream), MNE_TEST(testDeviceStreamsLookup), MNE_TEST(testDeviceMove), MNE_TEST(testSyntheticDefaults), MNE_TEST(testSyntheticDeterministic), MNE_TEST(testSyntheticDurationAndEvents), MNE_TEST(testSyntheticNoiseAndRhythm), MNE_TEST(testSyntheticOddballResponses), MNE_TEST(testSyntheticMeg), MNE_TEST(testSyntheticRealtimePacing), MNE_TEST(testSyntheticStopRestart), MNE_TEST(testSyntheticRestartClock), MNE_TEST_DATA(testSyntheticInvalidParameters), MNE_TEST(testSyntheticMultiRateStreams), MNE_TEST(testAmplifierProfiles), MNE_TEST(testSyntheticCoprimeRates), MNE_TEST(testSyntheticMultiRateResponses), MNE_TEST(testSyntheticFnirsRealism), MNE_TEST(testSyntheticTaskIntervals), MNE_TEST(testSyntheticFunctionalUltrasound), MNE_TEST(testRealtimeRecordingIsComplete), MNE_TEST(testBackpressureReplayIsLossless), MNE_TEST(testImpedances), MNE_TEST(testControlQueueUnderContention), MNE_TEST(testControlsAreChecked), MNE_TEST(testBackendControlDefaults), MNE_TEST(testCommandTimeout), MNE_TEST(testSyntheticControls))
