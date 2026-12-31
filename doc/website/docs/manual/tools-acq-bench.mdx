@@ -47,6 +47,12 @@ timer when available. It leaves the system timer resolution unchanged.
 If the ring overwrites a block while a reader is checking it, the
 benchmark counts its samples as lost and excludes them from delivery.
 
+The `cpu_sustained_float32_1000_ch` row records process CPU time across
+the transfer windows of all repeated trials. Setup and teardown are excluded.
+Its value in seconds per gigabyte is `cpu_seconds * 1e9 / processed_bytes`.
+This includes kernel and user time for all threads. The paired throughput
+row still describes the fastest complete transfer.
+
 The `mode` field identifies a `benchmark`, `soak` or `latency` result.
 Soak and latency reports include `passed` and detailed counts. When an
 integrity check fails, the command still emits the measurements and exits
@@ -57,7 +63,7 @@ with status 1. In JSON mode, errors are written to standard error.
 | Option | Description |
 |---|---|
 | `--quick` | Short runs (about 10 s), for CI regression checks; soak runs last 2 s instead of 10 s |
-| `--repeats <n>` | Runs per measurement (default 3); every value is the best of them |
+| `--repeats <n>` | Runs per measurement (default 3). CPU cost combines all sustained transfer trials. |
 | `--json` | Print one JSON result to standard output. Use `--describe-json` for the schema. |
 | `--report <file>` | Save the same result to a file. The earlier `--json <file>` syntax still writes a report and prints a table. |
 | `--paced-seconds <s>` | Duration of each paced run, of each soak run and of a latency run (default 10, or 2 with `--quick`), e.g. 600 for a 10-minute soak |

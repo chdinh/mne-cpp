@@ -27,18 +27,9 @@
 #endif
 #include "acq_soak.h"
 #include "acq_pattern.h"
+#include "acq_cpu.h"
 #if defined(MNE_ACQ_BENCH_ENGINE) // the standalone A/B build has no engine
 #include "acq_latency.h"
-#endif
-
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
 #endif
 
 //=============================================================================================================
@@ -56,7 +47,6 @@
 #include <cstdio>
 #include <cstring>
 #include <print>
-#include <ctime>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -139,6 +129,13 @@ struct StreamCounts
     std::uint64_t lost = 0;    /**< Samples the consumer's reader (the recorder) lost. */
 };
 
+struct CpuMeasurement
+{
+    double seconds = 0.0;
+    std::uint64_t bytes = 0;
+    int trials = 0;
+};
+
 struct Metric
 {
     std::string name;
@@ -147,6 +144,7 @@ struct Metric
     bool higherIsBetter = false;
     double target = 0.0;                               /**< Performance target, 0 if none; a minimum if higherIsBetter, else a maximum. */
     std::optional<StreamCounts> counts = std::nullopt; /**< What the run moved, for rows of a single stream run. */
+    std::optional<CpuMeasurement> cpu = std::nullopt;
 };
 
 struct Settings
@@ -376,7 +374,7 @@ struct alignas(4096) Page
 struct StreamResult
 {
     double gigabytesPerSecond = -1.0; /**< -1 if a sample was lost, corrupted or not delivered. */
-    double cpuSecondsPerGigabyte = 0.0;
+    std::optional<double> cpuSeconds;
     StreamCounts counts;
 };
 
@@ -455,7 +453,7 @@ StreamResult streamThroughput(const StreamCase& c)
 
     const BlockPacer pacer(c.rate > 0.0);
     const auto start = Clock::now();
-    const std::clock_t cpuStart = std::clock();
+    const auto cpuStart = acqbench::process_cpu_seconds();
     if (c.feed == Feed::Dma) {
         constexpr std::uint64_t kInFlight = 8; // blocks the card may have granted at once, like its notify queue
         std::atomic<std::uint64_t> granted{0};
@@ -510,7 +508,7 @@ StreamResult streamThroughput(const StreamCase& c)
     writer->finish();
     consumer.join();
     const double s = secondsSince(start);
-    const double cpu = static_cast<double>(std::clock() - cpuStart) / CLOCKS_PER_SEC;
+    const auto cpuEnd = acqbench::process_cpu_seconds();
     producing.store(false, std::memory_order_release);
     if (viewer.joinable()) {
         viewer.join();
@@ -526,7 +524,8 @@ StreamResult streamThroughput(const StreamCase& c)
     }
     const double gigabytes = static_cast<double>(total * frame) / 1e9;
     result.gigabytesPerSecond = gigabytes / s;
-    result.cpuSecondsPerGigabyte = cpu / gigabytes;
+    if (cpuStart && cpuEnd && *cpuEnd >= *cpuStart)
+        result.cpuSeconds = *cpuEnd - *cpuStart;
     return result;
 }
 
@@ -769,11 +768,18 @@ std::vector<Metric> run(const Settings& s)
     // 1,000 float32 channels: sustained with a recorder plus a display, and paced at 20 kHz without loss.
     SampleStreamOptions wide;
     wide.capacitySamples = 16384;
-    const auto sustainedRun = [&](CpuPair cpus) {
+    const auto sustainedRun = [&](CpuPair cpus, CpuMeasurement* cpu) {
         const StreamCase sustained{1000, SampleFormat::Float32, Feed::Copy, true, 0.0, bytes / 8, wide, cpus};
         StreamResult bestRun{};
         for (int r = 0; r < streams.repeats; ++r) {
             const StreamResult run = onOwnThread([&] { return streamThroughput(sustained); });
+            // Individual 32 MiB trials can be shorter than one CPU clock
+            // tick. Accumulate transfer windows only, excluding setup and teardown.
+            if (cpu && run.cpuSeconds && run.gigabytesPerSecond >= 0.0) {
+                cpu->seconds += *run.cpuSeconds;
+                cpu->bytes += run.counts.samples * sustained.channels * bytes_per_sample(sustained.format);
+                ++cpu->trials;
+            }
             if (r == 0 || run.gigabytesPerSecond < 0.0 || run.gigabytesPerSecond > bestRun.gigabytesPerSecond) {
                 bestRun = run;
             }
@@ -784,12 +790,19 @@ std::vector<Metric> run(const Settings& s)
         return bestRun;
     };
     if (wanted(s, {"sustained_float32_1000_ch_2_readers", "cpu_sustained_float32_1000_ch"})) {
-        const StreamResult bestSustained = sustainedRun(kUnpinned);
+        CpuMeasurement cpu;
+        const StreamResult bestSustained = sustainedRun(kUnpinned, &cpu);
         metrics.push_back({"sustained_float32_1000_ch_2_readers", bestSustained.gigabytesPerSecond, "GB/s", true, 2.0, bestSustained.counts});
-        metrics.push_back({"cpu_sustained_float32_1000_ch", bestSustained.cpuSecondsPerGigabyte, "s/GB", false});
+        const bool valid = cpu.trials == streams.repeats && cpu.bytes > 0 && cpu.seconds > 0.0;
+        const double secondsPerGB = valid ? cpu.seconds * 1e9 / static_cast<double>(cpu.bytes) : -1.0;
+        // Preserve the stream failure even if --rows selected only CPU cost.
+        Metric cost{"cpu_sustained_float32_1000_ch", secondsPerGB, "s/GB", false};
+        if (bestSustained.gigabytesPerSecond >= 0.0)
+            cost.cpu = cpu;
+        metrics.push_back(cost);
     }
     if (pair && wanted(s, {"sustained_float32_1000_ch_pinned"})) {
-        const StreamResult pinned = sustainedRun(*pair);
+        const StreamResult pinned = sustainedRun(*pair, nullptr);
         metrics.push_back({"sustained_float32_1000_ch_pinned", pinned.gigabytesPerSecond, "GB/s", true, 2.0, pinned.counts});
     }
 
@@ -892,7 +905,7 @@ JSONObject result_schema()
     const JSONObject seconds{{"type", "number"}, {"x-unit", "s"}}, micros{{"type", "number"}, {"x-unit", "us"}}, hz{{"type", "number"}, {"x-unit", "Hz"}};
     const JSONObject violations{{"type", "array"}, {"items", text}};
     const JSONObject metric{{"type", "object"},
-                            {"properties", JSONObject{{"name", text}, {"unit", text}, {"value", number}, {"better", JSONObject{{"enum", JSONArray{"higher", "lower"}}}}, {"target", number}, {"met_target", flag}, {"samples", count}, {"blocks", count}, {"lost", count}}},
+                            {"properties", JSONObject{{"name", text}, {"unit", text}, {"value", number}, {"better", JSONObject{{"enum", JSONArray{"higher", "lower"}}}}, {"target", number}, {"met_target", flag}, {"cpu_seconds", seconds}, {"processed_bytes", count}, {"trials", count}, {"samples", count}, {"blocks", count}, {"lost", count}}},
                             {"required", JSONArray{"name", "unit", "value", "better", "target"}}};
     const JSONObject run{{"type", "object"},
                          {"properties", JSONObject{{"source", text}, {"uri", text}, {"gap_run", flag}, {"channels", count}, {"nominal_rate", hz}, {"rate", hz}, {"seconds", seconds}, {"committed", count}, {"samples", count}, {"blocks", count}, {"lost", count}, {"reported", count}, {"unreported", count}, {"upstream", count}, {"gaps", count}, {"index_skipped", count}, {"requested_gap", count}, {"injected", count}, {"mismatched", count}, {"overruns", count}, {"passed", flag}, {"violations", violations}}},
@@ -1018,6 +1031,11 @@ JSONObject benchmark_report(const std::vector<Metric>& metrics, const Settings& 
             metric.insert("met_target", met_target(m));
             targetsMet &= met_target(m);
         }
+        if (m.cpu) {
+            metric.insert("cpu_seconds", m.cpu->seconds);
+            metric.insert("processed_bytes", m.cpu->bytes);
+            metric.insert("trials", m.cpu->trials);
+        }
         if (m.counts) {
             metric.insert("samples", m.counts->samples);
             metric.insert("blocks", m.counts->blocks);
@@ -1042,7 +1060,7 @@ int main(int argc, char* argv[])
         "62.5 MHz that must not lose a sample, recording to FIFF (paced without loss, and flat out), and the "
         "decode/encode converters. Where threads can be pinned, the "
         "spinning wake-up and the 1,000-channel stream are repeated with producer and consumer pinned to two CPUs of "
-        "the ring's NUMA node. Every value is the best of --repeats runs. With --soak, sources run by URI at their "
+        "the ring's NUMA node. Rates use the fastest run. CPU time per GB combines all trials. With --soak, sources run by URI at their "
         "nominal rate instead, and every sample is checked.");
     parser.add_help_option();
     parser.add_version_option();
@@ -1202,6 +1220,7 @@ int main(int argc, char* argv[])
         return parser.fail("usage", std::format("--rows '{}' selects no row", parser.value("rows")));
     }
     bool lost = false;
+    bool cpuUnavailable = false;
     for (const Metric& m : metrics) {
         if (!parser.json_output()) {
             std::print("  {:<38} {:>12.4g} {:<12}", m.name, m.value, m.unit);
@@ -1211,9 +1230,15 @@ int main(int argc, char* argv[])
             }
             std::println("");
         }
-        lost |= m.value < 0.0;
+        if (m.cpu && m.value < 0.0)
+            cpuUnavailable = true;
+        else
+            lost |= m.value < 0.0;
     }
     std::fflush(stdout);
+    if (cpuUnavailable && !lost)
+        return publish_report(parser, benchmark_report(metrics, settings, lost),
+                              "Could not measure process CPU time across the transfers. Increase --repeats or omit --quick.");
     return publish_report(parser, benchmark_report(metrics, settings, lost),
                           lost ? "A stream run lost, corrupted or did not deliver samples" : "");
 }

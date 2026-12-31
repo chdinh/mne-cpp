@@ -21,6 +21,7 @@
 
 #include "../common/mne_test.h"
 #include "../../tools/acquisition/mne_acq_bench/acq_pattern.h"
+#include "../../tools/acquisition/mne_acq_bench/acq_cpu.h"
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 #include <mne/base/byte_stream.h>
@@ -34,6 +35,9 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cmath>
+#include <thread>
+#include <chrono>
 #include <map>
 #include <utility>
 #include <format>
@@ -106,6 +110,7 @@ public:
     void reportsTheConfiguredRates();
     void measuresTheSelectedRows();
     void verifiesEveryPayloadByte();
+    void measuresProcessCpuTime();
     void reportsStructuredMeasurements();
     void refusesBadArguments();
 
@@ -207,6 +212,13 @@ void TestMneAcqBench::measuresTheSelectedRows()
     MNE_COMPARE(sustained.value(std::string("samples")).to_int(), 524 * 16);
     MNE_COMPARE(sustained.value(std::string("blocks")).to_int(), 524);
     MNE_COMPARE(sustained.value(std::string("lost")).to_int(), 0);
+    const auto& cpu = rows.at("cpu_sustained_float32_1000_ch");
+    constexpr int bytes = 8 * 524 * 16 * 1000 * 4;
+    MNE_COMPARE(cpu.value("unit").to_std_string(), std::string("s/GB"));
+    MNE_COMPARE(cpu.value("trials").to_int(), 8);
+    MNE_COMPARE(cpu.value("processed_bytes").to_int(), bytes);
+    MNE_VERIFY(cpu.value("cpu_seconds").to_double() > 0.0);
+    MNE_VERIFY(std::abs(cpu.value("value").to_double() - cpu.value("cpu_seconds").to_double() * 1e9 / bytes) < 1e-12);
     // 32 MiB of 64 int16 channels in blocks of 512 samples: 512 blocks, all in the file; flat out the recorder may
     // lose samples, which it writes as zeros
     const mne::JSONObject recorded = rows["record_producer_int16_64_ch"];
@@ -214,6 +226,20 @@ void TestMneAcqBench::measuresTheSelectedRows()
     MNE_COMPARE(recorded.value(std::string("blocks")).to_int(), 512);
     MNE_VERIFY(recorded.value(std::string("lost")).to_int() <= 512 * 512);
     MNE_VERIFY(!rows["ring_int16_1_ch"].contains(std::string("samples"))); // the best of several runs has no counts
+}
+
+//=============================================================================================================
+
+void TestMneAcqBench::measuresProcessCpuTime()
+{
+    // A wall clock would charge the test process for its entire sleep.
+    const auto wallStart = std::chrono::steady_clock::now();
+    const auto before = acqbench::process_cpu_seconds();
+    std::this_thread::sleep_for(std::chrono::milliseconds(125));
+    const auto after = acqbench::process_cpu_seconds();
+    const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - wallStart).count();
+    MNE_VERIFY(before && after && *after >= *before);
+    MNE_VERIFY(*after - *before < elapsed / 2);
 }
 
 //=============================================================================================================
@@ -300,4 +326,4 @@ void TestMneAcqBench::refusesBadArguments()
     }
 }
 
-MNE_TEST_MAIN(TestMneAcqBench, MNE_TEST(reportsTheConfiguredRates), MNE_TEST(measuresTheSelectedRows), MNE_TEST(verifiesEveryPayloadByte), MNE_TEST(reportsStructuredMeasurements), MNE_TEST(refusesBadArguments))
+MNE_TEST_MAIN(TestMneAcqBench, MNE_TEST(reportsTheConfiguredRates), MNE_TEST(measuresTheSelectedRows), MNE_TEST(verifiesEveryPayloadByte), MNE_TEST(measuresProcessCpuTime), MNE_TEST(reportsStructuredMeasurements), MNE_TEST(refusesBadArguments))
