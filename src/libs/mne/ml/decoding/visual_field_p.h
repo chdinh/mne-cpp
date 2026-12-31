@@ -29,8 +29,10 @@
 #include <cmath>
 #include <cstddef>
 #include <expected>
+#include <numeric>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace mne::detail
@@ -59,6 +61,27 @@ struct VisualClassification
     std::optional<double> transitionBalancedAccuracy; /**< Mean recall across all four transitions, if represented. */
 };
 
+/** Balanced accuracy or paired difference on the frozen holdout and its block jackknife. @since 3.0.0 */
+struct VisualEstimate
+{
+    double estimate = 0.0;
+    double standardError = 0.0;
+    std::vector<double> leaveBlockOut; /**< Replicate i omits held-out trials [i*b, (i+1)*b). */
+};
+
+/** Within-run sensitivity to omitting contiguous blocks of equal size. @since 3.0.0 */
+struct VisualUncertainty
+{
+    std::size_t blockTrials = 0;
+    VisualEstimate response;
+    VisualEstimate before;
+    VisualEstimate oppositePrevious;
+    VisualEstimate responseMinusBefore;
+    VisualEstimate responseMinusOrder;
+    std::optional<VisualEstimate> reweightedResponse;
+    std::optional<VisualEstimate> reweightedBefore;
+};
+
 /** Frozen centroid results and control predictions on the same chronological holdout. @since 3.0.0 */
 struct VisualFieldResult
 {
@@ -75,7 +98,80 @@ struct VisualFieldResult
     std::array<std::size_t, 4> testTransitions{};
     std::optional<VisualClassification> reweightedResponse;
     std::optional<VisualClassification> reweightedBefore;
+    std::vector<VisualUncertainty> uncertainty;
 };
+
+/**
+ * Delete a contiguous block of held-out trials at a time, keeping predictions and original
+ * predecessors fixed. Recompute the left and right denominators separately after each deletion.
+ * The same block is removed from every score before differencing, retaining their covariance.
+ * No tail trimming, incomplete classes or two-block variance estimates.
+ * @since 3.0.0
+ */
+[[nodiscard]] inline std::optional<VisualUncertainty> visual_block_jackknife(const VisualFieldResult& scores, std::span<const VisualTrial> heldOut, std::size_t block)
+{
+    if (!block || heldOut.size() % block != 0 || heldOut.size() / block < 4) {
+        return std::nullopt;
+    }
+    const auto blocks = heldOut.size() / block;
+    const auto standardError = [blocks](VisualEstimate& score) {
+        const double count = static_cast<double>(blocks);
+        const double mean = std::accumulate(score.leaveBlockOut.begin(), score.leaveBlockOut.end(), 0.0) / count;
+        double sum = 0.0;
+        for (const double value : score.leaveBlockOut) {
+            sum += (value - mean) * (value - mean);
+        }
+        score.standardError = std::sqrt((count - 1.0) * sum / count);
+    };
+    const auto evaluate = [&](const VisualClassification& group, VisualEstimate& score) {
+        if (group.predictions.size() != heldOut.size()) {
+            return false;
+        }
+        score.estimate = group.balancedAccuracy;
+        score.leaveBlockOut.reserve(blocks);
+        for (std::size_t first = 0; first < heldOut.size(); first += block) {
+            auto counts = group.confusion;
+            for (std::size_t i = first; i < first + block; ++i) {
+                const int actual = heldOut[i].code;
+                const int predicted = group.predictions[i];
+                if ((actual != 3 && actual != 4) || (predicted != 3 && predicted != 4)) {
+                    return false;
+                }
+                auto& cell = counts[static_cast<std::size_t>(2 * (actual - 3) + predicted - 3)];
+                if (!cell) {
+                    return false;
+                }
+                --cell;
+            }
+            const auto left = counts[0] + counts[1];
+            const auto right = counts[2] + counts[3];
+            if (!left || !right) {
+                return false;
+            }
+            score.leaveBlockOut.push_back(0.5 * (static_cast<double>(counts[0]) / static_cast<double>(left) + static_cast<double>(counts[3]) / static_cast<double>(right)));
+        }
+        standardError(score);
+        return true;
+    };
+    VisualUncertainty result;
+    result.blockTrials = block;
+    if (!evaluate(scores.response, result.response) || !evaluate(scores.before, result.before) || !evaluate(scores.oppositePrevious, result.oppositePrevious) ||
+        (scores.reweightedResponse && !evaluate(*scores.reweightedResponse, result.reweightedResponse.emplace())) ||
+        (scores.reweightedBefore && !evaluate(*scores.reweightedBefore, result.reweightedBefore.emplace()))) {
+        return std::nullopt;
+    }
+    const auto compare = [&](const VisualEstimate& control, VisualEstimate& difference) {
+        difference.estimate = result.response.estimate - control.estimate;
+        difference.leaveBlockOut.reserve(blocks);
+        for (std::size_t i = 0; i < blocks; ++i) {
+            difference.leaveBlockOut.push_back(result.response.leaveBlockOut[i] - control.leaveBlockOut[i]);
+        }
+        standardError(difference);
+    };
+    compare(result.before, result.responseMinusBefore);
+    compare(result.oppositePrevious, result.responseMinusOrder);
+    return result;
+}
 
 /**
  * Classify occipital gradiometer patterns (channels by samples in T/m). Train on the first two
@@ -219,6 +315,12 @@ struct VisualFieldResult
     }
     if (result.reweightedBefore) {
         summarize(*result.reweightedBefore);
+    }
+    // Both block widths are fixed before inspecting the holdout. The shorter width is a sensitivity check.
+    for (const std::size_t block : {4u, 8u}) {
+        if (auto uncertainty = visual_block_jackknife(result, trials.subspan(result.training), block)) {
+            result.uncertainty.push_back(std::move(*uncertainty));
+        }
     }
     return result;
 }

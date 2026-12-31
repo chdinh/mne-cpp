@@ -1086,6 +1086,21 @@ predicted right, actual right predicted left and actual right predicted right, i
 **Stimulus order alone predicts 46 of 48 held-out labels.** The MEG result is just one trial better.
 This run cannot establish generalization to an independently randomized sequence or a new participant.
 
+**How much does the comparison depend on the held-out trials?** Analyze keeps all predictions fixed,
+including the original previous labels, and omits the same contiguous block from every model.
+It recomputes both class recalls after each omission, then takes the difference between paired scores.
+With six blocks of eight trials, the MEG advantage over the order control is **2.08 percentage points**
+with a block jackknife standard error of **3.96 points**. With twelve blocks of four trials the
+standard error is 3.83 points. The advantage over the pre-stimulus control is 41.67 points
+with a standard error of 7.05 points for eight-trial blocks.
+
+The `uncertainty.estimates` list gives balanced accuracy, paired differences and standard errors as
+fractions. For block width `b`, entry `i` of `leave_block_out` omits held-out trials
+`i*b` through `(i+1)*b - 1`, counting from zero. A width requires at least four complete blocks
+without trimming and both labels after every omission. Short recordings may return an empty list.
+These estimates describe variation within the run with the fitted models held fixed. They cannot
+measure uncertainty across participants or repeated training runs.
+
 To check the effect of this imbalance, Analyze fits a second pair of centroids. Within each
 class it gives equal weight to trials following left and right stimuli. It excludes the first
 training event, which has no predecessor. Both fits predict from the MEG alone. The result
@@ -1099,7 +1114,7 @@ so treat this comparison as a sensitivity check. Missing training transitions or
 give a null reweighted result. Missing test transitions give a null transition-balanced score.
 
 With the reference Python environment and the built applications, compare the original clock, every
-visual onset and label, all channel names and units, the first held-out pattern and every prediction.
+visual onset and label, all channel names and units, the first held-out pattern, every prediction and each block estimate.
 Replace the example data path with your local file. On Windows append `.exe` to `mne_mcp`.
 
 ```bash

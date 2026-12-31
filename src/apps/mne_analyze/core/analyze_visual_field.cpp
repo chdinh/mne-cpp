@@ -203,6 +203,22 @@ CommandOutcome visual_field(const std::filesystem::path& path, const viz::JobCon
     const auto reweighted = [&](const std::optional<detail::VisualClassification>& group) {
         return group ? JSONValue(classification(*group)) : JSONValue(nullptr);
     };
+    const auto estimate = [&](const detail::VisualEstimate& value) {
+        return JSONObject{{"estimate", value.estimate}, {"standard_error", value.standardError}, {"leave_block_out", array(value.leaveBlockOut)}};
+    };
+    JSONArray uncertainty;
+    for (const auto& stats : scores->uncertainty) {
+        uncertainty.append(JSONObject{
+            {"block_trials", stats.blockTrials},
+            {"blocks", stats.response.leaveBlockOut.size()},
+            {"response", estimate(stats.response)},
+            {"pre_stimulus", estimate(stats.before)},
+            {"opposite_previous", estimate(stats.oppositePrevious)},
+            {"response_minus_pre_stimulus", estimate(stats.responseMinusBefore)},
+            {"response_minus_opposite_previous", estimate(stats.responseMinusOrder)},
+            {"reweighted_response", stats.reweightedResponse ? JSONValue(estimate(*stats.reweightedResponse)) : JSONValue(nullptr)},
+            {"reweighted_pre_stimulus", stats.reweightedBefore ? JSONValue(estimate(*stats.reweightedBefore)) : JSONValue(nullptr)}});
+    }
     JSONArray onsets, codes;
     for (const auto& trial : trials) {
         onsets.append(first + static_cast<std::int64_t>(trial.onset));
@@ -230,6 +246,7 @@ CommandOutcome visual_field(const std::filesystem::path& path, const viz::JobCon
                       {"test_transitions", array(scores->testTransitions)},
                       {"reweighted_response", reweighted(scores->reweightedResponse)},
                       {"reweighted_pre_stimulus", reweighted(scores->reweightedBefore)},
+                      {"uncertainty", JSONObject{{"method", "paired_contiguous_block_jackknife"}, {"scope", "Fixed predictions in one run. Omit 4 or 8 consecutive held-out trials per replicate. Each width needs at least four complete blocks and both classes after every omission."}, {"estimates", uncertainty}}},
                       {"limitation", "One run. Check stimulus order and counts of repeated labels before interpreting neural accuracy."}};
 }
 } // namespace
@@ -243,7 +260,7 @@ void AnalyzeCommands::register_visual_field_command()
     entry.description = "Classify left and right visual responses in MNE sample FIFF from 48 gradiometers. Compare pre-stimulus and previous-label controls.";
     entry.params = analyze_object_schema(JSONObject{{"file", analyze_file_property("Raw FIFF", "MNE sample raw FIFF with stimulus codes 3 and 4.").without({"default"})}}, {"file"});
     entry.examples = {JSONObject{{"file", "MEG/sample/sample_audvis_raw.fif"}}};
-    entry.result = analyze_result_schema("{job, label}. Result includes original event samples and codes, sensor names, timing, split and response, pre_stimulus and opposite_previous confusion counts LL, LR, RL, RR with balanced accuracy. Transition counts use previous/current label order LL, LR, RL, RR. Reweighted fits require all four training transitions and unique decisions.");
+    entry.result = analyze_result_schema("{job, label}. Result includes original event samples and codes, sensor names, timing, split and response, pre_stimulus and opposite_previous confusion counts LL, LR, RL, RR with balanced accuracy. Transition counts use previous/current label order LL, LR, RL, RR. Reweighted fits require all four training transitions and unique decisions. Paired block jackknife estimates describe within-run sensitivity only.");
     entry.effects = EffectConfigure;
     const auto label = entry.label;
     add_job(std::move(entry), [label](const JSONObject& params) -> std::expected<viz::JobPlan, CommandError> {

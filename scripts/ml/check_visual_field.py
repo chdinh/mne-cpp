@@ -22,6 +22,47 @@ def check(raw_path, result):
         check_recording(raw, result)
 
 
+def check_uncertainty(truth, predictions, result):
+    """Mask original held-out labels directly, preserving the original order-rule predictions."""
+    np.testing.assert_equal(result["method"], "paired_contiguous_block_jackknife")
+
+    def scores(indices):
+        recalls = {
+            name: np.mean([np.mean(labels[indices][truth[indices] == code] == code)
+                           for code in (3, 4)])
+            for name, labels in predictions.items()
+        }
+        for control in ("pre_stimulus", "opposite_previous"):
+            recalls[f"response_minus_{control}"] = recalls["response"] - recalls[control]
+        return recalls
+
+    estimates = scores(np.arange(truth.size))
+    expected_widths = []
+    for width in (4, 8):
+        if truth.size % width or truth.size < 4 * width:
+            continue
+        masks = np.arange(truth.size) // width != np.arange(truth.size // width)[:, None]
+        if any(np.unique(truth[mask]).size != 2 for mask in masks):
+            continue
+        group = result["estimates"][len(expected_widths)]
+        expected_widths.append(width)
+        np.testing.assert_equal(group["block_trials"], width)
+        np.testing.assert_equal(group["blocks"], len(masks))
+        replicates = [scores(mask) for mask in masks]
+        for name, estimate in estimates.items():
+            deleted = np.array([row[name] for row in replicates])
+            se = np.std(deleted, ddof=0) * np.sqrt(len(deleted) - 1)
+            np.testing.assert_allclose(group[name]["estimate"], estimate, rtol=0, atol=1e-14)
+            np.testing.assert_allclose(group[name]["standard_error"], se, rtol=0, atol=1e-14)
+            np.testing.assert_allclose(group[name]["leave_block_out"], deleted, rtol=0, atol=1e-14)
+        for missing in {"reweighted_response", "reweighted_pre_stimulus"} - estimates.keys():
+            np.testing.assert_equal(group[missing], None)
+        difference = group["response_minus_opposite_previous"]
+        print(f"{width}-trial blocks: response minus order {difference['estimate']:.4%}, "
+              f"paired jackknife SE {difference['standard_error']:.4%}")
+    np.testing.assert_equal([entry["block_trials"] for entry in result["estimates"]], expected_widths)
+
+
 def check_recording(raw, result):
     rate = raw.info["sfreq"]
     np.testing.assert_equal([result[k] for k in ("sfreq", "first_sample", "samples", "unit")],
@@ -106,6 +147,7 @@ def check_recording(raw, result):
             np.testing.assert_equal(score, None)
         macro = "unavailable" if score is None else f"{score:.4%}"
         print(f"{name} {matrix.tolist()}  balanced accuracy {balanced:.4%}  transition-balanced {macro}")
+    check_uncertainty(codes[split:], predictions, result["uncertainty"])
     print(f"MNE-Python {mne.__version__} matched all {len(visual)} onsets and codes and {len(visual) - split} held-out predictions per model.")
 
 

@@ -123,6 +123,46 @@ void check_prediction(const AdaptiveLDA& model, const std::vector<Point>& points
 class TestMLLDA
 {
 public:
+    void visualBlockJackknife()
+    {
+        // Sixteen held-out trials in four balanced blocks. One shared error in block 0,
+        // and one more pre-stimulus error in block 1. Paired differences cancel the shared error.
+        mne::Matrix<double> meg(1, 2450);
+        std::array<mne::detail::VisualTrial, 48> trials{};
+        for (std::size_t i = 0; i < trials.size(); ++i) {
+            trials[i] = {30 + 50 * i, i % 2 == 0 ? 3 : 4};
+            const double impulse = trials[i].code == 3 ? -11e-12 : 11e-12;
+            meg[0, trials[i].onset + 8] = i == 32 ? -impulse : impulse;
+            meg[0, trials[i].onset - 12] = i == 32 || i == 36 ? -impulse : impulse;
+        }
+        const auto result = mne::detail::decode_visual_trials(meg.view(), 100.0, trials);
+        MNE_VERIFY(result && result->uncertainty.size() == 1);
+        const auto& stats = result->uncertainty.front();
+        MNE_COMPARE(stats.blockTrials, 4u);
+        MNE_VERIFY(!stats.reweightedResponse && !stats.reweightedBefore);
+        MNE_VERIFY(stats.response.estimate == 15.0 / 16 && stats.before.estimate == 14.0 / 16);
+        MNE_VERIFY(stats.responseMinusBefore.estimate == 1.0 / 16 && stats.responseMinusOrder.estimate == -1.0 / 16);
+        MNE_VERIFY(stats.oppositePrevious.estimate == 1 && stats.oppositePrevious.standardError == 0);
+        MNE_VERIFY(std::abs(stats.response.standardError - 1.0 / 16) < 1e-14);
+        MNE_VERIFY(std::abs(stats.responseMinusBefore.standardError - 1.0 / 16) < 1e-14);
+        MNE_VERIFY(std::abs(stats.responseMinusOrder.standardError - 1.0 / 16) < 1e-14);
+        MNE_COMPARE(stats.responseMinusBefore.leaveBlockOut.size(), 4u);
+        for (std::size_t i = 0; i < 4; ++i) {
+            MNE_VERIFY(std::abs(stats.response.leaveBlockOut[i] - (i == 0 ? 1.0 : 11.0 / 12)) < 1e-14);
+            MNE_VERIFY(std::abs(stats.responseMinusBefore.leaveBlockOut[i] - (i == 1 ? 0.0 : 1.0 / 12)) < 1e-14);
+        }
+        // Fifteen test trials cannot be partitioned without dropping data.
+        const auto uneven = mne::detail::decode_visual_trials(meg.view(), 100.0, std::span(trials).first(45));
+        MNE_VERIFY(uneven && uneven->uncertainty.empty());
+
+        // Losing the only block of left trials makes balanced accuracy undefined.
+        for (std::size_t i = 32; i < trials.size(); ++i) {
+            trials[i].code = i < 36 ? 3 : 4;
+        }
+        const auto unbalanced = mne::detail::decode_visual_trials(meg.view(), 100.0, trials);
+        MNE_VERIFY(unbalanced && unbalanced->uncertainty.empty());
+    }
+
     void visualTransitionWeighting()
     {
         // Training means are 8/7 and 34/3 pT/m. Equal weighting of previous-left and
@@ -962,4 +1002,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestMLLDA, MNE_TEST(imbalancedBatch), MNE_TEST(frozenScoring), MNE_TEST(weightedDrift), MNE_TEST(delayedLabelsAndReplay), MNE_TEST(binaryRecalibration), MNE_TEST(failedUpdatesAreAtomic), MNE_TEST(invalidCalibrationAndPrediction), MNE_TEST(envelopeHeldOutBlock), MNE_TEST(envelopeLagSignAndRidge), MNE_TEST(envelopeCorrelationScaleAndSupport), MNE_TEST(envelopeInvalidInputs), MNE_TEST(attentionWindows), MNE_TEST(envelopeClockAlignment), MNE_TEST(alignedAudio), MNE_TEST(speechSynthesis), MNE_TEST(speechBank), MNE_TEST(speechRetrieval), MNE_TEST(speechTranscriptErrors), MNE_TEST(imageDctControls), MNE_TEST(imageReconstruction), MNE_TEST(eegImageRetrieval), MNE_TEST(visualFieldControls), MNE_TEST(visualTransitionWeighting))
+MNE_TEST_MAIN(TestMLLDA, MNE_TEST(imbalancedBatch), MNE_TEST(frozenScoring), MNE_TEST(weightedDrift), MNE_TEST(delayedLabelsAndReplay), MNE_TEST(binaryRecalibration), MNE_TEST(failedUpdatesAreAtomic), MNE_TEST(invalidCalibrationAndPrediction), MNE_TEST(envelopeHeldOutBlock), MNE_TEST(envelopeLagSignAndRidge), MNE_TEST(envelopeCorrelationScaleAndSupport), MNE_TEST(envelopeInvalidInputs), MNE_TEST(attentionWindows), MNE_TEST(envelopeClockAlignment), MNE_TEST(alignedAudio), MNE_TEST(speechSynthesis), MNE_TEST(speechBank), MNE_TEST(speechRetrieval), MNE_TEST(speechTranscriptErrors), MNE_TEST(imageDctControls), MNE_TEST(imageReconstruction), MNE_TEST(eegImageRetrieval), MNE_TEST(visualFieldControls), MNE_TEST(visualTransitionWeighting), MNE_TEST(visualBlockJackknife))
