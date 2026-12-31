@@ -9,15 +9,14 @@
  * @date     November 2026
  * @brief    Soak runs of mne_acq_bench: sources opened by URI at their nominal rate, checked sample by sample.
  *
- * Each run opens synthetic://, fiff:// (a looped replay of a raw FIFF file) or lsl:// (fed by an in-process
- * outlet of the in-tree LSL over loopback, whose payload is the sample index) at its nominal rate with real-time
- * pacing, reads it through a lossless reader and checks: sample indices are contiguous except where the reader
- * reports lost samples; every missing sample is reported (unreported loss 0); delivered plus lost samples equal
- * the committed ones; and the data are right (synthetic: equal to an unpaced session of the same seed; fiff:
- * equal to the file; lsl: the payload index). A gap run also drops a known number of samples on purpose: the
- * checked reader stalls while the producer is let run exactly one ring plus the gap ahead of it (held by a
- * gating reader that moves with the checked reader, or for lsl:// by its outlet), and the run checks that exactly
- * these samples are reported, as one discontinuity. Gap runs do not check the rate, which the hold delays.
+ * Each run opens a source at its nominal rate and checks the delivered frames against a reference.
+ * synthetic:// uses an unpaced session of the same seed. fiff:// uses the original file. lsl:// uses
+ * an in-process outlet whose payload carries the sample index. brainflow://-1 uses the software board,
+ * checks every package counter and requires finite samples and ordered UTC timestamps.
+ *
+ * The lossless reader must receive contiguous indices except where it reports lost samples. Delivered
+ * plus lost samples must match the committed count. Gap runs stall the reader for one ring plus a known
+ * gap and require exactly that loss in one discontinuity. Gap runs omit the rate test while stalled.
  */
 
 #ifndef MNE_ACQ_BENCH_ACQ_SOAK_H
@@ -50,7 +49,7 @@ namespace acqbench
  */
 struct SoakSettings
 {
-    std::vector<std::string> sources; /**< "synthetic", "fiff" and "lsl", in the order to run them. */
+    std::vector<std::string> sources; /**< "synthetic", "fiff", "brainflow" and "lsl", in the order to run them. */
     double seconds = 10.0;            /**< Duration of each run. */
     std::uint64_t gap = 0;            /**< Samples to drop on purpose in each run (gap runs); 0 = none. */
     double minRate = 0.98;            /**< Soak runs: least committed samples per second, as a fraction of the nominal rate; 0 = not checked. */
@@ -66,7 +65,8 @@ struct SoakSettings
  */
 struct SoakResult
 {
-    std::string source;                  /**< "synthetic", "fiff" or "lsl". */
+    std::string source;                  /**< "synthetic", "fiff", "brainflow" or "lsl". */
+    std::string backendVersion;          /**< Version reported by the runtime library, when present. */
     std::string uri;                     /**< URI the run opened. */
     bool gapRun = false;                 /**< Whether samples were dropped on purpose. */
     std::size_t channels = 0;            /**< Channels of the stream. */
@@ -98,7 +98,7 @@ struct SoakResult
 
 //=============================================================================================================
 /**
- * @param[in] source   "synthetic", "fiff" or "lsl".
+ * @param[in] source   "synthetic", "fiff", "brainflow" or "lsl".
  *
  * @return Empty if this build can soak @p source, else why not.
  *

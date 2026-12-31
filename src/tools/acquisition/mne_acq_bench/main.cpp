@@ -947,7 +947,7 @@ JSONObject result_schema()
                              {"required", JSONArray{"seconds", "block_samples", "blocks", "samples", "committed", "warmup_samples", "drained_samples", "lost", "overruns", "rate", "frame_bytes", "processed_bytes", "bytes_per_second", "allocation_scope", "allocations", "allocations_per_block", "producer_commits", "backend_version"}},
                              {"oneOf", JSONArray{JSONObject{{"required", JSONArray{"schedule_to_wake"}}}, JSONObject{{"required", JSONArray{"timestamp_to_wake"}}}}}};
     const JSONObject run{{"type", "object"},
-                         {"properties", JSONObject{{"source", text}, {"uri", text}, {"backend", backend}, {"warnings", violations}, {"gap_run", flag}, {"channels", count}, {"nominal_rate", hz}, {"rate", hz}, {"seconds", seconds}, {"committed", count}, {"samples", count}, {"blocks", count}, {"lost", count}, {"reported", count}, {"unreported", count}, {"upstream", count}, {"gaps", count}, {"index_skipped", count}, {"requested_gap", count}, {"injected", count}, {"mismatched", count}, {"overruns", count}, {"passed", flag}, {"violations", violations}}},
+                         {"properties", JSONObject{{"source", text}, {"uri", text}, {"backend_version", text}, {"backend", backend}, {"warnings", violations}, {"gap_run", flag}, {"channels", count}, {"nominal_rate", hz}, {"rate", hz}, {"seconds", seconds}, {"committed", count}, {"samples", count}, {"blocks", count}, {"lost", count}, {"reported", count}, {"unreported", count}, {"upstream", count}, {"gaps", count}, {"index_skipped", count}, {"requested_gap", count}, {"injected", count}, {"mismatched", count}, {"overruns", count}, {"passed", flag}, {"violations", violations}}},
                          {"required", JSONArray{"source", "uri", "gap_run", "channels", "nominal_rate", "rate", "seconds", "committed", "samples", "blocks", "lost", "reported", "unreported", "upstream", "gaps", "index_skipped", "requested_gap", "injected", "mismatched", "overruns", "passed", "violations"}}};
     const JSONObject timing{{"type", "object"},
                             {"properties", JSONObject{{"count", count}, {"min_us", micros}, {"p50_us", micros}, {"p99_us", micros}, {"p999_us", micros}, {"max_us", micros}, {"mean_us", micros}, {"calls", count}, {"overruns", count}, {"budget_us", micros}}},
@@ -1157,10 +1157,10 @@ int main(int argc, char* argv[])
                        {}});
     parser.add_option({{"machine-id"}, "Public machine label for --backend reports. Avoid hostnames or personal information.", "label", "unlabelled"});
     parser.add_option({{"soak"},
-                       "Soak test instead of the rows: runs each source (synthetic, fiff, lsl, comma-separated, or all) "
-                       "by URI at its nominal rate for --paced-seconds through a lossless reader and checks that sample "
-                       "indices are contiguous, every lost sample is reported, delivered + lost = committed and the data "
-                       "equal the reference. Exit code 1 on any violation; --json writes the counts of every run.",
+                       "Run each source at its nominal rate for --paced-seconds. Choose synthetic, fiff, lsl "
+                       "(all runs these three), or brainflow (synthetic board -1 only, requires BrainFlow 5). "
+                       "Separate multiple sources with commas. Check every sample, index continuity and loss "
+                       "accounting through a lossless reader. Exit code 1 on any violation. --json writes the counts.",
                        "sources",
                        {}});
     parser.add_option({{"soak-gap"},
@@ -1273,11 +1273,9 @@ int main(int argc, char* argv[])
             soak.sources = {"synthetic", "fiff", "lsl"};
         }
         if (soak.sources.empty()) {
-            return parser.fail("usage", "--soak needs at least one source: synthetic, fiff, lsl or all");
+            return parser.fail("usage", "--soak needs at least one source: synthetic, fiff, lsl, brainflow or all");
         }
         for (const std::string& source : soak.sources) {
-            if (profile && source == "brainflow")
-                continue;
             if (const std::string why = acqbench::soakUnavailable(source); !why.empty()) {
                 return parser.fail("usage", std::format("--{}: {}", profile ? "backend" : "soak", why));
             }

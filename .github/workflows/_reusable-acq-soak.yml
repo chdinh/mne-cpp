@@ -6,8 +6,9 @@
 # Reusable workflow: G10 acquisition soak
 # Called nightly by staging.yml.
 # Builds mne_acq_bench without Qt (with the FIFF bridge and the in-tree LSL)
-# and runs synthetic://, fiff:// (a looped replay of the sample data) and
-# lsl:// (fed by an in-process outlet over loopback) for ten minutes each at
+# and runs synthetic://, fiff:// (a looped replay of the sample data),
+# lsl:// (fed by an in-process outlet over loopback) and brainflow://-1
+# (the synthetic board on Linux, macOS and Windows) for ten minutes each at
 # their nominal rate, then each once more with a gap of known size dropped on
 # purpose. A run fails on a lost, unreported, repeated or wrong sample, on
 # delivered + lost != committed, on a missed rate, or when the gap is not
@@ -37,19 +38,29 @@ env:
 
 jobs:
   AcqSoak:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 60
 
     strategy:
       fail-fast: false
       matrix:
-        source: ["synthetic", "fiff", "lsl"]
+        os: [ubuntu-24.04]
+        source: [synthetic, fiff, lsl, brainflow]
+        include:
+          - os: macos-26
+            source: brainflow
+          - os: windows-2025-vs2026
+            source: brainflow
 
     steps:
     - name: Clone repository
       uses: actions/checkout@v7
 
     - name: Use GCC 16.1 with native mdspan
+      if: runner.os == 'Linux'
       run: bash scripts/ci/gcc16.sh
 
     - name: Load external dependency versions
@@ -57,6 +68,7 @@ jobs:
       run: ./scripts/ci/load_external_deps.sh
 
     - name: Download Eigen
+      if: runner.os != 'Windows'
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
@@ -64,6 +76,33 @@ jobs:
           --kind eigen \
           --version "$EIGEN_VERSION" \
           --output-dir "$GITHUB_WORKSPACE/src/3rdparty/eigen"
+
+    - name: Download Eigen (Windows)
+      if: runner.os == 'Windows'
+      shell: cmd
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: call scripts\ci\download_toolchain.bat --kind eigen --version "%EIGEN_VERSION%" --output-dir "%GITHUB_WORKSPACE%\src\3rdparty\eigen"
+
+    - name: Set up Python for the BrainFlow runtime
+      if: matrix.source == 'brainflow'
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.13'
+        architecture: ${{ runner.os == 'macOS' && 'arm64' || 'x64' }}
+
+    # Load the shared library from the pinned wheel. The Python API and physical devices are not used.
+    - name: Install BrainFlow synthetic board
+      if: matrix.source == 'brainflow'
+      run: |
+        python -m pip install --only-binary=:all: --no-deps brainflow==5.23.0
+        python - <<'EOF' >> "$GITHUB_ENV"
+        from importlib.metadata import distribution
+        import sys
+        library = {"win32": "BoardController.dll", "linux": "libBoardController.so", "darwin": "libBoardController.dylib"}[sys.platform]
+        path = distribution("brainflow").locate_file("brainflow/lib/" + library)
+        print(f"MNE_CPP_BRAINFLOW_LIB={path.resolve(strict=True)}")
+        EOF
 
     # fiff:// replays the sample data's raw file; only that directory is checked out.
     - name: Clone the sample data (fiff)
@@ -78,9 +117,14 @@ jobs:
     - name: Build mne_acq_bench
       id: build
       run: |
-        cmake -S . -B build-soak -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_Qt6=ON \
+        case "$RUNNER_OS" in
+          Linux) jobs=$(nproc) ;;
+          macOS) jobs=$(sysctl -n hw.logicalcpu) ;;
+          Windows) jobs=4 ;;
+        esac
+        cmake -S . -B build-soak -DCMAKE_BUILD_TYPE=Release -DMNE_BUILD_QT=OFF \
           -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DUSE_ONNXRUNTIME=OFF -DBINARY_OUTPUT_DIRECTORY="$GITHUB_WORKSPACE/build-soak/out"
-        cmake --build build-soak --target mne_acq_bench -j "$(nproc)"
+        cmake --build build-soak --config Release --target mne_acq_bench --parallel "$jobs"
 
     - name: Soak at the nominal rate
       env:
@@ -101,6 +145,33 @@ jobs:
         build-soak/out/bin/mne_acq_bench --soak "$SOURCE" --soak-gap "$GAP" --paced-seconds 30 "${extra[@]}" \
           --json "acq-soak-gap-$SOURCE.json"
 
+    - name: Verify the synthetic board sequence and exact gap
+      if: matrix.source == 'brainflow'
+      env:
+        SECONDS_PER_RUN: ${{ inputs.seconds }}
+        GAP: ${{ inputs.gap }}
+      run: |
+        python - <<'EOF'
+        import json, os, pathlib
+        for gap in (False, True):
+            path = pathlib.Path("acq-soak-gap-brainflow.json" if gap else "acq-soak-brainflow.json")
+            report = json.loads(path.read_text())
+            run, = report["runs"]
+            missing = int(os.environ["GAP"]) if gap else 0
+            expected = dict(source="brainflow", uri="brainflow://-1", backend_version="5.23.0",
+                            nominal_rate=250, channels=32, gap_run=gap, passed=True, lost=missing,
+                            reported=missing, unreported=0, index_skipped=missing, upstream=0,
+                            gaps=int(gap), requested_gap=missing, injected=missing, mismatched=0, overruns=0)
+            for key, value in expected.items():
+                if run.get(key) != value:
+                    raise SystemExit(f"{path}: expected {key}={value}, observed {run.get(key)}")
+            if not report["passed"] or run["samples"] + missing != run["committed"]:
+                raise SystemExit(f"{path}: incomplete sequence")
+            if not gap and (run["seconds"] < float(os.environ["SECONDS_PER_RUN"])
+                            or run["samples"] < 0.98 * 250 * run["seconds"] - 2):
+                raise SystemExit(f"{path}: nominal run too short or too slow")
+        EOF
+
     # Two minutes paced in real time: about 2400 trials, enough for a p99.9 of the latency
     - name: Engine latency budget
       if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.source == 'synthetic' }}
@@ -111,7 +182,7 @@ jobs:
     - name: Summary
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
       run: |
-        python3 - "acq-soak-${{ matrix.source }}.json" "acq-soak-gap-${{ matrix.source }}.json" <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+        python - "acq-soak-${{ matrix.source }}.json" "acq-soak-gap-${{ matrix.source }}.json" <<'EOF' >> "$GITHUB_STEP_SUMMARY"
         import json, pathlib, sys
         print("| run | Hz | s | samples | blocks | lost | reported | unreported | gaps | injected | result |")
         print("|---|---|---|---|---|---|---|---|---|---|---|")
@@ -130,7 +201,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v7
       with:
-        name: acq-soak-${{ matrix.source }}
+        name: acq-soak-${{ matrix.source }}${{ matrix.source == 'brainflow' && format('-{0}', matrix.os) || '' }}
         path: |
           acq-soak-*.json
           acq-latency.json

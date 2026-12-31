@@ -7,13 +7,13 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     November 2026
- * @brief    Soak runs of mne_acq_bench: synthetic://, fiff:// and lsl:// at their nominal rate, checked sample by sample.
+ * @brief    Verify paced synthetic, FIFF, BrainFlow synthetic board and LSL streams sample by sample.
  *
  * Gap runs hold the producer exactly: the checked reader stops at sample P and the producer may commit up to
  * P + K + capacity only, so the oldest retained sample is then P + K and the reader must report exactly K lost
- * samples. synthetic:// and fiff:// are held by a gating reader (the gate) that the checked reader's thread moves
- * along with the checked reader and, for the gap, to P + K: the producer waits for space there and cannot run past
- * it, however the threads are scheduled (K is rounded up to whole blocks). lsl:// is held by its outlet, which
+ * samples. A gate follows the checked reader and advances to P + K for the gap. The producer waits for space
+ * there. synthetic:// and fiff:// round K up to whole blocks. brainflow://-1 can publish a prefix of a batch
+ * up to the exact gate position. lsl:// is held by its outlet, which
  * pushes up to P + K + capacity and stops, while the ring overwrites what the stalled reader has not taken, as with
  * a live device. The checked reader then drains the ring before the producer goes on.
  */
@@ -604,6 +604,7 @@ public:
             violate("cannot open " + m_plan.uri + ": " + device.error().text());
             return;
         }
+        m_result.backendVersion = device->description().backendVersion;
         const SampleStream stream = device->stream();
         const std::shared_ptr<const StreamInfo> info = stream.info();
         m_result.channels = info->channelCount();
@@ -806,6 +807,8 @@ private:
         if (r.samples + r.reported != r.committed) {
             violate(std::format("{} delivered + {} lost != {} committed", r.samples, r.reported, r.committed));
         }
+        if (r.samples == 0)
+            violate("the reader did not receive any samples");
         if (r.mismatched != 0) {
             violate(std::format("{} samples differ from the reference", r.mismatched));
         }
@@ -814,6 +817,8 @@ private:
         }
         if (r.gapRun) {
             // Gap runs are about the loss accounting: the hold delays the producer, so the rate is not checked.
+            if (r.source == "brainflow" && r.injected != r.requestedGap)
+                violate(std::format("BrainFlow gap requested {} samples but injected {}", r.requestedGap, r.injected));
             if (r.injected == 0 || r.reported != r.injected || r.lost != r.injected || r.gaps != 1) {
                 violate(std::format("dropped {} samples on purpose; reported {} lost in {} discontinuities, {} missing", r.injected,
                                     r.reported, r.gaps, r.lost));
@@ -1179,7 +1184,7 @@ SoakResult runSource(const std::string& source, const SoakSettings& settings)
 
 std::string soakUnavailable(std::string_view source)
 {
-    if (source == "synthetic") {
+    if (source == "synthetic" || source == "brainflow") {
         return {};
     }
     if (source == "fiff") {
@@ -1192,7 +1197,7 @@ std::string soakUnavailable(std::string_view source)
     if (source == "lsl") {
         return {};
     }
-    return "unknown source '" + std::string(source) + "'; known: synthetic, fiff, lsl";
+    return "unknown source '" + std::string(source) + "'; known: synthetic, fiff, brainflow, lsl";
 }
 
 //=============================================================================================================
@@ -1270,6 +1275,8 @@ JSONObject soakJson(const SoakResult& result)
                    {"overruns", result.overruns},
                    {"passed", result.violations.empty()},
                    {"violations", violations}};
+    if (!result.backendVersion.empty())
+        run.insert("backend_version", result.backendVersion);
     if (!result.backend.empty())
         run.insert("backend", result.backend);
     if (!result.warnings.empty()) {

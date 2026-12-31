@@ -58,6 +58,10 @@ BenchRun runBench(const mne::StringList& arguments, const std::string& boardLibr
     mne::ProcessOptions options;
     if (!boardLibrary.empty())
         options.environment.emplace_back("MNE_CPP_BRAINFLOW_LIB", boardLibrary);
+#if defined(BRAINFLOW_STUB)
+    else if (arguments.size() >= 2 && arguments[0] == "--soak" && arguments[1] == "brainflow")
+        options.environment.emplace_back("MNE_CPP_BRAINFLOW_LIB", BRAINFLOW_STUB);
+#endif
     options.timeout = std::chrono::milliseconds(180000);
     const mne::ProcessResult process = mne::run_process(mne::path_from_utf8(mne::utf8_from_path(mne::executable_dir()) + std::string("/../bin/mne_acq_bench")), arguments, options);
     BenchRun run;
@@ -143,6 +147,9 @@ void TestMneAcqSoak::deliversEverySample_data()
     for (const char* source : {"synthetic", "fiff", "lsl"}) {
         mne::test::new_row(source) << std::string(source);
     }
+#if defined(BRAINFLOW_STUB)
+    mne::test::new_row("brainflow") << std::string("brainflow");
+#endif
 }
 
 void TestMneAcqSoak::deliversEverySample()
@@ -172,6 +179,12 @@ void TestMneAcqSoak::deliversEverySample()
     MNE_VERIFY(run.value(std::string("seconds")).to_double() > 0.0);
     MNE_VERIFY(count(run, "blocks") > 0 && count(run, "blocks") <= samples);
     MNE_VERIFY(count(run, "channels") > 0);
+    if (source == "brainflow") {
+        MNE_COMPARE(run.value("nominal_rate").to_double(), 250.0);
+        MNE_VERIFY(samples > 256);
+        MNE_COMPARE(count(run, "channels"), std::int64_t{12});
+        MNE_VERIFY(!run.value("backend_version").to_std_string().empty());
+    }
 }
 
 //=============================================================================================================
@@ -184,6 +197,9 @@ void TestMneAcqSoak::reportsAnInjectedGap_data()
     mne::test::new_row("synthetic") << std::string("synthetic") << 1024;
     mne::test::new_row("fiff") << std::string("fiff") << 1024;
     mne::test::new_row("lsl") << std::string("lsl") << kGap;
+#if defined(BRAINFLOW_STUB)
+    mne::test::new_row("brainflow") << std::string("brainflow") << kGap;
+#endif
 }
 
 void TestMneAcqSoak::reportsAnInjectedGap()
