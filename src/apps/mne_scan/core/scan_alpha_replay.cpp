@@ -255,6 +255,8 @@ CommandOutcome replay_alpha(const JSONObject& params)
     JSONArray frames;
     std::vector<std::int64_t> processing, handoff, presentation, display, loopback, markerOffsets, responses;
     std::vector<std::int64_t> sampleToDecision, sampleToMeasurement, blockSpan, blockToUpdate, queryAge;
+    std::vector<std::int64_t> renderQueue, rendering, renderToPresentation;
+    int renderMisses = 0;
     std::optional<std::int64_t> previousEstimate;
     std::string device, stream;
     std::int64_t committed = 0;
@@ -421,6 +423,34 @@ CommandOutcome replay_alpha(const JSONObject& params)
         const auto& measured = slot["measured"];
         const auto& trigger = slot["trigger"];
         const auto& marker = slot["marker"];
+        // Host rendering starts after handoff. Its completion is distinct from any
+        // observed presentation and never supplies a missing presentation timestamp.
+        const auto& render = slot["render"];
+        if (render.is_object()) {
+            if (render["host_domain"].to_string() != domain || !render["event"].is_integer() || render["event"] != slot["event"]) {
+                return error("render times must belong to this host clock and event ID.");
+            }
+            const auto start = render["started_ns"].to_integer();
+            const auto finish = render["finished_ns"].to_integer();
+            if (!render["started_ns"].is_integer() || !render["finished_ns"].is_integer() || start < submitted || finish < start) {
+                return error("rendering needs integer start and finish times in order after host submission.");
+            }
+            if ((presented["domain"].to_string() == domain && presented["ns"].to_integer() < finish) ||
+                (measured["domain"].to_string() == domain && measured["ns"].to_integer() < finish)) {
+                return error("presentation and measured onset cannot precede rendering on the same host clock.");
+            }
+            row.insert("render", render);
+            if (gauge) {
+                renderQueue.push_back(start - submitted);
+                rendering.push_back(finish - start);
+                const bool missedDeadline = Time{Ns{finish}} >= *frame.responseEnd;
+                row.insert("render_missed", missedDeadline);
+                renderMisses += missedDeadline;
+                if (presented["domain"].to_string() == domain) {
+                    renderToPresentation.push_back(presented["ns"].to_integer() - finish);
+                }
+            }
+        }
         // Nominal anchors (including accelerated file replay) are not acquisition timing evidence.
         // Never reuse a previous frame's clock or substitute a model for a measured display onset.
         if (gauge && clock && clock->source != ClockSource::Nominal) {
@@ -470,6 +500,10 @@ CommandOutcome replay_alpha(const JSONObject& params)
         frames.append(std::move(row));
     }
     JSONObject result{{"offline", true}, {"host_domain", domain}, {"channel", params["channel"]}, {"frames", std::move(frames)}, {"late", late}, {"missed", missed}, {"blank", blanks}, {"source_faults", losses}, {"processing_ns", percentiles(processing)}, {"decision_to_submission_ns", percentiles(handoff)}, {"submission_to_presentation_ns", percentiles(presentation)}, {"presentation_to_measurement_ns", percentiles(display)}, {"measurement_minus_trigger_ns", percentiles(loopback)}, {"capture_minus_measurement_ns", percentiles(responses)}};
+    result.insert("submission_to_render_ns", percentiles(renderQueue));
+    result.insert("render_ns", percentiles(rendering));
+    result.insert("render_to_presentation_ns", percentiles(renderToPresentation));
+    result.insert("render_missed", renderMisses);
     result.insert("block_tail_span_ns", percentiles(blockSpan));
     result.insert("block_to_update_ns", percentiles(blockToUpdate));
     result.insert("age_ns", percentiles(queryAge));
@@ -534,6 +568,7 @@ CommandEntry mne::scan_alpha_replay_command()
     for (const auto* key : {"requested_uncertainty_ns", "decided_uncertainty_ns", "submitted_uncertainty_ns"}) {
         frame.insert(key, uncertainty);
     }
+    frame.insert("render", object({{"host_domain", text}, {"event", positive}, {"started_ns", natural}, {"finished_ns", natural}}, {"host_domain", "event", "started_ns", "finished_ns"}));
     auto slot = frame;
     slot.insert("alpha", JSONObject{{"type", "object"}, {"description", "Unmodified alpha_feedback summary, or {} for source loss."}});
     const auto input = object(slot, {"event", "sample", "alpha", "decided_ns", "submitted_ns"});
@@ -541,6 +576,7 @@ CommandEntry mne::scan_alpha_replay_command()
     for (const auto* key : {"window_span_ns", "block_tail_samples", "block_tail_span_ns", "block_to_update_ns", "age_ns"}) {
         frame.insert(key, natural);
     }
+    frame.insert("render_missed", JSONObject{{"type", "boolean"}});
     frame.insert("estimated_sample_ns", natural);
     frame.insert("requested_ns", natural);
     frame.insert("status", text);
@@ -548,6 +584,10 @@ CommandEntry mne::scan_alpha_replay_command()
     const auto output = object(frame, {"event", "sample", "decided_ns", "submitted_ns", "requested_ns", "status", "level"});
     const auto stats = object({{"count", natural}, {"p50", integer}, {"p99", integer}, {"p999", integer}}, {"count"});
     JSONObject report{{"offline", JSONObject{{"type", "boolean"}}}, {"channel", text}, {"host_domain", text}, {"frames", array(output)}, {"late", natural}, {"missed", natural}, {"blank", natural}, {"source_faults", natural}, {"processing_ns", stats}, {"decision_to_submission_ns", stats}, {"submission_to_presentation_ns", stats}, {"presentation_to_measurement_ns", stats}, {"measurement_minus_trigger_ns", stats}, {"capture_minus_measurement_ns", stats}};
+    report.insert("submission_to_render_ns", stats);
+    report.insert("render_ns", stats);
+    report.insert("render_to_presentation_ns", stats);
+    report.insert("render_missed", natural);
     report.insert("block_tail_span_ns", stats);
     report.insert("block_to_update_ns", stats);
     report.insert("age_ns", stats);

@@ -1014,6 +1014,70 @@ public:
         MNE_VERIFY(!run());
     }
 
+    void renderTiming()
+    {
+        CommandRegistry registry;
+        auto command = scan_alpha_replay_command();
+        MNE_VERIFY(registry.add(command));
+        auto params = command.examples.front();
+        auto slot = params["slots"][0].to_object();
+        const auto origin = first.time_since_epoch().count();
+        params["first_ns"] = origin;
+        params["period_ns"] = 100;
+        slot["processing_start_ns"] = origin - 44;
+        slot["decided_ns"] = origin - 12;
+        slot["submitted_ns"] = origin + 2;
+        JSONObject render{{"host_domain", "simulation"}, {"event", 9}, {"started_ns", origin + 7}, {"finished_ns", origin + 37}};
+        const auto run = [&] {
+            slot["render"] = render;
+            params["slots"] = JSONArray{slot};
+            return registry.invoke(command.id, params);
+        };
+        const auto unseen = run();
+        MNE_VERIFY(unseen && check_json_schema(*unseen, command.result).empty());
+        MNE_COMPARE((*unseen)["submission_to_render_ns"]["p50"].to_integer(), 5);
+        MNE_COMPARE((*unseen)["render_ns"]["p999"].to_integer(), 30);
+        MNE_COMPARE((*unseen)["render_to_presentation_ns"]["count"].to_integer(-1), 0);
+        MNE_VERIFY(!(*unseen)["frames"][0].to_object().contains("presented"));
+        MNE_VERIFY(!(*unseen)["frames"][0]["render_missed"].to_bool(true));
+
+        slot["presented"] = JSONObject{{"domain", "simulation"}, {"ns", origin + 48}};
+        slot["measured"] = JSONObject{{"domain", "simulation"}, {"ns", origin + 53}};
+        const auto observed = run();
+        MNE_VERIFY(observed && check_json_schema(*observed, command.result).empty());
+        MNE_COMPARE((*observed)["render_to_presentation_ns"]["p50"].to_integer(), 11);
+        MNE_COMPARE((*observed)["submission_to_presentation_ns"]["p50"].to_integer(), 46);
+        MNE_COMPARE((*observed)["presentation_to_measurement_ns"]["p50"].to_integer(), 5);
+        render["finished_ns"] = origin + 49;
+        MNE_VERIFY(!run());
+        slot["presented"] = JSONObject{{"domain", "display"}, {"ns", 40}};
+        render["finished_ns"] = origin + 54;
+        MNE_VERIFY(!run());
+        slot["measured"] = JSONObject{{"domain", "display"}, {"ns", 45}};
+        render["finished_ns"] = origin + 100; // Exclusive deadline, independent of the late submission.
+        const auto missed = run();
+        MNE_VERIFY(missed && check_json_schema(*missed, command.result).empty());
+        MNE_VERIFY((*missed)["frames"][0]["render_missed"].to_bool());
+        MNE_COMPARE((*missed)["render_missed"].to_integer(), 1);
+        MNE_COMPARE((*missed)["missed"].to_integer(-1), 0);
+        MNE_COMPARE((*missed)["render_to_presentation_ns"]["count"].to_integer(-1), 0);
+        render["started_ns"] = origin + 1;
+        MNE_VERIFY(!run());
+        render["started_ns"] = origin + 101;
+        MNE_VERIFY(!run());
+        render["started_ns"] = origin + 99;
+        render["event"] = 10;
+        MNE_VERIFY(!run());
+        render["event"] = 9;
+        render["host_domain"] = "gpu";
+        MNE_VERIFY(!run());
+        render["host_domain"] = "simulation";
+        slot["alpha"] = JSONObject{};
+        const auto lost = run();
+        MNE_VERIFY(lost && (*lost)["render_ns"]["count"].to_integer(-1) == 0);
+        MNE_VERIFY(!(*lost)["frames"][0].to_object().contains("render_missed"));
+    }
+
     void operatorAndStop()
     {
         Schedule schedule;
@@ -1035,4 +1099,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(operatorAndStop))
+MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(operatorAndStop))

@@ -114,6 +114,18 @@ frames with those readings. Omitted values never count as zero.
   from decision to submission. Keep these durations separate. The replay blanks a
   result already older than `max_age_ns` at query time or at least one second old.
 
+To separate queueing and drawing, include a `render` object per slot. Record the
+same `host_domain` and `event` as the submission, plus `started_ns` and `finished_ns`
+for work on that host after handoff. Leave it out for GPU timestamps from a
+different clock. The report splits submission to observed presentation into
+`submission_to_render_ns`, `render_ns` and `render_to_presentation_ns`. Only the
+last interval needs a host presentation reading. The percentiles can cover
+different events, so compare intervals on each frame before summing durations.
+
+A render finishing at or after the next requested grid time sets `render_missed`
+on the submitted frame. The total counts these separately from missed submissions.
+Neither a render completion nor a missed deadline establishes what was displayed.
+
 Each optional `presented` or `measured` observation carries a clock `domain`, timestamp
 `ns` and optional `uncertainty_ns`. Use the same ID only for a common time base. Give a new ID after
 a clock reset. An observed swap and a photodiode onset belong in separate fields. A negative
