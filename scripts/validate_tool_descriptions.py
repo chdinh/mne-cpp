@@ -348,6 +348,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
         "mne_flash_bem": ["--subjects-dir", "anatomy", "--subject", "mini", "--reuse"],
         "mne_watershed_bem": ["--subjects-dir", "anatomy", "--subject", "mini", "--reuse"],
         "mne_process_raw": ["--raw", str(preproc / "run1_raw.fif"), "--eventsout", "batch.eve", "--anon",
+                            "--highpass", "2", "--lowpass", "35", "--highpassw", "1", "--lowpassw", "5",
                             "--save", "batch-raw.fif", "--ave", "batch.ave"],
         "mne_setup_mri": ["--subjects-dir", "anatomy", "--subject", "mini", "--mri", "T1.mgz", "--mri", "brain.mgh"],
         "mne_setup_forward_model": ["--subjects-dir", "head-models", "--subject", "tiny", "--homog",
@@ -665,6 +666,33 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                 or run["first_sample"] != 50 or run["last_sample"] != 1649 or run["samples"] != 1600
                 or run["sfreq_hz"] != 200 or run["covariance_dof"] != 0):
             return "raw timing, channel count, trigger count or average weights differ from MNE-Python"
+        if (run["highpass_hz"], run["lowpass_hz"], run["filter_taps"]) != (2, 35, 661):
+            return "expected the 661-tap, 2–35 Hz zero-phase FIR"
+        # MNE-Python 1.13.2 Raw.filter(2., 35., l_trans_bandwidth=1., h_trans_bandwidth=5.),
+        # rows EEG 001-004 in V. Check the first and last samples as well as interior values.
+        expected_eeg = [
+            (0., -4.34005500e-7, -1.10897848e-6, -7.01628885e-7, 0.),
+            (0., 5.90708135e-7, 3.33402783e-7, 9.26621613e-7, 0.),
+            (0., 1.94845631e-6, -1.64302687e-6, -1.33997949e-6, 0.),
+            (0., 3.01082372e-6, 6.99003802e-7, 1.18761004e-6, 0.),
+        ]
+        buf, pos, scales, samples = (work / "batch-raw.fif").read_bytes(), 0, [], []
+        while pos + 16 <= len(buf):
+            kind, dtype, size, jump = struct.unpack_from(">4i", buf, pos)
+            pos += 16
+            if size < 0 or pos + size > len(buf):
+                return "invalid filtered raw FIFF tag length"
+            if kind == 203:
+                scales.append(math.prod(struct.unpack_from(">2f", buf, pos + 12)))
+            elif kind == 300 and dtype == 4:
+                samples.extend(struct.unpack_from(f">{size // 4}f", buf, pos))
+            if jump == -1:
+                break
+            pos += size
+        if len(samples) != 8000 or len(scales) != 5 or any(
+                not math.isclose(samples[5*i + row] * scales[row], value, rel_tol=2e-7, abs_tol=1e-14)
+                for row, values in enumerate(expected_eeg) for i, value in zip([0, 1, 750, 1598, 1599], values)):
+            return "filtered EEG samples differ from MNE-Python"
         oracle = json.loads((forward.parents[1] / "test_tool_preproc_helpers/data/preproc_oracle.json").read_text())
         rows = [line.split() for line in (work / "batch.eve").read_text().splitlines()]
         if ([[int(i), int(a), int(b)] for i, t, a, b in rows] != oracle["run1_events"]

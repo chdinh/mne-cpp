@@ -180,7 +180,7 @@ static void printHelp()
                "  --saveprojtag <tag>       Tag appended to SSP output filenames.\n"
                "\n"
                "Filtering:\n"
-               "  --filtersize <n>          FFT length for filtering  (default: 8192).\n"
+               "  --filtersize <n>          FIR length in samples (auto, rounded up to odd).\n"
                "  --highpass <Hz>           High-pass corner frequency.\n"
                "  --lowpass <Hz>            Low-pass  corner frequency.\n"
                "  --highpassw <Hz>          High-pass transition bandwidth.\n"
@@ -189,9 +189,10 @@ static void printHelp()
                "\n"
                "Output / Decimation:\n"
                "  --save <file>             Save processed raw data to file.\n"
-               "  --decim <factor>          Decimation factor (default: 1).\n"
-               "  --split <MB>              Split output at this file size (MB).\n"
-               "  --anon                    Omit subject information from output.\n"
+               "  --decim <factor>          Keep every nth sample. Low-pass first to avoid aliasing.\n"
+               "  --split <MB>              Linked FIFF parts are unavailable.\n"
+               "  --anon                    Omit the subject block and acquisition text.\n"
+               "                            Dates, digitization and annotations may identify people.\n"
                "  --savehere                Write output to current dir instead of\n"
                "                            the raw file's directory.\n"
                "\n"
@@ -298,7 +299,7 @@ int main(int argc, char* argv[])
     parser.add_option({{"saveprojtag"}, "Tag for projection output files.", "tag", {}});
 
     // --- Filter ---
-    parser.add_option({{"filtersize"}, "Filter length (default=8192).", "size", "8192", CommandLineValueInfo::integer(1)});
+    parser.add_option({{"filtersize"}, "Zero-phase MEG/EEG FIR length in samples (auto, rounded up to odd).", "size", {}, CommandLineValueInfo::integer(1)});
     parser.add_option({{"highpass"}, "Highpass corner frequency (Hz).", "freq", {}, CommandLineValueInfo::number(0)});
     parser.add_option({{"lowpass"}, "Lowpass corner frequency (Hz).", "freq", {}, CommandLineValueInfo::number(0)});
     parser.add_option({{"highpassw"}, "Highpass transition width (Hz).", "freq", {}, CommandLineValueInfo::number(0)});
@@ -307,9 +308,9 @@ int main(int argc, char* argv[])
 
     // --- Save/Decimate ---
     parser.add_option({{"save"}, "Save filtered/decimated raw data to this file.", "file", {}, list(CommandLineValueInfo::output_file())});
-    parser.add_option({{"anon"}, "Omit subject info from output.", {}, {}});
-    parser.add_option({{"decim"}, "Decimation factor for saving (default=1).", "factor", "1", CommandLineValueInfo::integer(1)});
-    parser.add_option({{"split"}, "Split output files at this size (MB).", "size", {}, CommandLineValueInfo::number(0)});
+    parser.add_option({{"anon"}, "Omit the subject block and acquisition text. Dates, digitization and annotations may identify people.", {}, {}});
+    parser.add_option({{"decim"}, "Keep every nth sample when saving (default 1). Low-pass first to avoid aliasing.", "factor", "1", CommandLineValueInfo::integer(1)});
+    parser.add_option({{"split"}, "Linked FIFF parts are unavailable. Omit this option when saving.", "size", {}, CommandLineValueInfo::number(0)});
 
     // --- Averaging ---
     parser.add_option({{"ave"}, "Average description file (may be specified multiple times).", "file", {}, list(CommandLineValueInfo::input_file())});
@@ -333,7 +334,7 @@ int main(int argc, char* argv[])
     //=========================================================================
     const JSONObject integer{{"type", "integer"}}, text{{"type", "string"}}, flag{{"type", "boolean"}};
     const JSONObject hz{{"type", "number"}, {"x-unit", "Hz"}};
-    const JSONObject run{{"type", "object"}, {"properties", JSONObject{{"channels", integer}, {"samples", integer}, {"first_sample", integer}, {"last_sample", integer}, {"sfreq_hz", hz}, {"events", integer}, {"compensation", integer}, {"projectors", integer}, {"applied_projectors", integer}, {"nave", JSONObject{{"type", "array"}, {"items", integer}}}, {"covariance_dof", integer}}}, {"required", JSONArray{"channels", "samples", "first_sample", "last_sample", "sfreq_hz", "events", "compensation", "projectors", "applied_projectors", "nave", "covariance_dof"}}};
+    const JSONObject run{{"type", "object"}, {"properties", JSONObject{{"channels", integer}, {"samples", integer}, {"first_sample", integer}, {"last_sample", integer}, {"sfreq_hz", hz}, {"highpass_hz", hz}, {"lowpass_hz", hz}, {"filter_taps", integer}, {"events", integer}, {"compensation", integer}, {"projectors", integer}, {"applied_projectors", integer}, {"nave", JSONObject{{"type", "array"}, {"items", integer}}}, {"covariance_dof", integer}}}, {"required", JSONArray{"channels", "samples", "first_sample", "last_sample", "sfreq_hz", "highpass_hz", "lowpass_hz", "filter_taps", "events", "compensation", "projectors", "applied_projectors", "nave", "covariance_dof"}}};
     parser.add_json_option(JSONObject{{"type", "object"}, {"properties", JSONObject{{"files", JSONObject{{"type", "array"}, {"items", text}}}, {"runs", JSONObject{{"type", "array"}, {"items", run}, {"minItems", 1}}}, {"decimation", integer}, {"omit_subject_info", flag}}}, {"required", JSONArray{"files", "runs", "decimation", "omit_subject_info"}}});
     parser.set_effects({"write_file"});
     const bool structured = std::ranges::any_of(std::span(argv, static_cast<std::size_t>(argc)), [](const char* arg) { return std::string_view(arg) == "--json"; });
@@ -438,6 +439,20 @@ int main(int argc, char* argv[])
     settings.saveProjTag = parser.value("saveprojtag");
     if (!settings.saveProjTag.empty())
         settings.makeProj = true;
+
+    if (!parser.is_set("filteroff")) {
+        settings.highpass = to_double(parser.value("highpass")).value_or(0.0);
+        settings.lowpass = to_double(parser.value("lowpass")).value_or(0.0);
+        settings.highpassWidth = to_double(parser.value("highpassw")).value_or(0.0);
+        settings.lowpassWidth = to_double(parser.value("lowpassw")).value_or(0.0);
+        settings.filterLength = to_int(parser.value("filtersize")).value_or(0);
+        if (parser.is_set("filtersize") && (settings.filterLength <= 0 || (settings.highpass == 0 && settings.lowpass == 0)))
+            return parser.fail("usage", "Choose a positive --filtersize with --highpass or --lowpass.");
+        if ((parser.is_set("highpassw") && settings.highpass == 0) || (parser.is_set("lowpassw") && settings.lowpass == 0))
+            return parser.fail("usage", "Set --highpass with --highpassw and --lowpass with --lowpassw.");
+        if (settings.lowpass > 0 && settings.highpass >= settings.lowpass)
+            return parser.fail("usage", "Choose a --highpass frequency below --lowpass.");
+    }
 
     // Save settings
     settings.saveFiles = parser.values("save");

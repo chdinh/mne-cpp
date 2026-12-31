@@ -14,7 +14,7 @@ This is a C++ port of the original MNE-C `mne_process_raw` by Matti Hämäläine
 
 ## Batch reports and participant metadata
 
-With `--json`, the tool lists completed outputs and reports original sample indices, channel and event counts, sampling rates in Hz, compensation, projection status, accepted epochs per average and covariance degrees of freedom for each run. Structured requests fail on missing event files and empty event-dependent computations. Text mode retains the MNE-C trigger fallback and warns if no events yield projectors or covariances. Requested write failures return a nonzero exit code in both modes.
+With `--json`, the tool lists completed outputs and reports original sample indices, channel and event counts, sampling rates and effective high- and low-pass edges in Hz, FIR tap count (zero when bypassed), compensation, projection status, accepted epochs per average and covariance degrees of freedom for each run. Structured requests fail on missing event files and empty event-dependent computations. Text mode retains the MNE-C trigger fallback and warns if no events yield projectors or covariances. Requested write failures return a nonzero exit code in both modes.
 
 The `--anon` raw export omits the original FIFF subject block by rebuilding measurement metadata from typed channel, transform and digitization data. Original processing history, HPI and acquisition blocks are also omitted. Measurement IDs, dates, annotations, device metadata and digitization can still identify people. Use the dedicated anonymization tool and review the result before sharing a recording.
 
@@ -77,7 +77,7 @@ At minimum, one `--raw` file must be specified. All other options are optional a
 
 | Option | Description |
 |---|---|
-| `--filtersize <n>` | FFT length for the FIR filter (default: 8192) |
+| `--filtersize <n>` | FIR length in samples, rounded up to an odd number. Omit for automatic length. |
 | `--highpass <Hz>` | High-pass corner frequency |
 | `--lowpass <Hz>` | Low-pass corner frequency |
 | `--highpassw <Hz>` | High-pass transition bandwidth |
@@ -208,10 +208,14 @@ As in MNE-C, the definitions of one covariance description are categories of one
 
 ### Filtering and Decimation
 
-The filter options (`--highpass`, `--lowpass`, their widths, `--filtersize` and `--filteroff`) are accepted for compatibility with MNE-C, but the data are not filtered yet; `--split` is rejected before writing. Decimation keeps every `--decim`-th sample, and the first sample of the output is the first sample of the input divided by the factor.
+Specify one or both pass-band edges in Hz. The tool applies a zero-phase Hamming-window FIR to the MEG and EEG channels before saving, averaging, estimating covariance or computing SSP. Trigger and auxiliary channels keep their original values. Each read includes neighboring samples to avoid introducing filter edges at buffer or epoch boundaries. The filter starts over at `EDGE` and `BAD_ACQ_SKIP` annotations, as in MNE-Python. With no edges or with `--filteroff`, filtering is bypassed.
+
+The defaults follow MNE-Python’s `Raw.filter` with `fir_design="firwin"`. Specify `--highpassw` and `--lowpassw` for custom transition widths in Hz. A narrower transition requires more taps. If an explicit length is too short, omit `--filtersize` to choose it automatically.
+
+Decimation affects only the saved raw file. Starting at the first input sample, it keeps every `--decim`-th sample, including on the trigger channel. The output first sample is the input first sample divided by the factor with integer truncation. Use `--eventsout` for trigger times at the original rate.
 
 :::important
-When decimating, the output sampling frequency must be at least three times the low-pass filter corner frequency to satisfy the Nyquist criterion and avoid aliasing.
+Decimation alone does not remove frequencies above the new Nyquist frequency. Set a low-pass frequency and transition width that together stay below half the output sample rate to prevent aliasing.
 :::
 
 ### Grand Averaging

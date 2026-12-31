@@ -84,6 +84,12 @@ struct ProcessingSettings
     std::string saveProjTag;          /**< Tag for projection output files. */
     bool saveProjAugmented = false;   /**< Output in augmented format for graph. */
 
+    double highpass = 0.0;      /**< MEG/EEG high-pass edge in Hz, zero to omit. */
+    double lowpass = 0.0;       /**< MEG/EEG low-pass edge in Hz, zero to omit. */
+    double highpassWidth = 0.0; /**< High-pass transition in Hz, zero for automatic. */
+    double lowpassWidth = 0.0;  /**< Low-pass transition in Hz, zero for automatic. */
+    int filterLength = 0;       /**< FIR length in samples, zero for automatic. */
+
     // Save
     mne::StringList saveFiles;    /**< Destination(s) for saving filtered raw data. */
     bool omitSubjectInfo = false; /**< Omit subject info from output. */

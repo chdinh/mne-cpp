@@ -18,6 +18,7 @@
 
 #include <mne/base/base.h>
 #include <mne/core/core.h>
+#include <mne/dsp/filter/filter_design.h>
 #include <mne/io/io.h>
 #include "batchprocessor.h"
 
@@ -26,6 +27,8 @@
 //=============================================================================================================
 
 #include <memory>
+#include <cstdint>
+#include <utility>
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -93,6 +96,87 @@ StringList megEegChannels(const Info& info)
     }
     return names;
 }
+
+/**
+ * Apply the zero-phase FIR to the calibrated MEG/EEG rows. Read half the impulse response on
+ * either side so that an epoch or an output buffer agrees with filtering the continuous run.
+ * As in Raw.filter(), reflect only at recording ends, EDGE markers and BAD_ACQ_SKIP gaps.
+ */
+class FilteredRawSource final : public RawSource
+{
+public:
+    FilteredRawSource(std::unique_ptr<RawSource> source, DesignedFilter filter, const Raw& raw)
+    : m_source(std::move(source))
+    , m_filter(std::move(filter))
+    {
+        for (const auto& a : raw.annotations) {
+            const std::string_view label(a.description);
+            if (iequals(label.substr(0, 4), "edge") || iequals(label.substr(0, 12), "bad_acq_skip")) {
+                const auto sample = [&](double t) {
+                    return static_cast<std::int64_t>(std::nearbyint(t * raw.info.sfreq - raw.first_samp)) + raw.first_samp;
+                };
+                m_gaps.emplace_back(sample(a.onset), sample(a.onset + a.duration));
+            }
+        }
+        std::ranges::sort(m_gaps);
+    }
+
+    bool read_segment(const Raw& raw, MatrixXd& data, MatrixXd& times, Eigen::SparseMatrix<double>& multSegment,
+                      std::int32_t from, std::int32_t to, const RowVectorXi& sel, bool do_debug) const override
+    {
+        from = from == -1 ? raw.first_samp : std::max(from, raw.first_samp);
+        to = to == -1 ? raw.last_samp : std::min(to, raw.last_samp);
+        if (from > to)
+            return false;
+        const std::int64_t margin = m_filter.fir.size() / 2;
+        const auto lo = static_cast<std::int32_t>(std::max<std::int64_t>(raw.first_samp, from - margin));
+        const auto hi = static_cast<std::int32_t>(std::min<std::int64_t>(raw.last_samp, to + margin));
+        MatrixXd padded, time;
+        if (!m_source->read_segment(raw, padded, time, multSegment, lo, hi, sel, do_debug))
+            return false;
+
+        std::vector<Index> rows;
+        for (Index row = 0; row < padded.rows(); ++row) {
+            const int kind = raw.info.chs[sel.size() ? sel[row] : row].kind;
+            if (kind == FIFFV_MEG_CH || kind == FIFFV_EEG_CH)
+                rows.push_back(row);
+        }
+        const auto filterSpan = [&](Index start, Index stop) {
+            if (start >= stop || stop <= from - lo || start > to - lo)
+                return;
+            // Keep the temporary channel batch small even for very long FIR kernels.
+            const Index width = stop - start;
+            const Index batch = std::max<Index>(1, (256 * 1024) / width);
+            for (Index first = 0; first < std::ssize(rows); first += batch) {
+                const Index count = std::min<Index>(batch, std::ssize(rows) - first);
+                mne::Matrix<double> selected(count, width);
+                for (Index t = 0; t < width; ++t)
+                    for (Index i = 0; i < count; ++i)
+                        selected[i, t] = padded(rows[first + i], start + t);
+                const auto filtered = apply_filter(m_filter, selected);
+                for (Index t = 0; t < width; ++t)
+                    for (Index i = 0; i < count; ++i)
+                        padded(rows[first + i], start + t) = filtered[i, t];
+            }
+        };
+        Index start = 0;
+        for (const auto& [onset, end] : m_gaps) {
+            if (onset > hi)
+                break;
+            filterSpan(start, static_cast<Index>(onset - lo));
+            start = std::max<Index>(start, static_cast<Index>(end - lo));
+        }
+        filterSpan(start, padded.cols());
+        data = padded.middleCols(from - lo, to - from + 1);
+        times = time.middleCols(from - lo, to - from + 1);
+        return true;
+    }
+
+private:
+    std::unique_ptr<RawSource> m_source;
+    DesignedFilter m_filter;
+    std::vector<std::pair<std::int64_t, std::int64_t>> m_gaps;
+};
 
 } // namespace
 
@@ -288,6 +372,32 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
 
         Log::info("{} events found.", fiffEvents.num_events());
 
+        int filterTaps = 0;
+        if (settings.highpass > 0 || settings.lowpass > 0) {
+            if (megEegChannels(raw.info).empty()) {
+                Log::critical("No MEG or EEG channels to filter in {}.", rawName);
+                return 1;
+            }
+            FilterDesign design;
+            design.length = settings.filterLength;
+            design.l_trans_bandwidth = settings.highpassWidth;
+            design.h_trans_bandwidth = settings.lowpassWidth;
+            auto filter = create_filter(raw.info.sfreq, settings.highpass, settings.lowpass, design, static_cast<Index>(raw.last_samp) - raw.first_samp + 1);
+            if (!filter) {
+                Log::critical("Cannot filter {}: {}", rawName, filter.error().what());
+                return 1;
+            }
+            for (const auto& warning : filter->warnings)
+                Log::warning("{}", warning);
+            filterTaps = static_cast<int>(filter->fir.size());
+            raw.source = std::make_unique<FilteredRawSource>(std::move(raw.source), std::move(*filter), raw);
+            raw.info.highpass = std::max(raw.info.highpass, static_cast<float>(settings.highpass));
+            if (settings.lowpass > 0)
+                raw.info.lowpass = std::min(raw.info.lowpass, static_cast<float>(settings.lowpass));
+            Log::info("MEG/EEG filtered with {} FIR taps, resulting pass band {} to {} Hz.", filterTaps, raw.info.highpass, raw.info.lowpass);
+        }
+
+
         //---------------------------------------------------------------------
         // Step 2: Save events if requested
         //---------------------------------------------------------------------
@@ -403,6 +513,8 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
             Log::info("\n--- Saving data to {} (decim = {} ) ---\n", saveFile, settings.decimation);
             if (!reserveOutput(saveFile))
                 return 1;
+            if (settings.decimation > 1 && raw.info.lowpass >= raw.info.sfreq / (2.0 * settings.decimation))
+                Log::warning("Decimation may alias frequencies at or above {} Hz. Set --lowpass below this limit.", raw.info.sfreq / (2.0 * settings.decimation));
             if (!write_raw_fif(path_from_utf8(saveFile), raw, RowVectorXi(), settings.decimation)) {
                 Log::critical("Failed to save raw data to {}.", saveFile);
                 return 1;
@@ -551,7 +663,7 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
                     return 1;
             }
         }
-        runs += JSONObject{{"channels", raw.info.nchan}, {"samples", static_cast<double>(raw.last_samp) - raw.first_samp + 1}, {"first_sample", raw.first_samp}, {"last_sample", raw.last_samp}, {"sfreq_hz", raw.info.sfreq}, {"events", fiffEvents.num_events()}, {"compensation", raw.info.get_current_comp()}, {"projectors", static_cast<int>(raw.info.projs.size())}, {"applied_projectors", static_cast<int>(std::ranges::count_if(raw.info.projs, [](const auto& p) { return p.active; }))}, {"nave", nave}, {"covariance_dof", dof}};
+        runs += JSONObject{{"channels", raw.info.nchan}, {"samples", static_cast<double>(raw.last_samp) - raw.first_samp + 1}, {"first_sample", raw.first_samp}, {"last_sample", raw.last_samp}, {"sfreq_hz", raw.info.sfreq}, {"highpass_hz", raw.info.highpass}, {"lowpass_hz", raw.info.lowpass}, {"filter_taps", filterTaps}, {"events", fiffEvents.num_events()}, {"compensation", raw.info.get_current_comp()}, {"projectors", static_cast<int>(raw.info.projs.size())}, {"applied_projectors", static_cast<int>(std::ranges::count_if(raw.info.projs, [](const auto& p) { return p.active; }))}, {"nave", nave}, {"covariance_dof", dof}};
     }
 
     //-------------------------------------------------------------------------

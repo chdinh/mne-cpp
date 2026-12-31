@@ -987,6 +987,29 @@ void TestToolPreprocHelpers::testProcessRawEventFilesAndDecimation()
         MNE_VERIFY((kept.col(s) - original.col(4 * s)).cwiseAbs().maxCoeff() <= 1e-12);
     }
 
+    // A real EDGE splits two equal recordings, whereas the 2000-sample writer boundary must
+    // be transparent. Compare every sample across the two halves, including the trigger track.
+    const std::string joined = dir + "/joined-raw.fif";
+    const std::string filtered = dir + "/filtered-raw.fif";
+    Annotations boundaries;
+    boundaries.append((input.first_samp + original.cols()) / static_cast<double>(input.info.sfreq), 0.0, "EDGE boundary");
+    MNE_VERIFY(save_raw(path_from_utf8(joined), input.info, input.first_samp, original.replicate(1, 2), boundaries).has_value());
+    MNE_COMPARE(runTool("mne_process_raw", {"--raw", joined, "--save", filtered, "--filtersize", "660", "--highpass", "2", "--lowpass", "35", "--highpassw", "1", "--lowpassw", "5"}), 0);
+    const Raw band = read_raw_fif(path_from_utf8(filtered)).value();
+    MNE_COMPARE(band.info.highpass, 2.0f);
+    MNE_COMPARE(band.info.lowpass, 35.0f);
+    MNE_COMPARE(band.first_samp, input.first_samp);
+    const MatrixXd samples = rawSamples(band);
+    MNE_COMPARE(samples.cols(), 2 * original.cols());
+    MNE_VERIFY((samples.leftCols(original.cols()) - samples.rightCols(original.cols())).cwiseAbs().maxCoeff() <= 1e-12);
+    MNE_VERIFY((samples.row(4).head(original.cols()) - original.row(4)).cwiseAbs().maxCoeff() == 0.0);
+    // MNE-Python Raw.filter(2., 35., l_trans_bandwidth=1., h_trans_bandwidth=5.), EEG 001 in V.
+    MNE_VERIFY(std::abs(samples(0, 750) + 1.10897848e-6) <= 2e-13);
+    const std::string rejected = dir + "/invalid-raw.fif";
+    MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--save", rejected, "--lowpass", "100"}), 1);
+    MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--save", rejected, "--highpass", "1", "--filtersize", "5"}), 1);
+    MNE_VERIFY(!std::filesystem::exists(path_from_utf8(rejected)));
+
     // --savehere writes the tagged output to the working directory given by --cd
     MNE_COMPARE(runTool("mne_process_raw", {"--cd", dir + "/here", "--raw", raw, "--ave", dir + "/code1.ave", "--saveavetag", "-here-ave", "--savehere"}), 0);
     MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(dir + "/here/run1-here-ave.fif")));
