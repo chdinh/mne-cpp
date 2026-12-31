@@ -57,6 +57,7 @@
 #include "../stream_error.h"
 #include "../sample_stream.h"
 #include "../thread_policy.h"
+#include <mne/core/annotations.h>
 #include <mne/core/dig_point_set.h>
 #include <mne/core/transform.h>
 #include <mne/io/bids/bids_path.h>
@@ -195,12 +196,13 @@ public:
      *                          the first.
      * @param[in] duration      Duration in samples; 0 for an instant.
      * @param[in] description   The annotation's text.
+     * @param[in] extras        FIFF metadata for this annotation, including optional client and trace IDs.
      *
      * @return Success, or InvalidState (not recording, or the annotations are written already).
      *
      * @since 3.0.0
      */
-    StreamError annotate(std::uint64_t sample, std::uint64_t duration, std::string description);
+    StreamError annotate(std::uint64_t sample, std::uint64_t duration, std::string description, Annotation::Extras extras = {});
 
     /** @return Progress counters. */
     [[nodiscard]] FIFFRecorderStats stats() const noexcept;
