@@ -57,6 +57,13 @@ These presets use synthetic signals and triggers. They do not load g.NEEDaccess 
   at eight idealised bilateral sites with 30 mm source-detector spacing. Use measured cap positions
   for participant data.
 
+For optical processing tests, set **Optical signal** to **amplitude** or add
+`&fnirs_output=amplitude` to the URI. This simulates detector voltages at 760 and 850 nm
+using [haemoglobin extinction coefficients](https://omlc.org/spectra/hemoglobin/summary.html),
+a pathlength factor of 6 and a baseline of 0.25 V. The detector range is 1 pV to 1 V.
+The wavelengths and voltages describe the simulation. The default **concentration** setting
+returns HbO and HbR directly.
+
 The default display shows EEG. To check both streams in a four-second recording, choose a new output folder
 and run the following command. Each EEG trigger also appears on the first optical sample at or after its onset.
 

@@ -29,6 +29,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <cstring>
 #include <memory>
 #include <numbers>
@@ -323,6 +324,7 @@ public:
     void testSyntheticInvalidParameters();
     void testSyntheticMultiRateStreams();
     void testAmplifierProfiles();
+    void testOpticalAmplitude();
     void testSyntheticMultiRateResponses();
     void testSyntheticCoprimeRates();
     void testSyntheticFnirsRealism();
@@ -1027,6 +1029,53 @@ void TestAcquisitionDevice::testAmplifierProfiles()
 
 //=============================================================================================================
 
+void TestAcquisitionDevice::testOpticalAmplitude()
+{
+    const std::string uri = "synthetic://?eeg=2&fnirs=2&fnirs_short=1&duration=20&seed=7&realtime=0&block=127";
+    const auto amplitudes = uri + "&fnirs_output=amplitude";
+    auto device = AcquisitionDevice::open(amplitudes);
+    MNE_VERIFY(device);
+    const auto info = device->stream(1).info();
+    MNE_COMPARE(info->channelCount(), std::size_t(6));
+    MNE_COMPARE(info->channels[0].name, std::string("S1_D1 760"));
+    MNE_COMPARE(info->channels[5].name, std::string("S1_D3 850"));
+    device->close();
+    const auto volts = recordAll(amplitudes);
+    const auto concentration = recordAll(uri);
+    MNE_COMPARE(volts.size(), std::size_t(2));
+    MNE_COMPARE(concentration.size(), std::size_t(2));
+    MNE_COMPARE(volts[0].samples, concentration[0].samples);
+    MNE_COMPARE(volts[1].samples.size(), std::size_t(1200));
+    MNE_COMPARE(concentration[1].samples.size(), volts[1].samples.size());
+    for (std::size_t c = 0; c < info->channelCount(); c += 2) {
+        MNE_COMPARE(info->channels[c].unit, StreamUnit::Volt);
+        MNE_COMPARE(info->channels[c].wavelength, 760.0);
+        MNE_COMPARE(info->channels[c + 1].wavelength, 850.0);
+        MNE_VERIFY(info->channels[c].location.has_value());
+        const auto& loc = *info->channels[c].location;
+        double squared = 0.0;
+        for (std::size_t j = 0; j < 3; ++j) {
+            const double delta = loc.source[j] - loc.detector[j];
+            squared += delta * delta;
+        }
+        // Solve the two equations for HbO and HbR with the 2x2 determinant. Propagate
+        // float detector rounding through the inverse instead of fitting a tolerance.
+        constexpr double determinant = 586.0 * 691.32 - 1548.52 * 1058.0;
+        const double divisor = determinant * 6.0 * std::sqrt(squared) * 0.2303 * 1000.0;
+        const double bound = std::numeric_limits<float>::epsilon() / std::abs(divisor);
+        for (std::size_t k = c; k < volts[1].samples.size(); k += 6) {
+            const double a = -std::log(4.0 * volts[1].samples[k]);
+            const double b = -std::log(4.0 * volts[1].samples[k + 1]);
+            const double hbo = (691.32 * a - 1548.52 * b) / divisor;
+            const double hbr = (586.0 * b - 1058.0 * a) / divisor;
+            MNE_VERIFY(std::abs(hbo - concentration[1].samples[k]) <= bound * (691.32 + 1548.52));
+            MNE_VERIFY(std::abs(hbr - concentration[1].samples[k + 1]) <= bound * (586.0 + 1058.0));
+        }
+    }
+}
+
+//=============================================================================================================
+
 void TestAcquisitionDevice::testSyntheticMultiRateStreams()
 {
     // EEG at 1 kHz, fNIRS at 10 Hz, ECoG and ERG at 2 kHz: four streams on one clock domain.
@@ -1475,6 +1524,8 @@ void TestAcquisitionDevice::testSyntheticInvalidParameters_data()
     mne::test::new_row("fNIRS below cardiac Nyquist") << "synthetic://?fnirs=2&fnirs_sfreq=2" << "fnirs_sfreq";
     mne::test::new_row("fractional fNIRS rate") << "synthetic://?fnirs=2&fnirs_sfreq=7.8125" << "fnirs_sfreq";
     mne::test::new_row("fNIRS below a fast pulse") << "synthetic://?fnirs=2&fnirs_sfreq=4&heart_rate=150" << "fnirs_sfreq";
+    mne::test::new_row("unknown optical output") << "synthetic://?fnirs=1&fnirs_output=unknown" << "fnirs_output";
+    mne::test::new_row("no optical pairs") << "synthetic://?fnirs_output=amplitude" << "fnirs_output";
     mne::test::new_row("unknown profile") << "synthetic://?profile=unsupported" << "profile";
     mne::test::new_row("too many EEG inputs") << "synthetic://?profile=ghiamp&eeg=257" << "256";
     mne::test::new_row("high density rate") << "synthetic://?profile=ghiamp&sfreq=38401" << "38400";
@@ -1823,4 +1874,4 @@ void TestAcquisitionDevice::testSyntheticControls()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestAcquisitionDevice, MNE_TEST(testRegistryListsCompiledSchemes), MNE_TEST(testUriParse), MNE_TEST_DATA(testUriInvalid), MNE_TEST(testUriRoundTrip), MNE_TEST(testRegistryErrors), MNE_TEST(testRegistryCustomScheme), MNE_TEST(testDiscover), MNE_TEST(testBackendStreamCreationErrors), MNE_TEST(testDeviceLifeCycle), MNE_TEST(testDeviceStartFailure), MNE_TEST(testDeviceReportedError), MNE_TEST(testDeviceOutputStream), MNE_TEST(testDeviceStreamsLookup), MNE_TEST(testDeviceMove), MNE_TEST(testSyntheticDefaults), MNE_TEST(testSyntheticDeterministic), MNE_TEST(testSyntheticDurationAndEvents), MNE_TEST(testSyntheticNoiseAndRhythm), MNE_TEST(testSyntheticOddballResponses), MNE_TEST(testSyntheticMeg), MNE_TEST(testSyntheticRealtimePacing), MNE_TEST(testSyntheticStopRestart), MNE_TEST(testSyntheticRestartClock), MNE_TEST_DATA(testSyntheticInvalidParameters), MNE_TEST(testSyntheticMultiRateStreams), MNE_TEST(testAmplifierProfiles), MNE_TEST(testSyntheticCoprimeRates), MNE_TEST(testSyntheticMultiRateResponses), MNE_TEST(testSyntheticFnirsRealism), MNE_TEST(testSyntheticTaskIntervals), MNE_TEST(testSyntheticFunctionalUltrasound), MNE_TEST(testRealtimeRecordingIsComplete), MNE_TEST(testBackpressureReplayIsLossless), MNE_TEST(testImpedances), MNE_TEST(testControlQueueUnderContention), MNE_TEST(testControlsAreChecked), MNE_TEST(testBackendControlDefaults), MNE_TEST(testCommandTimeout), MNE_TEST(testSyntheticControls))
+MNE_TEST_MAIN(TestAcquisitionDevice, MNE_TEST(testRegistryListsCompiledSchemes), MNE_TEST(testUriParse), MNE_TEST_DATA(testUriInvalid), MNE_TEST(testUriRoundTrip), MNE_TEST(testRegistryErrors), MNE_TEST(testRegistryCustomScheme), MNE_TEST(testDiscover), MNE_TEST(testBackendStreamCreationErrors), MNE_TEST(testDeviceLifeCycle), MNE_TEST(testDeviceStartFailure), MNE_TEST(testDeviceReportedError), MNE_TEST(testDeviceOutputStream), MNE_TEST(testDeviceStreamsLookup), MNE_TEST(testDeviceMove), MNE_TEST(testSyntheticDefaults), MNE_TEST(testSyntheticDeterministic), MNE_TEST(testSyntheticDurationAndEvents), MNE_TEST(testSyntheticNoiseAndRhythm), MNE_TEST(testSyntheticOddballResponses), MNE_TEST(testSyntheticMeg), MNE_TEST(testSyntheticRealtimePacing), MNE_TEST(testSyntheticStopRestart), MNE_TEST(testSyntheticRestartClock), MNE_TEST_DATA(testSyntheticInvalidParameters), MNE_TEST(testSyntheticMultiRateStreams), MNE_TEST(testAmplifierProfiles), MNE_TEST(testOpticalAmplitude), MNE_TEST(testSyntheticCoprimeRates), MNE_TEST(testSyntheticMultiRateResponses), MNE_TEST(testSyntheticFnirsRealism), MNE_TEST(testSyntheticTaskIntervals), MNE_TEST(testSyntheticFunctionalUltrasound), MNE_TEST(testRealtimeRecordingIsComplete), MNE_TEST(testBackpressureReplayIsLossless), MNE_TEST(testImpedances), MNE_TEST(testControlQueueUnderContention), MNE_TEST(testControlsAreChecked), MNE_TEST(testBackendControlDefaults), MNE_TEST(testCommandTimeout), MNE_TEST(testSyntheticControls))

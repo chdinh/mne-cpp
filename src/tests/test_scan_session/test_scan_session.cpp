@@ -202,8 +202,8 @@ void TestScanSession::readsAndExpandsPresets()
         MNE_VERIFY(uri && uri->starts_with("synthetic://?profile="));
     }
     const ScanPreset& optical = *table->find("sim_gnautilus_fnirs");
-    MNE_COMPARE(optical.expand(JSONObject{{"eeg", "32"}, {"sfreq", "500"}}).value(),
-                std::string("synthetic://?profile=gnautilus-fnirs&eeg=32&sfreq=500&realtime=1&seed=0"));
+    MNE_COMPARE(optical.expand(JSONObject{{"eeg", "32"}, {"sfreq", "500"}, {"fnirs_output", "amplitude"}}).value(),
+                std::string("synthetic://?profile=gnautilus-fnirs&eeg=32&sfreq=500&realtime=1&seed=0&fnirs_output=amplitude"));
     MNE_VERIFY(!optical.expand(JSONObject{{"eeg", "24"}}));
     const ScanPreset& unicorn = *table->find("unicorn");
     MNE_COMPARE(unicorn.expand(JSONObject()).value(), std::string("unicorn://?simulate=1"));

@@ -311,14 +311,15 @@ struct Config
     double targets = 0.2;
     double evoked = 1.0;
     std::uint64_t pulse = 1;
-    std::size_t fnirs = 0;      // source-detector pairs, two channels (HbO, HbR) each
-    std::size_t fnirsShort = 0; // short-separation pairs
-    bool blocks = false;        // design=blocks: fNIRS and fUS answer task blocks, not trials
-    double taskBlock = 20.0;    // s of a task block (design=blocks)
-    double heartRate = 60.0;    // beats per minute
-    double fnirsMotion = 0.0;   // motion artefacts per minute
-    std::size_t fus = 0;        // fUS pixels across
-    std::size_t fusDepth = 0;   // fUS pixels in depth
+    bool fnirsAmplitude = false; // simulated detector voltages at 760 and 850 nm
+    std::size_t fnirs = 0;       // source-detector pairs, two channels (HbO, HbR) each
+    std::size_t fnirsShort = 0;  // short-separation pairs
+    bool blocks = false;         // design=blocks: fNIRS and fUS answer task blocks, not trials
+    double taskBlock = 20.0;     // s of a task block (design=blocks)
+    double heartRate = 60.0;     // beats per minute
+    double fnirsMotion = 0.0;    // motion artefacts per minute
+    std::size_t fus = 0;         // fUS pixels across
+    std::size_t fusDepth = 0;    // fUS pixels in depth
     double fusSfreq = 5.0;
     std::size_t ecog = 0;
     std::size_t erg = 0;
@@ -428,6 +429,11 @@ StreamExpected<Config> parseConfig(const DeviceURI& uri)
     c.evoked = *evoked;
     c.pulse = static_cast<std::uint64_t>(std::max(1.0, std::ceil(kPulseSeconds * c.sfreq - 1e-9)));
 
+    const auto opticalOutput = uri.param("fnirs_output").value_or("concentration");
+    c.fnirsAmplitude = opticalOutput == "amplitude";
+    if ((!c.fnirsAmplitude && opticalOutput != "concentration") || (c.fnirsAmplitude && c.fnirs + c.fnirsShort == 0)) {
+        return invalid("fnirs_output must be concentration or amplitude. Amplitude needs at least one fNIRS pair.");
+    }
     if (hiamp && (c.eeg == 0 || c.eeg > 256 || c.sfreq > 38400.0)) {
         return invalid("profile=ghiamp simulates 1 to 256 EEG channels at up to 38400 Hz");
     }
@@ -711,6 +717,16 @@ public:
         }
         if (modality == Modality::Fnirs) {
             layout_optodes();
+            if (m_c.fnirsAmplitude) {
+                // Invert MNE-Python's modified Beer-Lambert convention. The factor 0.2303
+                // converts the OMLC extinction table, 1000 converts M to mM and the model
+                // uses a partial pathlength factor of 6 for both wavelengths.
+                m_attenuation.reserve(m_locations.size());
+                for (const auto& loc : m_locations) {
+                    const double distance = std::hypot(loc.source[0] - loc.detector[0], loc.source[1] - loc.detector[1], loc.source[2] - loc.detector[2]);
+                    m_attenuation.push_back(0.2303 * 1000.0 * 6.0 * distance);
+                }
+            }
         } else if (modality == Modality::Fus) {
             draw_vessels();
         }
@@ -870,6 +886,19 @@ public:
                 }
                 out[2 * i] = static_cast<float>((hbo + artefact) * kFnirsUnit);
                 out[2 * i + 1] = static_cast<float>((hbr + 0.6 * artefact) * kFnirsUnit);
+                if (m_c.fnirsAmplitude) {
+                    // Simulated detector response, 0.25 V at baseline. Limit the response to
+                    // the detector range for extreme artefacts before taking the exponential.
+                    const double oxy = out[2 * i];
+                    const double deoxy = out[2 * i + 1];
+                    const auto amplitude = [&](double extinction) {
+                        const double exponent = std::clamp(-m_attenuation[i] * extinction, -32.0, 2.0);
+                        return static_cast<float>(std::clamp(0.25 * std::exp(exponent), 1e-12, 1.0));
+                    };
+                    // S. Prahl, https://omlc.org/spectra/hemoglobin/summary.html (HbO, HbR).
+                    out[2 * i] = amplitude(586.0 * oxy + 1548.52 * deoxy);
+                    out[2 * i + 1] = amplitude(1058.0 * oxy + 691.32 * deoxy);
+                }
             }
             return;
         }
@@ -1035,6 +1064,7 @@ private:
     std::size_t m_short = 0;
     std::vector<StreamChannelLocation> m_locations;
     std::vector<double> m_motionGain;
+    std::vector<double> m_attenuation;
     std::vector<double> m_baseline;
     std::vector<double> m_region;
     std::uint64_t m_window = 0;
@@ -1093,9 +1123,16 @@ StreamInfo modalityInfo(const Config& c, const ModalityModel& m)
         switch (m.modality()) {
             case Modality::Fnirs: {
                 const auto [source, detector] = m.optodes(i / 2);
-                channel.name = "S" + std::to_string(source) + "_D" + std::to_string(detector) + (i % 2 == 0 ? " hbo" : " hbr");
+                channel.name = "S" + std::to_string(source) + "_D" + std::to_string(detector);
                 channel.kind = StreamChannelKind::Fnirs;
-                channel.unit = StreamUnit::Molar;
+                if (c.fnirsAmplitude) {
+                    channel.name += i % 2 == 0 ? " 760" : " 850";
+                    channel.unit = StreamUnit::Volt;
+                    channel.wavelength = i % 2 == 0 ? 760.0 : 850.0;
+                } else {
+                    channel.name += i % 2 == 0 ? " hbo" : " hbr";
+                    channel.unit = StreamUnit::Molar;
+                }
                 channel.location = m.location(i / 2);
                 break;
             }
@@ -1878,7 +1915,9 @@ DeviceSchemeInfo schemeInfo()
         {"interval", "double", "1", "Stimulus onset asynchrony in seconds (plus up to 10 % jitter); 0 disables trials."},
         {"targets", "double", "0.2", "Probability that a trial is a target."},
         {"evoked", "double", "1", "Gain of the evoked responses."},
-        {"fnirs", "int", "0", "fNIRS source-detector pairs (HbO and HbR in M), stream \"fnirs\"."},
+        {"fnirs", "int", "0", "fNIRS source-detector pairs, stream \"fnirs\"."},
+        {"fnirs_output", "enum:concentration|amplitude", "concentration",
+         "Simulate HbO and HbR (M) or detector amplitudes (V at 760 and 850 nm, 0.25 V baseline, pathlength factor 6)."},
         {"fnirs_sfreq", "double", "10", "fNIRS sampling rate in whole Hz, above twice the heart rate."},
         {"fnirs_short", "int", "0", "fNIRS short-separation pairs (8 mm, scalp physiology only), after the long pairs."},
         {"fnirs_motion", "double", "0", "fNIRS motion artefacts per minute: spikes and decaying baseline shifts on every channel."},
