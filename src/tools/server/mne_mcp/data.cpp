@@ -143,6 +143,7 @@ struct Recording
     std::uintmax_t bytes = 0;
     JSONArray markers;
     JSONObject bids;
+    std::vector<std::string> bidsUnits;
     std::vector<Dependency> dependencies;
 
     bool remember(const fs::path& input)
@@ -201,6 +202,7 @@ std::expected<void, CommandError> read_bids_table(Recording& recording, const fs
             if (BIDSTSVFile::value(row, "name") != raw.info.chs[index].ch_name) {
                 return invalid(std::format("BIDS channel {} does not match the recording. Keep channel names and order unchanged.", index + 1));
             }
+            recording.bidsUnits.emplace_back(BIDSTSVFile::value(row, "units"));
             const auto type = BIDSTSVFile::value(row, "type");
             const auto kind = std::ranges::find_if(BIDS_TYPE_TO_FIFF_KIND, [&](const auto& entry) { return iequals(entry.first, type); });
             if (kind != BIDS_TYPE_TO_FIFF_KIND.end()) {
@@ -383,6 +385,7 @@ struct MCPData::State
     CommandOutcome open(const JSONObject& params);
     CommandOutcome inspect(const JSONObject& params, const Recording& recording) const;
     CommandOutcome preview(const JSONObject& params, const Recording& recording) const;
+    CommandOutcome events(const JSONObject& params, const Recording& recording) const;
     CommandOutcome save(const JSONObject& params, const Recording& recording) const;
     CommandOutcome run(const std::string& action, const JSONObject& params);
 };
@@ -421,8 +424,14 @@ MCPData::State::State(const Roots& readRoots, const Roots& writeRoots)
     details.insert("bids", JSONObject{{"type", "object"}, {"description", "Inherited BIDS sidecars when supplied. Event sample is absolute, sample_offset and onset_s start at the first stored sample."}});
     add("inspect", "Inspect channels, bads, annotations with absolute sample and relative onset_s, markers, projectors, digitization and inherited BIDS sidecars.",
         object_of(JSONObject{{"handle", handle}}, {"handle"}), details, EffectObserve);
+    const auto offset = number_field("Sample offset from recording start, default 0. Omit for a preview by absolute sample.", 0, 2147483647);
+    const auto transition = JSONObject{{"type", "string"}, {"enum", JSONArray{"onset", "rising", "step"}}, {"description", "onset (default) includes changes to nonzero codes, rising only from zero, step every change."}};
+    const auto event = object_of(JSONObject{{"sample", integer}, {"sample_offset", integer}, {"onset_s", number}, {"previous", integer}, {"code", integer}}, {"sample", "sample_offset", "onset_s", "previous", "code"});
+    add("events", "Find recorded stimulus changes, scanning up to 65536 samples per page. When has_more, repeat with start = next_start even for an empty page. Pass an event sample to preview.",
+        object_of(JSONObject{{"handle", handle}, {"channel", text_field("Exact stimulus channel name from inspect.")}, {"start", offset}, {"transition", transition}, {"mask", JSONObject{{"type", "integer"}, {"minimum", 1}, {"maximum", std::int64_t{4294967295}}, {"description", "Bitwise AND applied before comparing integer codes, default all bits."}}}, {"limit", number_field("Maximum events per page, default 256.", 1, 1024)}}, {"handle", "channel"}),
+        JSONObject{{"handle", text}, {"channel", text}, {"transition", transition}, {"mask", integer}, {"sfreq_hz", number}, {"first_sample", integer}, {"last_sample", integer}, {"next_start", integer}, {"has_more", JSONObject{{"type", "boolean"}}}, {"events", JSONObject{{"type", "array"}, {"items", event}}}}, EffectObserve);
     add("preview", "Read calibrated samples and times_s from recording start. Use start for an offset or sample to jump to an event. Select up to 64 channels in order, or use the first eight.",
-        object_of(JSONObject{{"handle", handle}, {"start", number_field("Sample offset from recording start, default 0. Omit with sample.", 0, 2147483647)}, {"sample", number_field("Absolute sample number from inspect. Omit with start.", std::numeric_limits<int>::min(), std::numeric_limits<int>::max())}, {"before", number_field("Include this many samples before sample in the total count, default 0. Requires sample.", 0, 4095)}, {"count", number_field("Number of samples, default up to 128.", 1, 4096)}, {"channels", strings}}, {"handle"}),
+        object_of(JSONObject{{"handle", handle}, {"start", offset}, {"sample", number_field("Absolute sample number from inspect. Omit with start.", std::numeric_limits<int>::min(), std::numeric_limits<int>::max())}, {"before", number_field("Include this many samples before sample in the total count, default 0. Requires sample.", 0, 4095)}, {"count", number_field("Number of samples, default up to 128.", 1, 4096)}, {"channels", strings}}, {"handle"}),
         JSONObject{{"handle", text}, {"sfreq_hz", number}, {"first_sample", integer}, {"last_sample", integer}, {"sample_offset", integer}, {"first_acquisition_s", number}, {"times_s", JSONObject{{"type", "array"}, {"items", number}}}, {"channel_info", array}, {"data", array}}, EffectObserve);
     if (!writable.empty()) {
         add("save", "Save an untouched copy of a self-contained recording to a new file within a --write-root.",
@@ -526,7 +535,7 @@ CommandOutcome MCPData::State::open(const JSONObject& params)
         }
     }
     const auto& raw = recording.raw;
-    if (raw.info.nchan <= 0 || raw.info.chs.size() != static_cast<std::size_t>(raw.info.nchan) || raw.last_samp < raw.first_samp ||
+    if (raw.info.nchan <= 0 || raw.info.chs.size() != static_cast<std::size_t>(raw.info.nchan) || raw.info.ch_names.size() != raw.info.chs.size() || raw.last_samp < raw.first_samp ||
         !std::isfinite(raw.info.sfreq) || raw.info.sfreq <= 0 || !recording.unchanged(readable)) {
         return invalid("The recording changed or has invalid channel or sample metadata.");
     }
@@ -551,6 +560,9 @@ JSONObject channel_info(const Recording& recording, int index)
     const auto& info = recording.raw.info;
     const auto& channel = info.chs[static_cast<std::size_t>(index)];
     JSONObject item{{"name", channel.ch_name}, {"type", info.channel_type(index)}, {"fiff_unit", channel.unit}};
+    if (!recording.bidsUnits.empty()) {
+        item.insert("bids_units", recording.bidsUnits[static_cast<std::size_t>(index)]);
+    }
     if (channel.kind == FIFFV_EEG_CH || channel.kind == FIFFV_SEEG_CH || channel.kind == FIFFV_ECOG_CH || channel.kind == FIFFV_DBS_CH) {
         const auto& position = channel.chpos.r0;
         if (std::isfinite(position[0]) && std::isfinite(position[1]) && std::isfinite(position[2]) &&
@@ -685,6 +697,75 @@ CommandOutcome MCPData::State::preview(const JSONObject& params, const Recording
     return JSONObject{{"handle", params["handle"]}, {"first_sample", first}, {"last_sample", first + count - 1}, {"sample_offset", start}, {"first_acquisition_s", static_cast<double>(first) / raw.info.sfreq}, {"times_s", times}, {"sfreq_hz", raw.info.sfreq}, {"channel_info", channels}, {"data", data}};
 }
 
+CommandOutcome MCPData::State::events(const JSONObject& params, const Recording& recording) const
+{
+    const Raw& raw = recording.raw;
+    const auto name = params["channel"].to_std_string();
+    const auto& names = raw.info.ch_names;
+    const auto found = std::ranges::find(names, name);
+    if (found == names.end() || std::find(std::next(found), names.end(), name) != names.end()) {
+        return invalid("Choose one unique stimulus channel name from inspect, including spaces.");
+    }
+    const auto index = static_cast<std::size_t>(found - names.begin());
+    const auto& channel = raw.info.chs[index];
+    if (channel.kind != FIFFV_STIM_CH) {
+        return invalid("Choose a stimulus channel from inspect. For annotations or BIDS events, use inspect directly.");
+    }
+    // Neuromag FIFF and MNE-Python use V for integer trigger channels.
+    if ((channel.unit != FIFF_UNIT_NONE && channel.unit != FIFF_UNIT_V) || channel.unit_mul != FIFF_UNITM_NONE) {
+        return invalid("The stimulus channel must contain unscaled digital codes. Check the recording units and multiplier.");
+    }
+    if (!recording.bidsUnits.empty()) {
+        const auto& unit = recording.bidsUnits[index];
+        if (unit != "n/a" && unit != "1" && unit != "V") {
+            return invalid("Check trigger units in BIDS channels.tsv. Use n/a, 1 or V for unscaled stimulus codes.");
+        }
+    }
+    const auto start = params["start"].to_integer();
+    const auto length = static_cast<std::int64_t>(raw.last_samp) - raw.first_samp + 1;
+    if (start < 0 || start >= length) {
+        return invalid("Choose an event search start offset within the recording.");
+    }
+    const auto mode = params.contains("transition") ? params["transition"].to_std_string() : std::string("onset");
+    const auto mask = params["mask"].to_integer(4294967295LL);
+    const auto limit = static_cast<std::size_t>(params["limit"].to_integer(256));
+    JSONArray rows;
+    auto cursor = start;
+    const auto stop = std::min(length, start + 65536);
+    while (cursor < stop && rows.size() < limit) {
+        if (active->is_cancelled()) {
+            return std::unexpected(CommandError{"cancelled", "The event search was cancelled.", "Repeat the page to resume."});
+        }
+        // Leave room for the previous value in each 4096-sample reader block.
+        const auto count = std::min<std::int64_t>(4095, stop - cursor);
+        const auto changes = Events::find_events_in(raw, name, static_cast<std::size_t>(cursor), static_cast<std::size_t>(count), static_cast<unsigned int>(mask), mode == "rising");
+        if (!changes) {
+            if (changes.error().code == ErrorCode::Io) {
+                return std::unexpected(CommandError{"io", changes.error().what(), "Reopen the recording and inspect its sample range."});
+            }
+            return invalid(changes.error().what());
+        }
+        cursor += count;
+        for (int i = 0; i < changes->num_events(); ++i) {
+            const int code = changes->events(i, 2);
+            if (mode == "onset" && code == 0) {
+                continue;
+            }
+            const auto sample = changes->events(i, 0);
+            const auto offset = static_cast<std::int64_t>(sample) - raw.first_samp;
+            rows.append(JSONObject{{"sample", sample}, {"sample_offset", offset}, {"onset_s", static_cast<double>(offset) / raw.info.sfreq}, {"previous", changes->events(i, 1)}, {"code", code}});
+            if (rows.size() == limit) {
+                cursor = offset + 1;
+                break;
+            }
+        }
+    }
+    if (!roots_valid() || !recording.unchanged(readable)) {
+        return refused("The recording or its granted folder changed during the event search.", "Reopen the recording before continuing.");
+    }
+    return JSONObject{{"handle", params["handle"]}, {"channel", name}, {"transition", mode}, {"mask", mask}, {"sfreq_hz", raw.info.sfreq}, {"first_sample", raw.first_samp + start}, {"last_sample", raw.first_samp + cursor - 1}, {"next_start", cursor}, {"has_more", cursor < length}, {"events", rows}};
+}
+
 CommandOutcome MCPData::State::save(const JSONObject& params, const Recording& recording) const
 {
     const auto output = permitted(writable, path_from_utf8(params["output"].to_string()), true);
@@ -791,6 +872,9 @@ CommandOutcome MCPData::State::run(const std::string& action, const JSONObject& 
     }
     if (action == "preview") {
         return preview(params, recording);
+    }
+    if (action == "events") {
+        return events(params, recording);
     }
     return save(params, recording);
 }

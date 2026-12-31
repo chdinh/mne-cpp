@@ -754,6 +754,39 @@ void TestMneMcp::readsLocalRecordings()
         MNE_COMPARE(error_code(call(invalid)), std::string("invalid_params"));
     }
     MNE_COMPARE(error_code(call(JSONObject{{"action", "preview"}, {"handle", handle}, {"start", 120}})), std::string("invalid_params"));
+
+    // MNE-Python mne.find_stim_steps returns [13988, 0, 2] and [13993, 2, 0].
+    // Read one transition at a time, then place the cursor on the second one.
+    JSONObject steps{{"action", "events"}, {"handle", handle}, {"channel", "STI 014"}, {"transition", "step"}, {"limit", 1}};
+    const auto firstPage = call(steps)["structuredContent"]["result"].to_object();
+    MNE_COMPARE(firstPage["events"].to_array().size(), std::size_t{1});
+    MNE_COMPARE(firstPage["events"][0]["sample"].to_int(), 13988);
+    MNE_COMPARE(firstPage["events"][0]["sample_offset"].to_int(), 88);
+    MNE_COMPARE(firstPage["events"][0]["onset_s"].to_double(), 88.0 / 300.3074951171875);
+    MNE_COMPARE(firstPage["events"][0]["previous"].to_int(-1), 0);
+    MNE_COMPARE(firstPage["events"][0]["code"].to_int(), 2);
+    MNE_COMPARE(firstPage["next_start"].to_int(), 89);
+    MNE_VERIFY(firstPage["has_more"].to_bool());
+    steps.insert("start", firstPage["next_start"]);
+    const auto secondPage = call(steps)["structuredContent"]["result"].to_object();
+    MNE_COMPARE(secondPage["events"][0]["sample"].to_int(), 13993);
+    MNE_COMPARE(secondPage["events"][0]["previous"].to_int(), 2);
+    MNE_COMPARE(secondPage["events"][0]["code"].to_int(-1), 0);
+    steps.insert("start", secondPage["next_start"]);
+    const auto endPage = call(steps)["structuredContent"]["result"].to_object();
+    MNE_VERIFY(endPage["events"].to_array().empty());
+    MNE_VERIFY(!endPage["has_more"].to_bool(true));
+    steps.insert("start", 93);
+    MNE_COMPARE(call(steps)["structuredContent"]["result"]["events"][0]["sample"].to_int(), 13993);
+    steps.insert("transition", "onset");
+    MNE_VERIFY(call(steps)["structuredContent"]["result"]["events"].to_array().empty());
+    steps.insert("start", 88);
+    steps.insert("mask", 1);
+    MNE_VERIFY(call(steps)["structuredContent"]["result"]["events"].to_array().empty());
+    for (const auto* name : {"MEG 0113", "missing"}) {
+        steps.insert("channel", name);
+        MNE_COMPARE(error_code(call(steps)), std::string("invalid_params"));
+    }
     MNE_COMPARE(error_code(call(JSONObject{{"action", "open"}, {"file", utf8_from_path(source)}})), std::string("forbidden"));
     MNE_COMPARE(error_code(call(JSONObject{{"action", "save"}, {"handle", handle}, {"output", utf8_from_path(readable.file_path("refused.fif"))}})),
                 std::string("forbidden"));
@@ -813,6 +846,14 @@ void TestMneMcp::readsLocalRecordings()
     MNE_COMPARE(merged["bads"].to_array(), JSONArray{"MEG 0113"});
     MNE_COMPARE(merged["bids"]["power_line_frequency_hz"].to_int(), 60);
     MNE_COMPARE(merged["bids"]["events"][0]["sample"].to_int(), 13910);
+    MNE_COMPARE(merged["channel_info"][9]["bids_units"].to_std_string(), std::string("V"));
+    const JSONObject triggerSearch{{"action", "events"}, {"handle", bidsHandle}, {"channel", "STI 014"}};
+    const auto detected = call(triggerSearch)["structuredContent"]["result"].to_object();
+    MNE_COMPARE(detected["events"].to_array().size(), std::size_t{1});
+    MNE_COMPARE(detected["events"][0]["sample"].to_int(), 13988);
+    const auto triggerWindow = call(JSONObject{{"action", "preview"}, {"handle", bidsHandle}, {"sample", detected["events"][0]["sample"]}, {"before", 1}, {"count", 2}, {"channels", JSONArray{"STI 014"}}})["structuredContent"]["result"].to_object();
+    MNE_COMPARE(triggerWindow["data"][0][0].to_int(-1), 0);
+    MNE_COMPARE(triggerWindow["data"][0][1].to_int(-1), 2);
     MNE_COMPARE(merged["bids"]["events"][1]["sample"].to_int(), 13914);
     MNE_COMPARE(merged["bids"]["events"][2]["sample"].to_int(), 14012);
     MNE_COMPARE(merged["bids"]["events"][1]["sample_offset"].to_int(), 14);
@@ -827,6 +868,17 @@ void TestMneMcp::readsLocalRecordings()
     std::ofstream(metadata) << R"({"SamplingFrequency":1000})";
     MNE_COMPARE(error_code(call(openBids)), std::string("invalid_params"));
     MNE_VERIFY(fs::remove(metadata));
+    {
+        std::ifstream input(channels, std::ios::binary);
+        std::string invalidUnits((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        input.close();
+        const auto trigger = invalidUnits.find("TRIG\tV");
+        MNE_VERIFY(trigger != std::string::npos);
+        invalidUnits.replace(trigger, 6, "TRIG\tT");
+        std::ofstream(channels, std::ios::binary) << invalidUnits;
+        const auto openedUnits = call(openBids)["structuredContent"]["result"].to_object();
+        MNE_COMPARE(error_code(call(JSONObject{{"action", "events"}, {"channel", "STI 014"}, {"handle", openedUnits["handle"]}})), std::string("invalid_params"));
+    }
     std::ofstream(channels) << "name\ttype\tunits\tstatus\nMEG 0112\tMEGGRADPLANAR\tT/m\tbad\n";
     MNE_COMPARE(error_code(call(openBids)), std::string("invalid_params"));
 

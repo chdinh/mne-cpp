@@ -42,6 +42,7 @@
 //=============================================================================================================
 
 #include <map>
+#include <cstddef>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -98,12 +99,32 @@ public:
      * @param[in] leading_edge   Only changes from 0 to a non-zero value, rather than every change.
      *
      * @return The events, which may be none, or why there are none: NotFound if the channel is
-     *         missing, Io if its data cannot be read.
+     *         missing, Io if its data cannot be read, Format if a code is not an integer in the 32-bit signed range.
      */
     [[nodiscard]] static mne::Expected<Events> find_events(const Raw& raw,
                                                            std::string_view stim_channel = "STI 014",
                                                            unsigned int mask = 0xFFFFFFFF,
                                                            bool leading_edge = true);
+
+    //=========================================================================================================
+    /**
+     * Finds changes in a contiguous interval of a stimulus channel. Sample numbers in the result are absolute.
+     * Reads in blocks, carrying the previous code across block boundaries. Compares the first requested sample
+     * with its predecessor if present. A code held at the beginning of a recording does not create an onset.
+     *
+     * @param[in] raw            Recording to read.
+     * @param[in] stim_channel   Channel name, matched as in find_events().
+     * @param[in] start          Zero-based offset from the first stored sample.
+     * @param[in] count          Number of samples to search.
+     * @param[in] mask           Bitwise AND mask for each signed integer code.
+     * @param[in] leading_edge   Select only changes from zero to a nonzero code. False selects every change.
+     *
+     * @return Event triples [sample, before, after], or InvalidArgument for an empty or out-of-range interval,
+     *         NotFound for a missing channel, Io for a read failure or Format for a non-integer or out-of-range code.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] static mne::Expected<Events> find_events_in(const Raw& raw, std::string_view stim_channel, std::size_t start, std::size_t count, unsigned int mask = 0xFFFFFFFF, bool leading_edge = true);
 
     /** @return The number of events. */
     int num_events() const

@@ -34,6 +34,9 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
+#include <cstdint>
+#include <array>
 #include <numeric>
 #include <string>
 #include <string_view>
@@ -56,33 +59,57 @@ using mne::fail;
 
 Expected<Events> Events::find_events(const Raw& raw, std::string_view stim_channel, unsigned int mask, bool leading_edge)
 {
+    const auto length = static_cast<std::int64_t>(raw.last_samp) - raw.first_samp + 1;
+    return find_events_in(raw, stim_channel, 0, static_cast<std::size_t>(std::max<std::int64_t>(length, 0)), mask, leading_edge);
+}
+
+//=============================================================================================================
+
+Expected<Events> Events::find_events_in(const Raw& raw, std::string_view stim_channel, std::size_t start, std::size_t count, unsigned int mask, bool leading_edge)
+{
     const int index = channel_index(raw.info.ch_names, stim_channel);
     if (index < 0) {
         return fail(ErrorCode::NotFound, "no stimulus channel {}", stim_channel);
     }
-
-    MatrixXd data;
-    MatrixXd times;
-    if (!raw.read_raw_segment(data, times, raw.first_samp, raw.last_samp, RowVectorXi::Constant(1, index))) {
-        return fail(ErrorCode::Io, "cannot read stimulus channel {}", stim_channel);
+    const std::int64_t length = static_cast<std::int64_t>(raw.last_samp) - raw.first_samp + 1;
+    if (length <= 0 || !count || start >= static_cast<std::uint64_t>(length) || count > static_cast<std::uint64_t>(length) - start || count > std::numeric_limits<std::size_t>::max() - start) {
+        return fail(ErrorCode::InvalidArgument, "Choose a nonempty trigger interval inside the recording.");
     }
 
-    std::vector<Eigen::RowVector3i> rows;
-    const auto value = [&data, mask](Eigen::Index s) {
-        return static_cast<int>(static_cast<unsigned int>(static_cast<int>(data(0, s))) & mask);
-    };
-    int previous = value(0);
-    for (Eigen::Index s = 1; s < data.cols(); ++s) {
-        const int current = value(s);
-        if (current != previous && (!leading_edge || (previous == 0 && current != 0))) {
-            rows.emplace_back(static_cast<int>(raw.first_samp + s), previous, current);
+    // One sample of look-behind distinguishes a step at the left edge from
+    // a held trigger. At the recording start there is no previous value.
+    std::size_t offset = start > 0 ? start - 1 : start;
+    const auto stop = start + count;
+    constexpr std::size_t block = 4096;
+    std::vector<double> data(std::min(stop - offset, block));
+    std::vector<std::array<int, 3>> rows;
+    int previous = 0;
+    while (offset < stop) {
+        const auto size = std::min(stop - offset, block);
+        MatrixView<double> samples(data.data(), 1, size);
+        if (auto read = raw.read_samples(samples, offset, std::array{index}); !read) {
+            return fail(ErrorCode::Io, "cannot read stimulus channel {} at offset {}: {}", stim_channel, offset, read.error().what());
         }
-        previous = current;
+        for (std::size_t i = 0; i < size; ++i) {
+            const auto sample = static_cast<std::int64_t>(raw.first_samp) + static_cast<std::int64_t>(offset + i);
+            const double value = samples[0, i];
+            if (!std::isfinite(value) || value != std::trunc(value) || value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max()) {
+                return fail(ErrorCode::Format, "Channel {} at sample {} must contain a finite 32-bit integer trigger code.", stim_channel, sample);
+            }
+            const int current = static_cast<int>(static_cast<unsigned int>(static_cast<int>(value)) & mask);
+            if (offset + i >= start && offset + i > 0 && current != previous && (!leading_edge || (previous == 0 && current != 0))) {
+                rows.push_back({static_cast<int>(sample), previous, current});
+            }
+            previous = current;
+        }
+        offset += size;
     }
     Events out;
     out.events.resize(static_cast<Eigen::Index>(rows.size()), 3);
     for (std::size_t i = 0; i < rows.size(); ++i) {
-        out.events.row(static_cast<Eigen::Index>(i)) = rows[i];
+        for (int column = 0; column < 3; ++column) {
+            out.events(static_cast<Eigen::Index>(i), column) = rows[i][static_cast<std::size_t>(column)];
+        }
     }
     return out;
 }

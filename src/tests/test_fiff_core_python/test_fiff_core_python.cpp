@@ -1095,6 +1095,19 @@ void TestFiffCorePython::events_matchPython()
         MNE_COMPARE(steps.events(2 * k + 1, 2), 0);
     }
 
+    // One-sample pages at an onset, within its plateau and at its offset.
+    const auto first = static_cast<std::size_t>(onsets(0, 0) - m_raw->first_samp);
+    const auto rising = Events::find_events_in(*m_raw, "STI014", first, 1).value();
+    MNE_COMPARE(rising.num_events(), 1);
+    MNE_VERIFY(rising.events.row(0) == onsets.row(0));
+    MNE_VERIFY(Events::find_events_in(*m_raw, "STI014", first + 1, 4).value().empty());
+    const auto falling = Events::find_events_in(*m_raw, "STI014", first + 5, 1, 0xFFFFFFFF, false).value();
+    MNE_COMPARE(falling.num_events(), 1);
+    MNE_VERIFY(falling.events.row(0) == steps.events.row(1));
+    MNE_COMPARE(Events::find_events_in(*m_raw, "STI014", first, 0).error().code, mne::ErrorCode::InvalidArgument);
+    MNE_COMPARE(Events::find_events_in(*m_raw, "STI014", 1, static_cast<std::size_t>(m_raw->last_samp - m_raw->first_samp + 1)).error().code, mne::ErrorCode::InvalidArgument);
+    MNE_COMPARE(Events::find_events_in(*m_raw, "MEG 0113", first, 8).error().code, mne::ErrorCode::Format);
+
     // find_events(mask=3, mask_type='and'): codes 4 and 32 vanish, 5 becomes 1.
     const Events masked = Events::find_events(*m_raw, "STI 014", 3).value();
     const std::vector<int> maskedCodes{2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 1, 2, 3, 1, 2, 3, 1};

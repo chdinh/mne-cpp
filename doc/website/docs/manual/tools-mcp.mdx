@@ -371,6 +371,19 @@ Call `mne_data` with each of these JSON objects in order, replacing `raw-1` with
     supplies all rows. Two matching files of the same kind at one level are ambiguous and stop the open.
     The gateway reads up to 1 MiB per sidecar and up to 10000 event rows. Open a raw file directly to skip
     sidecar inspection.
+- **Find triggers** with `{"action":"events","handle":"raw-1","channel":"STI 014"}`. Use the exact name
+  of a stimulus channel from `inspect`. Each event has an absolute `sample`, a zero-based `sample_offset`,
+  elapsed `onset_s`, the `previous` code and the new `code`. This search reads the recorded digital signal.
+  Annotations and BIDS rows stay separate.
+  - The default `transition` is `onset`, a change to any nonzero code. Use `rising` for changes from zero
+    or `step` for every change, including returns to zero. A held code at the first stored sample creates
+    no event. The search adds no artificial transition after the last sample.
+  - Codes must be signed 32-bit integers. Unscaled stimulus channels can be unitless or carry the conventional
+    FIFF unit V. For BIDS, check `bids_units` in `channel_info`. Supported trigger units are `n/a`, `1` and `V`.
+    An optional positive 32-bit `mask` selects bits before comparing codes. For example, `255` keeps the low byte.
+  - Each page checks up to 65536 samples and returns up to `limit` events (default 256, maximum 1024).
+    When `has_more` is true, call again with the same options and `start` set to `next_start`, even after
+    an empty page. The search checks the preceding sample at each page boundary.
 - **Preview** calibrated samples as recorded. `start` is a zero-based sample offset into the file. The result
   includes absolute first and last sample numbers and a row of values per requested channel, in order. Physical
   channels use SI units and stimulus channels contain trigger codes. The default window covers up to 128 samples
@@ -477,7 +490,7 @@ Clients without extension support can use the same files in `resources/skills/` 
 Installing the gateway leaves client configuration, file permissions and acquisition controls unchanged.
 
 To try the examples, set `--read-root` to the `MEG/sample` folder of `mne-cpp-test-data`.
-The preview uses the first 128 samples of `EEG 001` in `sample_audvis_trunc_raw.fif`.
+The preview covers 128 samples of `EEG 001` and `STI 014` in `sample_audvis_trunc_raw.fif`, starting 16 samples before the first trigger at sample 13988.
 The average check reads all four conditions of `sample_audvis-ave.fif`.
 
 ## Resources
