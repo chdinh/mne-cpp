@@ -18,6 +18,7 @@
 #include "snirf_channels_p.h"
 #include "snirf_reader.h"
 #include <mne/base/string_utils.h>
+#include <mne/core/annotations.h>
 #include <mne/core/constants.h>
 #include <mne/io/fiff/fiff_raw_io.h>
 #include <mne/io/fiff/fiff_raw_writer.h>
@@ -32,6 +33,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -52,6 +54,7 @@ struct SNIRFWriter::Impl
     double sfreq = 0.0;
     std::int32_t optodeFrame = 0;
     FIFFRawWriter spool;
+    Annotations annotations;
     std::vector<double> calibrations;
     std::vector<double> physical;
     bool begun = false;
@@ -177,7 +180,16 @@ Expected<void> SNIRFWriter::annotate(std::span<const Annotation> annotations)
     for (Annotation& a : shifted) {
         a.onset -= static_cast<double>(d.firstSample) / d.sfreq;
     }
-    return d.spool.annotate(shifted);
+    if (auto result = d.spool.annotate(shifted); !result) {
+        return result;
+    }
+    // A recoverable FIFF spool stores onsets and ends as float32. At a long
+    // recording offset this can even collapse a brief marker to zero duration.
+    // Keep the original double times for the lossless SNIRF conversion.
+    for (auto& a : shifted) {
+        d.annotations.push_back(std::move(a));
+    }
+    return {};
 }
 
 //=============================================================================================================
@@ -200,6 +212,7 @@ Expected<void> SNIRFWriter::finish()
     for (auto& ch : raw->info.chs) {
         ch.coord_frame = d.optodeFrame;
     }
+    raw->annotations = std::move(d.annotations);
     if (auto e = write_raw_snirf(d.path, *raw, d.sfreq); !e) {
         return e; // the spool stays: the recording is not lost
     }

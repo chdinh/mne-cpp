@@ -657,6 +657,7 @@ void TestStreamRecorder::recordsOpticalIntensity()
     MNE_COMPARE(raw->info.chs.size(), expected.channels);
     MNE_COMPARE(raw->annotations.size(), 1u);
     MNE_COMPARE(raw->annotations[0].onset, 2.0);
+    MNE_COMPARE(raw->annotations[0].duration, 0.3);
     for (std::size_t i = 0; i < expected.channels; ++i) {
         const auto& ch = raw->info.chs[i];
         MNE_COMPARE(ch.ch_name, info.channels[i].name);

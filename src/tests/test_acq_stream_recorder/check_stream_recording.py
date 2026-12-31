@@ -69,6 +69,8 @@ def check_mne(spec):
     if "ch_types" in spec and raw.get_channel_types() != spec["ch_types"]:
         fail(f"ch_types {raw.get_channel_types()} != {spec['ch_types']}")
     if spec.get("optical_intensity"):
+        np.testing.assert_array_equal(raw.annotations.onset, [2.0])
+        np.testing.assert_array_equal(raw.annotations.duration, [0.3])
         if raw.get_channel_types() != ["fnirs_cw_amplitude"] * 16:
             fail("expected eight source-detector pairs measured at two wavelengths")
         for index, channel in enumerate(raw.info["chs"]):
