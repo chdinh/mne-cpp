@@ -3334,6 +3334,37 @@ void TestAcqDevices::testBrainFlowSyntheticBoard()
     MNE_VERIFY2(view, view ? "" : view.error().text().c_str());
     MNE_VERIFY(reader->release(*view).ok());
     MNE_COMPARE(device->stream().clock().source, ClockSource::Device);
+    // A BrainFlow marker is a double. Preserve fractional values in the row without fabricating
+    // integer events. The following integral value must appear at its exact marker-row sample.
+    MNE_VERIFY(!device->invoke("insert_marker", std::array<ControlValue, 1>{0.0}));
+    MNE_VERIFY(device->invoke("insert_marker", std::array<ControlValue, 1>{7.5}));
+    MNE_VERIFY(device->invoke("insert_marker", std::array<ControlValue, 1>{42.0}));
+    std::vector<std::pair<std::uint64_t, double>> markers;
+    std::vector<StreamEvent> events;
+    const auto until = std::chrono::steady_clock::now() + 5s;
+    while (markers.size() < 2 && std::chrono::steady_clock::now() < until) {
+        auto samples = reader->acquire(1, 5s);
+        MNE_VERIFY(samples);
+        std::uint64_t index = samples->firstSample();
+        for (std::size_t p = 0; p < samples->partCount(); ++p) {
+            const auto part = samples->part(p);
+            for (std::size_t i = 0; i < part.samples; ++i, ++index) {
+                double marker;
+                std::memcpy(&marker, part.at(31, i), sizeof(double));
+                if (marker != 0.0)
+                    markers.emplace_back(index, marker);
+            }
+        }
+        for (std::size_t e = 0; e < samples->events().size(); ++e)
+            events.push_back(samples->events()[e]);
+        MNE_VERIFY(reader->release(*samples).ok());
+    }
+    MNE_COMPARE(markers.size(), std::size_t{2});
+    MNE_COMPARE(markers[0].second, 7.5);
+    MNE_COMPARE(markers[1].second, 42.0);
+    MNE_COMPARE(events.size(), std::size_t{1});
+    MNE_COMPARE(events[0].code, 42);
+    MNE_COMPARE(events[0].sample, markers[1].first);
     MNE_VERIFY(device->stop().ok());
 }
 
@@ -3686,7 +3717,8 @@ void TestAcqDevices::testBrainFlowFileReplays()
         std::ofstream file(path);
         for (int s = 0; s < 5; ++s) {
             for (int r = 0; r < 15; ++r) {
-                const double value = r == 13 ? 1.8e9 + s / 200.0 : r == 14 ? (s == 3 ? 4.0 : 0.0)
+                constexpr std::array<double, 5> labels{0.0, 7.5, 4294967297.0, 4.0, -0.75};
+                const double value = r == 13 ? 1.8e9 + s / 200.0 : r == 14 ? labels[static_cast<std::size_t>(s)]
                                                                            : s * 100 + r + 0.25;
                 file << std::format("{:.6f}{}", value, r < 14 ? '\t' : '\n');
             }
@@ -3702,6 +3734,9 @@ void TestAcqDevices::testBrainFlowFileReplays()
     MNE_COMPARE(info->channels[1].kind, StreamChannelKind::Eeg);
     const Recording recording = record_device(*device);
     MNE_COMPARE(recording.frames(), std::size_t(5));
+    MNE_COMPARE(recording.at(1, 14), 7.5);
+    MNE_COMPARE(recording.at(2, 14), 4294967297.0);
+    MNE_COMPARE(recording.at(4, 14), -0.75);
     MNE_COMPARE(recording.at(2, 1), 201.25 * 1e-6);
     MNE_COMPARE(recording.at(4, 13), 1.8e9 + 4 / 200.0);
     MNE_COMPARE(recording.events.size(), std::size_t(1));

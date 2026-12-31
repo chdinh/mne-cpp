@@ -97,6 +97,7 @@ public:
     [[nodiscard]] StreamExpected<int> find_board(std::string_view name) const;
 
     int (*prepare_session)(int, const char*) = nullptr;
+    int (*insert_marker)(double, int, int, const char*) = nullptr; // optional on older controllers
     int (*start_stream)(int, const char*, int, const char*) = nullptr;
     int (*get_board_data_count)(int, int*, int, const char*) = nullptr;
     int (*get_board_data)(int, int, double*, int, const char*) = nullptr;

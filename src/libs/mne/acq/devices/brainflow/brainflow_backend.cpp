@@ -199,6 +199,34 @@ public:
         return {"brainflow", m_library->version(), std::format("BrainFlow {} (board {})", m_name, m_board), m_uri};
     }
 
+    std::vector<DeviceControlInfo> controls() const override
+    {
+        if (!m_library->insert_marker)
+            return {};
+        DeviceControlInfo insert;
+        insert.id = "insert_marker";
+        insert.label = "Insert marker";
+        insert.group = "Events";
+        insert.description = "Queue a finite nonzero marker in the default BrainFlow preset.";
+        insert.kind = DeviceControlKind::Command;
+        insert.when = ControlWhenRunning;
+        insert.arguments = {ControlValueType::Double};
+        return {insert};
+    }
+
+    StreamExpected<ControlValue> invokeControl(std::size_t index, std::span<const ControlValue> arguments,
+                                               std::chrono::milliseconds) override
+    {
+        if (index != 0 || !m_library->insert_marker)
+            return StreamErrorCode::NotSupported;
+        const double value = std::get<double>(arguments.front());
+        if (!std::isfinite(value) || value == 0)
+            return invalid("BrainFlow markers must be finite and nonzero");
+        if (const int code = m_library->insert_marker(value, 0, m_board, m_config.params.c_str()); code != 0)
+            return brainflow_error(code, "insert_marker");
+        return ControlValue{};
+    }
+
     StreamError start() override
     {
         if (const int code = m_library->start_stream(kBrainFlowBuffer, "", m_board, m_config.params.c_str()); code != 0) {

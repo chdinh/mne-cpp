@@ -195,6 +195,8 @@ StreamExpected<std::shared_ptr<const BrainFlowLibrary>> BrainFlowLibrary::load(c
             missing += (missing.empty() ? "" : ", ") + std::string(name);
         }
     };
+    // Marker support is optional. A runtime without it can still acquire samples.
+    library->insert_marker = reinterpret_cast<decltype(library->insert_marker)>(library->m_library.symbol("insert_marker"));
     bind(library->prepare_session, "prepare_session");
     bind(library->start_stream, "start_stream");
     bind(library->get_board_data_count, "get_board_data_count");

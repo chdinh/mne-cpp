@@ -24,6 +24,7 @@
 
 #include <charconv>
 #include <cmath>
+#include <limits>
 #include <cstring>
 #include <format>
 #include <utility>
@@ -227,8 +228,11 @@ StreamError BrainFlowRowWriter::commit(const SampleBlockWriter& view, const doub
     if (m_marker_row) {
         for (std::size_t s = 0; s < samples; ++s) {
             const double marker = data[s * sampleStride + *m_marker_row * rowStride];
-            if (marker != 0.0) {
-                if (StreamError e = m_writer->pushEvent({first + s, 0, static_cast<std::int32_t>(std::lround(marker))}); !e.ok()) {
+            // The original double is always preserved in the marker row. Only exact int32 values
+            // have a faithful StreamEvent representation. Never round a fractional ID into another event.
+            if (marker != 0.0 && marker >= std::numeric_limits<std::int32_t>::min() &&
+                marker <= std::numeric_limits<std::int32_t>::max() && marker == std::trunc(marker)) {
+                if (StreamError e = m_writer->pushEvent({first + s, 0, static_cast<std::int32_t>(marker)}); !e.ok()) {
                     return e;
                 }
             }
