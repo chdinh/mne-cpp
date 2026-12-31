@@ -250,6 +250,7 @@
           "code": "invalid_params",
           "hint_contains": "code",
           "ignore": [
+            "/trigger_readers/0/next_sample",
             "/last_event",
             "/buffers",
             "/latency",

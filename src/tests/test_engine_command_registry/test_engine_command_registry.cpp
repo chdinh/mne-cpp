@@ -175,6 +175,10 @@ void TestEngineCommandRegistry::schemaValidation()
                                         {"list", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "number"}, {"maximum", 1}}}}}}},
                             {"required", JSONArray{"n"}},
                             {"additionalProperties", false}};
+    const JSONObject single{{"type", "string"}, {"minLength", 1}, {"maxLength", 1}};
+    MNE_VERIFY(check_json_schema("\xf0\x9f\xa7\xa0", single).empty());
+    MNE_VERIFY(!check_json_schema("", single).empty());
+    MNE_VERIFY(!check_json_schema("e\xcc\x81", single).empty());
     MNE_VERIFY(check_json_schema(JSONObject{{"n", 3}, {"x", "s"}, {"pair", JSONArray{true, "a"}}, {"list", JSONArray{0.5, 1}}}, schema).empty());
     MNE_VERIFY(check_json_schema(JSONObject{{"n", 3}, {"x", 2.5}}, schema).empty());
     MNE_COMPARE(check_json_schema(JSONObject{}, schema).size(), std::size_t{1});                   // required

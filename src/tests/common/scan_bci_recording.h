@@ -40,13 +40,16 @@ inline bool write_p300_recording(const std::string& path, const JSONObject& exam
     info.sfreq = 100;
     info.format = SampleFormat::Float64;
     info.replayFirstSample = 1000;
-    info.channels = {{.name = "STI 014", .kind = StreamChannelKind::Stim, .unit = StreamUnit::None},
-                     {.name = "Pz", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt, .scale = 0.125}};
+    info.channels = {{.name = "STI 014", .kind = StreamChannelKind::Stim, .unit = StreamUnit::None, .fiff = {}, .location = {}},
+                     {.name = "Pz", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt, .scale = 0.125, .fiff = {}, .location = {}}};
     auto writer = StreamWriter::create(info);
     if (!writer) {
         return false;
     }
-    auto recorder = FIFFRecorder::start(writer->stream(), path, {.bufferSamples = 83, .directIo = false});
+    FIFFRecorderOptions options;
+    options.bufferSamples = 83;
+    options.directIo = false;
+    auto recorder = FIFFRecorder::start(writer->stream(), path, options);
     if (!recorder || (markBad && !recorder->annotate(300, 10, "BAD_ACQ_SKIP").ok())) {
         return false;
     }
@@ -81,14 +84,17 @@ inline bool write_imagery_recording(const std::string& path, const JSONArray& tr
     info.sfreq = 100;
     info.format = SampleFormat::Float64;
     info.replayFirstSample = 990;
-    info.channels = {{.name = "C4", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt, .scale = 0.125},
-                     {.name = "STI 014", .kind = StreamChannelKind::Stim, .unit = StreamUnit::None},
-                     {.name = "C3", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt, .scale = 0.5}};
+    info.channels = {{.name = "C4", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt, .scale = 0.125, .fiff = {}, .location = {}},
+                     {.name = "STI 014", .kind = StreamChannelKind::Stim, .unit = StreamUnit::None, .fiff = {}, .location = {}},
+                     {.name = "C3", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt, .scale = 0.5, .fiff = {}, .location = {}}};
     auto writer = StreamWriter::create(info);
     if (!writer) {
         return false;
     }
-    auto recorder = FIFFRecorder::start(writer->stream(), path, {.bufferSamples = 83, .directIo = false});
+    FIFFRecorderOptions options;
+    options.bufferSamples = 83;
+    options.directIo = false;
+    auto recorder = FIFFRecorder::start(writer->stream(), path, options);
     const auto length = 10 + trials.size() * 160;
     auto view = writer->beginWrite(length);
     if (!recorder || !view) {

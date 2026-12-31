@@ -89,6 +89,15 @@ class ValidateCommandRegistryTestCase(unittest.TestCase):
         entry["params"] = {"type": "array"}
         self.assertTrue(any("not the schema of an object" in p for p in validator.validate({**GOOD, "commands": [entry]})))
 
+    def test_string_lengths(self) -> None:
+        schema = {"type": "string", "minLength": 1, "maxLength": 1}
+        self.assertEqual(validator.check_schema(schema, "file"), [])
+        self.assertEqual(validator.check_value("\U0001f9e0", schema), [])
+        for bad in ("", "ab", "e\u0301"):
+            self.assertTrue(validator.check_value(bad, schema))
+        for bad in (-1, True, 1.5, "1"):
+            self.assertTrue(validator.check_schema({"minLength": bad}, "file"))
+
     def test_exclusive_result_shapes(self) -> None:
         schema = {"type": "object", "oneOf": [{"required": ["windows"]}, {"required": ["query", "matches"]}]}
         self.assertEqual(validator.check_schema(schema, "result"), [])

@@ -681,7 +681,10 @@ public:
         StreamInfo info;
         info.name = "eeg";
         info.sfreq = 100;
-        info.channels = {{.name = "Oz", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt}};
+        auto& eeg = info.channels.emplace_back();
+        eeg.name = "Oz";
+        eeg.kind = StreamChannelKind::Eeg;
+        eeg.unit = StreamUnit::Volt;
         auto writer = StreamWriter::create(info);
         MNE_VERIFY(writer);
         const auto snapshot = [&] {
@@ -913,7 +916,10 @@ public:
         StreamInfo info;
         info.name = "eeg";
         info.sfreq = 100;
-        info.channels = {{.name = "Oz", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt}};
+        auto& eeg = info.channels.emplace_back();
+        eeg.name = "Oz";
+        eeg.kind = StreamChannelKind::Eeg;
+        eeg.unit = StreamUnit::Volt;
         SampleStreamOptions options;
         options.eventCapacity = 4;
         auto writer = StreamWriter::create(info, options);
