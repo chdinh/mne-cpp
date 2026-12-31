@@ -42,6 +42,12 @@ def check(raw_path, result):
     np.testing.assert_array_equal([result[k] for k in ("baseline_samples", "first_lag", "last_lag", "control_shift")],
                                   [baseline, first, last, shift])
     codes = visual[:, 2]
+    transitions = 2 * (codes[:-1] - 3) + (codes[1:] - 3)
+    train, test = transitions[:split - 1], transitions[split - 1:]
+    train_count = np.bincount(train, minlength=4)
+    test_count = np.bincount(test, minlength=4)
+    np.testing.assert_array_equal(result["training_transitions"], train_count)
+    np.testing.assert_array_equal(result["test_transitions"], test_count)
     predictions = {"opposite_previous": 7 - codes[split - 1:-1]}
     traces = raw.get_data(picks)
     for name, delay in (("response", 0), ("pre_stimulus", shift)):
@@ -52,6 +58,15 @@ def check(raw_path, result):
         centers = np.stack([features[:split][codes[:split] == code].mean(axis=0) for code in (3, 4)])
         distances = ((features[split:, None] - centers[None]) ** 2).sum(axis=2)
         predictions[name] = 3 + distances.argmin(axis=1)
+        control = "reweighted_" + name
+        if train_count.all():
+            cells = np.stack([features[1:split][train == cell].mean(axis=0) for cell in range(4)])
+            means = (cells[:2] + cells[2:]) / 2
+            squared = ((features[split:, None] - means[None]) ** 2).sum(axis=2)
+            if np.isfinite(squared).all() and (squared[:, 0] != squared[:, 1]).all():
+                predictions[control] = 3 + squared.argmin(axis=1)
+                continue
+        np.testing.assert_equal(result[control], None)
     for name, labels in predictions.items():
         matrix = np.zeros((2, 2), dtype=int)
         np.add.at(matrix, (codes[split:] - 3, labels - 3), 1)
@@ -59,7 +74,15 @@ def check(raw_path, result):
         np.testing.assert_array_equal(result[name]["predictions"], labels)
         np.testing.assert_array_equal(result[name]["confusion"], matrix.ravel())
         np.testing.assert_allclose(result[name]["balanced_accuracy"], balanced, rtol=0, atol=1e-14)
-        print(f"{name} {matrix.tolist()}  balanced accuracy {balanced:.4%}")
+        hits = np.bincount(test[labels == codes[split:]], minlength=4)
+        np.testing.assert_array_equal(result[name]["correct_by_transition"], hits)
+        score = result[name]["transition_balanced_accuracy"]
+        if test_count.all():
+            np.testing.assert_allclose(score, np.mean(hits / test_count), rtol=0, atol=1e-14)
+        else:
+            np.testing.assert_equal(score, None)
+        macro = "unavailable" if score is None else f"{score:.4%}"
+        print(f"{name} {matrix.tolist()}  balanced accuracy {balanced:.4%}  transition-balanced {macro}")
     print(f"MNE-Python {mne.__version__} matched all {len(visual)} onsets and codes and {len(visual) - split} held-out predictions per model.")
 
 

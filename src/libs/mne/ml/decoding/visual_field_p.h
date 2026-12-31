@@ -24,10 +24,12 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <expected>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -46,6 +48,8 @@ struct VisualClassification
     std::array<std::size_t, 4> confusion{};
     std::vector<int> predictions;
     double balancedAccuracy = 0.0;
+    std::array<std::size_t, 4> correctByTransition{}; /**< Previous/current visual labels LL, LR, RL, RR. */
+    std::optional<double> transitionBalancedAccuracy; /**< Mean recall across all four transitions, if represented. */
 };
 
 /** Frozen centroid results and control predictions on the same chronological holdout. @since 3.0.0 */
@@ -60,6 +64,10 @@ struct VisualFieldResult
     VisualClassification response;
     VisualClassification before;
     VisualClassification oppositePrevious;
+    std::array<std::size_t, 4> trainingTransitions{}; /**< First training event has no predecessor and is excluded here. */
+    std::array<std::size_t, 4> testTransitions{};
+    std::optional<VisualClassification> reweightedResponse;
+    std::optional<VisualClassification> reweightedBefore;
 };
 
 /**
@@ -67,6 +75,8 @@ struct VisualFieldResult
  * thirds. Subtract the preceding 100 ms mean from the 80–180 ms mean, both response endpoints
  * included. Shift both windows back 200 ms and train fresh centroids for the pre-stimulus control.
  * The order control uses the previous true label only. Reject overlapping supports and exact ties.
+ * Secondary centroids give equal training weight to previous-left and previous-right strata within
+ * each current class. They use no preceding test labels and require all four training transitions.
  * @since 3.0.0
  */
 [[nodiscard]] inline Expected<VisualFieldResult> decode_visual_trials(MatrixView<const double> meg, double rate, std::span<const VisualTrial> trials)
@@ -84,6 +94,9 @@ struct VisualFieldResult
     result.lastLag = offset(0.18);
     result.controlShift = offset(0.2);
     std::array<std::size_t, 2> train{}, test{};
+    const auto transition = [&](std::size_t i) {
+        return static_cast<std::size_t>(2 * (trials[i - 1].code - 3) + trials[i].code - 3);
+    };
     std::size_t end = 0;
     for (std::size_t i = 0; i < trials.size(); ++i) {
         const auto [sample, code] = trials[i];
@@ -93,17 +106,27 @@ struct VisualFieldResult
         }
         end = sample + result.lastLag + 1;
         ++(i < result.training ? train : test)[code - 3];
+        if (i > 0) {
+            ++(i < result.training ? result.trainingTransitions : result.testTransitions)[transition(i)];
+        }
     }
     if (!train[0] || !train[1] || !test[0] || !test[1]) {
         return fail(ErrorCode::InvalidArgument, "Both visual classes are required in training and testing");
     }
-    const auto record = [](VisualClassification& group, int truth, int prediction) {
+    const auto record = [&](VisualClassification& group, std::size_t i, int prediction) {
+        const int truth = trials[i].code;
         group.predictions.push_back(prediction);
         ++group.confusion[2 * (truth - 3) + prediction - 3];
+        group.correctByTransition[transition(i)] += prediction == truth;
     };
+    const bool complete = !std::ranges::contains(result.trainingTransitions, 0u);
     for (const auto shift : {std::size_t{0}, result.controlShift}) {
         auto& group = shift ? result.before : result.response;
-        Matrix<double> centers(meg.extent(0), 2);
+        auto& control = shift ? result.reweightedBefore : result.reweightedResponse;
+        if (complete) {
+            control.emplace();
+        }
+        Matrix<double> centers(meg.extent(0), 2), weighted(meg.extent(0), 2);
         std::vector<double> pattern(meg.extent(0));
         for (std::size_t i = 0; i < trials.size(); ++i) {
             const auto time = trials[i].onset - shift;
@@ -124,30 +147,59 @@ struct VisualFieldResult
                 const auto label = static_cast<std::size_t>(trials[i].code - 3);
                 for (std::size_t row = 0; row < pattern.size(); ++row) {
                     centers[row, label] += pattern[row] / static_cast<double>(train[label]);
+                    if (complete && i > 0) {
+                        weighted[row, label] += 0.5 * pattern[row] / static_cast<double>(result.trainingTransitions[transition(i)]);
+                    }
                 }
                 continue;
             }
-            std::array<double, 2> squared{};
-            for (std::size_t label = 0; label < 2; ++label) {
-                for (std::size_t row = 0; row < pattern.size(); ++row) {
-                    const double residual = pattern[row] - centers[row, label];
-                    squared[label] += residual * residual;
+            const auto predict = [&](const Matrix<double>& model, VisualClassification& evaluation) {
+                std::array<double, 2> squared{};
+                for (std::size_t label = 0; label < 2; ++label) {
+                    for (std::size_t row = 0; row < pattern.size(); ++row) {
+                        const double residual = pattern[row] - model[row, label];
+                        squared[label] += residual * residual;
+                    }
                 }
-            }
-            if (squared[0] == squared[1] || !std::isfinite(squared[0]) || !std::isfinite(squared[1])) {
+                if (squared[0] == squared[1] || !std::isfinite(squared[0]) || !std::isfinite(squared[1])) {
+                    return false;
+                }
+                record(evaluation, i, squared[0] < squared[1] ? 3 : 4);
+                return true;
+            };
+            if (!predict(centers, group)) {
                 return fail(ErrorCode::InvalidArgument, "Undefined or tied visual decision. Check sensor calibration and signal variation");
             }
-            record(group, trials[i].code, squared[0] < squared[1] ? 3 : 4);
+            if (control && !predict(weighted, *control)) {
+                // A tied control is not a result on the full holdout. Keep the primary analysis.
+                control.reset();
+            }
             if (!shift) {
                 if (i == result.training) {
                     result.firstPattern = pattern;
                 }
-                record(result.oppositePrevious, trials[i].code, 7 - trials[i - 1].code);
+                record(result.oppositePrevious, i, 7 - trials[i - 1].code);
             }
         }
     }
-    for (auto* group : {&result.response, &result.before, &result.oppositePrevious}) {
-        group->balancedAccuracy = 0.5 * (static_cast<double>(group->confusion[0]) / static_cast<double>(test[0]) + static_cast<double>(group->confusion[3]) / static_cast<double>(test[1]));
+    const auto summarize = [&](VisualClassification& group) {
+        group.balancedAccuracy = 0.5 * (static_cast<double>(group.confusion[0]) / static_cast<double>(test[0]) + static_cast<double>(group.confusion[3]) / static_cast<double>(test[1]));
+        if (!std::ranges::contains(result.testTransitions, 0u)) {
+            double total = 0;
+            for (std::size_t cell = 0; cell < 4; ++cell) {
+                total += static_cast<double>(group.correctByTransition[cell]) / static_cast<double>(result.testTransitions[cell]);
+            }
+            group.transitionBalancedAccuracy = total / 4;
+        }
+    };
+    summarize(result.response);
+    summarize(result.before);
+    summarize(result.oppositePrevious);
+    if (result.reweightedResponse) {
+        summarize(*result.reweightedResponse);
+    }
+    if (result.reweightedBefore) {
+        summarize(*result.reweightedBefore);
     }
     return result;
 }

@@ -38,6 +38,7 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -143,7 +144,14 @@ CommandOutcome visual_field(const std::filesystem::path& path, const viz::JobCon
         return result;
     };
     const auto classification = [&](const detail::VisualClassification& group) {
-        return JSONObject{{"confusion", array(group.confusion)}, {"balanced_accuracy", group.balancedAccuracy}, {"predictions", array(group.predictions)}};
+        return JSONObject{{"confusion", array(group.confusion)},
+                          {"balanced_accuracy", group.balancedAccuracy},
+                          {"predictions", array(group.predictions)},
+                          {"correct_by_transition", array(group.correctByTransition)},
+                          {"transition_balanced_accuracy", group.transitionBalancedAccuracy ? JSONValue(*group.transitionBalancedAccuracy) : JSONValue(nullptr)}};
+    };
+    const auto reweighted = [&](const std::optional<detail::VisualClassification>& group) {
+        return group ? JSONValue(classification(*group)) : JSONValue(nullptr);
     };
     JSONArray onsets, codes;
     for (const auto& trial : trials) {
@@ -168,7 +176,11 @@ CommandOutcome visual_field(const std::filesystem::path& path, const viz::JobCon
                       {"response", classification(scores->response)},
                       {"pre_stimulus", classification(scores->before)},
                       {"opposite_previous", classification(scores->oppositePrevious)},
-                      {"limitation", "One run. Check whether stimulus order predicts the labels before interpreting neural accuracy."}};
+                      {"training_transitions", array(scores->trainingTransitions)},
+                      {"test_transitions", array(scores->testTransitions)},
+                      {"reweighted_response", reweighted(scores->reweightedResponse)},
+                      {"reweighted_pre_stimulus", reweighted(scores->reweightedBefore)},
+                      {"limitation", "One run. Check stimulus order and counts of repeated labels before interpreting neural accuracy."}};
 }
 } // namespace
 
@@ -181,7 +193,7 @@ void AnalyzeCommands::register_visual_field_command()
     entry.description = "Classify left and right visual responses in MNE sample FIFF from 48 gradiometers. Compare pre-stimulus and previous-label controls.";
     entry.params = analyze_object_schema(JSONObject{{"file", analyze_file_property("Raw FIFF", "MNE sample raw FIFF with stimulus codes 3 and 4.").without({"default"})}}, {"file"});
     entry.examples = {JSONObject{{"file", "MEG/sample/sample_audvis_raw.fif"}}};
-    entry.result = analyze_result_schema("{job, label}. Result includes original event samples and codes, sensor names, timing, split and response, pre_stimulus and opposite_previous confusion counts LL, LR, RL, RR with balanced accuracy.");
+    entry.result = analyze_result_schema("{job, label}. Result includes original event samples and codes, sensor names, timing, split and response, pre_stimulus and opposite_previous confusion counts LL, LR, RL, RR with balanced accuracy. Transition counts use previous/current label order LL, LR, RL, RR. Reweighted fits require all four training transitions and unique decisions.");
     entry.effects = EffectConfigure;
     const auto label = entry.label;
     add_job(std::move(entry), [label](const JSONObject& params) -> std::expected<viz::JobPlan, CommandError> {

@@ -997,6 +997,18 @@ predicted right, actual right predicted left and actual right predicted right, i
 **Stimulus order alone predicts 46 of 48 held-out labels.** The MEG result is just one trial better.
 This run cannot establish generalization to an independently randomized sequence or a new participant.
 
+To check the effect of this imbalance, Analyze fits a second pair of centroids. Within each
+class it gives equal weight to trials following left and right stimuli. It excludes the first
+training event, which has no predecessor. Both fits predict from the MEG alone. The result
+lists transition counts in previous/current order (LL, LR, RL, RR). Training has 4, 45, 44, 2
+trials and testing has 1, 23, 23, 1, including the transition across the split.
+
+The reweighted response fit gets 43 of 48 trials right, including **one of two repeats**.
+Averaging accuracy equally across the four transitions gives 70.65% for this fit, 52.17% for
+its pre-stimulus control and 50% for the order rule. Each repeat carries a quarter of that score,
+so treat this comparison as a sensitivity check. Missing training transitions or tied decisions
+give a null reweighted result. Missing test transitions give a null transition-balanced score.
+
 With the reference Python environment and the built applications, compare the original clock, every
 visual onset and label, all channel names and units, the first held-out pattern and every prediction.
 Replace the example data path with your local file. On Windows append `.exe` to `mne_mcp`.

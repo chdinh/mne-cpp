@@ -120,6 +120,39 @@ void check_prediction(const AdaptiveLDA& model, const std::vector<Point>& points
 class TestMLLDA
 {
 public:
+    void visualTransitionWeighting()
+    {
+        // Training means are 8/7 and 34/3 pT/m. Equal weighting of previous-left and
+        // previous-right trials gives (0+8)/2 and (6+14)/2. Only the latter fit puts
+        // 6.5 pT/m on the left. The first held-out trial follows the last training label.
+        const std::array codes{3, 3, 3, 3, 3, 3, 4, 4, 4, 3, 3, 4, 4, 3, 4};
+        const double amplitudes[]{0, 0, 0, 0, 0, 0, 6, 14, 14, 8, 6.5, 10, 10, 2, 10};
+        mne::Matrix<double> meg(1, 780);
+        std::array<mne::detail::VisualTrial, 15> events{};
+        for (std::size_t i = 0; i < events.size(); ++i) {
+            events[i] = {30 + 50 * i, codes[i]};
+            meg[0, events[i].onset + 8] = amplitudes[i] * 11e-12;
+            meg[0, events[i].onset - 12] = codes[i] == 3 ? -11e-12 : 11e-12;
+        }
+        const auto result = mne::detail::decode_visual_trials(meg.view(), 100.0, events);
+        MNE_VERIFY(result && result->reweightedResponse && result->reweightedBefore);
+        MNE_COMPARE(result->trainingTransitions, (std::array<std::size_t, 4>{5, 1, 1, 2}));
+        MNE_COMPARE(result->testTransitions, (std::array<std::size_t, 4>{1, 2, 1, 1}));
+        MNE_COMPARE(result->response.correctByTransition, (std::array<std::size_t, 4>{0, 2, 1, 1}));
+        MNE_VERIFY(result->response.transitionBalancedAccuracy == 0.75);
+        MNE_VERIFY(result->reweightedResponse->transitionBalancedAccuracy == 1.0);
+        MNE_VERIFY(result->reweightedBefore->transitionBalancedAccuracy == 1.0);
+        MNE_VERIFY(result->oppositePrevious.transitionBalancedAccuracy == 0.5);
+
+        // Equal transition weighting can collapse distinct primary centroids to a tie.
+        for (std::size_t i = 0; i < result->training; ++i) {
+            meg[0, events[i].onset + 8] = codes[i] == 3 ? 0.0 : (i == 6 ? -11e-12 : 11e-12);
+        }
+        const auto tied = mne::detail::decode_visual_trials(meg.view(), 100.0, events);
+        MNE_VERIFY(tied && !tied->reweightedResponse && tied->reweightedBefore);
+        MNE_COMPARE(tied->response.predictions.size(), 5u);
+    }
+
     void visualFieldControls()
     {
         // At 100 Hz each response window has 11 samples. Put impulses at the first response
@@ -138,6 +171,8 @@ public:
         const auto result = evaluate();
         MNE_VERIFY(result);
         MNE_COMPARE(result->training, 4u);
+        MNE_VERIFY(!result->reweightedResponse && !result->reweightedBefore);
+        MNE_VERIFY(!result->response.transitionBalancedAccuracy);
         MNE_COMPARE(result->response.predictions, (std::vector<int>{3, 4}));
         MNE_COMPARE(result->before.predictions, (std::vector<int>{4, 3}));
         MNE_COMPARE(result->oppositePrevious.predictions, (std::vector<int>{3, 4}));
@@ -745,4 +780,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestMLLDA, MNE_TEST(imbalancedBatch), MNE_TEST(frozenScoring), MNE_TEST(weightedDrift), MNE_TEST(delayedLabelsAndReplay), MNE_TEST(binaryRecalibration), MNE_TEST(failedUpdatesAreAtomic), MNE_TEST(invalidCalibrationAndPrediction), MNE_TEST(envelopeHeldOutBlock), MNE_TEST(envelopeLagSignAndRidge), MNE_TEST(envelopeCorrelationScaleAndSupport), MNE_TEST(envelopeInvalidInputs), MNE_TEST(attentionWindows), MNE_TEST(envelopeClockAlignment), MNE_TEST(speechRetrieval), MNE_TEST(speechTranscriptErrors), MNE_TEST(eegImageRetrieval), MNE_TEST(visualFieldControls))
+MNE_TEST_MAIN(TestMLLDA, MNE_TEST(imbalancedBatch), MNE_TEST(frozenScoring), MNE_TEST(weightedDrift), MNE_TEST(delayedLabelsAndReplay), MNE_TEST(binaryRecalibration), MNE_TEST(failedUpdatesAreAtomic), MNE_TEST(invalidCalibrationAndPrediction), MNE_TEST(envelopeHeldOutBlock), MNE_TEST(envelopeLagSignAndRidge), MNE_TEST(envelopeCorrelationScaleAndSupport), MNE_TEST(envelopeInvalidInputs), MNE_TEST(attentionWindows), MNE_TEST(envelopeClockAlignment), MNE_TEST(speechRetrieval), MNE_TEST(speechTranscriptErrors), MNE_TEST(eegImageRetrieval), MNE_TEST(visualFieldControls), MNE_TEST(visualTransitionWeighting))
