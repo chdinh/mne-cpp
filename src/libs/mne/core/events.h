@@ -126,6 +126,21 @@ public:
      */
     [[nodiscard]] static mne::Expected<Events> find_events_in(const Raw& raw, std::string_view stim_channel, std::size_t start, std::size_t count, unsigned int mask = 0xFFFFFFFF, bool leading_edge = true);
 
+    //=========================================================================================================
+    /**
+     * Resolves a digital trigger channel without silently selecting an ambiguous name or a scaled signal.
+     *
+     * @param[in] raw              Recording to inspect.
+     * @param[in] name             Explicit channel name. An exact match precedes matches by same_channel().
+     * @param[in] allow_sti_label  For formats without channel types, also accept an STI label with three digits.
+     *
+     * @return Index of an unscaled stimulus channel (unitless or FIFF volts), or an error identifying
+     *         a missing, ambiguous or unsuitable channel. The sample values still require integer validation.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] static mne::Expected<int> stimulus_channel(const Raw& raw, std::string_view name, bool allow_sti_label = false);
+
     /** @return The number of events. */
     int num_events() const
     {

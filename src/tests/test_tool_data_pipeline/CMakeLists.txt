@@ -39,6 +39,7 @@ foreach(CLI_TOOL IN ITEMS
     mne_map_data
     mne_make_uniform_stc
     mne_process_stc
+    mne_raw_to_bids
     mne_rename_channels
     mne_sensor_locations
     mne_transform_points

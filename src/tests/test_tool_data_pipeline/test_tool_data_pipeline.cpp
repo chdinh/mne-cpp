@@ -39,6 +39,7 @@
 #include <mne/fwd/forward.h>
 #include <mne/io/fiff/fiff_trans_io.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/io/bids/bids_event.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 
@@ -234,6 +235,58 @@ public:
     //=========================================================================================================
     // mne_process_raw - data pipeline tests
     //=========================================================================================================
+
+    void testRawToBidsTriggerClock()
+    {
+        if (!toolExists("mne_raw_to_bids"))
+            MNE_SKIP("mne_raw_to_bids not found");
+        const std::string source = TOOL_DATA_DIR "/../../test_tool_preproc_helpers/data/run1_raw.fif";
+        const auto dataset = m_tempDir.file_path("source-clock");
+        const auto exportRun = [&](const std::string& run, const std::string& from, const std::string& to, const std::string& channel) {
+            return invokeTool("mne_raw_to_bids", {"--raw", source, "--bids-root", mne::utf8_from_path(dataset), "--subject", "01", "--task", "pulses", "--run", run, "--tmin", from, "--tmax", to, "--events", channel, "--json"});
+        };
+        // MNE-Python mne.find_events over the original file at 200 Hz, first_samp=50:
+        // [110,0,1], [200,0,1], [290,0,2]. The half-open crop includes 110 and excludes 290.
+        const auto first = exportRun("01", "0.3", "1.2", "STI014");
+        MNE_VERIFY2(first.ok(), first.std_err);
+        const auto result = mne::JSONDocument::from_json(first.std_out);
+        MNE_COMPARE(result["event_channel"].to_std_string(), std::string("STI 014"));
+        MNE_COMPARE(result["first_sample"].to_int(), 110);
+        MNE_COMPARE(result["last_sample"].to_int(), 289);
+        MNE_COMPARE(result["events"].to_int(), 2);
+        MNE_COMPARE(result["first_event_sample"].to_int(), 110);
+        MNE_COMPARE(result["last_event_sample"].to_int(), 200);
+        const auto file = mne::path_from_utf8(result["event_file"].to_string());
+        MNE_COMPARE(file, dataset / "sub-01" / "eeg" / "sub-01_task-pulses_run-01_events.tsv");
+        const auto events = mne::BIDSEvent::read_tsv(file);
+        MNE_COMPARE(events.size(), std::size_t{2});
+        MNE_COMPARE(events[0].sample, 0);
+        MNE_COMPARE(events[0].onset, 0.0);
+        MNE_COMPARE(events[1].sample, 90);
+        MNE_COMPARE(events[1].onset, 90.0 / 200.0);
+
+        // A held code at the left edge does not create an onset.
+        const auto plateau = exportRun("02", "0.305", "1.2", "STI 014");
+        MNE_VERIFY2(plateau.ok(), plateau.std_err);
+        const auto held = mne::JSONDocument::from_json(plateau.std_out);
+        MNE_COMPARE(held["events"].to_int(), 1);
+        MNE_COMPARE(held["first_event_sample"].to_int(), 200);
+        const auto second = mne::BIDSEvent::read_tsv(mne::path_from_utf8(held["event_file"].to_string()));
+        MNE_COMPARE(second.size(), std::size_t{1});
+        MNE_COMPARE(second[0].sample, 89);
+        MNE_COMPARE(second[0].onset, 89.0 / 200.0);
+        const auto empty = exportRun("03", "0.305", "0.33", "STI 014");
+        MNE_VERIFY2(empty.ok(), empty.std_err);
+        const auto none = mne::JSONDocument::from_json(empty.std_out);
+        MNE_COMPARE(none["events"].to_int(-1), 0);
+        MNE_VERIFY(none["event_file"].is_undefined());
+        MNE_VERIFY(none["first_event_sample"].is_undefined());
+        for (const auto* name : {"EEG 001", "STI 999"}) {
+            const auto invalid = exportRun("04", "0.3", "1.2", name);
+            MNE_VERIFY(invalid.exit_code != 0 && invalid.std_out.empty());
+            MNE_VERIFY(!std::filesystem::exists(dataset / "sub-01" / "eeg" / "sub-01_task-pulses_run-04_eeg.fif"));
+        }
+    }
 
     void testProcessRawHelp()
     {
@@ -3376,6 +3429,6 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestToolDataPipeline, MNE_TEST(testProcessRawHelp), MNE_TEST(testProcessRawSaveData), MNE_TEST(testEpochs2MatValidation), MNE_TEST(testEpochs2MatRoundTrip), MNE_TEST(testCompensateDataHelp), MNE_TEST(testFixMagCoilTypesHelp), MNE_TEST(testRenameChannelsHelp), MNE_TEST(testAddToMeasInfoHelp), MNE_TEST(testCreateCompDataHelp), MNE_TEST(testInsert4DCompHelp), MNE_TEST(testInsert4DComp), MNE_TEST(testSensorLocations), MNE_TEST(testEvokedDataSummary), MNE_TEST(testTransformPointsRoundTrip), MNE_TEST(testAddTriggers), MNE_TEST(testFixStim14KeepsLowByteOfSti014), MNE_TEST(testFixStim14KeepsLow16BitsOfSti101), MNE_TEST(testToggleSkipsTurnsSkipsOffAndOn), MNE_TEST(testListProj), MNE_TEST(testListCoilDefinitions), MNE_TEST(testAverageEstimates), MNE_TEST(testConvertSurfaceHelp), MNE_TEST(testConvertDigDataHelp), MNE_TEST(testRaw2MatHelp), MNE_TEST(testBrainVision2FiffHelp), MNE_TEST(testCtf2FiffHelp), MNE_TEST(testCtfDig2FiffHelp), MNE_TEST(testEximia2FiffMatchesPython), MNE_TEST(testEximia2FiffDigitizer), MNE_TEST(testKit2FiffHelp), MNE_TEST(testTufts2FiffHelp), MNE_TEST(testMakeCorSetHelp), MNE_TEST(testForwardSolutionHelp), MNE_TEST(testPrepareBemModelHelp), MNE_TEST(testMakeSphereBemHelp), MNE_TEST(testAverageForwardSolutionsHelp), MNE_TEST(testAddPatchInfoHelp), MNE_TEST(testAnnot2LabelsHelp), MNE_TEST(testMakeMorphMapsHelp), MNE_TEST(testMorphLabelsHelp), MNE_TEST(testSimuHelp), MNE_TEST(testSetupForwardModelHelp), MNE_TEST(testVolumeData2MriHelp), MNE_TEST(testCheckSurfaceRun), MNE_TEST(testSensitivityMapNorm), MNE_TEST(testSensitivityMapSvd), MNE_TEST(testListBemExtended), MNE_TEST(testCompareFifDifferentFiles), MNE_TEST(testCollectTransformsRun), MNE_TEST(testEdf2FiffConvert), MNE_TEST(testBrainVisionCalibrationAndMarkers), MNE_TEST(testBrainVision2FiffConvert), MNE_TEST(testRaw2MatConvert), MNE_TEST(testRenderRawAndBrain), MNE_TEST(testConvertSurfaceToTri), MNE_TEST(testConvertSurfaceToFif), MNE_TEST(testConvertSurfaceToSmf), MNE_TEST(testProcessRawEventsOut), MNE_TEST(testProcessRawFilter), MNE_TEST(testProcessRawDecim), MNE_TEST(testProcessRawProjon), MNE_TEST(testProcessRawAllEvents), MNE_TEST(testSimuBasic), MNE_TEST(testSimuWithCov), MNE_TEST(testAnnot2LabelsConvert), MNE_TEST(testSurf2BemConvert), MNE_TEST(testSurf2BemCheck), MNE_TEST(testInverseOperatorAssemble), MNE_TEST(testComputeMne), MNE_TEST(testComputeMneDspm), MNE_TEST(testComputeMneSloreta), MNE_TEST(testComputeMneFwdMode), MNE_TEST(testMapData), MNE_TEST(testLabelSsp), MNE_TEST(testComputeCmne), MNE_TEST(testDipoleFitApplication), MNE_TEST(testMakeMovie), MNE_TEST(testVolumeData2Mri), MNE_TEST(testVolumeSourceSpaceIsReadable), MNE_TEST(testMakeUniformStc), MNE_TEST(testMakeUniformStcRejectsBadInput), MNE_TEST(testProcessStc), MNE_TEST(testComputeRawInverse), MNE_TEST(testCov2Proj), MNE_TEST(testShowFiffVerbose), MNE_TEST(testShowFiffBlocks), MNE_TEST(testShowEvoked), MNE_TEST(testShowCovariance), MNE_TEST(testShowFiffBem), MNE_TEST(testShowFiffFwd), MNE_TEST(testListSourceSpace), MNE_TEST(testListSourceSpaceVert), MNE_TEST(testListSourceSpaceDip), MNE_TEST(testMakeSphereBemRun), MNE_TEST(testMakeScalpSurfacesRun), MNE_TEST(testPrepareBemModelRun), MNE_TEST(testAddPatchInfoRun), MNE_TEST(testAverageForwardSolutionsRun), MNE_TEST(testMakeEegLayout), MNE_TEST(testMarkBadChannels), MNE_TEST(testCompareFifSameFile), MNE_TEST(testConvertDigDataRun), MNE_TEST(testFixMagCoilTypesRun), MNE_TEST(testMakeSourceSpace), MNE_TEST(testComputeRawInverseDspm), MNE_TEST(testComputeRawInverseSloreta), MNE_TEST(testComputeRawInverseNormalComp), MNE_TEST(testProcessRawAnon), MNE_TEST(testCompensateDataSameGrade), MNE_TEST(testRenameChannelsJson), MNE_TEST(testRenameChannelsRun), MNE_TEST(testConvertSurfaceTriToFif), MNE_TEST(testConvertSurfaceFifToTri), MNE_TEST(testShowFiffSrc), MNE_TEST(testListBemSol), MNE_TEST(testListBem3Layer), MNE_TEST(testCheckSurface3Layer), MNE_TEST(testCollectTransformsEvoked), MNE_TEST(testConvertSurfaceMeters), MNE_TEST(testMakeSourceSpaceOct), MNE_TEST(testProcessRawFilterCustomWidth), MNE_TEST(testProcessRawFilterDecim), MNE_TEST(testAnnot2LabelsRh), MNE_TEST(testCompareFifEvCov), MNE_TEST(testShowFiffWithTag), MNE_TEST(testConvertNcov), MNE_TEST(testDacqAnnotatorEventRoundTrip), MNE_TEST(testCheckEegLocations))
+MNE_TEST_MAIN(TestToolDataPipeline, MNE_TEST(testRawToBidsTriggerClock), MNE_TEST(testProcessRawHelp), MNE_TEST(testProcessRawSaveData), MNE_TEST(testEpochs2MatValidation), MNE_TEST(testEpochs2MatRoundTrip), MNE_TEST(testCompensateDataHelp), MNE_TEST(testFixMagCoilTypesHelp), MNE_TEST(testRenameChannelsHelp), MNE_TEST(testAddToMeasInfoHelp), MNE_TEST(testCreateCompDataHelp), MNE_TEST(testInsert4DCompHelp), MNE_TEST(testInsert4DComp), MNE_TEST(testSensorLocations), MNE_TEST(testEvokedDataSummary), MNE_TEST(testTransformPointsRoundTrip), MNE_TEST(testAddTriggers), MNE_TEST(testFixStim14KeepsLowByteOfSti014), MNE_TEST(testFixStim14KeepsLow16BitsOfSti101), MNE_TEST(testToggleSkipsTurnsSkipsOffAndOn), MNE_TEST(testListProj), MNE_TEST(testListCoilDefinitions), MNE_TEST(testAverageEstimates), MNE_TEST(testConvertSurfaceHelp), MNE_TEST(testConvertDigDataHelp), MNE_TEST(testRaw2MatHelp), MNE_TEST(testBrainVision2FiffHelp), MNE_TEST(testCtf2FiffHelp), MNE_TEST(testCtfDig2FiffHelp), MNE_TEST(testEximia2FiffMatchesPython), MNE_TEST(testEximia2FiffDigitizer), MNE_TEST(testKit2FiffHelp), MNE_TEST(testTufts2FiffHelp), MNE_TEST(testMakeCorSetHelp), MNE_TEST(testForwardSolutionHelp), MNE_TEST(testPrepareBemModelHelp), MNE_TEST(testMakeSphereBemHelp), MNE_TEST(testAverageForwardSolutionsHelp), MNE_TEST(testAddPatchInfoHelp), MNE_TEST(testAnnot2LabelsHelp), MNE_TEST(testMakeMorphMapsHelp), MNE_TEST(testMorphLabelsHelp), MNE_TEST(testSimuHelp), MNE_TEST(testSetupForwardModelHelp), MNE_TEST(testVolumeData2MriHelp), MNE_TEST(testCheckSurfaceRun), MNE_TEST(testSensitivityMapNorm), MNE_TEST(testSensitivityMapSvd), MNE_TEST(testListBemExtended), MNE_TEST(testCompareFifDifferentFiles), MNE_TEST(testCollectTransformsRun), MNE_TEST(testEdf2FiffConvert), MNE_TEST(testBrainVisionCalibrationAndMarkers), MNE_TEST(testBrainVision2FiffConvert), MNE_TEST(testRaw2MatConvert), MNE_TEST(testRenderRawAndBrain), MNE_TEST(testConvertSurfaceToTri), MNE_TEST(testConvertSurfaceToFif), MNE_TEST(testConvertSurfaceToSmf), MNE_TEST(testProcessRawEventsOut), MNE_TEST(testProcessRawFilter), MNE_TEST(testProcessRawDecim), MNE_TEST(testProcessRawProjon), MNE_TEST(testProcessRawAllEvents), MNE_TEST(testSimuBasic), MNE_TEST(testSimuWithCov), MNE_TEST(testAnnot2LabelsConvert), MNE_TEST(testSurf2BemConvert), MNE_TEST(testSurf2BemCheck), MNE_TEST(testInverseOperatorAssemble), MNE_TEST(testComputeMne), MNE_TEST(testComputeMneDspm), MNE_TEST(testComputeMneSloreta), MNE_TEST(testComputeMneFwdMode), MNE_TEST(testMapData), MNE_TEST(testLabelSsp), MNE_TEST(testComputeCmne), MNE_TEST(testDipoleFitApplication), MNE_TEST(testMakeMovie), MNE_TEST(testVolumeData2Mri), MNE_TEST(testVolumeSourceSpaceIsReadable), MNE_TEST(testMakeUniformStc), MNE_TEST(testMakeUniformStcRejectsBadInput), MNE_TEST(testProcessStc), MNE_TEST(testComputeRawInverse), MNE_TEST(testCov2Proj), MNE_TEST(testShowFiffVerbose), MNE_TEST(testShowFiffBlocks), MNE_TEST(testShowEvoked), MNE_TEST(testShowCovariance), MNE_TEST(testShowFiffBem), MNE_TEST(testShowFiffFwd), MNE_TEST(testListSourceSpace), MNE_TEST(testListSourceSpaceVert), MNE_TEST(testListSourceSpaceDip), MNE_TEST(testMakeSphereBemRun), MNE_TEST(testMakeScalpSurfacesRun), MNE_TEST(testPrepareBemModelRun), MNE_TEST(testAddPatchInfoRun), MNE_TEST(testAverageForwardSolutionsRun), MNE_TEST(testMakeEegLayout), MNE_TEST(testMarkBadChannels), MNE_TEST(testCompareFifSameFile), MNE_TEST(testConvertDigDataRun), MNE_TEST(testFixMagCoilTypesRun), MNE_TEST(testMakeSourceSpace), MNE_TEST(testComputeRawInverseDspm), MNE_TEST(testComputeRawInverseSloreta), MNE_TEST(testComputeRawInverseNormalComp), MNE_TEST(testProcessRawAnon), MNE_TEST(testCompensateDataSameGrade), MNE_TEST(testRenameChannelsJson), MNE_TEST(testRenameChannelsRun), MNE_TEST(testConvertSurfaceTriToFif), MNE_TEST(testConvertSurfaceFifToTri), MNE_TEST(testShowFiffSrc), MNE_TEST(testListBemSol), MNE_TEST(testListBem3Layer), MNE_TEST(testCheckSurface3Layer), MNE_TEST(testCollectTransformsEvoked), MNE_TEST(testConvertSurfaceMeters), MNE_TEST(testMakeSourceSpaceOct), MNE_TEST(testProcessRawFilterCustomWidth), MNE_TEST(testProcessRawFilterDecim), MNE_TEST(testAnnot2LabelsRh), MNE_TEST(testCompareFifEvCov), MNE_TEST(testShowFiffWithTag), MNE_TEST(testConvertNcov), MNE_TEST(testDacqAnnotatorEventRoundTrip), MNE_TEST(testCheckEegLocations))
 
 #include <vector>

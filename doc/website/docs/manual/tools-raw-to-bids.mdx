@@ -39,7 +39,7 @@ mne_raw_to_bids --raw <file> --bids-root <folder> --subject <label> --task <labe
 | `--line-freq <Hz>` | The power line frequency of the sidecar; the recording's if not given |
 | `--bads <names>` | Channels to mark bad in `channels.tsv` beside those of the recording, separated by commas |
 | `--tmin <s>`, `--tmax <s>` | FIFF interval in seconds from the first sample, including the start and excluding the end |
-| `--events <channel>` | A stimulus channel whose events go to `events.tsv`, e.g. `"STI 014"` |
+| `--events <channel>` | Export increasing trigger changes from a stimulus channel such as `"STI 014"` |
 | `--dataset-name <name>` | The `Name` of `dataset_description.json` when it is made |
 | `--overwrite` | Replace the files of the recording if they exist |
 | `--json` | Report the data path, datatype, channel and sample counts, sampling frequency in Hz, inclusive FIFF sample bounds and number of exported events. |
@@ -48,6 +48,22 @@ mne_raw_to_bids --raw <file> --bids-root <folder> --subject <label> --task <labe
 The tool prints the data file it wrote and exits with 0, or says what went wrong and exits with 1: a missing required
 option, a recording it cannot read, a crop of a file that is no FIFF or that leaves no sample, a stimulus channel the
 recording does not have, or a recording that exists without `--overwrite`.
+
+## Trigger timing
+
+Use a single-file recording. A linked FIFF part can omit events or neighboring samples, so the tool refuses it.
+The trigger channel must contain unscaled digital codes. EDF and BDF also accept an explicit STI label with three
+digits, such as `STI 014`, when the format supplies no channel type.
+
+The search uses increasing trigger changes as in MNE-Python's `find_events(consecutive="increasing")`.
+A change from 2 to 7 counts as a new event. A change from 7 to 2 does not. A code already held at the start
+of the source recording produces no onset. At a crop boundary the preceding source sample distinguishes
+a new event from a held code.
+
+When `--events` is requested, the JSON result includes the resolved `event_channel`. If events were found,
+`event_file` gives the path of `events.tsv`, and `first_event_sample` and `last_event_sample` use the original
+sample clock. Inside the BIDS table, both `sample` and `onset` start from the first stored sample of the export.
+For example, an event at sample 200 in a 200 Hz recording cropped from sample 110 has `sample` 90 and `onset` 0.45 s.
 
 ## Example
 

@@ -425,7 +425,7 @@ MCPData::State::State(const Roots& readRoots, const Roots& writeRoots)
     add("inspect", "Inspect channels, bads, annotations with absolute sample and relative onset_s, markers, projectors, digitization and inherited BIDS sidecars.",
         object_of(JSONObject{{"handle", handle}}, {"handle"}), details, EffectObserve);
     const auto offset = number_field("Sample offset from recording start, default 0. Omit for a preview by absolute sample.", 0, 2147483647);
-    const auto transition = JSONObject{{"type", "string"}, {"enum", JSONArray{"onset", "rising", "step"}}, {"description", "onset (default) includes changes to nonzero codes, rising only from zero, step every change."}};
+    const auto transition = JSONObject{{"type", "string"}, {"enum", JSONArray{"onset", "increasing", "rising", "step"}}, {"description", "onset (default) includes changes to nonzero codes, increasing only to larger codes as in mne_raw_to_bids, rising only from zero, step every change."}};
     const auto event = object_of(JSONObject{{"sample", integer}, {"sample_offset", integer}, {"onset_s", number}, {"previous", integer}, {"code", integer}}, {"sample", "sample_offset", "onset_s", "previous", "code"});
     add("events", "Find recorded stimulus changes, scanning up to 65536 samples per page. When has_more, repeat with start = next_start even for an empty page. Pass an event sample to preview.",
         object_of(JSONObject{{"handle", handle}, {"channel", text_field("Exact stimulus channel name from inspect.")}, {"start", offset}, {"transition", transition}, {"mask", JSONObject{{"type", "integer"}, {"minimum", 1}, {"maximum", std::int64_t{4294967295}}, {"description", "Bitwise AND applied before comparing integer codes, default all bits."}}}, {"limit", number_field("Maximum events per page, default 256.", 1, 1024)}}, {"handle", "channel"}),
@@ -701,19 +701,14 @@ CommandOutcome MCPData::State::events(const JSONObject& params, const Recording&
 {
     const Raw& raw = recording.raw;
     const auto name = params["channel"].to_std_string();
-    const auto& names = raw.info.ch_names;
-    const auto found = std::ranges::find(names, name);
-    if (found == names.end() || std::find(std::next(found), names.end(), name) != names.end()) {
-        return invalid("Choose one unique stimulus channel name from inspect, including spaces.");
+    const auto extension = utf8_from_path(recording.file.extension());
+    const auto selected = Events::stimulus_channel(raw, name, iequals(extension, ".edf") || iequals(extension, ".bdf"));
+    if (!selected) {
+        return invalid(selected.error().what());
     }
-    const auto index = static_cast<std::size_t>(found - names.begin());
-    const auto& channel = raw.info.chs[index];
-    if (channel.kind != FIFFV_STIM_CH) {
-        return invalid("Choose a stimulus channel from inspect. For annotations or BIDS events, use inspect directly.");
-    }
-    // Neuromag FIFF and MNE-Python use V for integer trigger channels.
-    if ((channel.unit != FIFF_UNIT_NONE && channel.unit != FIFF_UNIT_V) || channel.unit_mul != FIFF_UNITM_NONE) {
-        return invalid("The stimulus channel must contain unscaled digital codes. Check the recording units and multiplier.");
+    const auto index = static_cast<std::size_t>(*selected);
+    if (raw.info.ch_names[index] != name) {
+        return invalid("Use the exact stimulus channel name from inspect, including spaces.");
     }
     if (!recording.bidsUnits.empty()) {
         const auto& unit = recording.bidsUnits[index];
@@ -748,7 +743,7 @@ CommandOutcome MCPData::State::events(const JSONObject& params, const Recording&
         cursor += count;
         for (int i = 0; i < changes->num_events(); ++i) {
             const int code = changes->events(i, 2);
-            if (mode == "onset" && code == 0) {
+            if ((mode == "onset" && code == 0) || (mode == "increasing" && code <= changes->events(i, 1))) {
                 continue;
             }
             const auto sample = changes->events(i, 0);

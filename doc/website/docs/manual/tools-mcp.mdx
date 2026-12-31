@@ -372,10 +372,12 @@ Call `mne_data` with each of these JSON objects in order, replacing `raw-1` with
     The gateway reads up to 1 MiB per sidecar and up to 10000 event rows. Open a raw file directly to skip
     sidecar inspection.
 - **Find triggers** with `{"action":"events","handle":"raw-1","channel":"STI 014"}`. Use the exact name
-  of a stimulus channel from `inspect`. Each event has an absolute `sample`, a zero-based `sample_offset`,
+  of a stimulus channel from `inspect`. EDF and BDF also accept an explicit STI label with three digits
+  when the file supplies no channel type. Each event has an absolute `sample`, a zero-based `sample_offset`,
   elapsed `onset_s`, the `previous` code and the new `code`. This search reads the recorded digital signal.
   Annotations and BIDS rows stay separate.
-  - The default `transition` is `onset`, a change to any nonzero code. Use `rising` for changes from zero
+  - The default `transition` is `onset`, a change to any nonzero code. Use `increasing` for changes to larger
+    codes as in [BIDS export](tools-raw-to-bids.mdx), `rising` for changes from zero
     or `step` for every change, including returns to zero. A held code at the first stored sample creates
     no event. The search adds no artificial transition after the last sample.
   - Codes must be signed 32-bit integers. Unscaled stimulus channels can be unitless or carry the conventional

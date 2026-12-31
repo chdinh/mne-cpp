@@ -24,6 +24,7 @@
 
 #include "average_description.h"
 #include "channel_name.h"
+#include "constants.h"
 #include "raw.h"
 
 //=============================================================================================================
@@ -112,6 +113,33 @@ Expected<Events> Events::find_events_in(const Raw& raw, std::string_view stim_ch
         }
     }
     return out;
+}
+
+//=============================================================================================================
+
+Expected<int> Events::stimulus_channel(const Raw& raw, std::string_view name, bool allow_sti_label)
+{
+    const auto& names = raw.info.ch_names;
+    const int index = channel_index(names, name);
+    if (index < 0 || static_cast<std::size_t>(index) >= raw.info.chs.size()) {
+        return fail(ErrorCode::NotFound, "No stimulus channel named '{}'. Check the channel names.", name);
+    }
+    const auto& channel = raw.info.chs[static_cast<std::size_t>(index)];
+    const bool exact = channel.ch_name == name;
+    if (std::ranges::count_if(names, [&](const auto& candidate) { return exact ? candidate == name : same_channel(candidate, name); }) != 1) {
+        return fail(ErrorCode::InvalidArgument, "Ambiguous stimulus channel '{}'. Use a unique channel name.", name);
+    }
+    // EDF and BDF infer channel types. Without an explicit selection MNE-Python
+    // recognizes Status and Trigger, but classifies a label such as STI 014 as EEG.
+    const std::string_view label = channel.ch_name;
+    const bool named = allow_sti_label && label.size() >= 6 && same_channel(label.substr(0, label.size() - 3), "STI") && label.substr(label.size() - 3).find_first_not_of("0123456789") == std::string_view::npos;
+    if (channel.kind != FIFFV_STIM_CH && !(named && channel.kind == FIFFV_EEG_CH)) {
+        return fail(ErrorCode::InvalidArgument, "Channel '{}' is not a stimulus channel. Select a channel carrying digital codes.", label);
+    }
+    if ((channel.unit != FIFF_UNIT_NONE && channel.unit != FIFF_UNIT_V) || channel.unit_mul != FIFF_UNITM_NONE) {
+        return fail(ErrorCode::Format, "Channel '{}' must contain unscaled digital codes. Check the recording units and multiplier.", label);
+    }
+    return index;
 }
 
 //=============================================================================================================

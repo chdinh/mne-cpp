@@ -958,6 +958,12 @@ void TestMneMcp::readsLocalRecordings()
     MNE_COMPARE(error_code(call(JSONObject{{"action", "inspect"}, {"handle", bv["structuredContent"]["result"]["handle"]}})), std::string("forbidden"));
     const auto edf = call(JSONObject{{"action", "open"}, {"file", "mnecpp.edf"}});
     MNE_VERIFY2(!edf["isError"].to_bool(true), text_of(edf).c_str());
+    // EDF has no channel type field. MNE-Python needs this conventional label explicitly too.
+    const auto edfEvents = call(JSONObject{{"action", "events"}, {"handle", edf["structuredContent"]["result"]["handle"]}, {"channel", "STI 014"}, {"transition", "increasing"}})["structuredContent"]["result"].to_object();
+    MNE_COMPARE(edfEvents["events"].to_array().size(), std::size_t{4});
+    MNE_COMPARE(edfEvents["events"][0]["sample"].to_int(), 250);
+    MNE_COMPARE(edfEvents["events"][3]["sample"].to_int(), 3250);
+    MNE_COMPARE(edfEvents["events"][3]["code"].to_int(), 2);
     for (const auto* key : {"MarkerFile=", "DataFile="}) {
         std::ifstream input(readable.file_path("mnecpp_int16.vhdr"));
         std::string header{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};

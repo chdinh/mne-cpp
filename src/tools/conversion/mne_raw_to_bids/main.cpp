@@ -108,7 +108,7 @@ int main(int argc, char* argv[])
     parser.add_option({{"bads"}, "Channels to mark bad in channels.tsv beside those of the recording, separated by commas.", "names", {}});
     parser.add_option({{"tmin"}, "Start of the part of a FIFF recording to write, s from its first sample.", "s", {}, CommandLineValueInfo::number(0.0)});
     parser.add_option({{"tmax"}, "Exclusive end of the FIFF interval in seconds from its first sample. Defaults to the end of the recording.", "s", {}, CommandLineValueInfo::number(0.0)});
-    parser.add_option({{"events"}, "A stimulus channel whose events go to events.tsv, as mne.find_events finds them, e.g. \"STI 014\".", "channel", {}});
+    parser.add_option({{"events"}, "Export increasing digital trigger changes from this channel, e.g. \"STI 014\". A crop preserves the original transitions.", "channel", {}});
     parser.add_option({{"dataset-name"}, "The Name of dataset_description.json when it is made.", "name", {}});
     parser.add_option({{"overwrite"}, "Replace the files of the recording if they exist.", {}, {}});
     parser.add_json_option(JSONObject{{"type", "object"},
@@ -120,7 +120,11 @@ int main(int argc, char* argv[])
                                                   {"sfreq_hz", JSONObject{{"type", "number"}, {"x-unit", "Hz"}, {"exclusiveMinimum", 0}}},
                                                   {"first_sample", JSONObject{{"type", "integer"}}},
                                                   {"last_sample", JSONObject{{"type", "integer"}}},
-                                                  {"events", JSONObject{{"type", "integer"}}}}},
+                                                  {"events", JSONObject{{"type", "integer"}}},
+                                                  {"event_file", JSONObject{{"type", "string"}, {"description", "Written events.tsv, present when events were exported."}}},
+                                                  {"event_channel", JSONObject{{"type", "string"}, {"description", "Resolved stimulus channel, present when requested."}}},
+                                                  {"first_event_sample", JSONObject{{"type", "integer"}, {"description", "First exported trigger on the original sample clock."}}},
+                                                  {"last_event_sample", JSONObject{{"type", "integer"}, {"description", "Last exported trigger on the original sample clock."}}}}},
                                       {"required", JSONArray{"file", "datatype", "channels", "samples", "sfreq_hz", "first_sample", "last_sample", "events"}}});
     parser.set_effects({"write_file"});
 
@@ -148,6 +152,22 @@ int main(int argc, char* argv[])
     if (!raw) {
         return parser.fail("format", std::format("Cannot read {}: {}", utf8_from_path(source), raw.error().what()));
     }
+    if (const auto* input = fiff_raw_source(*raw)) {
+        const auto& tree = input->file->dirtree();
+        if (!tree || !tree->dir_tree_find(FIFFB_REF).empty()) {
+            return parser.fail("format", "Linked FIFF parts are not a complete recording. Supply a single-file recording before exporting to BIDS.");
+        }
+    }
+    std::string eventChannel;
+    if (parser.is_set("events")) {
+        const auto index = Events::stimulus_channel(*raw, parser.value("events"), extension == ".edf" || extension == ".bdf");
+        if (!index) {
+            return parser.fail("usage", index.error().what());
+        }
+        auto& channel = raw->info.chs[static_cast<std::size_t>(*index)];
+        channel.kind = FIFFV_STIM_CH;
+        eventChannel = channel.ch_name;
+    }
     const std::expected<std::optional<double>, std::string> tmin = number_option(parser, "tmin");
     const std::expected<std::optional<double>, std::string> tmax = number_option(parser, "tmax");
     const std::expected<std::optional<double>, std::string> lineFreq = number_option(parser, "line-freq");
@@ -165,6 +185,7 @@ int main(int argc, char* argv[])
     // A part of a FIFF recording is written to a file of its own first, which the dataset then gets
     std::filesystem::path copied = source;
     const TemporaryDirectory work("mne_raw_to_bids");
+    std::optional<Raw> original;
     if (tmin->has_value() || tmax->has_value()) {
         if (!fiff) {
             return parser.fail("usage", "--tmin and --tmax crop FIFF recordings only");
@@ -179,25 +200,45 @@ int main(int argc, char* argv[])
             return parser.fail("io", "Cannot create temporary storage for the FIFF crop.");
         const int from = static_cast<int>(raw->first_samp + begin);
         const int to = static_cast<int>(raw->first_samp + end - 1);
+        if (from < 0) {
+            return parser.fail("usage", "The selected FIFF crop starts at a negative sample. Choose a later --tmin or export the whole recording.");
+        }
         copied = work.file_path("crop_raw.fif");
-        if (!write_raw_fif(copied, *raw, Eigen::RowVectorXi(), 1, from, to)) {
+        if (!write_raw_fif(copied, *raw, {}, 1, from, to)) {
             return parser.fail("io", std::format("Cannot write the part of {} to {}", utf8_from_path(source), utf8_from_path(copied)));
         }
+        original.emplace(std::move(*raw));
         raw = read_raw_fif(copied, true);
         if (!raw) {
             return parser.fail("format", std::format("Cannot read the part of {}: {}", utf8_from_path(source), raw.error().what()));
+        }
+        if (raw->first_samp != from || raw->last_samp != to || raw->info.sfreq != original->info.sfreq || raw->info.ch_names != original->info.ch_names) {
+            return parser.fail("format", "The cropped FIFF did not preserve the requested sample clock and channels.");
         }
     }
 
     BIDSRawData data;
     data.raw = std::move(*raw);
-    if (const std::string stim = parser.value("events"); !stim.empty()) {
-        const Expected<Events> found = Events::find_events(data.raw, stim);
+    if (!eventChannel.empty()) {
+        // Find transitions on the source clock. Cropping before detection would
+        // discard an onset on the first selected sample or invent one on a plateau.
+        const Raw& input = original ? *original : data.raw;
+        const auto offset = static_cast<std::size_t>(data.raw.first_samp - input.first_samp);
+        const auto count = static_cast<std::size_t>(data.raw.last_samp - data.raw.first_samp) + 1;
+        const auto found = Events::find_events_in(input, eventChannel, offset, count, 0xFFFFFFFFu, false);
         if (!found) {
-            return parser.fail("usage", std::format("Cannot find the events of {}: {}", stim, found.error().what()));
+            return parser.fail("format", std::format("Cannot find the events of {}: {}", eventChannel, found.error().what()));
         }
         const double sfreq = static_cast<double>(data.raw.info.sfreq);
-        for (Eigen::Index e = 0; e < found->events.rows(); ++e) {
+        for (int e = 0; e < found->num_events(); ++e) {
+            const int previous = found->events(e, 1);
+            const int current = found->events(e, 2);
+            if (previous < 0 || current < 0) {
+                return parser.fail("format", std::format("Negative trigger codes on {}. Convert the stimulus channel to unsigned codes before exporting.", eventChannel));
+            }
+            if (current <= previous) {
+                continue;
+            }
             BIDSEvent event;
             event.sample = found->events(e, 0) - data.raw.first_samp;
             event.onset = static_cast<double>(event.sample) / sfreq;
@@ -236,13 +277,22 @@ int main(int argc, char* argv[])
     }
     if (!parser.json_output())
         std::println("{}", utf8_from_path(path.file_path()));
-    parser.print_result(JSONObject{{"file", utf8_from_path(path.file_path())},
-                                   {"datatype", datatype},
-                                   {"channels", data.raw.info.nchan},
-                                   {"samples", static_cast<double>(data.raw.last_samp) - data.raw.first_samp + 1},
-                                   {"sfreq_hz", data.raw.info.sfreq},
-                                   {"first_sample", data.raw.first_samp},
-                                   {"last_sample", data.raw.last_samp},
-                                   {"events", static_cast<int>(data.events.size())}});
+    JSONObject result{{"file", utf8_from_path(path.file_path())},
+                      {"datatype", datatype},
+                      {"channels", data.raw.info.nchan},
+                      {"samples", static_cast<double>(data.raw.last_samp) - data.raw.first_samp + 1},
+                      {"sfreq_hz", data.raw.info.sfreq},
+                      {"first_sample", data.raw.first_samp},
+                      {"last_sample", data.raw.last_samp},
+                      {"events", static_cast<int>(data.events.size())}};
+    if (!eventChannel.empty()) {
+        result.insert("event_channel", eventChannel);
+    }
+    if (!data.events.empty()) {
+        result.insert("event_file", utf8_from_path(path.events_tsv_path().file_path()));
+        result.insert("first_event_sample", data.raw.first_samp + data.events.front().sample);
+        result.insert("last_event_sample", data.raw.first_samp + data.events.back().sample);
+    }
+    parser.print_result(result);
     return 0;
 }
