@@ -303,6 +303,10 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                 "--out", "from-to-morph.fif"],
         "mne_make_source_space": ["--subjects_dir", "subjects", "--subject", "tiny", "--surf", "white",
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
+        "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
+                                    "--grades", "320,642"],
+        "mne_sensitivity_map": ["--fwd", str(forward / "fwd_a-fwd.fif"), "--ch-type", "grad",
+                                "--method", "svd", "--out", "sensitivity.txt"],
         "mne_make_sphere_bem": ["--ico", "0", "--origin", "10,20,30", "--radii", "90,60,75",
                                 "--conductivity", "0.4,0.3,0.005", "--out", "shells-bem.fif"],
         "mne_mark_bad_channels": ["--fif", "mark-raw.fif", "--bad", "bad.txt"],
@@ -416,6 +420,9 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         "mne_make_source_space": {"file": "tiny-oct-2-src.fif", "subject": "tiny", "surface": "white",
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
+        "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_sensitivity_map": {"file": "sensitivity.txt", "method": "svd", "channel_type": "grad", "channels": 8,
+                                "sources": 8, "peak_source": 5, "peak_vertex": 5, "fiff_coord_frame": 4},
         "mne_make_sphere_bem": {"file": "shells-bem.fif", "vertices_per_shell": 12,
                                 "triangles_per_shell": 20, "fiff_coord_frame": 4},
         "mne_fit_sphere_to_surf": {"file": "fit.txt", "vertices": 642},
@@ -441,6 +448,18 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_make_scalp_surfaces":
+        if [(f["requested"], f["vertices"], f["triangles"]) for f in result["files"]] != [(320, 320, 636), (642, 642, 1280)]:
+            return "the decimated and original scalp meshes do not have the expected closed-sphere counts"
+    if name == "mne_sensitivity_map":
+        # Leading singular value of each three-column gain block from mne.read_forward_solution, gradiometers only.
+        reference = [0.131588620, 0.255079075, 0.673241433, 0.470744926, 0.261121246, 1, 0.610321585, 0.694050079]
+        rows = [line.split() for line in output.read_text().splitlines() if not line.startswith("#")]
+        if len(rows) != len(reference) or any(int(i) != k or abs(float(v) - reference[k]) > 1e-7
+                                              for k, (i, v) in enumerate(rows)):
+            return "sensitivity map differs from the gradiometer singular values"
+        if any(abs(a - b) > 1e-8 for a, b in zip(result["peak_position_m"], (-0.02, -0.02, 0.08))):
+            return "peak position does not match the reference source in head coordinates"
     if name == "mne_make_uniform_stc":
         if output.read_bytes() != struct.pack(">ff10i8f", 0, 1000, 8, *range(8), 1, *([2.5]*8)):
             return "uniform estimate differs in source order, timing or values"

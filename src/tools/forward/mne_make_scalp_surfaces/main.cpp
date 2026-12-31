@@ -20,12 +20,6 @@
 #include <mne/io/io.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -33,7 +27,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <iterator>
+#include <utility>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -43,7 +37,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // STATIC DEFINITIONS
@@ -59,9 +52,19 @@ int main(int argc, char* argv[])
     parser.add_help_option();
     parser.add_version_option();
 
-    parser.add_option({{"bem"}, "BEM file with outer skin surface.", "file", ""});
-    parser.add_option({{"out"}, "Output directory for decimated surfaces.", "dir", ""});
+    parser.add_option({{"bem"}, "BEM file with outer skin surface.", "file", "", CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"out"}, "Output directory for decimated surfaces.", "dir", "", CommandLineValueInfo::output_file(true)});
     parser.add_option({{"grades"}, "Comma-separated target vertex counts (default: 2562,10242,40962).", "counts", "2562,10242,40962"});
+
+    const JSONObject meshSchema{{"type", "object"}, {"properties", JSONObject{{"file", JSONObject{{"type", "string"}}}, {"requested", JSONObject{{"type", "integer"}}}, {"vertices", JSONObject{{"type", "integer"}}}, {"triangles", JSONObject{{"type", "integer"}}}}}, {"required", JSONArray{"file", "requested", "vertices", "triangles"}}};
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"files", JSONObject{{"type", "array"}, {"items", meshSchema}, {"minItems", 1}}},
+                                                  {"input_vertices", JSONObject{{"type", "integer"}}},
+                                                  {"fiff_coord_frame", JSONObject{{"type", "integer"}}},
+                                                  {"surface_id", JSONObject{{"type", "integer"}}}}},
+                                      {"required", JSONArray{"files", "input_vertices", "fiff_coord_frame", "surface_id"}}});
+    parser.set_effects({"write_file"});
 
     parser.process(argc, argv, "mne_make_scalp_surfaces", PROGRAM_VERSION);
 
@@ -70,48 +73,33 @@ int main(int argc, char* argv[])
     const std::string gradesStr = parser.value("grades");
 
     if (bemFile.empty()) {
-        Log::critical("--bem is required.");
-        return 1;
+        return parser.fail("usage", "--bem is required.");
     }
     if (outDir.empty()) {
-        Log::critical("--out is required.");
-        return 1;
+        return parser.fail("usage", "--out is required.");
     }
 
     // Parse grades
     std::vector<int> grades;
     for (const std::string& g : split(gradesStr, ',', true)) {
         const int val = to_int(g).value_or(0);
-        if (val > 0)
-            grades.push_back(val);
+        if (val < 4 || std::ranges::find(grades, val) != grades.end())
+            return parser.fail("usage", "--grades requires distinct vertex counts of at least four.");
+        grades.push_back(val);
     }
     if (grades.empty()) {
-        Log::critical("No valid vertex counts specified.");
-        return 1;
+        return parser.fail("usage", "No valid vertex counts specified.");
     }
 
     const std::filesystem::path bemPath = path_from_utf8(bemFile);
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(bemPath, ec) || !std::ifstream(bemPath)) {
-        Log::critical("Cannot read BEM from: {}", bemFile);
-        return 1;
-    }
-
-    // Read BEM
-    BEMSurfaceSet bem(bemPath);
-    if (bem.size() == 0) {
-        Log::critical("Cannot read BEM from: {}", bemFile);
-        return 1;
-    }
-
-    Log::info("Read BEM with {} surface(s) from {}", bem.size(), bemFile);
-
-    // Find outer skin surface (typically the last/outermost surface, or id == FIFFV_BEM_SURF_ID_HEAD)
-    auto head = std::ranges::find(bem, FIFFV_BEM_SURF_ID_HEAD, &BEMSurface::id);
-    if (head == bem.end()) {
-        head = std::prev(bem.end());
-        Log::info("No explicit outer skin surface found, using the outermost surface.");
-    }
+    auto input = BEMSurfaceSet::read(bemPath);
+    if (!input)
+        return parser.fail(input.error());
+    const auto& bem = *input;
+    const auto head = std::ranges::find(bem, FIFFV_BEM_SURF_ID_HEAD, &BEMSurface::id);
+    if (head == bem.end())
+        return parser.fail("format", "The BEM has no outer skin (surface ID 4). Supply a head surface.");
     const BEMSurface& skin = *head;
     Log::info("Using surface {}: {} vertices, {} triangles", head - bem.begin(), skin.np, skin.ntri);
 
@@ -119,35 +107,43 @@ int main(int argc, char* argv[])
     const std::filesystem::path outDirPath = path_from_utf8(outDir);
     std::filesystem::create_directories(outDirPath, ec);
     if (!std::filesystem::is_directory(outDirPath, ec)) {
-        Log::critical("Cannot create output directory: {}", outDir);
-        return 1;
+        return parser.fail("io", std::format("Cannot create output directory: {}", outDir));
     }
 
+    JSONArray files;
     // Generate decimated surfaces
     for (int targetVerts : grades) {
         Log::info("Decimating to {} vertices...", targetVerts);
         const std::vector<BEMSurface> surfaces =
             BEMSurface::makeScalpSurfaces(skin, {targetVerts});
         if (surfaces.empty()) {
-            Log::critical("Could not decimate scalp surface to {} vertices.", targetVerts);
-            return 1;
+            return parser.fail("computation", std::format("Could not decimate scalp surface to {} vertices.", targetVerts));
         }
         const BEMSurface& decimated = surfaces.front();
 
         // Write as FIFF BEM surface
         const std::filesystem::path outPath = outDirPath / std::format("scalp-{}.fif", targetVerts);
 
+        if (std::filesystem::equivalent(outPath, bemPath, ec))
+            return parser.fail("usage", "Select another directory to preserve the input BEM.");
+        if (decimated.np != std::min(targetVerts, skin.np) || decimated.ntri <= 0 || !decimated.rr.allFinite() ||
+            decimated.itris.minCoeff() < 0 || decimated.itris.maxCoeff() >= decimated.np)
+            return parser.fail("computation", "The decimated scalp surface contains invalid geometry.");
         BEMSurfaceSet outBem;
         outBem.push_back(decimated);
 
         if (auto written = outBem.write(outPath); !written) {
-            Log::critical("{}", written.error().what());
-            return 1;
+            return parser.fail(written.error());
         }
 
+        files.append(JSONObject{{"file", utf8_from_path(outPath)}, {"requested", targetVerts}, {"vertices", decimated.np}, {"triangles", decimated.ntri}});
         Log::info("  Written {} vertices, {} triangles to {}", decimated.np, decimated.ntri, utf8_from_path(outPath));
     }
 
     Log::info("Done.");
+    parser.print_result(JSONObject{{"files", std::move(files)},
+                                   {"input_vertices", skin.np},
+                                   {"fiff_coord_frame", skin.coord_frame},
+                                   {"surface_id", skin.id}});
     return 0;
 }

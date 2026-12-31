@@ -25,12 +25,14 @@ mne_sensitivity_map [options]
 | `--fwd <file>` | Forward solution FIFF file |
 | `--out <file>` | Output sensitivity map (text format) |
 | `--method <name>` | Method: `norm` (column norms, default) or `svd` (leading singular value) |
+| `--ch-type <type>` | Use a single sensor type. The default chooses the first available of `grad`, `mag` and `eeg`. |
+| `--json` | Print the selected channel type, counts, peak source index, vertex number, FIFF frame and peak position in meters. |
 | `--help` | Print help |
 | `--version` | Print version |
 
 ## Description
 
-Sensitivity maps quantify the strength of the forward solution at each source location. Two methods are available:
+Sensitivity maps quantify the strength of the forward solution at each source location. Each map uses one sensor type so the calculation only combines gain rows with the same physical units. The text file lists zero-based source indices and sensitivities divided by their maximum. Two methods are available:
 
 - **norm**: Computes the Euclidean norm of the forward solution columns for each source. This gives a measure of signal strength.
 - **svd**: Computes the leading singular value of the forward matrix at each source, providing a measure of the best-detectable component.
