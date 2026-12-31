@@ -59,6 +59,32 @@ mne_add_test(${PROJECT_NAME}
         mne-cpp-test-data/subjects/sample/label/lh.aparc.annot
         mne-cpp-test-data/subjects/sample/label/rh.aparc.annot)
 set_property(TEST ${PROJECT_NAME} PROPERTY SKIP_REGULAR_EXPRESSION "MNE_TEST_SKIPPED:")
+
+# Keep white independently runnable with the small test data. Full sample surfaces use their own annotations.
+mne_add_test(${PROJECT_NAME}_pial
+    COMMAND $<TARGET_FILE:${PROJECT_NAME}> pial
+    ENVIRONMENT QT_QPA_PLATFORM=offscreen
+    LABELS integration
+    TIMEOUT 300
+    REQUIRES_DATA
+        MNE-sample-data/subjects/sample/surf/lh.pial
+        MNE-sample-data/subjects/sample/surf/rh.pial
+        MNE-sample-data/subjects/sample/label/lh.aparc.annot
+        MNE-sample-data/subjects/sample/label/rh.aparc.annot)
+set_property(TEST ${PROJECT_NAME}_pial PROPERTY SKIP_REGULAR_EXPRESSION "MNE_TEST_SKIPPED:")
+
+mne_add_test(${PROJECT_NAME}_inflated
+    COMMAND $<TARGET_FILE:${PROJECT_NAME}> inflated
+    ENVIRONMENT QT_QPA_PLATFORM=offscreen
+    LABELS integration
+    TIMEOUT 300
+    REQUIRES_DATA
+        MNE-sample-data/subjects/sample/surf/lh.inflated
+        MNE-sample-data/subjects/sample/surf/rh.inflated
+        MNE-sample-data/subjects/sample/label/lh.aparc.annot
+        MNE-sample-data/subjects/sample/label/rh.aparc.annot)
+set_property(TEST ${PROJECT_NAME}_inflated PROPERTY SKIP_REGULAR_EXPRESSION "MNE_TEST_SKIPPED:")
+
 if(NOT BUILD_SHARED_LIBS)
     target_compile_definitions(${PROJECT_NAME} PRIVATE STATICBUILD)
 endif()

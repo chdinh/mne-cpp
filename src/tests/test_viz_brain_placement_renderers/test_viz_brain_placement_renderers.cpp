@@ -11,7 +11,7 @@
  *           projects: the software renderer, SDL GPU (every usable driver) and QRhi offscreen.
  *
  * BrainSnapshot and the brain view (BrainSceneView) compose the frames of the placement scenes (labels of
- * lh/rh.aparc.annot coloured red, green and blue on the white surfaces of mne-cpp-test-data, lateral and medial views
+ * lh/rh.aparc.annot coloured red, green and blue on white, pial or inflated surfaces, lateral and medial views
  * of each hemisphere and both hemispheres from above) for the target of each renderer, with its clip-space
  * correction, as the windows of both backends draw them. On the image of every
  * renderer the pixels of each colour are compared with the label rasterised independently from the camera matrices
@@ -25,6 +25,7 @@
  * backend with a wrong convention would.
  *
  * Without a GPU renderer the software renderer is checked and the test reports itself skipped (MNE_TEST_SKIPPED).
+ * The default white case uses mne-cpp-test-data. Pass pial or inflated for the full MNE-sample-data subject.
  * MNE_PLACEMENT_IMAGES=<directory> writes every image as PNG.
  */
 
@@ -96,7 +97,7 @@ int g_failures = 0;
 constexpr int kWidth = 400;
 constexpr int kHeight = 300;
 // The coloured pixels and the rasterised label differ only at the edges of the label, which every renderer blends
-// alike (the same vertex colour interpolation, no multisampling); measured on software, SDL Metal and QRhi Metal:
+// alike (the same vertex colour interpolation, no multisampling); white surface measured on software, SDL Metal and QRhi Metal:
 // IoU 0.995 or more, centroids within 0.08 px
 constexpr double kMinIoU = 0.98;
 constexpr double kMaxCentroidPx = 0.5;
@@ -140,9 +141,12 @@ struct PlacementScene
     std::vector<Order> orders;
 };
 
-const std::vector<PlacementScene>& scenes()
+std::vector<PlacementScene> scenes(const std::string& type)
 {
-    static const std::vector<PlacementScene> list = {
+    // On the sample's inflated right hemisphere, precuneus and medial orbitofrontal have mean z
+    // of +4.5 and -2.2 mm. The paracentral lobule (+60.3 mm) gives a distinct superior landmark.
+    const char* superiorMedial = type == "inflated" ? "paracentral" : "precuneus";
+    return {
         {"lh lateral",
          {true, false},
          ViewPreset::Left,
@@ -158,20 +162,19 @@ const std::vector<PlacementScene>& scenes()
         {"lh medial",
          {true, false},
          ViewPreset::Right,
-         {{{0, "precuneus", false}, {0, "supramarginal", true}, {0, "medialorbitofrontal", false}}},
-         {{0, 2, 0, 80.f, "posterior (precuneus) left of anterior (medial orbitofrontal)"}, {0, 2, 1, 15.f, "superior (precuneus) above inferior (medial orbitofrontal)"}}},
+         {{{0, superiorMedial, false}, {0, "supramarginal", true}, {0, "medialorbitofrontal", false}}},
+         {{0, 2, 0, 80.f, "posterior medial landmark left of anterior (medial orbitofrontal)"}, {0, 2, 1, 15.f, "superior medial landmark above inferior (medial orbitofrontal)"}}},
         {"rh medial",
          {false, true},
          ViewPreset::Left,
-         {{{1, "precuneus", false}, {1, "supramarginal", true}, {1, "medialorbitofrontal", false}}},
-         {{2, 0, 0, 80.f, "anterior (medial orbitofrontal) left of posterior (precuneus)"}, {0, 2, 1, 15.f, "superior (precuneus) above inferior (medial orbitofrontal)"}}},
+         {{{1, superiorMedial, false}, {1, "supramarginal", true}, {1, "medialorbitofrontal", false}}},
+         {{2, 0, 0, 80.f, "anterior (medial orbitofrontal) left of posterior medial landmark"}, {0, 2, 1, 15.f, "superior medial landmark above inferior (medial orbitofrontal)"}}},
         {"both top",
          {true, true},
          ViewPreset::Top,
          {{{0, "superiorfrontal", false}, {0, "superiorparietal", false}, {1, "superiorfrontal", false}}},
          {{0, 1, 1, 60.f, "anterior (superior frontal) above posterior (superior parietal)"}, {0, 2, 0, 20.f, "left hemisphere left of the right hemisphere"}}},
     };
-    return list;
 }
 
 /** The directory of the test data sets, as REQUIRES_DATA sees it. */
@@ -240,10 +243,27 @@ public:
     virtual Eigen::MatrixX3f positions(int hemi) const = 0;
 };
 
+/** FreeSurfer vertex order and coordinates, with the displayed 5 mm gap for inflated hemispheres only. */
+Eigen::MatrixX3f expected_positions(const mne::FreeSurferSurface& surface, int hemi, const std::string& type)
+{
+    Eigen::MatrixX3f positions = surface.rr();
+    if (type == "inflated") {
+        const float edge = hemi == 0 ? positions.col(0).maxCoeff() : positions.col(0).minCoeff();
+        positions.col(0).array() += (hemi == 0 ? -0.0025f : 0.0025f) - edge;
+    }
+    return positions;
+}
+
+std::string surface_key(int hemi, const std::string& type)
+{
+    return (hemi == 0 ? "lh_" : "rh_") + type;
+}
+
 class SnapshotProducer : public Producer
 {
 public:
-    SnapshotProducer(const PlacementScene& spec, const std::array<Hemisphere, 2>& hemispheres, const std::array<std::vector<std::uint32_t>, 2>& colours)
+    SnapshotProducer(const PlacementScene& spec, const std::array<Hemisphere, 2>& hemispheres, const std::array<std::vector<std::uint32_t>, 2>& colours, const std::string& type)
+    : m_type(type)
     {
         for (int hemi = 0; hemi < 2; ++hemi) {
             if (!spec.shown[static_cast<std::size_t>(hemi)]) {
@@ -252,11 +272,15 @@ public:
             auto brain = std::make_shared<BrainSurface>();
             brain->fromSurface(hemispheres[static_cast<std::size_t>(hemi)].surface);
             brain->setHemi(hemi);
+            // Snapshots supply displayed geometry explicitly. BrainSceneView applies its own separation.
+            if (m_type == "inflated") {
+                brain->translateX(hemi == 0 ? -0.0025f - brain->maxX() : 0.0025f - brain->minX());
+            }
             brain->setTissueType(BrainSurface::TissueBrain);
             brain->applySourceEstimateColors(colours[static_cast<std::size_t>(hemi)]);
-            m_snapshot.set_surface(hemi == 0 ? "lh_white" : "rh_white", std::move(brain));
+            m_snapshot.set_surface(surface_key(hemi, m_type), std::move(brain));
         }
-        m_snapshot.view().surfaceType = "white";
+        m_snapshot.view().surfaceType = m_type;
         m_snapshot.view().overlayMode = ModeSourceEstimate;
         m_snapshot.view().preset = static_cast<int>(spec.preset);
         m_snapshot.view().zoom = 3.f;
@@ -280,18 +304,20 @@ public:
 
     Eigen::MatrixX3f positions(int hemi) const override
     {
-        return m_snapshot.surfaces().at(hemi == 0 ? "lh_white" : "rh_white")->vertexPositions();
+        return m_snapshot.surfaces().at(surface_key(hemi, m_type))->vertexPositions();
     }
 
 private:
+    std::string m_type;
     BrainSnapshot m_snapshot;
 };
 
-/** The brain view with the white surfaces of the tree, its single view turned to the preset around the shown hemispheres. */
+/** The brain view with the surfaces of the tree, its single view turned to the preset around the shown hemispheres. */
 class SceneViewProducer : public Producer
 {
 public:
-    SceneViewProducer(const PlacementScene& spec, const std::array<Hemisphere, 2>& hemispheres, const std::array<std::vector<std::uint32_t>, 2>& colours)
+    SceneViewProducer(const PlacementScene& spec, const std::array<Hemisphere, 2>& hemispheres, const std::array<std::vector<std::uint32_t>, 2>& colours, const std::string& type)
+    : m_type(type)
     {
         m_view.setTree(&m_tree);
         m_view.resize(RenderSurfaceSize{.width = kWidth, .height = kHeight, .pixel_width = kWidth, .pixel_height = kHeight, .device_pixel_ratio = 1.0});
@@ -300,17 +326,18 @@ public:
         Eigen::Vector3f high = Eigen::Vector3f::Constant(std::numeric_limits<float>::lowest());
         for (int hemi = 0; hemi < 2; ++hemi) {
             const mne::FreeSurferSurface& surface = hemispheres[static_cast<std::size_t>(hemi)].surface;
-            m_tree.addSurface("sample", hemi == 0 ? "lh" : "rh", "white", surface);
+            m_tree.addSurface("sample", hemi == 0 ? "lh" : "rh", m_type, surface);
             if (spec.shown[static_cast<std::size_t>(hemi)]) {
-                low = low.cwiseMin(surface.rr().colwise().minCoeff().transpose());
-                high = high.cwiseMax(surface.rr().colwise().maxCoeff().transpose());
+                const auto displayed = expected_positions(surface, hemi, m_type);
+                low = low.cwiseMin(displayed.colwise().minCoeff().transpose());
+                high = high.cwiseMax(displayed.colwise().maxCoeff().transpose());
             }
         }
-        m_view.setActiveSurface("white");
+        m_view.setActiveSurface(m_type);
         m_view.setVisualizationMode("Source Estimate");
         for (int hemi = 0; hemi < 2; ++hemi) {
             m_view.setHemiVisible(hemi, spec.shown[static_cast<std::size_t>(hemi)]);
-            m_view.surfaces().at(hemi == 0 ? "lh_white" : "rh_white")->applySourceEstimateColors(colours[static_cast<std::size_t>(hemi)]);
+            m_view.surfaces().at(surface_key(hemi, m_type))->applySourceEstimateColors(colours[static_cast<std::size_t>(hemi)]);
         }
         m_center = 0.5f * (low + high);
         m_size = (high - low).maxCoeff();
@@ -339,10 +366,11 @@ public:
 
     Eigen::MatrixX3f positions(int hemi) const override
     {
-        return m_view.surfaces().at(hemi == 0 ? "lh_white" : "rh_white")->vertexPositions();
+        return m_view.surfaces().at(surface_key(hemi, m_type))->vertexPositions();
     }
 
 private:
+    std::string m_type;
     BrainSceneTree m_tree;
     BrainSceneView m_view;
     Eigen::Vector3f m_center = Eigen::Vector3f::Zero();
@@ -368,24 +396,26 @@ struct PreparedScene
     const PlacementScene* spec = nullptr;
     const std::array<Hemisphere, 2>* hemispheres = nullptr;
     Host host = Host::Snapshot;
+    std::string surfaceType;
     std::array<std::vector<std::uint32_t>, 2> colours;
     std::array<std::vector<bool>, 3> expected;
 
     std::unique_ptr<Producer> make() const
     {
         if (host == Host::Snapshot) {
-            return std::make_unique<SnapshotProducer>(*spec, *hemispheres, colours);
+            return std::make_unique<SnapshotProducer>(*spec, *hemispheres, colours, surfaceType);
         }
-        return std::make_unique<SceneViewProducer>(*spec, *hemispheres, colours);
+        return std::make_unique<SceneViewProducer>(*spec, *hemispheres, colours, surfaceType);
     }
 };
 
-PreparedScene prepare(const PlacementScene& spec, const std::array<Hemisphere, 2>& hemispheres, Host host)
+PreparedScene prepare(const PlacementScene& spec, const std::array<Hemisphere, 2>& hemispheres, Host host, const std::string& type)
 {
     PreparedScene scene;
     scene.spec = &spec;
     scene.hemispheres = &hemispheres;
     scene.host = host;
+    scene.surfaceType = type;
     std::array<std::array<std::vector<bool>, 3>, 2> inLabel;
     scene.colours = label_colours(spec, hemispheres, inLabel);
     const std::unique_ptr<Producer> producer = scene.make();
@@ -399,10 +429,14 @@ PreparedScene prepare(const PlacementScene& spec, const std::array<Hemisphere, 2
             continue;
         }
         const Eigen::MatrixX3f drawn = producer->positions(hemi);
-        const Eigen::MatrixXi& hemiTris = hemispheres[static_cast<std::size_t>(hemi)].surface.tris();
+        const auto& source = hemispheres[static_cast<std::size_t>(hemi)].surface;
+        const Eigen::MatrixX3f expected = expected_positions(source, hemi, type);
+        // Keep the oracle independent of the host's vertex buffer. Allow one float ULP at 0.25 m.
+        CHECK(drawn.rows() == expected.rows() && drawn.allFinite() && (drawn - expected).cwiseAbs().maxCoeff() <= 0.25f * std::numeric_limits<float>::epsilon());
+        const Eigen::MatrixXi& hemiTris = source.tris();
         const Eigen::Index offset = positions.rows();
-        positions.conservativeResize(offset + drawn.rows(), 3);
-        positions.bottomRows(drawn.rows()) = drawn;
+        positions.conservativeResize(offset + expected.rows(), 3);
+        positions.bottomRows(expected.rows()) = expected;
         const Eigen::Index triOffset = tris.rows();
         tris.conservativeResize(triOffset + hemiTris.rows(), 3);
         tris.bottomRows(hemiTris.rows()) = hemiTris.array() + static_cast<int>(offset);
@@ -433,7 +467,7 @@ Image software_image(const PreparedScene& scene, const Eigen::Matrix4f& clipCorr
 
 std::string image_name(const PreparedScene& scene)
 {
-    return std::string(host_name(scene.host)) + " " + scene.spec->name;
+    return std::string(host_name(scene.host)) + " " + scene.spec->name + (scene.surfaceType == "white" ? std::string{} : " " + scene.surfaceType);
 }
 
 /** What the checks found on one image: the placement against the rasterised labels and the view conventions apart. */
@@ -555,15 +589,20 @@ void check_wrong_targets(const PreparedScene& scene)
 // MAIN
 //=============================================================================================================
 
-int main()
+int main(int argc, char** argv)
 {
-    const std::filesystem::path data = data_root() / "mne-cpp-test-data";
+    const std::string type = argc == 2 ? argv[1] : "white";
+    if (argc > 2 || (type != "white" && type != "pial" && type != "inflated")) {
+        std::fprintf(stderr, "Expected surface type white, pial or inflated.\n");
+        return 1;
+    }
+    const std::filesystem::path data = data_root() / (type == "white" ? "mne-cpp-test-data" : "MNE-sample-data");
     std::array<Hemisphere, 2> hemispheres;
     for (int hemi = 0; hemi < 2; ++hemi) {
         const std::string h = hemi == 0 ? "lh" : "rh";
-        std::optional<Hemisphere> loaded = load_hemisphere(data / "subjects/sample/surf" / (h + ".white"), data / "subjects/sample/label" / (h + ".aparc.annot"));
+        std::optional<Hemisphere> loaded = load_hemisphere(data / "subjects/sample/surf" / (h + "." + type), data / "subjects/sample/label" / (h + ".aparc.annot"));
         if (!loaded) {
-            std::fprintf(stderr, "the white surfaces and aparc annotations of mne-cpp-test-data are missing in %s\n", data.string().c_str());
+            std::fprintf(stderr, "Cannot load %s.%s and %s.aparc.annot in %s\n", h.c_str(), type.c_str(), h.c_str(), data.string().c_str());
             return 1;
         }
         hemispheres[static_cast<std::size_t>(hemi)] = std::move(*loaded);
@@ -583,9 +622,10 @@ int main()
     }
     std::printf("\n");
 
+    const auto selectedScenes = scenes(type);
     for (const Host host : {Host::Snapshot, Host::SceneView}) {
-        for (const PlacementScene& spec : scenes()) {
-            const PreparedScene scene = prepare(spec, hemispheres, host);
+        for (const PlacementScene& spec : selectedScenes) {
+            const PreparedScene scene = prepare(spec, hemispheres, host, type);
             std::printf("%s:\n", image_name(scene).c_str());
             const Image reference = software_image(scene);
             dump(reference, image_name(scene), "software");
