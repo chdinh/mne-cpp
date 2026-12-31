@@ -49,3 +49,12 @@ mne_map_data --from source-ave.fif --to target-raw.fif \
 
 - [mne_sensitivity_map](tools-sensitivity-map.mdx) — Compute sensitivity maps from forward solutions
 - [mne_compute_cmne](tools-compute-cmne.mdx) — Compute CMNE source estimates
+
+## Check the mapping
+
+Add `--json` to check the inverse source, regularization SNR, channel and source
+counts, input sampling frequency, and sample and average counts for each set.
+The output retains the original recording's time axis and filter limits. Only
+the sensor layout and calibration come from the target. An evoked response can
+list sensors in any order. The forward and inverse must describe the same
+source positions, vertex order and coordinate frame.

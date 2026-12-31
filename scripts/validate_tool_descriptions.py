@@ -209,6 +209,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     shutil.copyfile(preproc / "skip_raw.fif", work / "skip-raw.fif")
     (work / "activation.txt").write_text("0 6 -12\n94 -3 9\n", encoding="utf-8")
     (work / "volume.stc").write_bytes(struct.pack(">ff4i4f", -100, 4, 2, 79, 81, 2, 1, 0, -2.5, 3.25))
+    point = tests / "test_tool_inverse_estimates/data"
     screenshot = tests / "test_tool_screenshot_regression/data"
     # Two time samples and two distinct vertices, peaking at the leftmost point of the sphere at -96 ms.
     (work / "activity-lh.stc").write_bytes(struct.pack(">ff4i4f", -100, 4, 2, 0, 94, 2, 1, 0, 0, -2))
@@ -312,6 +313,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_map_data": ["--from", str(point / "point-ave.fif"), "--inv", str(point / "point-inv.fif"),
+                         "--fwd", str(forward / "fwd_a-fwd.fif"), "--to", raw, "--out", "mapped-ave.fif"],
         "mne_volume_data2mri": ["--src", str(tests / "test_fwd_source_space_ops_python/data/sample-vol25-src.fif"),
                                 "--stc", "volume.stc", "--tpoint", "1", "--out", "overlay.mgz"],
         "mne_smooth": ["--surf", "subjects/tiny/surf/lh.white", "--stc", "activation.txt", "--out", "smooth.txt",
@@ -442,6 +445,8 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_map_data": {"file": "mapped-ave.fif", "inverse": "file", "snr": 3, "sfreq_hz": 200, "sets": 1,
+                         "samples": [6], "nave": [4], "sources": 8, "input_channels": 18, "channels": 18},
         "mne_volume_data2mri": {"file": "overlay.mgz", "format": "mgz", "grid_shape": [7, 9, 8],
                                 "input_vertices": 2, "nonzero_vertices": 2, "fiff_coord_frame": 5, "peak_vertex": 81,
                                 "peak_value": 3.25, "time_index": 1},
@@ -489,6 +494,37 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_map_data":
+        # MNE-Python apply_inverse(pick_ori="vector") followed by apply_forward. The evoked is
+        # deliberately in reverse sensor order, sampled at 200 Hz, while the target is at 600.615 Hz.
+        oracle = json.loads((forward.parents[1] / "test_tool_inverse_estimates/data/point.json").read_text())
+        data = output.read_bytes()
+        pos, channels, scales, epoch, sfreq, tmin = 0, [], [], [], None, None
+        while pos + 16 <= len(data):
+            kind, dtype, size, jump = struct.unpack_from(">4i", data, pos)
+            pos += 16
+            if size < 0 or pos + size > len(data):
+                return "invalid FIFF evoked tag length"
+            if kind == 201:
+                sfreq = struct.unpack_from(">f", data, pos)[0]
+            elif kind == 229:
+                tmin = struct.unpack_from(">f", data, pos)[0]
+            elif kind == 203:
+                channels.append(data[pos + 80:pos + 96].split(b"\0")[0].decode("ascii"))
+                scales.append(struct.unpack_from(">f", data, pos + 12)[0])
+            elif kind == 302:
+                if dtype != 0x40000004 or struct.unpack_from(">3i", data, pos + size - 12) != (6, 18, 2):
+                    return "expected an 18 x 6 float FIFF epoch"
+                epoch = struct.unpack_from(">108f", data, pos)
+            if jump < 0:
+                break
+            pos += size
+        if sfreq != 200 or tmin is None or abs(tmin + 0.01) > 1e-8 or channels != oracle["channels"] or not epoch:
+            return "the mapped FIFF file must retain source timing and use the forward channel order"
+        for row, expected_row in enumerate(oracle["mapped"]):
+            error = max(abs(epoch[6 * row + t] * scales[row] - expected_row[t]) for t in range(6))
+            if error > 1e-5 * max(map(abs, expected_row)):
+                return f"mapped sensor {channels[row]} differs from MNE-Python"
     if name == "mne_volume_data2mri":
         if abs(result["time_s"] + 0.096) > 1e-8 or any(
                 abs(c - d) > 1e-8 for c, d in zip(result["peak_position_m"], (0.025, -0.05, -0.025))):
