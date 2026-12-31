@@ -36,6 +36,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <span>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -2776,12 +2777,16 @@ EngineExpected<JSONObject> ScanSession::result(std::string_view node, std::strin
         if (!magnitude.empty()) {
             std::memcpy(magnitude.data(), frame.magnitude.data_handle(), magnitude.size());
         }
+        auto realPlane = std::span(real);
+        auto imagPlane = std::span(imag);
         for (std::size_t i = 0; i < frame.image.size(); ++i) {
             const auto pixel = frame.image.data_handle()[i];
             const double re = pixel.real();
             const double im = pixel.imag();
-            std::memcpy(real.data() + i * sizeof(double), &re, sizeof(double));
-            std::memcpy(imag.data() + i * sizeof(double), &im, sizeof(double));
+            std::memcpy(realPlane.data(), &re, sizeof(re));
+            std::memcpy(imagPlane.data(), &im, sizeof(im));
+            realPlane = realPlane.subspan<sizeof(re)>();
+            imagPlane = imagPlane.subspan<sizeof(im)>();
         }
         data = CBORMap{{"kind", "image"},
                        {"version", static_cast<std::int64_t>(version)},

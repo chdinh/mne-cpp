@@ -134,15 +134,17 @@ struct DisplayRing::Header
 
 //=============================================================================================================
 
-DisplayRing::DisplayRing(std::shared_ptr<DisplayMemory> memory, Header* header)
+DisplayRing::DisplayRing(std::shared_ptr<DisplayMemory> memory, Header* header, Index channels, Index capacity)
 : m_memory(std::move(memory))
 , m_header(header)
-, m_channels(static_cast<Index>(header->channels))
-, m_capacity(static_cast<Index>(header->capacity))
+, m_channels(channels)
+, m_capacity(capacity)
 {
-    std::byte* base = m_memory->bytes().data();
-    m_frames = reinterpret_cast<double*>(base + sizeof(Header));                                                                              // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the layout of the block
-    m_samples = reinterpret_cast<std::uint64_t*>(base + sizeof(Header) + static_cast<std::size_t>(m_channels * m_capacity) * sizeof(double)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): as above
+    const auto payload = m_memory->bytes().subspan<sizeof(Header)>();
+    const auto sampleBytes = static_cast<std::size_t>(capacity) * sizeof(std::uint64_t);
+    const auto ringBytes = bytes_for(channels, capacity) - sizeof(Header);
+    m_frames = reinterpret_cast<double*>(payload.data());
+    m_samples = reinterpret_cast<std::uint64_t*>(payload.subspan(ringBytes - sampleBytes, sampleBytes).data());
 }
 
 //=============================================================================================================
@@ -150,15 +152,24 @@ DisplayRing::DisplayRing(std::shared_ptr<DisplayMemory> memory, Header* header)
 std::size_t DisplayRing::bytes_for(Index channels, Index capacity) noexcept
 {
     static_assert(sizeof(Header) == 256, "the header of a display ring is 256 bytes in every process");
-    const auto frames = static_cast<std::size_t>(std::max<Index>(capacity, 0));
-    return sizeof(Header) + frames * static_cast<std::size_t>(std::max<Index>(channels, 0)) * sizeof(double) + frames * sizeof(std::uint64_t);
+    if (channels <= 0 || capacity <= 0 || !std::in_range<std::uint32_t>(channels) || !std::in_range<std::uint32_t>(capacity)) {
+        return 0;
+    }
+    const auto frames = static_cast<std::size_t>(capacity);
+    const auto width = static_cast<std::size_t>(channels);
+    const auto maxFrame = (std::numeric_limits<std::size_t>::max() - sizeof(Header)) / frames;
+    if (maxFrame < sizeof(std::uint64_t) || width > (maxFrame - sizeof(std::uint64_t)) / sizeof(double)) {
+        return 0;
+    }
+    return sizeof(Header) + frames * (width * sizeof(double) + sizeof(std::uint64_t));
 }
 
 //=============================================================================================================
 
 EngineExpected<std::shared_ptr<DisplayRing>> DisplayRing::create(std::shared_ptr<DisplayMemory> memory, Index channels, Index capacity, double sfreq)
 {
-    if (!memory || channels < 1 || capacity < 1 || memory->bytes().size() < bytes_for(channels, capacity) ||
+    const auto required = bytes_for(channels, capacity);
+    if (!memory || !required || memory->bytes().size() < required ||
         reinterpret_cast<std::uintptr_t>(memory->bytes().data()) % kAlignment != 0) { // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): checks the alignment
         return engine_error(EngineErrorCode::InvalidParameter, std::format("a display ring of {} channels and {} frames does not fit its memory", channels, capacity));
     }
@@ -166,23 +177,27 @@ EngineExpected<std::shared_ptr<DisplayRing>> DisplayRing::create(std::shared_ptr
     header->channels = static_cast<std::uint64_t>(channels);
     header->capacity = static_cast<std::uint64_t>(capacity);
     header->sfreq = sfreq;
-    return std::shared_ptr<DisplayRing>(new DisplayRing(std::move(memory), header));
+    return std::shared_ptr<DisplayRing>(new DisplayRing(std::move(memory), header, channels, capacity));
 }
 
 //=============================================================================================================
 
 EngineExpected<std::shared_ptr<DisplayRing>> DisplayRing::attach(std::shared_ptr<DisplayMemory> memory)
 {
-    if (!memory || memory->bytes().size() < sizeof(Header)) {
+    if (!memory || memory->bytes().size() < sizeof(Header) || reinterpret_cast<std::uintptr_t>(memory->bytes().data()) % kAlignment != 0) {
         return engine_error(EngineErrorCode::InvalidParameter, "the memory holds no display ring");
     }
     auto* header = reinterpret_cast<Header*>(memory->bytes().data()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the header another object laid out
-    if (header->magic != kRingMagic || header->version != kRingVersion || header->channels == 0 || header->capacity == 0 ||
-        header->channels > std::numeric_limits<std::uint32_t>::max() || header->capacity > std::numeric_limits<std::uint32_t>::max() ||
-        memory->bytes().size() < bytes_for(static_cast<Index>(header->channels), static_cast<Index>(header->capacity))) {
+    // Use one snapshot of shared dimensions for validation and all subsequent indexing.
+    const auto rawChannels = header->channels;
+    const auto rawCapacity = header->capacity;
+    const Index channels = std::in_range<Index>(rawChannels) ? static_cast<Index>(rawChannels) : 0;
+    const Index capacity = std::in_range<Index>(rawCapacity) ? static_cast<Index>(rawCapacity) : 0;
+    const auto required = bytes_for(channels, capacity);
+    if (header->magic != kRingMagic || header->version != kRingVersion || !required || memory->bytes().size() < required) {
         return engine_error(EngineErrorCode::InvalidParameter, "the memory holds no display ring of version 1");
     }
-    return std::shared_ptr<DisplayRing>(new DisplayRing(std::move(memory), header));
+    return std::shared_ptr<DisplayRing>(new DisplayRing(std::move(memory), header, channels, capacity));
 }
 
 //=============================================================================================================
@@ -350,9 +365,17 @@ EngineExpected<std::vector<SignalInfo>> DisplayOutput::prepare(std::span<const S
         return engine_error(EngineErrorCode::ShapeMismatch, "a display output needs at least one channel");
     }
     const double sfreq = in.sfreq / static_cast<double>(m_settings.decimation);
-    const Index capacity = std::max<Index>(1, static_cast<Index>(std::llround(m_settings.seconds * sfreq)));
+    const double requested = m_settings.seconds * sfreq;
+    if (!std::isfinite(requested) || requested <= 0 || requested > static_cast<double>(std::min<std::uint64_t>(std::numeric_limits<std::uint32_t>::max(), std::numeric_limits<Index>::max()))) {
+        return engine_error(EngineErrorCode::InvalidParameter, "the display duration and rate must yield a representable ring capacity");
+    }
+    const Index capacity = std::max<Index>(1, static_cast<Index>(std::llround(requested)));
+    const auto bytes = DisplayRing::bytes_for(channels, capacity);
+    if (!bytes) {
+        return engine_error(EngineErrorCode::InvalidParameter, "the requested display ring is too large");
+    }
     const std::shared_ptr<DisplayMemoryProvider> provider = m_settings.memory ? m_settings.memory : DisplayMemoryProvider::heap();
-    auto memory = provider->allocate(m_settings.name, DisplayRing::bytes_for(channels, capacity));
+    auto memory = provider->allocate(m_settings.name, bytes);
     if (!memory) {
         return std::unexpected(memory.error());
     }

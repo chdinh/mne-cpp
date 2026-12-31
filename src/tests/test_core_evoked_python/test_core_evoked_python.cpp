@@ -606,6 +606,15 @@ void TestCoreEvokedPython::refusesMalformedEvokedData()
     const auto four = [](FIFFStream& s) {
         first_and_last(s, 0, 3);
     };
+    // A trailing byte cannot represent another 16-bit value. Never silently discard it.
+    auto oddPack = old_pack_of(1.5f, 0.25f, {0, 1, 2, 3});
+    oddPack.resize(oddPack.size() + 1);
+    const auto oddPath = write_evoked(dir, "partial-old-pack-ave.fif", four, {[&](FIFFStream& s) {
+                                          average_of(s, {});
+                                          s.write_tag(oddPack);
+                                          s.write_tag(oddPack);
+                                      }});
+    MNE_VERIFY(!read_evoked(oddPath, 0, {}, false));
     const float aFloat = 1.0f;
     const fiff_int_t anInt = 1;
     const fiff_int_t two = 2;

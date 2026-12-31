@@ -22,6 +22,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstdint>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -235,7 +236,7 @@ int main(int argc, char* argv[])
 
     ForwardSolver computer(settings);
     auto fwdSolution = computer.calculateFwd();
-    if (!fwdSolution || fwdSolution->nsource <= 0 || fwdSolution->nchan <= 0 || fwdSolution->sol.data.rows() != fwdSolution->nchan || fwdSolution->sol.data.cols() != fwdSolution->nsource * (fwdSolution->isFixedOrient() ? 1 : 3) || !fwdSolution->sol.data.allFinite() || !fwdSolution->sol_grad.data.allFinite()) {
+    if (!fwdSolution || fwdSolution->nsource <= 0 || fwdSolution->nchan <= 0 || fwdSolution->sol.data.rows() != fwdSolution->nchan || fwdSolution->sol.data.cols() != static_cast<std::int64_t>(fwdSolution->nsource) * (fwdSolution->isFixedOrient() ? 1 : 3) || !fwdSolution->sol.data.allFinite() || !fwdSolution->sol_grad.data.allFinite()) {
         return parser.fail("computation", "The forward solution could not be computed.");
     }
 

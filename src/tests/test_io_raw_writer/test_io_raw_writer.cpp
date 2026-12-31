@@ -48,6 +48,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <limits>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -223,6 +224,12 @@ void TestIoRawWriter::appendsStoredValues()
     FIFFRawWriter writer;
     RawWriterOptions options;
     options.sampleType = RawSampleType::Int16;
+    // A size product wrapping to zero must fail before output allocation or publication.
+    const auto tooLarge = m_dir.file_path("oversize_raw.fif");
+    options.bufferSamples = std::numeric_limits<std::size_t>::max() / 2 + 1;
+    FIFFRawWriter oversized;
+    MNE_VERIFY(!oversized.begin(tooLarge, source.info, options));
+    MNE_VERIFY(!std::filesystem::exists(tooLarge));
     options.bufferSamples = 1000;
     options.splitBytes = 1048576 + 3 * 4096 + 65536;
     options.durable = true;
