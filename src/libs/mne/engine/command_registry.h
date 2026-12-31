@@ -404,6 +404,30 @@ ENGINESHARED_EXPORT EngineExpected<std::size_t> add_device_controls(CommandRegis
 ENGINESHARED_EXPORT EngineExpected<std::size_t> add_node_parameters(CommandRegistry& registry, const std::shared_ptr<BlockExecutor>& executor,
                                                                     std::string_view prefix = "pipeline");
 
+//=============================================================================================================
+/**
+ * Runs a registered command as a standalone CLI. Each parameter is an option named by its property key or
+ * @c x-option, with @c x-aliases for historic spellings. A zero-based @c x-positional assigns an argument.
+ * Booleans are flags, arrays are repeated options and object parameters accept JSON. The handler receives the
+ * same validated parameters and defaults as CommandRegistry::invoke(). Structured results are checked before
+ * printing. A non-object result is wrapped in a single "value" property.
+ *
+ * @param[in] registry    Registry owning the command and its handler.
+ * @param[in] id          Registered command identifier.
+ * @param[in] argc        Argument count from main().
+ * @param[in] argv        Arguments from main().
+ * @param[in] name        Executable name for help and discovery.
+ * @param[in] version     Executable version.
+ * @param[in] printText   Optional human-readable formatter. The default prints indented JSON.
+ *
+ * @return Process exit status, zero on success or one on error.
+ *
+ * @since 3.0.0
+ */
+[[nodiscard]] ENGINESHARED_EXPORT int run_standalone(const CommandRegistry& registry, std::string_view id, int argc, const char* const* argv,
+                                                     std::string_view name, std::string_view version,
+                                                     std::function<void(const JSONObject&)> printText = {});
+
 } // namespace mne
 
 #endif // ENGINE_COMMAND_REGISTRY_H

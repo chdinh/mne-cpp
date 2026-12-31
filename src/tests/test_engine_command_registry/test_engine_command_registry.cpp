@@ -40,6 +40,7 @@
 #include <chrono>
 #include <cstdint>
 #include <format>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
@@ -154,6 +155,7 @@ public:
     void schemaValidation();
     void entriesAndNotifications();
     void invocation();
+    void standalone();
     void admission();
     void operationsAdapter();
     void deviceControlsAdapter();
@@ -330,6 +332,61 @@ void TestEngineCommandRegistry::invocation()
     }
     MNE_COMPARE(effect_names(EffectObserve | EffectWriteFile), (std::vector<std::string>{"observe", "write_file"}));
     MNE_COMPARE(to_string(CommandKind::Job), std::string_view("job"));
+}
+
+//=============================================================================================================
+
+void TestEngineCommandRegistry::standalone()
+{
+    CommandRegistry registry;
+    auto entry = echo_entry("signal.measure");
+    const JSONObject number{{"type", "number"}};
+    entry.params = JSONObject{{"type", "object"}, {"additionalProperties", false}, {"required", JSONArray{"recording", "levels"}}, {"properties", JSONObject{{"recording", JSONObject{{"type", "string"}, {"x-positional", 0}, {"x-path", "input"}}}, {"levels", JSONObject{{"type", "array"}, {"items", number}, {"x-option", "--level"}, {"x-aliases", JSONArray{"-l"}}}}, {"factor", JSONObject{{"type", "integer"}, {"default", 3}, {"minimum", 1}}}, {"signed", JSONObject{{"type", "boolean"}, {"default", true}}}, {"settings", JSONObject{{"type", "object"}}}}}};
+    entry.examples.clear();
+    int calls = 0;
+    entry.handler = [&](const JSONObject& params) -> CommandOutcome {
+        ++calls;
+        return JSONValue(params);
+    };
+    MNE_VERIFY(registry.add(entry));
+    JSONObject received;
+    const auto run = [&](std::initializer_list<const char*> args) {
+        return run_standalone(registry, entry.id, static_cast<int>(args.size()), args.begin(), "measure", "3.0.0",
+                              [&](const JSONObject& result) { received = result; });
+    };
+    MNE_COMPARE(run({"measure", "a file.fif", "--level", "-1.25", "-l", "2", "--no-signed", "--settings", R"({"average":true})"}), 0);
+    MNE_COMPARE(received["recording"].to_std_string(), std::string("a file.fif"));
+    MNE_COMPARE(received["factor"].to_int(), 3);
+    MNE_VERIFY(received["signed"].is_bool() && !received["signed"].to_bool());
+    MNE_VERIFY(received["settings"]["average"].to_bool());
+    MNE_COMPARE(received["levels"].to_array().size(), std::size_t(2));
+    MNE_COMPARE(received["levels"].to_array().at(0).to_double(), -1.25);
+    MNE_COMPARE(received["levels"].to_array().at(1).to_int(), 2);
+    MNE_COMPARE(run({"measure", "x", "--level=5", "--factor", "0"}), 1);
+    MNE_COMPARE(run({"measure", "x", "--level=5", "--factor", "1.5"}), 1);
+    MNE_COMPARE(run({"measure", "x", "--level=5", "--factor", "2", "--factor", "3"}), 1);
+    MNE_COMPARE(run({"measure", "x", "--level=5", "--signed", "--no-signed"}), 1);
+    MNE_COMPARE(run({"measure", "x", "--level=5", "--settings", "broken"}), 1);
+    MNE_COMPARE(run({"measure", "x", "--level=5", "extra"}), 1);
+    MNE_COMPARE(run({"measure", "--level=5"}), 1);
+    MNE_COMPARE(run({"measure", "x", "--unknown"}), 1);
+    MNE_COMPARE(calls, 1);
+
+    // Check outputs before rendering and expose non-object values as one named result.
+    entry.result = JSONObject{{"type", "integer"}};
+    MNE_VERIFY(registry.add(entry, true));
+    MNE_COMPARE(run({"measure", "x", "--level=1"}), 1);
+    entry.handler = [](const JSONObject& params) -> CommandOutcome {
+        return params["factor"];
+    };
+    MNE_VERIFY(registry.add(entry, true));
+    MNE_COMPARE(run({"measure", "x", "--level=1"}), 0);
+    MNE_COMPARE(received["value"].to_int(), 3);
+    entry.enabled = [] {
+        return false;
+    };
+    MNE_VERIFY(registry.add(entry, true));
+    MNE_COMPARE(run({"measure", "x", "--level=1"}), 1);
 }
 
 //=============================================================================================================
@@ -536,4 +593,4 @@ void TestEngineCommandRegistry::jsonExport()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestEngineCommandRegistry, MNE_TEST(schemaValidation), MNE_TEST(entriesAndNotifications), MNE_TEST(invocation), MNE_TEST(admission), MNE_TEST(operationsAdapter), MNE_TEST(deviceControlsAdapter), MNE_TEST(nodeParametersAdapter), MNE_TEST(jsonExport))
+MNE_TEST_MAIN(TestEngineCommandRegistry, MNE_TEST(schemaValidation), MNE_TEST(entriesAndNotifications), MNE_TEST(invocation), MNE_TEST(standalone), MNE_TEST(admission), MNE_TEST(operationsAdapter), MNE_TEST(deviceControlsAdapter), MNE_TEST(nodeParametersAdapter), MNE_TEST(jsonExport))

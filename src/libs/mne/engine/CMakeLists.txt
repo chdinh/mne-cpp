@@ -12,6 +12,7 @@ set(SOURCES
   block_executor.cpp
   command_registry.cpp
   command_schema.cpp
+  standalone.cpp
   compiled_graph.cpp
   control_channel.cpp
   engine_api.cpp
