@@ -121,7 +121,7 @@ public:
          * @return Whether spectra are available for the supplied trial.
          * @since 3.0.0
          */
-        bool computeSpectra(MatrixView<const double> windows, VectorView<const double> weights, int nfft);
+        CONNECTIVITYSHARED_EXPORT bool computeSpectra(MatrixView<const double> windows, VectorView<const double> weights, int nfft);
         std::vector<std::pair<int, Eigen::MatrixXcd>> vecPairCsd;
         std::vector<std::pair<int, Eigen::MatrixXcd>> vecPairCsdNormalized;
         std::vector<std::pair<int, Eigen::MatrixXd>> vecPairCsdImagSign;
