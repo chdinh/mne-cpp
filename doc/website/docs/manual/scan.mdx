@@ -116,6 +116,21 @@ trigger and photodiode timestamps in their own domains.
   Missing snapshots stay missing. A host timestamp alone cannot establish photon onset
   or certify end-to-end hardware latency.
 
+#### Check event placement across streams
+
+In `observe.events`, triggers from streams without stimulus channels retain their
+`stream_sample` and `stream_duration_samples`. The top-level `sample` and
+`data.duration_samples` use the reference input. Check `data.sample_mapping` before
+combining modalities.
+
+- `reference` keeps the original integer sample and duration.
+- `phase_locked` counts reference samples from the onset up to, but excluding, the end
+  using both streams' hardware tick origins. Adjacent blocks share a boundary.
+- `clock_estimate` maps both edges through the streams' host clock models. Accuracy
+  depends on those models.
+- `unmapped` keeps the trigger in the log with sample −1 and no reference duration.
+  Scan omits that annotation from the graph recording.
+
 ### Replay motor imagery
 
 From a terminal, generate a sample session, then replay it without hardware or a participant display.

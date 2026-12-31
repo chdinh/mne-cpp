@@ -35,6 +35,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -42,6 +43,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <string>
 #include <variant>
 
 //=============================================================================================================
@@ -601,6 +603,78 @@ public:
         MNE_VERIFY(!registry.invoke(command.id, params));
     }
 
+    void triggerMapping()
+    {
+        constexpr std::uint64_t anchor = 9'007'199'254'740'993ULL;
+        const auto direct = scan_trigger_timing({anchor, 3, 5}, true, {}, {}, {}, {});
+        MNE_COMPARE(direct.sample, static_cast<std::int64_t>(anchor));
+        MNE_COMPARE(direct.duration, 3);
+        MNE_COMPARE(std::string(direct.mapping), std::string("reference"));
+
+        // Independent enumeration of the reference sample instants in each half-open interval.
+        // Include phase offsets, clipping before reference sample zero and zero-duration markers.
+        StreamTimebase from{.domain = 1, .ticksPerSecond = 840, .lock = ClockLockState::PhaseLocked};
+        StreamTimebase to = from;
+        to.originTick = 3;
+        to.sampleAlignment = 4; // An output scheduling alignment must not discard input samples.
+        for (const int origin : {-5, 0, 3, 7}) {
+            from.originTick = origin;
+            for (const std::uint64_t stride : {1U, 3U, 7U}) {
+                from.ticksPerSample = stride;
+                for (const std::uint64_t period : {1U, 2U, 5U}) {
+                    to.ticksPerSample = period;
+                    for (std::uint64_t onset = 0; onset < 10; ++onset) {
+                        for (std::uint32_t duration = 0; duration < 4; ++duration) {
+                            const auto a = origin + static_cast<std::int64_t>(onset * stride);
+                            const auto b = a + static_cast<std::int64_t>(duration * stride);
+                            const auto mapped = scan_trigger_timing({onset, duration, 1}, false, from, to, {}, {});
+                            if (a < 3 && b <= 3) {
+                                MNE_COMPARE(mapped.sample, -1);
+                                continue;
+                            }
+                            int before = 0;
+                            int inside = 0;
+                            for (std::int64_t tick = 3; tick < std::max(a, b); tick += static_cast<std::int64_t>(period)) {
+                                if (tick < a) {
+                                    ++before;
+                                } else {
+                                    ++inside;
+                                }
+                            }
+                            MNE_COMPARE(mapped.sample, before);
+                            MNE_COMPARE(mapped.duration, inside);
+                            MNE_COMPARE(std::string(mapped.mapping), std::string("phase_locked"));
+                        }
+                    }
+                }
+            }
+        }
+        from.ticksPerSample = to.ticksPerSample = 1;
+        const auto precise = scan_trigger_timing({anchor, 3, 1}, false, from, to, {}, {});
+        MNE_COMPARE(precise.sample, static_cast<std::int64_t>(anchor + 4));
+        MNE_COMPARE(precise.duration, 3);
+        from.originTick = std::numeric_limits<std::int64_t>::max();
+        MNE_COMPARE(scan_trigger_timing({0, 1, 1}, false, from, to, {}, {}).sample, -1);
+        from.originTick = 0;
+        to.originTick = std::numeric_limits<std::int64_t>::min();
+        MNE_COMPARE(scan_trigger_timing({0, 1, 1}, false, from, to, {}, {}).sample, -1);
+        from.ticksPerSample = 0;
+        MNE_COMPARE(scan_trigger_timing({1, 1, 1}, false, from, to, {}, {}).sample, -1);
+        MNE_COMPARE(scan_trigger_timing({anchor, 1, 1}, false, {}, {}, {}, {}).sample, -1);
+
+        // Independent clocks. Arrival at 5 ms, input delay 1 ms. The two edges at
+        // 4 and 5 ms straddle two target samples (sample 1 at 2 ms, half rounds later).
+        const ClockModel sensor{.sfreq = 1000, .anchorSample = anchor, .anchorHostNs = 5'000'000, .pipelineDelayNs = 1'000'000, .source = ClockSource::Device};
+        const ClockModel reference{.sfreq = 500, .anchorSample = 1, .anchorHostNs = 2'000'000, .source = ClockSource::Host};
+        const auto estimated = scan_trigger_timing({anchor, 1, 5}, false, {}, {}, sensor, reference);
+        MNE_COMPARE(estimated.sample, 2);
+        MNE_COMPARE(estimated.duration, 1);
+        MNE_COMPARE(std::string(estimated.mapping), std::string("clock_estimate"));
+        const auto adjacent = scan_trigger_timing({anchor + 1, 1, 5}, false, {}, {}, sensor, reference);
+        MNE_COMPARE(adjacent.sample, estimated.sample + estimated.duration);
+        MNE_COMPARE(adjacent.duration, 0);
+    }
+
     void inputClock()
     {
         StreamInfo info;
@@ -773,4 +847,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(operatorAndStop))
+MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(operatorAndStop))

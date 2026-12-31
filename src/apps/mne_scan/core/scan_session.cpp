@@ -17,6 +17,7 @@
 #include "scan_session.h"
 #include "scan_alpha.h"
 #include "scan_alpha_replay.h"
+#include "scan_frame_correlation.h"
 #include "scan_imagery_replay.h"
 #include "scan_p300_replay.h"
 #include "scan_result_summary.h"
@@ -45,6 +46,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <stop_token>
 #include <tuple>
@@ -308,8 +310,10 @@ struct ScanSession::SourceEvents
     std::string stream;              /**< Name of its stream. */
     std::vector<std::string> labels; /**< Names of the event codes. */
     double sfreq = 0.0;              /**< Of the stream. */
-    double scale = 1.0;              /**< Samples of the reference source per sample of the stream. */
-    StreamReader reader;             /**< Reads everything, without gating: a lagging reader loses its own events only. */
+    bool isReference = false;
+    SampleStream reference;
+    std::vector<StreamEvent> pending; /**< Validate the read before logging or annotating. */
+    StreamReader reader;              /**< Reads everything, without gating: a lagging reader loses its own events only. */
 };
 
 //=============================================================================================================
@@ -511,7 +515,7 @@ void ScanSession::open_source_events_locked()
     if (!m_compiled || m_compiled->graph->source_ids().empty()) {
         return;
     }
-    const double reference = m_compiled->graph->signal(m_compiled->graph->source_ids().front()).sfreq;
+    const auto& referenceId = m_compiled->graph->source_ids().front();
     std::vector<std::pair<std::string, JSONObject>> sources;
     for (const SetupSource& source : m_setup.sources) {
         if (source.type == "stream_source") {
@@ -523,11 +527,20 @@ void ScanSession::open_source_events_locked()
             sources.emplace_back(node.id, node.attributes);
         }
     }
+    SampleStream reference;
+    for (const auto& [id, attributes] : sources) {
+        if (id == referenceId) {
+            if (const auto stream = source_stream_locked(attributes); stream && *stream) {
+                reference = **stream;
+            }
+            break;
+        }
+    }
     for (const auto& [id, attributes] : sources) {
         const auto stream = source_stream_locked(attributes);
         const auto info = stream && *stream ? (*stream)->info() : nullptr;
         // A stimulus channel carries the triggers in the samples already
-        if (!info || info->sfreq <= 0.0 || reference <= 0.0 ||
+        if (!info || !std::isfinite(info->sfreq) || info->sfreq <= 0.0 ||
             std::ranges::any_of(info->channels, [](const StreamChannelInfo& channel) { return channel.kind == StreamChannelKind::Stim; })) {
             continue;
         }
@@ -541,7 +554,8 @@ void ScanSession::open_source_events_locked()
         events->stream = info->name;
         events->labels = info->eventLabels;
         events->sfreq = info->sfreq;
-        events->scale = reference / info->sfreq;
+        events->isReference = id == referenceId || **stream == reference;
+        events->reference = reference;
         events->reader = std::move(*reader);
         m_sourceEvents.push_back(std::move(events));
     }
@@ -560,13 +574,29 @@ void ScanSession::read_source_events_locked()
             }
             const std::size_t samples = view->sampleCount();
             const SpanPair<const StreamEvent>& events = view->events();
+            source->pending.clear();
             for (std::size_t i = 0; i < events.size(); ++i) {
-                const StreamEvent& event = events[i];
+                source->pending.push_back(events[i]);
+            }
+            const auto timebase = view->timebase();
+            const auto clock = view->clock();
+            if (!source->reader.release(*view).ok()) {
+                log("session", "medium", std::format("Discarded overwritten trigger data from '{}'.", source->source));
+                continue;
+            }
+            if (source->pending.empty()) {
+                if (samples == 0) {
+                    break;
+                }
+                continue;
+            }
+            const auto referenceTimebase = source->reference.timebase();
+            const auto referenceClock = source->reference.clock();
+            for (const auto& event : source->pending) {
                 const std::string label = event.code >= 0 && static_cast<std::size_t>(event.code) < source->labels.size() && !source->labels[static_cast<std::size_t>(event.code)].empty()
                     ? source->labels[static_cast<std::size_t>(event.code)]
                     : std::format("event {}", event.code);
-                const auto sample = std::llround(static_cast<double>(event.sample) * source->scale);
-                const auto duration = std::llround(static_cast<double>(event.duration) * source->scale);
+                const auto timing = scan_trigger_timing(event, source->isReference, timebase, referenceTimebase, clock, referenceClock);
                 const double seconds = static_cast<double>(event.duration) / source->sfreq;
                 std::string text = label;
                 text.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(text.front())));
@@ -577,15 +607,13 @@ void ScanSession::read_source_events_locked()
                     JSONObject{{"code", static_cast<std::int64_t>(event.code)},
                                {"label", label},
                                {"duration", seconds},
-                               {"duration_samples", static_cast<std::int64_t>(duration)},
+                               {"duration_samples", timing.sample >= 0 ? JSONValue(timing.duration) : JSONValue(nullptr)},
+                               {"sample_mapping", timing.mapping},
                                {"source", source->source},
                                {"stream", source->stream},
-                               {"stream_sample", static_cast<std::int64_t>(event.sample)}},
-                    static_cast<std::int64_t>(sample));
-            }
-            std::ignore = source->reader.release(*view);
-            if (samples == 0) {
-                break;
+                               {"stream_duration_samples", event.duration},
+                               {"stream_sample", event.sample <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ? JSONValue(event.sample) : JSONValue(nullptr)}},
+                    timing.sample);
             }
         }
     }

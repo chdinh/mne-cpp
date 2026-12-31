@@ -35,6 +35,24 @@
 namespace mne
 {
 
+/** Position on the reference input. An unavailable mapping never creates a recording annotation. @since 3.0.0 */
+struct ScanTriggerTiming
+{
+    std::int64_t sample = -1;
+    std::int64_t duration = 0;
+    const char* mapping = "unmapped";
+};
+
+/**
+ * Map the onset and exclusive end of an input event, using the acquired view's clocks.
+ * Identical streams keep their integer positions. Phase-locked domains use their hardware
+ * tick origins. Otherwise use host clock models only when both inputs have valid anchors.
+ * @since 3.0.0
+ */
+[[nodiscard]] ScanTriggerTiming scan_trigger_timing(const StreamEvent& event, bool same_stream,
+                                                    const StreamTimebase& from, const StreamTimebase& to,
+                                                    const ClockModel& source, const ClockModel& reference) noexcept;
+
 //=============================================================================================================
 /**
  * @brief Single-owner replay window for one ScanEventLog, one scheduled slot per event sequence.

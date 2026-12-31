@@ -744,6 +744,9 @@ void TestScanSession::logsTheTaskBlocksOfStreamsWithoutAStimulusChannel()
             MNE_COMPARE(task.data["source"].to_std_string(), c.setup == "scan_fnirs.mna" ? std::string("fnirs") : std::string("fus"));
             // Samples of the reference source, here the stream itself
             MNE_COMPARE(task.sample, std::llround((2.0 + 4.0 * static_cast<double>(i)) * c.sfreq));
+            MNE_COMPARE(task.data["sample_mapping"].to_string(), "reference");
+            MNE_COMPARE(task.data["stream_sample"].to_integer(), task.sample);
+            MNE_COMPARE(task.data["stream_duration_samples"].to_integer(), task.data["duration_samples"].to_integer());
             MNE_COMPARE(task.text, std::string("Task (2 s)"));
         }
         // The recording keeps them as annotations with their length

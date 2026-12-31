@@ -36,7 +36,67 @@ bool valid_uncertainty(std::optional<double> ns)
 {
     return !ns || (std::isfinite(*ns) && *ns >= 0);
 }
+
+// Check the signed intermediate operations of tickOf() and map_range_exact() before touching them.
+bool representable_tick(const StreamTimebase& from, const StreamTimebase& to, std::uint64_t sample) noexcept
+{
+    constexpr auto high = std::numeric_limits<std::int64_t>::max();
+    constexpr auto low = std::numeric_limits<std::int64_t>::min();
+    const auto room = from.originTick > 0 ? high - from.originTick : high;
+    if (!from.ticksPerSample || sample > static_cast<std::uint64_t>(room) / from.ticksPerSample) {
+        return false;
+    }
+    const auto tick = from.tickOf(sample);
+    return !(to.originTick < 0 && tick > high + to.originTick) && !(to.originTick > 0 && tick < low + to.originTick);
+}
+
+bool anchored(const ClockModel& clock) noexcept
+{
+    const double rate = clock.sfreq * clock.rateCorrection;
+    return !clock.output && clock.sfreq > 0 && rate > 0 && std::isfinite(rate) && clock.pipelineDelayNs >= 0 &&
+        clock.anchorHostNs > 0 && clock.uncertaintyNs >= 0;
+}
 } // namespace
+
+ScanTriggerTiming mne::scan_trigger_timing(const StreamEvent& event, bool same_stream,
+                                           const StreamTimebase& from, const StreamTimebase& to,
+                                           const ClockModel& source, const ClockModel& reference) noexcept
+{
+    constexpr auto high = std::numeric_limits<std::int64_t>::max();
+    if (event.sample > static_cast<std::uint64_t>(high)) {
+        return {};
+    }
+    if (same_stream) {
+        return {static_cast<std::int64_t>(event.sample), event.duration, "reference"};
+    }
+    const auto end = event.sample + event.duration;
+    if (from.domain && from.domain == to.domain && from.lock == ClockLockState::PhaseLocked && to.lock == ClockLockState::PhaseLocked) {
+        if (from.ticksPerSecond != to.ticksPerSecond || !representable_tick(from, to, event.sample) || !representable_tick(from, to, end) ||
+            (from.tickOf(event.sample) < to.originTick && from.tickOf(end) <= to.originTick)) {
+            return {};
+        }
+        // Every input sample counts, irrespective of the device's output scheduling alignment.
+        const auto range = map_range_exact(from, to, event.sample, end);
+        if (!range) {
+            return {};
+        }
+        return {static_cast<std::int64_t>(range->first), static_cast<std::int64_t>(range->end - range->first), "phase_locked"};
+    }
+    if (!anchored(source) || !anchored(reference)) {
+        return {};
+    }
+    const auto firstNs = source.physicalNs(event.sample);
+    const auto endNs = source.physicalNs(end);
+    if (firstNs < 0 || firstNs < reference.physicalNs(0) || endNs >= high || endNs < firstNs) {
+        return {};
+    }
+    const auto first = reference.sampleAt(firstNs);
+    const auto last = reference.sampleAt(endNs);
+    if (last < first || last > static_cast<std::uint64_t>(high)) {
+        return {};
+    }
+    return {static_cast<std::int64_t>(first), static_cast<std::int64_t>(last - first), "clock_estimate"};
+}
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
