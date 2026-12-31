@@ -555,6 +555,50 @@ Expected<void> HeadDigitization::remove(std::string_view label)
 
 //=============================================================================================================
 
+Expected<void> HeadDigitization::reassign(std::string_view label, std::string_view target)
+{
+    const std::optional<std::size_t> index = find(label);
+    if (!index) {
+        return fail(ErrorCode::NotFound, "no point {} is taken", label);
+    }
+    DigitizationPoint as = m_points[*index];
+    if (target == "head shape" || target.starts_with("Extra")) {
+        as.kind = FIFFV_POINT_EXTRA;
+        as.label = "Extra 0"; // renumbered below
+    } else {
+        std::vector<DigitizationTarget> targets = ordered_targets();
+        const auto found = std::ranges::find(targets, target, &DigitizationTarget::label);
+        if (found == targets.end()) {
+            return fail(ErrorCode::NotFound, "{} is no fiducial, HPI coil or electrode of this digitization", target);
+        }
+        as.kind = found->kind;
+        as.ident = found->ident;
+        as.label = found->label;
+    }
+    if (as.kind == m_points[*index].kind && as.label == m_points[*index].label) {
+        return {};
+    }
+    // The point that has the new label already takes the old one: a swap
+    if (const std::optional<std::size_t> other = as.kind == FIFFV_POINT_EXTRA ? std::nullopt : find(as.label); other && *other != *index) {
+        m_points[*other].kind = m_points[*index].kind;
+        m_points[*other].ident = m_points[*index].ident;
+        m_points[*other].label = m_points[*index].label;
+    }
+    const std::string old = m_points[*index].label;
+    m_points[*index] = as;
+    if (const auto skipped = std::ranges::find(m_skipped, as.label); skipped != m_skipped.end()) {
+        m_skipped.erase(skipped);
+    }
+    if (m_verification && (m_verification->label == old || m_verification->label == as.label)) {
+        m_verification.reset();
+    }
+    m_repeat.reset();
+    renumber_head_shape();
+    return {};
+}
+
+//=============================================================================================================
+
 Expected<void> HeadDigitization::skip(std::string_view label)
 {
     const auto electrode = std::ranges::find(m_montage.electrodes, label, &DigitizationElectrode::name);

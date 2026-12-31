@@ -159,12 +159,55 @@ Expected<void> DigitizeSession::edit(const std::string& command, const std::stri
         return {};
     }
     const HeadDigitization before = std::exchange(m_digitization, std::move(next));
+    if (m_changes == 0) {
+        record(label, before);
+    }
     if (m_history && m_changes == 0) {
         m_history(command, label, before, m_digitization);
     }
     hover();
     notify(Change::Points);
     return {};
+}
+
+//=============================================================================================================
+
+void DigitizeSession::record(const std::string& label, const HeadDigitization& before)
+{
+    constexpr std::size_t kUndoDepth = 100;
+    m_undo.push_back({before, label});
+    if (m_undo.size() > kUndoDepth) {
+        m_undo.erase(m_undo.begin());
+    }
+    m_redo.clear();
+}
+
+//=============================================================================================================
+
+Expected<std::string> DigitizeSession::undo()
+{
+    if (m_undo.empty()) {
+        return fail(ErrorCode::NotFound, "there is nothing to undo");
+    }
+    Undo change = std::move(m_undo.back());
+    m_undo.pop_back();
+    m_redo.push_back({m_digitization, change.label});
+    set_digitization(change.digitization);
+    return change.label;
+}
+
+//=============================================================================================================
+
+Expected<std::string> DigitizeSession::redo()
+{
+    if (m_redo.empty()) {
+        return fail(ErrorCode::NotFound, "there is nothing to redo");
+    }
+    Undo change = std::move(m_redo.back());
+    m_redo.pop_back();
+    m_undo.push_back({m_digitization, change.label});
+    set_digitization(change.digitization);
+    return change.label;
 }
 
 //=============================================================================================================
@@ -184,6 +227,9 @@ void DigitizeSession::end_changes()
 {
     if (m_changes == 0 || --m_changes > 0) {
         return;
+    }
+    if (m_changesBefore && !same(*m_changesBefore, m_digitization)) {
+        record(m_changesLabel, *m_changesBefore);
     }
     if (m_changesBefore && m_history && !same(*m_changesBefore, m_digitization)) {
         m_history(m_changesCommand, m_changesLabel, *m_changesBefore, m_digitization);
