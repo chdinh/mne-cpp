@@ -703,7 +703,8 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                 tmin = struct.unpack_from(">f", data, pos)[0]
             elif kind == 203:
                 channels.append(data[pos + 80:pos + 96].split(b"\0")[0].decode("ascii"))
-                scales.append(struct.unpack_from(">f", data, pos + 12)[0])
+                # The evoked writer divides by FIFF_CH_INFO.cal, following MNE-Python. Range is a raw scale.
+                scales.append(struct.unpack_from(">f", data, pos + 16)[0])
             elif kind == 302:
                 if dtype != 0x40000004 or struct.unpack_from(">3i", data, pos + size - 12) != (6, 18, 2):
                     return "expected an 18 x 6 float FIFF epoch"
