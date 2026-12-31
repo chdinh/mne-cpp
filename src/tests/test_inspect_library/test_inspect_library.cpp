@@ -237,6 +237,7 @@ public:
     void scansMetadataAsAJob();
     void previewsInBackgroundAndCached();
     void commands();
+    void quickChecks();
     void libraryWindow();
     void libraryWindowOfAFolder();
 
@@ -1012,6 +1013,75 @@ void TestInspectLibrary::commands()
 
 //=============================================================================================================
 
+
+void TestInspectLibrary::quickChecks()
+{
+    const auto folder = m_dir.path() / "checks";
+    const std::string raw = "left&right_raw.fif", hpi = "test_hpiFit_raw.fif";
+    std::filesystem::create_directories(folder);
+    std::filesystem::copy_file(test_data("mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif"), folder / raw);
+    std::filesystem::copy_file(test_data("mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif"), folder / hpi);
+    viz::Application application(inspect_application_description(), m_dir.path() / "settings" / "checks");
+    application.registry().set_admission(inspect_admission);
+    InspectLibrarySession session([&application](std::function<void()> task) { application.post(std::move(task)); });
+    const InspectLibraryCommands commands(application, session);
+    MNE_VERIFY(commands.errors().empty());
+    for (const auto key : {"all", "report", "bad_channels", "segments", "line_noise", "events", "hpi", "coordinates"}) {
+        const auto command = application.registry().find(std::string("inspect.check.") + key);
+        MNE_VERIFY(command && command->effects == EffectConfigure);
+    }
+    MNE_VERIFY(application.run("inspect.library.open", JSONObject{{"folder", utf8_from_path(folder)}}));
+    MNE_VERIFY(settle_scan(application, session));
+    MNE_VERIFY(!application.run("inspect.check.all"));
+    MNE_COMPARE(application.run("inspect.check.events", JSONObject{{"item", "missing.fif"}}).error().code, std::string("unknown_item"));
+    MNE_VERIFY(application.run("inspect.library.select", JSONObject{{"item", raw}}));
+    const auto result = application.run("inspect.check.all");
+    MNE_VERIFY2(result.has_value(), result ? "" : result.error().message.c_str());
+    MNE_COMPARE((*result)["first_sample"].to_int(), 12900);
+    MNE_COMPARE((*result)["windows"].to_int(), 20);
+    MNE_COMPARE((*result)["remainder_samples"].to_int(), 7);
+    const auto& checks = (*result)["checks"].to_array();
+    MNE_COMPARE(checks.size(), std::size_t{6});
+    // Independent MNE-Python 1.13.2 reference in data/check_quick_checks.py.
+    MNE_COMPARE(checks[0]["marked"].to_array(), (JSONArray{"MEG 2443", "EEG 053"}));
+    MNE_COMPARE(checks[1]["flat"].to_int(), 0);
+    MNE_COMPARE(checks[1]["noisy"].to_int(), 26);
+    MNE_COMPARE(checks[1]["examples"][0]["channel"].to_std_string(), std::string("EEG 007"));
+    MNE_COMPARE(checks[1]["examples"][0]["last_sample"].to_int(), 13199);
+    const auto& power = checks[2]["spectrum"][1];
+    MNE_COMPARE(power["type"].to_std_string(), std::string("mag"));
+    MNE_VERIFY(std::abs(power["bin_hz"].to_double() - 60.0614990234375) < 1e-12);
+    MNE_VERIFY(std::abs(power["psd"].to_double() / 1.194013219833339e-27 - 1.0) < 1e-10);
+    MNE_VERIFY(std::abs(power["excess_db"].to_double() - 4.539934787721336) < 1e-9);
+    MNE_COMPARE(checks[3]["total"].to_int(), 25);
+    MNE_COMPARE(checks[3]["first_sample"].to_int(), 13988);
+    MNE_COMPARE(checks[3]["last_sample"].to_int(), 18730);
+    MNE_COMPARE(checks[4]["hpi_points"].to_int(), 4);
+    MNE_VERIFY(checks[4]["max_translation_mm"].is_null());
+    MNE_VERIFY(checks[5]["device_to_head"].to_bool());
+    MNE_COMPARE(checks[5]["transforms"][0]["from"].to_int(), 1);
+    MNE_COMPARE(checks[5]["transforms"][0]["to"].to_int(), 4);
+    const auto triggers = application.run("inspect.check.events");
+    MNE_VERIFY(triggers && *triggers == checks[3]);
+    const auto batch = application.run("inspect.check.report", JSONObject{{"items", JSONArray{raw, hpi}}});
+    MNE_VERIFY2(batch.has_value(), batch ? "" : batch.error().message.c_str());
+    MNE_COMPARE((*batch)["failed"].to_int(), 0);
+    MNE_VERIFY((*batch)["html"].to_string().contains("left&amp;right_raw.fif"));
+    MNE_VERIFY(!(*batch)["html"].to_string().contains("left&right_raw.fif"));
+    const auto& other = (*batch)["recordings"][1]["checks"];
+    MNE_COMPARE(other[1]["flat"].to_int(), 20);
+    MNE_COMPARE(other[1]["noisy"].to_int(), 1690);
+    MNE_VERIFY(other[1]["truncated"].to_bool());
+    MNE_COMPARE(other[1]["examples"].to_array().size(), std::size_t{64});
+    MNE_VERIFY(other[3]["total"].is_null());
+    MNE_COMPARE(other[4]["coil_frequencies_hz"].to_array(), (JSONArray{154, 158, 161, 166}));
+    MNE_VERIFY(session.checks(hpi) && session.checks(raw));
+    MNE_VERIFY(application.run("inspect.library.close"));
+    MNE_VERIFY(!session.checks(hpi) && !session.checks(raw));
+}
+
+//=============================================================================================================
+
 void TestInspectLibrary::libraryWindow()
 {
     viz::Application application(inspect_application_description(), m_dir.path() / "settings" / "window");
@@ -1254,6 +1324,13 @@ void TestInspectLibrary::libraryWindowOfAFolder()
     MNE_VERIFY(drawn("library"));
     MNE_VERIFY(drawn("compare"));
 
+    MNE_VERIFY(application.run("inspect.library.select", JSONObject{{"item", raw}}));
+    MNE_VERIFY(application.run("inspect.check.all"));
+    pump();
+    MNE_VERIFY(drawn("library"));
+    const auto& sections = frame.shell().inspector_sections();
+    MNE_VERIFY(std::ranges::any_of(sections, [](const auto& section) { return section.id == "library_checks" && section.chip == "Review 2"; }));
+    MNE_VERIFY(!application.run("inspect.check.all", JSONObject{{"item", covariance}}));
     // The previews of the kinds that have one: the raw file's is drawn, the broken file's fails with its reason
     const CommandOutcome previewed = application.run("inspect.library.preview");
     MNE_VERIFY2(previewed.has_value(), previewed ? "" : previewed.error().message.c_str());
@@ -1349,5 +1426,6 @@ MNE_TEST_MAIN(TestInspectLibrary,
               MNE_TEST(scansMetadataAsAJob),
               MNE_TEST(previewsInBackgroundAndCached),
               MNE_TEST(commands),
+              MNE_TEST(quickChecks),
               MNE_TEST(libraryWindow),
               MNE_TEST(libraryWindowOfAFolder))

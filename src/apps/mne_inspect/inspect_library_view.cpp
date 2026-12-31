@@ -109,6 +109,17 @@ std::string chip_text(const JSONValue& value)
     return value.to_std_string();
 }
 
+/** A completed check is distinct from a pass. Missing measurements remain explicit in the inspector. */
+std::pair<std::string, StatusSeverity> checks_badge(const JSONObject& report)
+{
+    if (report.contains("error"))
+        return {"Unreadable", StatusSeverity::Negative};
+    const auto flagged = std::ranges::count_if(report["checks"].to_array(), [](const auto& row) { return row["warning"].to_bool(); });
+    if (flagged > 0)
+        return {std::format("Review {}", flagged), StatusSeverity::Warning};
+    return {"Checked", StatusSeverity::Info};
+}
+
 /** @return The image of a PNG preview; nullptr if it cannot be read. */
 std::shared_ptr<const Image> image_of(const std::filesystem::path& file)
 {
@@ -378,6 +389,12 @@ void InspectLibraryFigure::draw_card(Canvas& canvas, const TextMetrics& metrics,
         painter.surface(chip, chip.height / 2.0, m_theme.surface, m_theme.surface, Theme::Elevation::Flat);
         painter.chip(chip, bads, StatusSeverity::Warning);
     }
+    if (const auto* report = m_library.checks(item.id)) {
+        const auto [text, severity] = checks_badge(*report);
+        const Rect chip{preview.x + 4.0, preview.y + preview.height - 22.0, painter.chip_width(text), 18.0};
+        painter.surface(chip, chip.height / 2.0, m_theme.surface, m_theme.surface, Theme::Elevation::Flat);
+        painter.chip(chip, text, severity);
+    }
     // Title, what it is, flag and stars
     double y = preview.y + preview.height + 6.0;
     painter.text(Rect{card.x + 8.0, y, card.width - 16.0, 18.0}, item.title(), m_theme.font(m_theme.font_size, true), m_theme.text);
@@ -510,7 +527,15 @@ void InspectLibraryFigure::draw_list(Canvas& canvas, const TextMetrics& metrics)
         m_hits.push_back(Hit{row, "select", item->id, 0});
         x = kGap;
         // The file with its folder, so that files of the same name tell apart
-        cell(item->bids || item->folder().empty() ? item->title() : item->folder() + "/" + item->title(), titleWidth, body, m_theme.text);
+        double available = titleWidth;
+        if (const auto* report = m_library.checks(item->id)) {
+            const auto [text, severity] = checks_badge(*report);
+            const double width = painter.chip_width(text);
+            available -= width + 6.0;
+            painter.chip(Rect{x + available, y + (kRow - 18.0) / 2.0, width, 18.0}, text, severity);
+        }
+        cell(item->bids || item->folder().empty() ? item->title() : item->folder() + "/" + item->title(), available, body, m_theme.text);
+        x += titleWidth - available;
         if (!kInspectBrowser) {
             const InspectAnnotation annotation = m_library.library()->annotations().of(item->id);
             const Rect flag{x + 3.0, y + 5.0, 16.0, 16.0};
@@ -936,6 +961,44 @@ std::vector<InspectorSection> InspectLibraryView::inspector_sections()
     if (kInspectBrowser) {
         return sections;
     }
+    if (item->kind == AnalyzeFileKind::Raw && to_lower(utf8_from_path(item->path.extension())) == ".fif") {
+        InspectorSection quality;
+        quality.id = "library_checks";
+        quality.title = "Quick checks";
+        if (const auto* report = m_library.checks(item->id)) {
+            const auto [text, severity] = checks_badge(*report);
+            quality.chip = text;
+            quality.chip_severity = severity;
+            if (report->contains("error"))
+                quality.rows.push_back(row_of("Recording", (*report)["error"].to_std_string(), StatusSeverity::Negative, false));
+            else {
+                quality.rows.push_back(row_of("Coverage", std::format("{} windows of {} samples", (*report)["windows"].to_integer(), (*report)["window_samples"].to_integer()), StatusSeverity::Neutral, false));
+                for (const auto& row : (*report)["checks"].to_array()) {
+                    if (row["id"].to_string() == "hpi") {
+                        quality.rows.push_back(row_of("HPI points", std::to_string(row["hpi_points"].to_integer())));
+                        const auto& displacement = row["max_translation_mm"];
+                        quality.rows.push_back(row_of("Max translation", displacement.is_null() ? "Unavailable" : std::format("{:.2f} mm", displacement.to_double()), StatusSeverity::Neutral, false));
+                        continue;
+                    }
+                    quality.rows.push_back(row_of(row["label"].to_std_string(), row["detail"].to_std_string(), row["warning"].to_bool() ? StatusSeverity::Warning : StatusSeverity::Neutral, false));
+                    if (row["id"].to_string() == "events") {
+                        const auto& counts = row["counts"].to_array();
+                        for (std::size_t offset = 0; offset < std::min<std::size_t>(counts.size(), 9); offset += 3) {
+                            std::vector<std::string> cells;
+                            for (std::size_t i = offset; i < std::min(counts.size(), offset + 3); ++i)
+                                cells.push_back(std::format("{} × {}", counts[i]["code"].to_integer(), counts[i]["count"].to_integer()));
+                            if (offset == 6 && counts.size() > 9)
+                                cells.emplace_back("…");
+                            quality.rows.push_back(row_of(offset == 0 ? "Code × count" : "", join(cells, ", "), StatusSeverity::Neutral, false));
+                        }
+                    }
+                }
+            }
+            sections.insert(sections.begin(), std::move(quality));
+        } else {
+            sections.front().rows.push_back(row_of("Quick checks", "View › Quick Checks", StatusSeverity::Info, false));
+        }
+    }
     // Flag, stars and note, kept in the user's settings
     if (m_annotated != item->id || !m_annotationForm) {
         build_annotation_form();
@@ -1062,6 +1125,7 @@ void InspectLibraryView::on_change(InspectLibrarySession::Change change)
                 build_filters();
             }
             break;
+        case InspectLibrarySession::Change::Checked:
         case InspectLibrarySession::Change::Selected:
         case InspectLibrarySession::Change::Layout:
             m_figure->refresh();

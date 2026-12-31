@@ -78,6 +78,7 @@ public:
         Compared,  /**< The two files compared. */
         Previewed, /**< A preview became ready or failed. */
         Layout,    /**< Grid or list. */
+        Checked,   /**< Quick checks completed for one or more recordings. @since 3.0.0 */
         Read       /**< Metadata of files were read, or the scan of the library ended. @since 3.0.0 */
     };
 
@@ -215,6 +216,16 @@ public:
      */
     [[nodiscard]] std::optional<InspectPreviewOutcome> preview(const std::string& id) const;
 
+    /** @return The last full quick check result for this file, or nullptr. @since 3.0.0 */
+    [[nodiscard]] const JSONObject* checks(std::string_view id) const
+    {
+        const auto it = m_checks.find(id);
+        return it == m_checks.end() ? nullptr : &it->second;
+    }
+
+    /** Updates check badges and the inspector for this library. @since 3.0.0 */
+    void take_checks(const std::vector<JSONObject>& reports);
+
     /** @return The cache of the library's previews. @since 3.0.0 */
     [[nodiscard]] const InspectPreviewCache& cache() const noexcept
     {
@@ -269,6 +280,7 @@ private:
     std::optional<std::pair<std::string, std::string>> m_compared;
     bool m_listMode = false;
     InspectPreviewCache m_cache;
+    std::map<std::string, JSONObject, std::less<>> m_checks;
     std::map<std::string, InspectPreviewOutcome, std::less<>> m_ready;
     std::map<int, std::function<void(Change)>> m_listeners;
     int m_nextListener = 1;
@@ -294,6 +306,7 @@ private:
  * | inspect.library.view | Opens a file in the quick viewer (analyze.file.open) | configure |
  * | inspect.library.compare | Compares two files side by side: their metadata and previews | configure |
  * | inspect.library.layout | Shows the files as a grid of previews or a list | configure |
+ * | inspect.check.* | Run raw FIFF checks and return a batch report without writing a file | configure |
  * | inspect.library.preview | Computes the previews of files, or takes them from the cache (computed off the application's thread) | observe |
  * | inspect.library.flag | Picks or rejects a file | write_file, configure |
  * | inspect.library.rate | Gives a file 0 to 5 stars | write_file, configure |
@@ -339,6 +352,7 @@ private:
     void register_browsing();
     void register_annotations();
     void register_previews();
+    void register_checks();
     [[nodiscard]] std::expected<const InspectLibraryItem*, CommandError> item_of(const JSONObject& params, std::string_view key = "item") const;
     [[nodiscard]] CommandOutcome annotate(const JSONObject& params, const std::function<void(InspectAnnotation&)>& change);
 

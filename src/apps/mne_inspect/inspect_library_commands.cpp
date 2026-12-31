@@ -115,6 +115,55 @@ std::expected<InspectLibraryFilter, CommandError> filter_of(const JSONObject& pa
     return filter;
 }
 
+/** Escape filenames, channel names and diagnostics before inserting them into HTML text nodes. */
+std::string report_text(std::string_view value)
+{
+    std::string result;
+    for (char ch : value) {
+        if (ch == '<')
+            result += "&lt;";
+        else if (ch == '>')
+            result += "&gt;";
+        else if (ch == '&')
+            result += "&amp;";
+        else
+            result += ch;
+    }
+    return result;
+}
+
+JSONObject checks_report(const std::vector<JSONObject>& reports)
+{
+    std::string html = R"(<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MNE Inspect quick checks</title><style>body{margin:2rem auto;max-width:52rem;padding:0 1rem;font:1rem/1.5 system-ui;color:#172939}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.4rem;border-bottom:1px solid #ccc}
+h2{overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer;padding:1rem 0}strong{color:#874400}</style>
+<h1>MNE Inspect quick checks</h1><p>Screening results for raw FIFF. Review flagged channels and windows before rejecting data.
+Unavailable values indicate missing measurements. Full results include the first 64 flagged channel windows per recording.</p>)";
+    JSONArray recordings;
+    std::size_t failed = 0;
+    for (const auto& result : reports) {
+        recordings.append(result);
+        html += "<h2>" + report_text(result["item"].to_string()) + "</h2>";
+        if (result.contains("error")) {
+            ++failed;
+            html += "<p><strong>Unable to check</strong> " + report_text(result["error"].to_string()) + "</p>";
+            continue;
+        }
+        html += std::format("<p>{:.3f} Hz · {} samples · {} complete windows</p>", result["sfreq"].to_double(), result["samples"].to_integer(), result["windows"].to_integer());
+        html += "<table><thead><tr><th>Check</th><th>Measurement</th><th>Flag</th></tr></thead><tbody>";
+        for (const auto& check : result["checks"].to_array()) {
+            html += "<tr><th scope=\"row\">" + report_text(check["label"].to_string()) + "</th><td>" + report_text(check["detail"].to_string()) + "</td><td>";
+            if (check["warning"].to_bool())
+                html += "<strong>Review</strong>";
+            html += "</td></tr>";
+        }
+        html += "</tbody></table><details><summary>Full results</summary><pre>" + report_text(JSONDocument(result).to_json()) + "</pre></details>";
+    }
+    html += "</html>";
+    return JSONObject{{"recordings", recordings}, {"failed", failed}, {"html", std::move(html)}};
+}
+
 } // namespace
 
 //=============================================================================================================
@@ -154,6 +203,7 @@ void InspectLibrarySession::show(std::optional<InspectLibrary> library)
 {
     m_previews->clear();
     m_ready.clear();
+    m_checks.clear();
     m_library = std::move(library);
     ++m_generation;
     m_scanJob.clear();
@@ -369,6 +419,7 @@ InspectLibraryCommands::InspectLibraryCommands(viz::Application& application, In
     register_scan();
     if (!kInspectBrowser) {
         register_annotations();
+        register_checks();
     }
     register_previews();
 }
@@ -574,6 +625,8 @@ void InspectLibraryCommands::register_browsing()
         m_library.select((*item)->id);
         JSONObject json = (*item)->to_json();
         json.insert("annotation", m_library.library()->annotations().of((*item)->id).to_json());
+        if (const auto* report = m_library.checks((*item)->id))
+            json.insert("quick_checks", *report);
         const std::optional<InspectPreviewOutcome> preview = m_library.preview((*item)->id);
         json.insert("preview", preview && preview->ok() ? JSONValue(utf8_from_path(preview->file)) : JSONValue(nullptr));
         return JSONValue(std::move(json));
@@ -908,4 +961,122 @@ void InspectLibraryCommands::register_previews()
         !added) {
         m_errors.push_back(std::format("inspect.library.preview: {}", added.error().message));
     }
+}
+
+//=============================================================================================================
+
+void InspectLibrarySession::take_checks(const std::vector<JSONObject>& reports)
+{
+    for (const auto& result : reports) {
+        m_checks.insert_or_assign(result["item"].to_std_string(), result);
+    }
+    notify(Change::Checked);
+}
+
+//=============================================================================================================
+
+void InspectLibraryCommands::register_checks()
+{
+    const auto check = [this](std::string key, std::string label, std::string description) {
+        const bool batch = key == "report";
+        CommandEntry entry;
+        entry.id = "inspect.check." + key;
+        entry.label = std::move(label);
+        entry.group = "Library";
+        entry.description = std::move(description);
+        entry.kind = key == "all" ? CommandKind::Instant : CommandKind::Command;
+        if (key == "all")
+            entry.menu_path = "View/Quick Checks";
+        entry.effects = EffectConfigure;
+        entry.enabled = [this]() {
+            return m_library.library() != nullptr;
+        };
+        if (batch) {
+            entry.params = analyze_object_schema(JSONObject{{"items", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}, {"description", "Raw FIFF ids, up to 32. Omit for all filtered raw FIFF files."}}}});
+            entry.result = analyze_result_schema("{recordings, failed, html}. Per-recording results and a standalone HTML report, returned in memory.");
+            entry.examples = {JSONObject{{"items", JSONArray{"sub-01/meg/sub-01_task-rest_meg.fif"}}}};
+        } else {
+            entry.params = analyze_object_schema(JSONObject{{"item", item_property("Raw FIFF file. Omit for the selected file.")}});
+            entry.result = analyze_result_schema(key == "all" ? "{item, first_sample, samples, sfreq, window_samples, windows, remainder_samples, checks}. Times are absolute FIFF samples." : "{id, label, detail, warning, ...}. The named check with its measurements.");
+            entry.examples = {JSONObject{{"item", "sub-01/meg/sub-01_task-rest_meg.fif"}}};
+        }
+        const auto id = entry.id;
+        if (auto added = m_application.add_compute_command(std::move(entry), [this, key, batch](const JSONObject& params) -> std::expected<viz::ComputePlan, CommandError> {
+                const auto* library = m_library.library();
+                if (!library)
+                    return std::unexpected(CommandError{"no_library", "No library is open.", "Open a folder with inspect.library.open."});
+                std::vector<InspectLibraryItem> files;
+                const auto supported = [](const InspectLibraryItem& item) {
+                    return item.kind == AnalyzeFileKind::Raw && to_lower(utf8_from_path(item.path.extension())) == ".fif";
+                };
+                const auto& ids = params["items"].to_array();
+                if (batch && ids.empty()) {
+                    for (const auto* item : m_library.listed())
+                        if (supported(*item))
+                            files.push_back(*item);
+                } else {
+                    const auto addItem = [&](std::string_view itemId) -> std::expected<void, CommandError> {
+                        const auto* item = library->find(itemId);
+                        if (!item)
+                            return std::unexpected(unknown_item(itemId));
+                        if (!supported(*item))
+                            return std::unexpected(CommandError{"invalid_params", "Quick checks require raw FIFF.", "Choose a raw .fif recording from inspect.library.list."});
+                        files.push_back(*item);
+                        return {};
+                    };
+                    if (batch) {
+                        for (const auto& item : ids)
+                            if (auto result = addItem(item.to_string()); !result)
+                                return std::unexpected(result.error());
+                    } else {
+                        const auto item = params.contains("item") ? params["item"].to_std_string() : m_library.selected();
+                        if (item.empty())
+                            return std::unexpected(CommandError{"invalid_params", "No recording selected.", "Select a raw FIFF recording in the library or supply its item id."});
+                        if (auto result = addItem(item); !result)
+                            return std::unexpected(result.error());
+                    }
+                }
+                if (files.empty() || files.size() > 32)
+                    return std::unexpected(CommandError{"invalid_params", "A report requires 1 to 32 raw FIFF files.", "Filter the library or supply a smaller list of raw FIFF ids."});
+                auto reports = std::make_shared<std::vector<JSONObject>>();
+                viz::ComputePlan plan;
+                plan.compute = [batch, files = std::move(files), reports]() -> std::expected<void, CommandError> {
+                    for (const auto& file : files) {
+                        auto result = inspect_quick_checks(file);
+                        if (!result && !batch)
+                            return std::unexpected(analyze_error_of(result.error(), "Choose an intact raw FIFF file with calibrated channels."));
+                        if (!result)
+                            reports->emplace_back(JSONObject{{"item", file.id}, {"error", std::string(result.error().what())}});
+                        else
+                            reports->push_back(std::move(*result));
+                    }
+                    return {};
+                };
+                plan.commit = [this, key, batch, reports, generation = m_library.generation()]() -> CommandOutcome {
+                    if (generation != m_library.generation())
+                        return std::unexpected(CommandError{"library_changed", "The library changed while checks were running.", "Select a recording in the current library."});
+                    m_library.take_checks(*reports);
+                    if (batch)
+                        return JSONValue(checks_report(*reports));
+                    const auto& result = reports->front();
+                    if (key == "all")
+                        return JSONValue(result);
+                    for (const auto& row : result["checks"].to_array())
+                        if (row["id"].to_string() == key)
+                            return row;
+                    return std::unexpected(CommandError{"unavailable", "This check is unavailable.", "Use inspect.check.all to view all findings."});
+                };
+                return plan;
+            });
+            !added)
+            m_errors.push_back(std::format("{}: {}", id, added.error().message));
+    };
+    check("all", "Quick checks", "Check the selected raw FIFF recording and show all six results in the library inspector. Reads the full recording without changing it.");
+    check("bad_channels", "Check bad channels", "Compare marked channels with unmarked sensors flat or above the peak-to-peak limit in at least half the complete windows.");
+    check("segments", "Check flat and noisy segments", "Count flat and noisy channel windows. Return the first 64 examples with absolute inclusive sample bounds and SI amplitudes.");
+    check("line_noise", "Check line noise", "Measure 50 and 60 Hz Welch power by sensor type with two flanking reference bins and report excess in dB.");
+    check("events", "Count trigger events", "Count changes to nonzero codes on the preferred stimulus channel, including an initial trigger.");
+    check("coordinates", "Check coordinate frames", "List channel and digitization frames and available transform directions. Flag a missing MEG device-to-head transform.");
+    check("hpi", "Check head position", "Report digitized HPI points, coil frequencies and maximum displacement from the first recorded head translation, when available.");
+    check("report", "Quick checks report", "Return all checks on up to 32 raw FIFF recordings as JSON and HTML. Errors are included for unreadable files.");
 }

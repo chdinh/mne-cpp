@@ -119,6 +119,9 @@ struct InspectLibraryItem
     [[nodiscard]] JSONObject to_json() const;
 };
 
+/** Read a raw FIFF in bounded blocks and report signal, marker, frame and head-position checks. @since 3.0.0 */
+[[nodiscard]] Expected<JSONObject> inspect_quick_checks(const InspectLibraryItem& item);
+
 //=============================================================================================================
 /**
  * @brief A flag of the library: picked or rejected.
