@@ -21,6 +21,7 @@
 #include <mne/base/string_utils.h>
 #include <mne/io/hdf5/h5io.h>
 #include <mne/io/hdf5/hdf5_value.h>
+#include <mne/math/matrix.h>
 #include <mne/ml/decoding/csp.h>
 #include <mne/ml/decoding/spoc.h>
 #include <mne/ml/decoding/ssd.h>
@@ -29,12 +30,16 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 #include <format>
 #include <initializer_list>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -77,6 +82,60 @@ Expected<H5ioValue> read_state(const std::filesystem::path& path, std::string_vi
         return damaged(std::format("Cannot read file as type {}, it is missing required keys: [{}]", type, missing));
     }
     return state;
+}
+
+/** HDF5 decoder arrays are C-order. The native decoder uses column-major channel matrices. */
+Expected<Matrix<double>> decoder_matrix(const H5ioValue& state, std::string_view key)
+{
+    const auto* field = state.find(key);
+    if (!field || field->kind() != H5ioKind::Array || field->array().shape().size() != 2) {
+        return damaged(std::format("the decoder has no matrix {}", key));
+    }
+    const auto& shape = field->array().shape();
+    auto values = field->array().toDoubles();
+    if (!values || !shape[0] || !shape[1] || !std::in_range<std::size_t>(shape[0]) || !std::in_range<std::size_t>(shape[1]) ||
+        shape[0] > values->size() / shape[1] || shape[0] * shape[1] != values->size()) {
+        return damaged(std::format("the decoder's {} matrix is invalid", key));
+    }
+    const auto rows = static_cast<std::size_t>(shape[0]);
+    const auto cols = static_cast<std::size_t>(shape[1]);
+    Matrix<double> result(rows, cols);
+    for (std::size_t row = 0; row < rows; ++row) {
+        for (std::size_t col = 0; col < cols; ++col) {
+            result[row, col] = (*values)[row * cols + col];
+        }
+    }
+    return result;
+}
+
+Expected<Vector<double>> decoder_vector(const H5ioValue& state, std::string_view key)
+{
+    const auto* field = state.find(key);
+    if (!field || field->isNone()) {
+        return Vector<double>();
+    }
+    if (field->kind() != H5ioKind::Array || field->array().shape().size() > 1) {
+        return damaged(std::format("the decoder's {} is not a vector", key));
+    }
+    auto values = field->array().toDoubles();
+    if (!values) {
+        return std::unexpected(values.error());
+    }
+    Vector<double> result(values->size());
+    std::ranges::copy(*values, result.view().begin());
+    return result;
+}
+
+H5ioValue decoder_array(MatrixView<const double> matrix)
+{
+    std::vector<double> values;
+    values.reserve(matrix.size());
+    for (std::size_t row = 0; row < matrix.extent(0); ++row) {
+        for (std::size_t col = 0; col < matrix.extent(1); ++col) {
+            values.push_back(matrix[row, col]);
+        }
+    }
+    return H5ioValue::array(HDF5Value::fromFloats(std::move(values), {matrix.extent(0), matrix.extent(1)}));
 }
 
 Expected<Eigen::MatrixXd> matrix_of(const H5ioValue& state, std::string_view key)
@@ -242,20 +301,20 @@ Expected<SSD> mne::read_ssd(const std::filesystem::path& path)
     if (!state) {
         return std::unexpected(state.error());
     }
-    auto filters = matrix_of(*state, "filters_");
-    auto patterns = matrix_of(*state, "patterns_");
-    auto eigenvalues = vector_of(*state, "evals_");
-    auto picks = vector_of(*state, "picks_");
+    auto filters = decoder_matrix(*state, "filters_");
+    auto patterns = decoder_matrix(*state, "patterns_");
+    auto eigenvalues = decoder_vector(*state, "evals_");
+    auto picks = decoder_vector(*state, "picks_");
     if (!filters || !patterns || !eigenvalues || !picks) {
         return std::unexpected(!filters ? filters.error() : (!patterns ? patterns.error() : (!eigenvalues ? eigenvalues.error() : picks.error())));
     }
-    if (filters->rows() == 0 || filters->rows() != patterns->rows() || filters->cols() != patterns->cols()) {
+    if (filters->extent(0) == 0 || filters->extent(0) != patterns->extent(0) || filters->extent(1) != patterns->extent(1)) {
         return damaged(std::format("{}: filters_ and patterns_ differ in shape", utf8_from_path(path.filename())));
     }
     // MNE-CPP's SSD transforms the channels it is given; MNE-Python's picks first
-    bool allChannels = picks->size() == filters->cols();
-    for (Eigen::Index i = 0; allChannels && i < picks->size(); ++i) {
-        allChannels = (*picks)(i) == static_cast<double>(i);
+    bool allChannels = picks->size() == filters->extent(1);
+    for (std::size_t i = 0; allChannels && i < picks->size(); ++i) {
+        allChannels = (*picks)[i] == static_cast<double>(i);
     }
     if (!allChannels) {
         return std::unexpected(Error(ErrorCode::Unsupported, std::format("read_ssd: {} was fitted on a subset of the channels (picks); pick them before transforming", utf8_from_path(path.filename()))));
@@ -269,10 +328,16 @@ Expected<SSD> mne::read_ssd(const std::filesystem::path& path)
         return value != nullptr && !value->isNone() ? value->toDouble() : std::nan("");
     };
     const H5ioValue* sfreq = state->find("sfreq_");
-    Eigen::Vector<double, 5> bands;
-    bands << (sfreq != nullptr ? sfreq->toDouble() : std::nan("")), band("filt_params_signal", "l_freq"), band("filt_params_signal", "h_freq"), band("filt_params_noise", "l_freq"), band("filt_params_noise", "h_freq");
-    const auto nComponents = static_cast<int>(integer_of(*state, "n_components", filters->rows()));
-    return SSD::fromDecomposition(*std::move(filters), *std::move(patterns), *std::move(eigenvalues), nComponents, bands);
+    const std::array bands{sfreq != nullptr ? sfreq->toDouble() : std::nan(""), band("filt_params_signal", "l_freq"), band("filt_params_signal", "h_freq"), band("filt_params_noise", "l_freq"), band("filt_params_noise", "h_freq")};
+    const auto count = integer_of(*state, "n_components", static_cast<std::int64_t>(filters->extent(0)));
+    if (!std::in_range<int>(count) || count <= 0) {
+        return damaged("read_ssd: invalid component count");
+    }
+    try {
+        return SSD::fromDecomposition(*std::move(filters), *std::move(patterns), *std::move(eigenvalues), static_cast<int>(count), bands);
+    } catch (const std::invalid_argument& error) {
+        return damaged(error.what());
+    }
 }
 
 //=============================================================================================================
@@ -282,8 +347,11 @@ Expected<void> mne::write_ssd(const std::filesystem::path& path, const SSD& ssd)
     if (!ssd.isFitted()) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, "write_ssd: the SSD is not fitted"));
     }
-    const Eigen::MatrixXd& filters = ssd.allFilters();
-    const Eigen::Vector<double, 5>& bands = ssd.bands();
+    const auto& filters = ssd.allFilters();
+    const auto& bands = ssd.bands();
+    if (!(bands[0] > 0.0 && bands[0] < static_cast<double>(std::numeric_limits<std::int64_t>::max()))) {
+        return std::unexpected(Error(ErrorCode::InvalidArgument, "write_ssd: missing or invalid sampling frequency"));
+    }
     const auto params = [](double low, double high) {
         H5ioValue p = H5ioValue::dict();
         p.insert("l_freq", H5ioValue::real(low));
@@ -299,26 +367,30 @@ Expected<void> mne::write_ssd(const std::filesystem::path& path, const SSD& ssd)
     H5ioValue state = H5ioValue::dict();
     state.insert("cov_method_params", H5ioValue::none());
     state.insert("dec_type", H5ioValue::string("single"));
-    state.insert("evals_", H5ioValue::vector(ssd.eigenvalues().size() == filters.rows() ? ssd.eigenvalues() : Eigen::VectorXd::Zero(filters.rows())));
-    state.insert("filt_params_noise", params(bands(3), bands(4)));
-    state.insert("filt_params_signal", params(bands(1), bands(2)));
-    state.insert("filters_", H5ioValue::matrix(filters));
-    state.insert("freqs_noise_", pair(bands(3), bands(4)));
-    state.insert("freqs_signal_", pair(bands(1), bands(2)));
+    std::vector<double> values(filters.extent(0));
+    if (ssd.eigenvalues().size() == values.size()) {
+        std::ranges::copy(ssd.eigenvalues().view(), values.begin());
+    }
+    state.insert("evals_", H5ioValue::array(HDF5Value::fromFloats(std::move(values), {filters.extent(0)})));
+    state.insert("filt_params_noise", params(bands[3], bands[4]));
+    state.insert("filt_params_signal", params(bands[1], bands[2]));
+    state.insert("filters_", decoder_array(filters));
+    state.insert("freqs_noise_", pair(bands[3], bands[4]));
+    state.insert("freqs_signal_", pair(bands[1], bands[2]));
     state.insert("info", H5ioValue::none());
-    state.insert("n_components", H5ioValue::integer(ssd.filters().rows()));
+    state.insert("n_components", H5ioValue::integer(static_cast<std::int64_t>(ssd.filters().extent(0))));
     state.insert("n_fft", H5ioValue::none());
-    state.insert("n_fft_", H5ioValue::integer(static_cast<std::int64_t>(bands(0))));
-    state.insert("patterns_", H5ioValue::matrix(ssd.allPatterns()));
+    state.insert("n_fft_", H5ioValue::integer(static_cast<std::int64_t>(bands[0])));
+    state.insert("patterns_", decoder_array(ssd.allPatterns()));
     state.insert("picks", H5ioValue::none());
-    state.insert("picks_", identity_order(filters.cols()));
+    state.insert("picks_", identity_order(static_cast<std::int64_t>(filters.extent(1))));
     state.insert("rank", H5ioValue::none());
     state.insert("reg", H5ioValue::none());
     state.insert("restr_type", H5ioValue::string("whitening"));
     state.insert("return_filtered", H5ioValue::boolean(false));
-    state.insert("sfreq_", H5ioValue::real(bands(0)));
+    state.insert("sfreq_", H5ioValue::real(bands[0]));
     state.insert("sort_by_spectral_ratio", H5ioValue::boolean(false));
-    state.insert("sorter_", identity_order(filters.rows()));
+    state.insert("sorter_", identity_order(static_cast<std::int64_t>(filters.extent(0))));
     return write_h5io(path, state, kTitle);
 }
 

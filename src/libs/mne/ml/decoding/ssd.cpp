@@ -10,13 +10,12 @@
  * @brief    Implementation of the Spatio-Spectral Decomposition narrowband enhancer.
  *
  * Internally band-passes the input continuous data twice — once for the
- * signal band and once for the flanking noise band — with a zero-phase
+ * signal band and once for the surrounding reference band — with a zero-phase
  * windowed-sinc FIR (forward + reverse pass), computes the two
  * covariance matrices, shrinks the noise covariance towards a scaled
  * identity by @c regParam, and solves the generalised eigenproblem
- * @f$\Sigma_s w = \lambda \Sigma_n w@f$ via Eigen's
- * @c GeneralizedSelfAdjointEigenSolver. The leading @c n_components
- * eigenvectors are stored as filters; their pseudoinverse columns are
+ * @f$\Sigma_s w = \lambda \Sigma_n w@f$ via @c mne::linalg::generalized_eigh. The leading @c n_components
+ * eigenvectors are stored as filters; their covariance-weighted sensor maps are
  * stored as patterns and the eigenvalues themselves are kept verbatim
  * as the per-component signal-band-to-noise-band power ratio that the
  * caller uses to decide on the effective rank.
@@ -37,12 +36,7 @@
 //=============================================================================================================
 
 #include "ssd.h"
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Eigenvalues>
+#include <mne/math/linalg_kernels.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -52,13 +46,14 @@
 #include <cmath>
 #include <stdexcept>
 #include <numbers>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
+
 
 //=============================================================================================================
 
@@ -70,81 +65,109 @@ SSD::SSD(int nComponents, double regParam)
 
 //=============================================================================================================
 
-void SSD::fit(const Ref<const MatrixXd>& data,
+void SSD::fit(MatrixView<const double> data,
               double sfreq,
               double signalLow, double signalHigh,
               double noiseLow, double noiseHigh)
 {
-    if (noiseLow > signalLow || signalHigh > noiseHigh) {
-        throw std::invalid_argument(
-            "SSD::fit: signal band must be within noise band");
+    const auto channels = data.extent(0);
+    const auto samples = data.extent(1);
+    if (!(0.0 < noiseLow && noiseLow <= signalLow && signalLow < signalHigh && signalHigh <= noiseHigh &&
+          noiseHigh < sfreq / 2.0 && std::isfinite(sfreq))) {
+        throw std::invalid_argument("SSD::fit: require 0 < noiseLow <= signalLow < signalHigh <= noiseHigh < Nyquist");
+    }
+    if (channels < 2 || samples < 2 || m_nComponents <= 0 || !std::isfinite(m_regParam) || m_regParam < 0.0) {
+        throw std::invalid_argument("SSD::fit: require at least two channels and samples, positive component count and nonnegative regularization");
+    }
+    const auto count = std::min(static_cast<std::size_t>(m_nComponents), channels);
+    Matrix<double> centered(channels, samples);
+    for (std::size_t row = 0; row < channels; ++row) {
+        double mean = 0.0;
+        for (std::size_t t = 0; t < samples; ++t) {
+            mean += data[row, t];
+        }
+        if (!std::isfinite(mean)) {
+            throw std::invalid_argument("SSD::fit: expected finite sensor measurements");
+        }
+        mean /= static_cast<double>(samples);
+        for (std::size_t t = 0; t < samples; ++t) {
+            centered[row, t] = data[row, t] - mean;
+        }
     }
 
-    const auto n_ch = data.rows();
-    const auto n_times = data.cols();
-
-    if (n_ch < 2 || n_times < 2) {
-        throw std::invalid_argument(
-            "SSD::fit: data must have >= 2 channels and >= 2 time points");
+    const auto covariance = [samples](const Matrix<double>& x) {
+        return x * x.T() / static_cast<double>(samples - 1);
+    };
+    const auto signal = covariance(bandpassFilter(centered, sfreq, signalLow, signalHigh));
+    auto noise = covariance(bandpassFilter(centered, sfreq, noiseLow, noiseHigh));
+    double trace = 0.0;
+    for (std::size_t i = 0; i < channels; ++i) {
+        trace += noise[i, i];
+    }
+    const double ridge = m_regParam * trace / static_cast<double>(channels);
+    for (std::size_t i = 0; i < channels; ++i) {
+        noise[i, i] += ridge;
     }
 
-    int n_comp = std::min(m_nComponents, static_cast<int>(n_ch));
-
-    // Mean-center
-    MatrixXd centered = data.colwise() - data.rowwise().mean();
-
-    // Bandpass filter for signal and noise bands
-    MatrixXd data_signal = bandpassFilter(centered, sfreq, signalLow, signalHigh);
-    MatrixXd data_noise = bandpassFilter(centered, sfreq, noiseLow, noiseHigh);
-
-    // Covariance matrices
-    MatrixXd cov_signal = (data_signal * data_signal.transpose()) / static_cast<double>(n_times - 1);
-    MatrixXd cov_noise = (data_noise * data_noise.transpose()) / static_cast<double>(n_times - 1);
-
-    // Regularize noise covariance
-    cov_noise += m_regParam * cov_noise.trace() / static_cast<double>(n_ch) * MatrixXd::Identity(n_ch, n_ch);
-
-    // Generalized eigenvalue problem: C_signal w = λ C_noise w
-    GeneralizedSelfAdjointEigenSolver<MatrixXd> ges(cov_signal, cov_noise);
-    if (ges.info() != Eigen::Success) {
-        throw std::runtime_error(
-            "SSD::fit: eigenvalue decomposition failed");
+    Matrix<double> eigenvectors(channels, channels);
+    Vector<double> eigenvalues(channels);
+    if (!linalg::generalized_eigh(signal.view(), noise.view(), eigenvalues.view(), eigenvectors.view())) {
+        throw std::runtime_error("SSD::fit: generalized eigensystem failed. Check signal rank and noise regularization");
+    }
+    // The solver returns ascending eigenvalues and column eigenvectors. SSD stores leading filters as rows.
+    Matrix<double> filters(count, channels);
+    Vector<double> values(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto component = channels - 1 - i;
+        values[i] = eigenvalues[component];
+        for (std::size_t row = 0; row < channels; ++row) {
+            filters[i, row] = eigenvectors[row, component];
+        }
     }
 
-    // Eigenvalues ascending → reverse for descending
-    VectorXd evals = ges.eigenvalues().reverse();
-    MatrixXd evecs = ges.eigenvectors().rowwise().reverse();
+    // Solve (W C W^T) A^T = W C for covariance-weighted sensor patterns, without forming an inverse.
+    const auto rhs = filters * covariance(centered);
+    const auto gram = rhs * filters.T();
+    const auto symmetric = (gram + gram.T()) * 0.5;
+    Matrix<double> lower(count, count), temp(count, channels), patterns(count, channels);
+    if (!linalg::cholesky(symmetric.view(), lower.view()) ||
+        !linalg::triangular_matrix_matrix_left_solve(lower.view(), linalg::lower_triangle, linalg::explicit_diagonal, rhs.view(), temp.view())) {
+        throw std::runtime_error("SSD::fit: singular projected covariance. Use fewer components or independent channels");
+    }
+    const auto upper = lower.T();
+    if (!linalg::triangular_matrix_matrix_left_solve(upper.view(), linalg::upper_triangle, linalg::explicit_diagonal, temp.view(), patterns.view())) {
+        throw std::runtime_error("SSD::fit: cannot solve for sensor patterns");
+    }
 
-    m_eigenvalues = evals.head(n_comp);
-    m_filters = evecs.leftCols(n_comp).transpose(); // (n_comp × n_ch)
-
-    // Patterns: A = C W inv(W^T C W)
-    MatrixXd cov_full = (centered * centered.transpose()) / static_cast<double>(n_times - 1);
-    MatrixXd WtCW = m_filters * cov_full * m_filters.transpose();
-    m_patterns = (cov_full * m_filters.transpose() * WtCW.inverse()); // (n_ch × n_comp)
-
-    m_allFilters = m_filters;
-    m_allPatterns = m_patterns.transpose();
-    m_bands << sfreq, signalLow, signalHigh, noiseLow, noiseHigh;
-    m_fitted = true;
+    auto fitted = fromDecomposition(std::move(filters), std::move(patterns), std::move(values), m_nComponents,
+                                    {sfreq, signalLow, signalHigh, noiseLow, noiseHigh});
+    fitted.m_regParam = m_regParam;
+    *this = std::move(fitted);
 }
 
 //=============================================================================================================
 
-MatrixXd SSD::transform(const Ref<const MatrixXd>& data) const
+Matrix<double> SSD::transform(MatrixView<const double> data) const
 {
     if (!m_fitted) {
         throw std::runtime_error("SSD::transform: not fitted");
     }
-    return m_filters * data;
+    if (data.extent(0) != m_filters.extent(1)) {
+        throw std::invalid_argument("SSD::transform: input channels must match the fitted filters");
+    }
+    Matrix<double> sources(m_filters.extent(0), data.extent(1));
+    if (!linalg::matrix_product(m_filters.view(), data, sources.view())) {
+        throw std::invalid_argument("SSD::transform: incompatible sensor matrix");
+    }
+    return sources;
 }
 
 //=============================================================================================================
 
-MatrixXd SSD::fitTransform(const Ref<const MatrixXd>& data,
-                           double sfreq,
-                           double signalLow, double signalHigh,
-                           double noiseLow, double noiseHigh)
+Matrix<double> SSD::fitTransform(MatrixView<const double> data,
+                                 double sfreq,
+                                 double signalLow, double signalHigh,
+                                 double noiseLow, double noiseHigh)
 {
     fit(data, sfreq, signalLow, signalHigh, noiseLow, noiseHigh);
     return transform(data);
@@ -152,7 +175,7 @@ MatrixXd SSD::fitTransform(const Ref<const MatrixXd>& data,
 
 //=============================================================================================================
 
-MatrixXd SSD::apply(const Ref<const MatrixXd>& data) const
+Matrix<double> SSD::apply(MatrixView<const double> data) const
 {
     if (!m_fitted) {
         throw std::runtime_error("SSD::apply: not fitted");
@@ -160,13 +183,13 @@ MatrixXd SSD::apply(const Ref<const MatrixXd>& data) const
 
     // Denoise: project to SSD space, then reconstruct using patterns
     // patterns_ is (n_ch × n_comp), ssdSources is (n_comp × n_times)
-    MatrixXd ssdSources = transform(data);
+    Matrix<double> ssdSources = transform(data);
     return m_patterns * ssdSources;
 }
 
 //=============================================================================================================
 
-const MatrixXd& SSD::filters() const
+const Matrix<double>& SSD::filters() const
 {
     if (!m_fitted) {
         throw std::runtime_error("SSD::filters: not fitted");
@@ -176,7 +199,7 @@ const MatrixXd& SSD::filters() const
 
 //=============================================================================================================
 
-const MatrixXd& SSD::patterns() const
+const Matrix<double>& SSD::patterns() const
 {
     if (!m_fitted) {
         throw std::runtime_error("SSD::patterns: not fitted");
@@ -186,7 +209,7 @@ const MatrixXd& SSD::patterns() const
 
 //=============================================================================================================
 
-const VectorXd& SSD::eigenvalues() const
+const Vector<double>& SSD::eigenvalues() const
 {
     if (!m_fitted) {
         throw std::runtime_error("SSD::eigenvalues: not fitted");
@@ -203,15 +226,32 @@ bool SSD::isFitted() const
 
 //=============================================================================================================
 
-SSD SSD::fromDecomposition(MatrixXd filters, MatrixXd patterns, VectorXd eigenvalues, int nComponents, const Eigen::Vector<double, 5>& bands)
+SSD SSD::fromDecomposition(Matrix<double> filters, Matrix<double> patterns, Vector<double> eigenvalues, int nComponents, const std::array<double, 5>& bands)
 {
-    if (filters.rows() == 0 || patterns.rows() != filters.rows() || patterns.cols() != filters.cols()) {
-        throw std::invalid_argument("SSD::fromDecomposition: filters and patterns must have the same, non-zero shape");
+    const auto components = filters.extent(0);
+    const auto channels = filters.extent(1);
+    if (!components || !channels || patterns.extent(0) != components || patterns.extent(1) != channels ||
+        nComponents <= 0 || (eigenvalues.size() && eigenvalues.size() != components)) {
+        throw std::invalid_argument("SSD::fromDecomposition: inconsistent component or channel counts");
     }
     SSD out(nComponents);
-    const Eigen::Index n = std::clamp<Eigen::Index>(nComponents, 1, filters.rows());
-    out.m_filters = filters.topRows(n);
-    out.m_patterns = patterns.topRows(n).transpose();
+    const auto count = std::min(static_cast<std::size_t>(nComponents), components);
+    out.m_filters = Matrix<double>(count, channels);
+    out.m_patterns = Matrix<double>(channels, count);
+    for (std::size_t i = 0; i < components; ++i) {
+        if (eigenvalues.size() && !std::isfinite(eigenvalues[i])) {
+            throw std::invalid_argument("SSD::fromDecomposition: nonfinite eigenvalue");
+        }
+        for (std::size_t row = 0; row < channels; ++row) {
+            if (!std::isfinite(filters[i, row]) || !std::isfinite(patterns[i, row])) {
+                throw std::invalid_argument("SSD::fromDecomposition: nonfinite filter or pattern");
+            }
+            if (i < count) {
+                out.m_filters[i, row] = filters[i, row];
+                out.m_patterns[row, i] = patterns[i, row];
+            }
+        }
+    }
     out.m_eigenvalues = std::move(eigenvalues);
     out.m_allFilters = std::move(filters);
     out.m_allPatterns = std::move(patterns);
@@ -222,99 +262,76 @@ SSD SSD::fromDecomposition(MatrixXd filters, MatrixXd patterns, VectorXd eigenva
 
 //=============================================================================================================
 
-const MatrixXd& SSD::allFilters() const
+const Matrix<double>& SSD::allFilters() const
 {
     return m_allFilters;
 }
 
 //=============================================================================================================
 
-const MatrixXd& SSD::allPatterns() const
+const Matrix<double>& SSD::allPatterns() const
 {
     return m_allPatterns;
 }
 
 //=============================================================================================================
 
-const Eigen::Vector<double, 5>& SSD::bands() const
+const std::array<double, 5>& SSD::bands() const
 {
     return m_bands;
 }
 
 //=============================================================================================================
 
-MatrixXd SSD::bandpassFilter(const MatrixXd& data,
-                             double sfreq,
-                             double lowFreq,
-                             double highFreq)
+Matrix<double> SSD::bandpassFilter(MatrixView<const double> data,
+                                   double sfreq,
+                                   double lowFreq,
+                                   double highFreq)
 {
-    const auto n_ch = data.rows();
-    const auto n_times = data.cols();
-
-    int filter_order = std::min(
-        static_cast<int>(std::round(3.0 * sfreq / lowFreq)),
-        static_cast<int>(n_times) - 1);
-    if (filter_order % 2 != 0)
-        ++filter_order;
-    filter_order = std::min(filter_order, 128);
-
-    const int half = filter_order / 2;
+    const auto channels = data.extent(0);
+    const auto samples = data.extent(1);
+    const double limit = static_cast<double>(std::min<std::size_t>(samples - 1, 128));
+    int order = static_cast<int>(std::min(std::round(3.0 * sfreq / lowFreq), limit));
+    order += order % 2;
+    const auto taps = static_cast<std::size_t>(order + 1);
+    const int half = order / 2;
     const double pi = std::numbers::pi;
-
-    // Windowed-sinc coefficients
-    VectorXd h(filter_order + 1);
-    double w_low = 2.0 * pi * lowFreq / sfreq;
-    double w_high = 2.0 * pi * highFreq / sfreq;
-
-    for (int i = 0; i <= filter_order; ++i) {
-        int n = i - half;
-        if (n == 0) {
-            h(i) = (w_high - w_low) / pi;
-        } else {
-            h(i) = (std::sin(w_high * static_cast<double>(n)) - std::sin(w_low * static_cast<double>(n))) / (pi * static_cast<double>(n));
-        }
-        // Hamming window
-        h(i) *= 0.54 - 0.46 * std::cos(2.0 * pi * static_cast<double>(i) / static_cast<double>(filter_order));
-    }
-
-    // Normalize to unit gain at center frequency
-    double center = (lowFreq + highFreq) / 2.0;
-    double w_center = 2.0 * pi * center / sfreq;
+    const double low = 2.0 * pi * lowFreq / sfreq;
+    const double high = 2.0 * pi * highFreq / sfreq;
+    const double center = 2.0 * pi * ((lowFreq + highFreq) / 2.0) / sfreq;
+    Vector<double> kernel(taps);
     double gain = 0.0;
-    for (int i = 0; i <= filter_order; ++i) {
-        gain += h(i) * std::cos(w_center * static_cast<double>(i - half));
+    for (std::size_t i = 0; i < taps; ++i) {
+        const double n = static_cast<double>(i) - half;
+        const double sinc = n == 0 ? (high - low) / pi : (std::sin(high * n) - std::sin(low * n)) / (pi * n);
+        kernel[i] = sinc * (0.54 - 0.46 * std::cos(2.0 * pi * static_cast<double>(i) / order));
+        gain += kernel[i] * std::cos(center * n);
     }
-    if (std::abs(gain) > 1e-12)
-        h /= std::abs(gain);
-
-    // Forward + reverse convolution (zero-phase)
-    MatrixXd result(n_ch, n_times);
-
-    for (Index ch = 0; ch < n_ch; ++ch) {
-        VectorXd forward(n_times);
-        for (Index t = 0; t < n_times; ++t) {
-            double sum = 0.0;
-            for (int k = 0; k <= filter_order; ++k) {
-                auto idx = t - k;
-                if (idx >= 0 && idx < n_times)
-                    sum += h(k) * data(ch, idx);
-            }
-            forward(t) = sum;
-        }
-
-        VectorXd backward(n_times);
-        for (Index t = n_times - 1; t >= 0; --t) {
-            double sum = 0.0;
-            for (int k = 0; k <= filter_order; ++k) {
-                auto idx = t + k;
-                if (idx >= 0 && idx < n_times)
-                    sum += h(k) * forward(idx);
-            }
-            backward(t) = sum;
-        }
-
-        result.row(ch) = backward.transpose();
+    if (!std::isfinite(gain) || std::abs(gain) <= 1e-12) {
+        throw std::invalid_argument("SSD::fit: cannot normalize bandpass gain. Check the band edges");
+    }
+    for (auto& coefficient : kernel.view()) {
+        coefficient /= std::abs(gain);
     }
 
+    // Zero-extended forward and reverse FIR passes. Reuse one channel of workspace.
+    Matrix<double> result(channels, samples);
+    Vector<double> forward(samples);
+    for (std::size_t ch = 0; ch < channels; ++ch) {
+        for (std::size_t t = 0; t < samples; ++t) {
+            double sum = 0.0;
+            for (std::size_t k = 0; k < std::min(taps, t + 1); ++k) {
+                sum += kernel[k] * data[ch, t - k];
+            }
+            forward[t] = sum;
+        }
+        for (std::size_t t = 0; t < samples; ++t) {
+            double sum = 0.0;
+            for (std::size_t k = 0; k < std::min(taps, samples - t); ++k) {
+                sum += kernel[k] * forward[t + k];
+            }
+            result[ch, t] = sum;
+        }
+    }
     return result;
 }

@@ -425,15 +425,20 @@ int main()
     for (int t = 0; t < ssdSources.cols(); ++t) {
         ssdSources(3, t) = 3.0 * std::sin(2.0 * kPi * 10.0 * t / kSFreq) + 0.3 * ssdSources(3, t);
     }
-    const MatrixXd continuous = mixing * ssdSources;
+    const MatrixXd measurements = mixing * ssdSources;
+    const mne::MatrixView<const double> continuous(measurements.data(), static_cast<std::size_t>(measurements.rows()), static_cast<std::size_t>(measurements.cols()));
 
     //! [ssd_fit_transform]
     SSD ssd(2);
-    ssd.fit(continuous, kSFreq, 8.0, 12.0, 3.0, 20.0); // signal band, flanking noise band
-    const MatrixXd rhythm = ssd.transform(continuous); // components x samples, strongest SNR first
+    ssd.fit(continuous, kSFreq, 8.0, 12.0, 3.0, 20.0); // signal band, surrounding reference band
+    const auto rhythm = ssd.transform(continuous);     // components x samples, strongest SNR first
     //! [ssd_fit_transform]
-    const double ssdCorr = std::fabs(correlation(rhythm.row(0).transpose(), ssdSources.row(3).transpose()));
-    ok &= expect(ssdCorr > 0.9 && ssd.eigenvalues()(0) > ssd.eigenvalues()(1),
+    VectorXd recovered(ssdSources.cols());
+    for (std::size_t t = 0; t < rhythm.extent(1); ++t) {
+        recovered[static_cast<Eigen::Index>(t)] = rhythm[0, t];
+    }
+    const double ssdCorr = std::fabs(correlation(recovered, ssdSources.row(3).transpose()));
+    ok &= expect(ssdCorr > 0.9 && ssd.eigenvalues()[0] > ssd.eigenvalues()[1],
                  std::format("SSD component 0 recovers the 10 Hz source: |r| {:g} > 0.9", ssdCorr));
 
     // Save the CSP and the SSD as MNE-Python saves them (HDF5 through h5io) and read them back
@@ -447,7 +452,7 @@ int main()
     const Expected<SSD> ssdLoaded = read_ssd(ssdFile);
     //! [decoder_files]
     ok &= expect(cspSaved && cspLoaded && cspLoaded->transform(cspEpochs).isApprox(cspFeatures, 1e-12), "CSP read back from its HDF5 file transforms as before");
-    ok &= expect(ssdSaved && ssdLoaded && ssdLoaded->transform(continuous).isApprox(rhythm, 1e-12), "SSD read back from its HDF5 file transforms as before");
+    ok &= expect(ssdSaved && ssdLoaded && (ssdLoaded->transform(continuous) - rhythm).norm() <= 1e-12 * rhythm.norm(), "SSD read back from its HDF5 file transforms as before");
 
     // The file is plain HDF5: h5io stores the CSP's attributes as members "key_<name>" of the group "mnepython"
     //! [hdf5_inspect]
@@ -545,7 +550,6 @@ int main()
 
     // SSD: the strongest component against the planted 10 Hz rhythm, scaled by least squares (sign and amplitude are free)
     const VectorXd planted = ssdSources.row(3).transpose();
-    VectorXd recovered = rhythm.row(0).transpose();
     recovered *= recovered.dot(planted) / recovered.squaredNorm();
     viz::FigureWriter::save(trace_chart("SSD component 0 vs planted 10 Hz source", {{"planted source 3", planted}, {"SSD component 0, scaled", recovered}}, 400,
                                         900, 460, metrics, font),

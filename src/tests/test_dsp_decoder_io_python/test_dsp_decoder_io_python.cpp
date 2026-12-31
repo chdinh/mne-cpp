@@ -40,6 +40,7 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <exception>
 #include <cmath>
@@ -49,6 +50,7 @@
 #include <format>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -206,17 +208,53 @@ std::string check_power_decoder(const Decoder& decoder, const JSONObject& o, con
     return error <= kTolerance ? std::string() : std::format("transform differs by {:.3g}", error);
 }
 
+/** Compare a native channel matrix with its C-order oracle without a storage conversion. */
+bool identical(MatrixView<const double> actual, const JSONValue& oracle, double tolerance)
+{
+    const auto shape = shape_of(oracle);
+    const auto expected = values_of(oracle);
+    if (shape.size() != 2 || !std::cmp_equal(actual.extent(0), shape[0]) || !std::cmp_equal(actual.extent(1), shape[1]) || expected.size() != actual.size()) {
+        return false;
+    }
+    double largest = 0.0, difference = 0.0;
+    for (std::size_t row = 0; row < actual.extent(0); ++row) {
+        for (std::size_t col = 0; col < actual.extent(1); ++col) {
+            const auto x = actual[row, col];
+            const auto y = expected[row * actual.extent(1) + col];
+            if (!std::isfinite(x) || !std::isfinite(y) || (tolerance == 0.0 && std::bit_cast<std::uint64_t>(x) != std::bit_cast<std::uint64_t>(y))) {
+                return false;
+            }
+            largest = std::max({largest, std::abs(x), std::abs(y)});
+            difference = std::max(difference, std::abs(x - y));
+        }
+    }
+    return difference <= tolerance * largest;
+}
+
 std::string check_ssd(const SSD& ssd, const JSONObject& o, const std::vector<Eigen::MatrixXd>& epochs, double tolerance = 0.0)
 {
-    if (!identical(ssd.allFilters(), matrix_of(o["filters_"]), tolerance) || !identical(ssd.allPatterns(), matrix_of(o["patterns_"]), tolerance)) {
+    if (!identical(ssd.allFilters(), o["filters_"], tolerance) || !identical(ssd.allPatterns(), o["patterns_"], tolerance)) {
         return "filters_ or patterns_ differ";
     }
-    if (ssd.filters().rows() != o["n_components"].to_integer()) {
+    if (!std::cmp_equal(ssd.filters().extent(0), o["n_components"].to_integer())) {
         return "n_components differs";
     }
-    double error = relative_error(per_epoch(epochs, [&ssd](const Eigen::MatrixXd& e) { return ssd.transform(e); }), values_of(o["transform"]));
+    const auto compare = [&](bool apply) {
+        std::vector<double> output;
+        for (const auto& epoch : epochs) {
+            const MatrixView<const double> samples(epoch.data(), static_cast<std::size_t>(epoch.rows()), static_cast<std::size_t>(epoch.cols()));
+            const auto result = apply ? ssd.apply(samples) : ssd.transform(samples);
+            for (std::size_t row = 0; row < result.extent(0); ++row) {
+                for (std::size_t t = 0; t < result.extent(1); ++t) {
+                    output.push_back(result[row, t]);
+                }
+            }
+        }
+        return relative_error(output, values_of(o[apply ? "apply" : "transform"]));
+    };
+    double error = compare(false);
     if (o.contains("apply")) {
-        error = std::max(error, relative_error(per_epoch(epochs, [&ssd](const Eigen::MatrixXd& e) { return ssd.apply(e); }), values_of(o["apply"])));
+        error = std::max(error, compare(true));
     }
     return error <= kTolerance ? std::string() : std::format("transform or apply differs by {:.3g}", error);
 }
@@ -274,8 +312,12 @@ Written written_decoders(const JSONDocument& oracle)
     Eigen::VectorXd target(5);
     target << 0.5, -1.0, 2.0, 0.0, 1.5;
     w.spoc.fit(epochs, target);
-    Eigen::MatrixXd continuous(raw.front().rows(), 3 * raw.front().cols());
-    continuous << raw[0], raw[1], raw[2];
+    const auto channels = static_cast<std::size_t>(raw.front().rows());
+    const auto samples = static_cast<std::size_t>(raw.front().cols());
+    Matrix<double> continuous(channels, 3 * samples);
+    for (std::size_t epoch = 0; epoch < 3; ++epoch) {
+        std::copy_n(raw[epoch].data(), channels * samples, continuous.data_handle() + epoch * channels * samples);
+    }
     w.ssd.fit(continuous, 250.0, 9.0, 12.0, 8.0, 13.0);
     return w;
 }
@@ -318,7 +360,7 @@ void TestDspDecoderIOPython::readsMNEPythonDecoders()
         const SSD ssd = read_ssd(kData / "ssd.h5").value();
         diff = check_ssd(ssd, decoders["ssd"].to_object(), raw);
         MNE_VERIFY2(diff.empty(), ("ssd: " + diff).c_str());
-        MNE_VERIFY(ssd.bands() == (Eigen::Vector<double, 5>() << 250.0, 9.0, 12.0, 8.0, 13.0).finished());
+        MNE_VERIFY((ssd.bands() == std::array{250.0, 9.0, 12.0, 8.0, 13.0}));
         diff = check_xdawn(read_xdawn_transformer(kData / "xdawn_transformer.h5").value(), decoders["xdawn_transformer"].to_object(), epochs);
         MNE_VERIFY2(diff.empty(), ("xdawn_transformer: " + diff).c_str());
         std::printf("MNE-Python's decoders: filters, patterns, means and deviations identical; transforms within %.3g of MNE-Python's\n", g_largestError);
