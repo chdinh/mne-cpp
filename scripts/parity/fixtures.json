@@ -1071,7 +1071,7 @@
         "src/tests/test_tool_inverse_estimates/data/estimates_oracle.json": "fd283d70e6f14e670593e66f1b382f2de147d67aaea3950a692a8382235fab20",
         "src/tests/test_tool_inverse_estimates/data/rh.transversetemporal.label": "bf842ef5644807bb221b1bfb0d49b207d08f974eade43354123d84baeafa74aa",
         "src/tests/test_tool_inverse_estimates/data/sample_audvis_crop_raw.fif": "bb6afcf0f6da33e0ca6c60009a8b077f0abf8256ab311b4500e1063e13e755be",
-        "src/tests/test_tool_inverse_estimates/data/smooth_input.txt": "4b9ee78f540ac39f1b7a038c07d49c6258d0647300bb810c79bf42cb989c3ad8",
+        "src/tests/test_tool_inverse_estimates/data/smooth_input.txt": "2cede9d244cd89c21ef0b402909f4d53b93beac4aa418fabdf9662104815611c",
         "src/tests/test_tool_inverse_estimates/data/smooth_oracle.json": "82d1ade54599f149eb158bd3a23b754e7152cd180b3a424ab3d361c5c352bb4a"
       }
     },
