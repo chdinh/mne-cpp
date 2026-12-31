@@ -27,7 +27,6 @@
 #include <format>
 #include <fstream>
 #include <optional>
-#include <sstream>
 #include <thread>
 #include <utility>
 
@@ -120,26 +119,6 @@ std::string limited(const std::string& text, std::size_t limit, bool& truncated)
     return text.substr(0, end) + "\n…";
 }
 
-/** @return The JSON object a tool printed with --json: its whole standard output, or its last line that is one. */
-std::optional<JSONObject> json_result(const std::string& out)
-{
-    JSONParseError error;
-    if (const JSONDocument whole = JSONDocument::from_json(out, &error); error.error == JSONParseError::NoError && whole.is_object()) {
-        return whole.object();
-    }
-    std::istringstream lines(out);
-    std::optional<JSONObject> last;
-    for (std::string line; std::getline(lines, line);) {
-        if (!line.starts_with('{')) {
-            continue;
-        }
-        if (const JSONDocument document = JSONDocument::from_json(line, &error); error.error == JSONParseError::NoError && document.is_object()) {
-            last = document.object();
-        }
-    }
-    return last;
-}
-
 /** @return The effects of a description. */
 std::vector<std::string> effects_of(const JSONObject& description)
 {
@@ -167,6 +146,10 @@ bool valid_description(const JSONObject& description, std::string_view executabl
     const JSONObject& input = description["input_schema"].to_object();
     if (input["type"].to_string() != "object" || !input["properties"].is_object()) {
         why = "its input schema is no object schema";
+        return false;
+    }
+    if (description["json_result"].to_bool(false) && !description["result_schema"].is_object()) {
+        why = "it advertises --json without a result schema";
         return false;
     }
     return true;
@@ -615,15 +598,32 @@ JSONObject MCPToolDirectory::call(std::string_view name, const JSONObject& argum
     bool truncated = false;
     const bool exited = run.started && !run.timed_out && !run.cancelled && !run.crashed;
     JSONObject structuredContent{{"tool", tool.executable}, {"exit_code", exited ? JSONValue(run.exit_code) : JSONValue(nullptr)}};
-    // A tool may exit with 1 and still write its result, e.g. that two files differ
-    std::optional<JSONObject> result = structured && exited ? json_result(out) : std::nullopt;
+    // --json promises one document. Never turn a stray log line or an incomplete scientific result into success.
+    // A tool may still return a valid result on exit 1, for example when it found two files differ.
+    std::optional<JSONObject> result;
+    if (structured && exited) {
+        JSONParseError parseError;
+        const auto document = JSONDocument::from_json(out, &parseError);
+        std::string issue;
+        if (parseError.error != JSONParseError::NoError || !document.is_object()) {
+            issue = "expected a single JSON object on standard output";
+        } else if (const auto problems = check_json_schema(JSONValue(document.object()), description["result_schema"].to_object()); !problems.empty()) {
+            issue = problems.front();
+        } else {
+            result = document.object();
+        }
+        if (run.ok() && reported.empty() && !issue.empty()) {
+            reported = JSONObject{{"code", "invalid_result"}, {"message", std::format("{} returned an invalid --json result: {}", tool.executable, issue)}, {"hint", "Check the executable and its --describe-json result schema. Inspect any files it wrote before retrying."}};
+        }
+    }
+    const bool success = run.ok() && reported.empty();
     if (result) {
         structuredContent.insert("result", *result);
     } else {
         structuredContent.insert("stdout", limited(out, m_options.output_limit, truncated));
     }
     structuredContent.insert("stderr", limited(err, m_options.output_limit, truncated));
-    if (!run.ok()) {
+    if (!success) {
         JSONObject failure = reported;
         if (!run.started) {
             failure = JSONObject{{"code", "not_started"}, {"message", run.error}};
@@ -646,7 +646,7 @@ JSONObject MCPToolDirectory::call(std::string_view name, const JSONObject& argum
     std::string text;
     if (result) {
         text = json_text(*result);
-    } else if (run.ok()) {
+    } else if (success) {
         text = structuredContent["stdout"].to_std_string();
         if (text.empty()) {
             text = std::format("{} finished.", tool.executable);
@@ -661,5 +661,5 @@ JSONObject MCPToolDirectory::call(std::string_view name, const JSONObject& argum
             text += "\n" + tail;
         }
     }
-    return JSONObject{{"content", JSONArray{JSONObject{{"type", "text"}, {"text", text}}}}, {"structuredContent", structuredContent}, {"isError", !run.ok()}};
+    return JSONObject{{"content", JSONArray{JSONObject{{"type", "text"}, {"text", text}}}}, {"structuredContent", structuredContent}, {"isError", !success}};
 }

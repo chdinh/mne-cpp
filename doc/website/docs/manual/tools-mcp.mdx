@@ -284,9 +284,12 @@ installed application of the manifest (`application`): MNE Analyze (`mne_app_ana
 Every tool next to the gateway that describes itself becomes a tool: `mne_show_fiff` is `mne_tool_show_fiff`. Its
 input schema is the tool's options and arguments (types, defaults, choices, ranges, required ones); the gateway checks
 the arguments against it, builds the command line, runs the tool with a timeout (`--tool-timeout`) in the first write
-root (else the first read root) and returns `structuredContent` with `tool`, `exit_code`, the tool's `--json` `result`
-where it has one (the information tools), else `stdout`, and `stderr`; a failure carries the tool's structured
-`error` (`code`, `message`, `hint`). Tools that report progress (`--progress json`) send it on as progress.
+root (else the first read root) and returns `structuredContent` with `tool`, `exit_code`, `stderr` and either the
+tool's `--json` `result` or `stdout`. A failure carries the structured `error` (`code`, `message`, `hint`).
+Always check `isError`. For tools advertising `--json`, the gateway expects one JSON object and checks the declared
+result fields and types. Missing or invalid results raise `invalid_result` even with exit code zero. A comparison
+that exits with a difference can still include its valid result. Tools that report progress (`--progress json`)
+send it on as progress.
 The descriptions are remembered per executable and modification time in `<settings>/mcp/tools`.
 
 - **Consent.** A tool that only reads (`readOnlyHint`) runs within the read roots. A tool that may write files

@@ -1656,6 +1656,21 @@ void TestMneMcp::refusesToolsWithoutConsent()
     MNE_COMPARE(outsideRead["structuredContent"]["error"]["code"].to_std_string(), std::string("forbidden"));
     MNE_COMPARE(granted.call("mne_tool_mcp_fake_tool", JSONObject{{"steps", 0}})["structuredContent"]["error"]["code"].to_std_string(), std::string("invalid_params"));
     MNE_COMPARE(granted.call("mne_tool_mcp_fake_tool", JSONObject{{"mode", "sometimes"}})["structuredContent"]["error"]["code"].to_std_string(), std::string("invalid_params"));
+    // A zero exit code alone is insufficient. Neither a partial object nor one of several lines is the result.
+    for (const char* mode : {"empty", "mixed", "multiple", "incomplete", "wrong_type"}) {
+        const auto invalid = granted.call("mne_tool_mcp_fake_tool", JSONObject{{"mode", mode}, {"delay", 0}});
+        MNE_VERIFY2(invalid["isError"].to_bool(false), mode);
+        const auto envelope = invalid["structuredContent"].to_object();
+        MNE_COMPARE(envelope["exit_code"].to_integer(-1), std::int64_t{0});
+        MNE_VERIFY(!envelope.contains("result"));
+        MNE_COMPARE(envelope["error"]["code"].to_std_string(), std::string("invalid_result"));
+        MNE_VERIFY(!envelope["error"]["hint"].to_string().empty());
+    }
+    // A comparison that reports a difference keeps its valid result and the nonzero exit code.
+    const auto difference = granted.call("mne_tool_mcp_fake_tool", JSONObject{{"mode", "difference"}});
+    MNE_VERIFY(difference["isError"].to_bool(false));
+    MNE_COMPARE(difference["structuredContent"]["exit_code"].to_integer(), std::int64_t{1});
+    MNE_COMPARE(difference["structuredContent"]["result"]["steps"].to_integer(), std::int64_t{3});
     // A tool that fails reports its structured error and exit code
     const JSONObject failed = granted.call("mne_tool_mcp_fake_tool", JSONObject{{"mode", "fail"}});
     MNE_COMPARE(failed["isError"].to_bool(false), true);

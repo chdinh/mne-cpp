@@ -22,6 +22,7 @@
 //=============================================================================================================
 
 #include <chrono>
+#include <cstdio>
 #include <cstdint>
 #include <filesystem>
 #include <format>
@@ -48,7 +49,7 @@ int main(int argc, char* argv[])
     parser.add_option({{"delay"}, "Milliseconds per step.", "ms", "50", CommandLineValueInfo::integer(0, 60000)});
     parser.add_option({{"in"}, "A file to read; its size is reported.", "file", {}, CommandLineValueInfo::input_file()});
     parser.add_option({{"out"}, "The file to write the number of steps into.", "file", {}, CommandLineValueInfo::output_file()});
-    parser.add_option({{"mode"}, "How to end.", "mode", "succeed", CommandLineValueInfo::one_of({"succeed", "fail"})});
+    parser.add_option({{"mode"}, "How to end.", "mode", "succeed", CommandLineValueInfo::one_of({"succeed", "fail", "empty", "mixed", "multiple", "incomplete", "wrong_type", "difference"})});
     parser.add_option({{"weight"}, "Weights to add up; may be repeated.", "w", {}, CommandLineValueInfo{.type = CommandLineType::Number, .repeatable = true}});
     parser.add_positional_argument("label", "A text the result repeats.");
     parser.add_json_option(JSONObject{{"type", "object"},
@@ -67,6 +68,22 @@ int main(int argc, char* argv[])
     const int delay = to_int(parser.value("delay")).value_or(50);
     if (parser.value("mode") == "fail") {
         return parser.fail("io", "the fake tool fails as asked", "Run it with --mode succeed.", 2);
+    }
+    // Exercise the gateway's result validation independently of the parser's usual success path.
+    const std::string mode = parser.value("mode");
+    if (mode == "empty") {
+        return 0;
+    }
+    if (mode == "mixed" || mode == "multiple") {
+        std::fputs(mode == "mixed" ? "starting\n" : "{\"steps\":42}\n", stdout);
+    }
+    if (mode == "incomplete" || mode == "wrong_type") {
+        std::fputs(mode == "incomplete" ? "{}\n" : "{\"steps\":\"three\"}\n", stdout);
+        return 0;
+    }
+    if (mode == "difference") {
+        std::fputs("{\"steps\":3}\n", stdout);
+        return 1;
     }
     for (int step = 1; step <= steps; ++step) {
         std::this_thread::sleep_for(std::chrono::milliseconds(delay));
