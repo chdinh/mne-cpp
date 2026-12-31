@@ -412,14 +412,21 @@ public:
         Eigen::MatrixXd sourceTimes;
         MNE_VERIFY(sourceRaw.read_raw_segment(sourceData, sourceTimes,
                                               sourceRaw.first_samp,
-                                              sourceRaw.first_samp + 2));
+                                              sourceRaw.last_samp));
 
         const std::string refFile = mne::utf8_from_path(m_tempDir.file_path("reference-data.txt"));
-        const std::string refContents = "1.5 2.5\n3.5 4.5\n5.5 6.5\n";
+        const std::string outFile = mne::utf8_from_path(m_tempDir.file_path("raw-with-reference-channels.fif"));
+        // A short reference cannot be aligned one-to-one. Never publish a silently truncated recording.
+        MNE_VERIFY(mne::test::write_file(refFile, "1.5 2.5\n3.5 4.5\n5.5 6.5\n"));
+        MNE_COMPARE(runToolExitCode("mne_insert_4D_comp", {"--in", rawFile, "--ref", refFile, "--out", outFile}), 1);
+        MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(outFile)));
+
+        std::string refContents;
+        for (int i = 0; i < sourceData.cols(); ++i) {
+            refContents += std::format("{}.5 {}.5\n", 2 * i + 1, 2 * i + 2);
+        }
         MNE_VERIFY(mne::test::write_file(refFile, refContents));
         MNE_COMPARE(mne::test::file_size(refFile), refContents.size());
-
-        const std::string outFile = mne::utf8_from_path(m_tempDir.file_path("raw-with-reference-channels.fif"));
         const std::string output = runTool("mne_insert_4D_comp", {"--in", rawFile, "--ref", refFile, "--out", outFile}, 120000);
         MNE_VERIFY2(m_lastProcessFinished, output);
         MNE_VERIFY(m_lastExitNormal); // QProcess::NormalExit
@@ -429,6 +436,8 @@ public:
         MNE_VERIFY(!mergedRaw.info.empty());
         MNE_COMPARE(mergedRaw.info.nchan, sourceRaw.info.nchan + 2);
         MNE_COMPARE(mergedRaw.first_samp, sourceRaw.first_samp);
+        MNE_COMPARE(mergedRaw.last_samp, sourceRaw.last_samp);
+        MNE_COMPARE(mergedRaw.info.sfreq, sourceRaw.info.sfreq);
         MNE_COMPARE(mergedRaw.info.chs[sourceRaw.info.nchan].ch_name, std::string("REF001"));
         MNE_COMPARE(mergedRaw.info.chs[sourceRaw.info.nchan + 1].ch_name, std::string("REF002"));
 
@@ -436,14 +445,15 @@ public:
         Eigen::MatrixXd mergedTimes;
         MNE_VERIFY(mergedRaw.read_raw_segment(mergedData, mergedTimes,
                                               mergedRaw.first_samp,
-                                              mergedRaw.first_samp + 2));
+                                              mergedRaw.last_samp));
         const double maxSourceError =
             (mergedData.topRows(sourceRaw.info.nchan) - sourceData).cwiseAbs().maxCoeff();
         MNE_VERIFY(maxSourceError < 1e-7);
-        MNE_VERIFY(mergedData.bottomRows(2).isApprox(
-            (Eigen::Matrix<double, 2, 3>() << 1.5, 3.5, 5.5,
-             2.5, 4.5, 6.5)
-                .finished()));
+        MNE_VERIFY(mergedTimes.isApprox(sourceTimes, 1e-12));
+        for (int i = 0; i < mergedData.cols(); ++i) {
+            MNE_COMPARE(mergedData(sourceRaw.info.nchan, i), 2.0 * i + 1.5);
+            MNE_COMPARE(mergedData(sourceRaw.info.nchan + 1, i), 2.0 * i + 2.5);
+        }
     }
 
     //=========================================================================================================
@@ -3280,9 +3290,27 @@ public:
         const mne::Covariance covariance = mne::read_cov(outputPath).value();
         MNE_COMPARE(covariance.dim, megCount);
         MNE_COMPARE(covariance.nfree, 42);
-        MNE_COMPARE(covariance.data.rows(), megCount * (megCount + 1) / 2);
-        MNE_COMPARE(covariance.data.cols(), 1);
-        MNE_COMPARE(covariance.data(0, 0), 1.0);
+        // FIFF stores the packed lower triangle. read_cov reconstructs a square symmetric matrix.
+        mne::FIFFStream covStream(outputPath);
+        MNE_VERIFY(covStream.open());
+        const auto nodes = covStream.dirtree()->dir_tree_find(FIFFB_MNE_COV);
+        MNE_COMPARE(nodes.size(), 1);
+        const auto packed = nodes.front()->find_tag(covStream, FIFF_MNE_COV);
+        MNE_VERIFY(packed);
+        MNE_COMPARE(packed->size(), sizeof(double) * megCount * (megCount + 1) / 2);
+        MNE_VERIFY(packed->to_double());
+        MNE_COMPARE(covariance.data.rows(), megCount);
+        MNE_COMPARE(covariance.data.cols(), megCount);
+        int index = 0;
+        for (int row = 0; row < megCount; ++row) {
+            for (int col = 0; col <= row; ++col) {
+                const double expected = row == col ? 1.0 : 0.0;
+                MNE_COMPARE(packed->to_double()[index], expected);
+                ++index;
+                MNE_COMPARE(covariance.data(row, col), expected);
+                MNE_COMPARE(covariance.data(col, row), expected);
+            }
+        }
         const auto badOutput = mne::utf8_from_path(m_tempDir.file_path("invalid-cov.fif"));
         for (const auto* value : {"invalid", "nan", "    "}) {
             MNE_VERIFY(mne::test::write_file(ncovPath, std::format("#!ascii\n{} {} 42\n{}\n", megCount, eegCount, value)));

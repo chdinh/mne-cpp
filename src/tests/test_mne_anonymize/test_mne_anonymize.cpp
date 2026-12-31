@@ -1382,7 +1382,7 @@ void TestMneAnonymize::testCommandLineExitCodes()
     MNE_COMPARE(runTool({"--in", mne::utf8_from_path(dir.path())}, &log), 1);
     MNE_VERIFY(log.contains("Input file is not a file."));
     MNE_COMPARE(runTool({"--in", fileIn, "--out", mne::utf8_from_path(dir.path())}, &log), 1);
-    MNE_VERIFY(log.contains("Output file is infact a folder."));
+    MNE_VERIFY(log.contains("Choose an output file, not a directory."));
     MNE_COMPARE(runTool({"--in", fileIn, "--out", mne::utf8_from_path(dir.file_path("no/such/dir/out.fif")), "--allow_mri"}, &log), 1);
     MNE_VERIFY(log.contains("Problem opening the output file"));
 }
