@@ -305,6 +305,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_simu": ["--fwd", str(forward / "fwd_a-fwd.fif"), "--raw", raw, "--source", "5", "--component", "2",
+                     "--duration", "0.1", "--freq", "10", "--snr", "20", "--out", "simulation-raw.fif"],
         "mne_sensitivity_map": ["--fwd", str(forward / "fwd_a-fwd.fif"), "--ch-type", "grad",
                                 "--method", "svd", "--out", "sensitivity.txt"],
         "mne_make_sphere_bem": ["--ico", "0", "--origin", "10,20,30", "--radii", "90,60,75",
@@ -421,6 +423,9 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_simu": {"file": "simulation-raw.fif", "channels": 18, "samples": 60, "sfreq_hz": 600.614990234375,
+                     "frequency_hz": 10, "source": 5, "vertex": 5, "component": 2, "fiff_coord_frame": 4,
+                     "amplitude_nAm": 1, "snr_db": 20, "noise": "white"},
         "mne_sensitivity_map": {"file": "sensitivity.txt", "method": "svd", "channel_type": "grad", "channels": 8,
                                 "sources": 8, "peak_source": 5, "peak_vertex": 5, "fiff_coord_frame": 4},
         "mne_make_sphere_bem": {"file": "shells-bem.fif", "vertices_per_shell": 12,
@@ -451,6 +456,38 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
     if name == "mne_make_scalp_surfaces":
         if [(f["requested"], f["vertices"], f["triangles"]) for f in result["files"]] != [(320, 320, 636), (642, 642, 1280)]:
             return "the decimated and original scalp meshes do not have the expected closed-sphere counts"
+    if name == "mne_simu":
+        if any(abs(a - b) > 1e-8 for a, b in zip(result["position_m"], (-0.02, -0.02, 0.08))):
+            return "simulation source position differs from the forward model"
+        # FIFF_DATA_BUFFER, single-precision SI samples, time-major. Verify the realized SNR independently.
+        buf, pos, samples = output.read_bytes(), 0, []
+        while pos + 16 <= len(buf):
+            kind, dtype, size, next_tag = struct.unpack_from(">4i", buf, pos)
+            if size < 0 or pos + 16 + size > len(buf):
+                return "invalid FIFF simulation tag length"
+            if kind == 300:
+                if dtype != 4 or size % 4:
+                    return "expected floating-point simulation data"
+                samples.extend(struct.unpack_from(f">{size // 4}f", buf, pos + 16))
+            if next_tag == -1:
+                break
+            pos += 16 + size
+        if len(samples) != 18 * 60:
+            return "wrong simulated data dimensions"
+        # MNE-Python fwd_a['sol']['data'][:, 3 * 5 + 2] in SI units per A m.
+        gain = [-1.71364081325e-5, 2.50889092968e-6, 6.50889660392e-7, 3.75191075364e-6, 1.58026268764e-5,
+                1.06128743482e-6, -1.69964209817e-6, 5.25751693203e-6, 3.76079981379e-7, 1.57984391080e-6,
+                2.39225082623e-5, -2.31827452808e-5, 17.7564735413, 48.9164810181, 68.4078216553,
+                83.0273208618, 75.0622024536, 59.7222290039]
+        for rows in ([0, 1, 3, 4, 6, 7, 10, 11], [2, 5, 8, 9], range(12, 18)):
+            power = noise = 0.0
+            for t in range(60):
+                for i in rows:
+                    signal = gain[i] * 1e-9 * math.sin(2 * math.pi * 10 * t / result["sfreq_hz"])
+                    power += signal**2
+                    noise += (samples[18*t+i] - signal)**2
+            if not math.isfinite(noise) or noise <= 0 or abs(10 * math.log10(power / noise) - 20) > 1e-5:
+                return "realized per-modality SNR differs from 20 dB for a 1 nAm source"
     if name == "mne_sensitivity_map":
         # Leading singular value of each three-column gain block from mne.read_forward_solution, gradiometers only.
         reference = [0.131588620, 0.255079075, 0.673241433, 0.470744926, 0.261121246, 1, 0.610321585, 0.694050079]

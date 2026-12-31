@@ -25,7 +25,9 @@ mne_simu [options]
 | `--fwd <file>` | Forward solution FIFF file |
 | `--raw <file>` | Raw FIFF file (for channel info and sampling rate) |
 | `--cov <file>` | Noise covariance FIFF file (optional) |
-| `--source <idx>` | Source index to activate (default: 0) |
+| `--source <idx>` | Zero-based source location index (default: 0) |
+| `--component <idx>` | Orientation component in the forward basis, 0 for fixed or 0 to 2 for free (default: 0) |
+| `--json` | Print the source index and vertex, position in meters, FIFF frame, component, timing and noise settings. |
 | `--snr <value>` | Signal-to-noise ratio in dB (default: 20) |
 | `--duration <sec>` | Duration of simulation in seconds (default: 1.0) |
 | `--freq <Hz>` | Signal frequency in Hz (default: 10.0) |
@@ -35,7 +37,9 @@ mne_simu [options]
 
 ## Description
 
-The simulation generates a sinusoidal time course at a single source location, projects it through the forward solution to produce sensor-level data, and optionally adds Gaussian noise scaled to achieve the specified SNR. The channel configuration and sampling rate are taken from the template raw file.
+The simulation projects a 1 nAm sinusoid through the selected source and orientation. For free orientation the selected gain column is `3 * source + component`. The signal frequency must lie strictly between zero and half the sampling frequency.
+
+Output follows the forward channel order, with the corresponding channel metadata and sampling rate from the raw template. White noise is the default. With `--cov` the converter matches covariance rows by channel name and uses the resulting correlation structure. Realized signal-to-noise power ratios are set separately for each channel type so that EEG, magnetometer and gradiometer units stay separate.
 
 ### Workflow Context
 
