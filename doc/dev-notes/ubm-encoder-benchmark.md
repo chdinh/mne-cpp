@@ -183,6 +183,37 @@ python scripts/ml/check_ubm_apps.py --bin out/Release/bin --size xtiny \
     --weights /path/to/xtiny --models /path/to/onnx/xtiny --out /path/to/new-results
 ```
 
+## Seeded application and sensor map check
+
+For a separate engineering check, replace `--weights /path/to/xtiny` in the application command
+above with `--seeded`, point `--models` to the parity cache and choose a new output directory.
+Use a pinned configuration already present in the local Hub cache. The checker stays offline.
+Supply `--raw /path/to/sample_audvis_raw.fif` when the MNE sample is outside this checkout.
+This path requires matching seed-33 model hashes and rejects pretrained metadata.
+
+On Windows x64 on 31 December 2026, the xtiny run checked 60 EEG and 306 MEG channels
+in Analyze, offline Scan and Browse. For each modality it used eight training events,
+four held-out events, 19 overlapping Scan windows and five Browse search windows.
+Maximum absolute differences of pooled embeddings from PyTorch were 1.28e-7 for EEG
+and 6.20e-8 for MEG. All eight predictions survived FIFF annotation readback.
+Random weights gave 2/4 correct for EEG and 0/4 for MEG. These counts carry no evidence of
+pretrained accuracy.
+
+For feature zero, the independent check compared channel order, MNI305 locations in metres,
+event samples, every sensor value, the positive maximum and the largest magnitude. The last
+of these is the initial sensor selection in Analyze. All eight largest magnitudes agreed
+within 3.0e-7 in signed value. The EEG selection at sample 121,800 was negative. A check
+of the positive maximum alone would have selected a different channel. The top views
+were inspected with anterior up and positive X to the right. MEG sensors at the same
+projected location remain separate channels.
+
+| Original sample | EEG channel | MEG channel |
+|---:|---|---|
+| 110574 | EEG 051 | MEG 2211 |
+| 116527 | EEG 032 | MEG 0922 |
+| 121800 | EEG 053 | MEG 1241 |
+| 127705 | EEG 051 | MEG 0933 |
+
 ## Supplemental Windows CPU comparison, 31 December 2026
 
 On Windows x64 (Intel Core i7-8700K, MSVC 19.52 Release, ONNX Runtime 1.31.0 CPU, two inference

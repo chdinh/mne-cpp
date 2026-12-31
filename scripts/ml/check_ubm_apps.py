@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026 MNE-CPP Authors
 #   Christoph Dinh <christoph.dinh@mne-cpp.org>
-"""Check pretrained Analyze → Scan (offline raw and embeddings) and Browse on the MNE sample.
+"""Check Analyze → Scan (offline raw and embeddings) and Browse on the MNE sample.
 
 Only local, separately obtained weights are used. Nothing is uploaded or published. This small
 four-condition check is not tutorial accuracy, online inference or a physical timing measurement.
-Run from the repository with the pinned UBM environment. The processor reads the local weights folder.
+The explicit --seeded mode checks the engineering path only with pinned random weights.
+Run from the repository with the pinned UBM environment and local configurations.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ def reference(report, device, size, weights, sliding, stride):
     raw.pick(['eeg'] if device == 'eeg' else ['mag', 'grad'])
     require(raw.ch_names == [c['name'] for c in report['channels']], 'Channel order differs')
     # Use only the reference processor's spatial features; never scale held-out samples with its whole-file statistics.
-    positions = load_processor(weights, device=device)(path, starts=[0.0], duration=8.0)['channel_positions']
+    positions = load_processor(export.release_folder(size, weights), device=device)(path, starts=[0.0], duration=8.0)['channel_positions']
     # The frozen input includes MEG directions and exact one-hot types, even when no map is requested.
     calibrated = np.asarray([c['mni305'] for c in report['channels']])
     expected = positions.numpy()[0]
@@ -63,6 +64,7 @@ def reference(report, device, size, weights, sliding, stride):
     np.testing.assert_allclose([s['position_m'] for s in sensor_map['sensors']], positions.numpy()[0, :, :3],
                                atol=2e-7, rtol=0)
     mapped = iter(sensor_map['events'])
+    peaks = []
 
     def encode(signal, first, sample=None):
         window = torch.from_numpy(signal[:, first:first + 1600][None])
@@ -73,7 +75,14 @@ def reference(report, device, size, weights, sliding, stride):
             require(event['sample'] == sample, 'Sensor map anchor differs')
             expected = tokens[:, 4:6, 0].mean(axis=1, dtype='float64')
             np.testing.assert_allclose(event['values'], expected, atol=1e-5, rtol=0)
-            require(np.argmax(event['values']) == np.argmax(expected), 'Sensor map peak differs')
+            require(np.argmax(event['values']) == np.argmax(expected), 'Sensor map positive peak differs')
+            # The map opens on the largest magnitude, retaining its sign and the first channel on ties.
+            peak = int(np.argmax(np.abs(expected)))
+            require(np.argmax(np.abs(event['values'])) == peak, 'Sensor map absolute peak differs')
+            sensor = sensor_map['sensors'][peak]
+            require(sensor['name'] == raw.ch_names[peak], 'Wrong peak channel')
+            peaks.append(dict(sample=sample, name=sensor['name'], position_m=sensor['position_m'],
+                              value=event['values'][peak], reference=float(expected[peak])))
         return tokens[:, 4:6].mean(axis=(0, 1), dtype='float64')
 
     scaler = RobustScaler()
@@ -157,7 +166,7 @@ def reference(report, device, size, weights, sliding, stride):
     browse_vectors = dict(event_windows.values())
     extra = min(browse_vectors) + round(rate / 2)
     browse_vectors[extra] = encode(scaled, round(((extra - start) / rate - 2) * 200))
-    return raw, error, browse_vectors
+    return raw, error, browse_vectors, peaks
 
 
 def check_browse_extraction(browse, model, report, raw, vectors):
@@ -210,6 +219,7 @@ def check(args, device, work):
     import mne
     import numpy as np
     from check_browse_parity import Browse as HeadlessApp, RAW
+    recording = args.raw or RAW
 
     def program(name):
         return args.bin / ('mne_' + name + ('.exe' if os.name == 'nt' else ''))
@@ -218,16 +228,27 @@ def check(args, device, work):
     registry = json.loads(subprocess.check_output([program('analyze'), '--registry-json']))
     entry = next(c for c in registry['commands'] if c['id'] == 'analyze.ubm.decode')
     model = args.models / export.file_name(args.size, device, args.weights)
+    if args.seeded:
+        oracle = ROOT / 'src/tests/test_ml_ubm_encoder_python/data'
+        hashes = {json.loads(p.read_text())['devices'][device]['sizes'][args.size]['model_sha256']
+                  for p in (oracle / 'ubm_encoder_oracle.json', oracle / 'ubm_encoder_windows_cpu.json')}
+        require(export.sha256(model) in hashes, 'Expected a pinned seed-33 ONNX export')
     probe = work / 'probe.json'
-    params = dict(entry['examples'][0], raw=str(RAW), model=str(model), file=str(probe), map_feature=0)
+    params = dict(entry['examples'][0], raw=str(recording), model=str(model), file=str(probe), map_feature=0)
     with closing_app(HeadlessApp(program('analyze'), work / 'analyze')) as analyze:
         report = analyze.call(entry['id'], params)
     features = report['features']
-    require(features['model_id'] == f'universal-brain-{args.size}-{device}' and
-            features['mne_cpp.weights'] == 'release ' + export.LOCK['configs'][args.size]['repo'] and
-            features['mne_cpp.weights_sha256'] == export.sha256(args.weights / 'model.safetensors') and
-            features['mne_cpp.weights_licence'] == 'CC-BY-NC-4.0' and features['mne_cpp.attribution'],
-            'Missing or mismatched pretrained identity, attribution or licence')
+    require(features['model_id'] == f'universal-brain-{args.size}-{device}', 'Wrong encoder identity')
+    if args.seeded:
+        require(features['mne_cpp.weights'] == 'random initialisation, seed 33' and
+                features['mne_cpp.weights_licence'] == 'none (random initialisation)' and
+                not features['mne_cpp.weights_sha256'] and not features['mne_cpp.attribution'],
+                'Unexpected release metadata on seeded encoder')
+    else:
+        require(features['mne_cpp.weights'] == 'release ' + export.LOCK['configs'][args.size]['repo'] and
+                features['mne_cpp.weights_sha256'] == export.sha256(args.weights / 'model.safetensors') and
+                features['mne_cpp.weights_licence'] == 'CC-BY-NC-4.0' and features['mne_cpp.attribution'],
+                'Missing or mismatched pretrained identity, attribution or licence')
     file = work / 'analyze.json'
     file.write_text(json.dumps(report), encoding='utf-8')
     replay = json.loads(subprocess.check_output([program('scan'), '--headless', '--ubm-replay', file, '--probe', probe]))
@@ -239,14 +260,14 @@ def check(args, device, work):
     raw_file = work / 'raw-replay.json'
     raw_file.write_text(json.dumps(inputs), encoding='utf-8')
     command = [program('scan'), '--headless', '--ubm-replay', raw_file, '--probe', probe,
-               '--ubm-raw', RAW, '--ubm-model', model]
+               '--ubm-raw', recording, '--ubm-model', model]
     decoded = json.loads(subprocess.check_output(command))
     stride = 813  # One grid collision on the MNE sample; mapping it back naively loses one raw sample.
     sliding = json.loads(subprocess.check_output([*command, '--ubm-stride-samples', str(stride)]))
     require(sliding['mode'] == 'offline_raw_sliding' and sliding['causal'] is False and
             sliding['decisions'] == decoded['decisions'] and sliding['accuracy'] == decoded['accuracy'] and
             sliding['features'] == features, 'Sliding replay changed event scores or provenance')
-    raw, error, browse_vectors = reference(report, device, args.size, args.weights, sliding, stride)
+    raw, error, browse_vectors, peaks = reference(report, device, args.size, args.weights, sliding, stride)
     (work / 'sliding.json').write_text(json.dumps(sliding, indent=2) + '\n', encoding='utf-8')
     require(decoded['mode'] == 'offline_raw' and decoded['prepare_ns'] > 0, 'Missing raw replay preparation')
     for key in ('recording_id', 'sfreq', 'first_sample', 'last_sample', 'features', 'training_end',
@@ -256,7 +277,7 @@ def check(args, device, work):
         require(len(decoded[key]) == len(report['decisions']) and all(ns >= 0 for ns in decoded[key]),
                 f'Invalid raw replay timings: {key}')
     with closing_app(HeadlessApp(program('browse'), work / 'browse')) as browse:
-        info = browse.call('browse.open', {'file': str(RAW)})
+        info = browse.call('browse.open', {'file': str(recording)})
         extraction = check_browse_extraction(browse, model, report, raw, browse_vectors)
         windows = [{k: row[k] for k in ('begin', 'end', 'sample', 'embedding')} for row in report['held_out_embeddings']]
         clock = {k: info[k] for k in ('file', 'first_sample', 'last_sample', 'sfreq')}
@@ -297,7 +318,7 @@ def check(args, device, work):
         require(browse.call('browse.annotations.list')['count'] == info['annotations'], 'Undo did not restore annotations')
         browse.call('edit.redo')
         require(browse.call('browse.annotations.list')['count'] == len(added), 'Redo did not restore annotations')
-    return {'features': features, 'channels': len(report['channels']), 'max_embedding_error': error,
+    return {'features': features, 'channels': len(report['channels']), 'max_embedding_error': error, 'map_peaks': peaks,
             'decisions': replay['decisions'], 'predict_ns': replay['predict_ns'], 'accuracy': replay['accuracy'],
             'onnx_sha256': export.sha256(model), 'mode': 'offline_embeddings',
             'sliding_windows': len(sliding['windows']), 'stride_samples': stride, 'browse_extraction': extraction,
@@ -316,12 +337,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bin', type=Path, required=True)
     parser.add_argument('--size', choices=export.SIZES, default='xtiny')
-    parser.add_argument('--weights', type=Path, required=True, help='Human-obtained local release folder')
+    identity = parser.add_mutually_exclusive_group(required=True)
+    identity.add_argument('--seeded', action='store_true', help='Check pinned seed-33 exports, no pretrained accuracy claim')
+    parser.add_argument('--raw', type=Path, help='Local MNE sample sample_audvis_raw.fif')
+    identity.add_argument('--weights', type=Path, help='Human-obtained local release folder')
     parser.add_argument('--models', type=Path, required=True, help='Converted EEG and MEG ONNX folder')
     parser.add_argument('--out', type=Path, required=True, help='New local results folder outside the repository')
     args = parser.parse_args()
     args.bin = args.bin.resolve()
     args.out = args.out.resolve()
+    args.models = args.models.resolve()
+    if args.raw:
+        args.raw = args.raw.resolve(strict=True)
     require(not args.out.is_relative_to(ROOT), 'Keep model outputs outside the source tree')
     os.umask(0o077)
     os.environ.update(HF_HUB_OFFLINE='1', HF_HUB_DISABLE_TELEMETRY='1', MNE_CPP_OPEN_URLS='0',
@@ -332,7 +359,7 @@ def main():
     torch.set_num_threads(2)
     torch.set_num_interop_threads(1)
     args.out.mkdir(parents=True, exist_ok=False)
-    results = {'versions': versions, 'protocol': 'MNE sample, 8 training events and 4 held out; 8 s context, 1 s pooling'}
+    results = {'versions': versions, 'weights': 'seed-33' if args.seeded else 'pretrained', 'protocol': 'MNE sample, 8 training events and 4 held out; 8 s context, 1 s pooling'}
     for device in export.DEVICES:
         work = args.out / device
         work.mkdir()
