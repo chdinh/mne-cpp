@@ -42,7 +42,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <numeric>
 #include <print>
+#include <bit>
+#include <cstdint>
 #include <random>
 #include <span>
 #include <string>
@@ -55,7 +58,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE GLOBAL METHODS
@@ -69,13 +71,17 @@ constexpr double kSFreq = 200.0;
 
 //=============================================================================================================
 
-mne::Matrix<double> centered_epoch(const MatrixXd& epoch)
+Matrix<double> centered_epoch(MatrixView<const double> epoch)
 {
-    const VectorXd means = epoch.rowwise().mean();
-    mne::Matrix<double> centered(static_cast<std::size_t>(epoch.rows()), static_cast<std::size_t>(epoch.cols()));
-    for (Index t = 0; t < epoch.cols(); ++t) {
-        for (Index ch = 0; ch < epoch.rows(); ++ch) {
-            centered[ch, t] = epoch(ch, t) - means[ch];
+    Matrix<double> centered(epoch.extent(0), epoch.extent(1));
+    for (std::size_t channel = 0; channel < epoch.extent(0); ++channel) {
+        double mean = 0.0;
+        for (std::size_t t = 0; t < epoch.extent(1); ++t) {
+            mean += epoch[channel, t];
+        }
+        mean /= static_cast<double>(epoch.extent(1));
+        for (std::size_t t = 0; t < epoch.extent(1); ++t) {
+            centered[channel, t] = epoch[channel, t] - mean;
         }
     }
     return centered;
@@ -94,12 +100,12 @@ double gaussian(std::mt19937& gen)
 
 //=============================================================================================================
 
-MatrixXd noise(std::mt19937& gen, int rows, int cols)
+Matrix<double> noise(std::mt19937& gen, int rows, int cols)
 {
-    MatrixXd m(rows, cols);
+    Matrix<double> m(rows, cols);
     for (int j = 0; j < cols; ++j) {
         for (int i = 0; i < rows; ++i) {
-            m(i, j) = gaussian(gen);
+            m[i, j] = gaussian(gen);
         }
     }
     return m;
@@ -107,11 +113,38 @@ MatrixXd noise(std::mt19937& gen, int rows, int cols)
 
 //=============================================================================================================
 
-double correlation(const VectorXd& x, const VectorXd& y)
+Vector<double> row_values(MatrixView<const double> matrix, std::size_t row)
 {
-    const VectorXd xc = x.array() - x.mean();
-    const VectorXd yc = y.array() - y.mean();
-    return xc.dot(yc) / (xc.norm() * yc.norm());
+    Vector<double> values(matrix.extent(1));
+    for (std::size_t t = 0; t < values.size(); ++t) {
+        values[t] = matrix[row, t];
+    }
+    return values;
+}
+
+//=============================================================================================================
+
+Vector<double> unit_column(MatrixView<const double> matrix, std::size_t column)
+{
+    Vector<double> v(matrix.extent(0));
+    for (std::size_t ch = 0; ch < v.size(); ++ch) {
+        v[ch] = matrix[ch, column];
+    }
+    return v / v.norm();
+}
+
+//=============================================================================================================
+
+double correlation(Vector<double> x, Vector<double> y)
+{
+    for (auto* values : {&x, &y}) {
+        auto samples = values->view();
+        const auto mean = std::accumulate(samples.begin(), samples.end(), 0.0) / static_cast<double>(samples.size());
+        for (auto& sample : samples) {
+            sample -= mean;
+        }
+    }
+    return linalg::dot(x.view(), y.view()) / (x.norm() * y.norm());
 }
 
 //=============================================================================================================
@@ -141,11 +174,10 @@ void place(viz::DisplayList& figure, const viz::DisplayList& panel, double x, do
 }
 
 //=============================================================================================================
-/** @return @p v scaled to unit length, with the sign that makes its dot product with @p reference positive. */
-VectorXd aligned_unit(const VectorXd& v, const VectorXd& reference)
+/** @return @p v of unit length, with the sign that makes its dot product with @p reference positive. */
+Vector<double> aligned_unit(const Vector<double>& v, const Vector<double>& reference)
 {
-    const VectorXd unit = v / v.norm();
-    return unit.dot(reference) < 0.0 ? VectorXd(-unit) : unit;
+    return linalg::dot(v.view(), reference.view()) < 0.0 ? -v : v;
 }
 
 //=============================================================================================================
@@ -154,7 +186,7 @@ struct BarSeries
 {
     std::string label;
     viz::Color color;
-    VectorXd values;
+    Vector<double> values;
 };
 
 //=============================================================================================================
@@ -167,12 +199,12 @@ viz::DisplayList bar_panel(const std::string& title, const std::vector<BarSeries
     const double top = 3.0 * line + 22.0;
     const double plotWidth = width - left - 12.0;
     const double plotHeight = height - top - 2.0 * line - 20.0;
-    const auto groups = static_cast<Index>(series.front().values.size());
+    const auto groups = static_cast<std::size_t>(series.front().values.size());
     double lo = 0.0;
     double hi = 0.0;
     for (const BarSeries& s : series) {
-        lo = std::min(lo, s.values.minCoeff());
-        hi = std::max(hi, s.values.maxCoeff());
+        lo = std::min(lo, std::ranges::min(s.values.view()));
+        hi = std::max(hi, std::ranges::max(s.values.view()));
     }
     const double pad = 0.08 * (hi - lo);
     lo = lo < 0.0 ? lo - pad : 0.0;
@@ -199,12 +231,12 @@ viz::DisplayList bar_panel(const std::string& title, const std::vector<BarSeries
     }
     const double groupWidth = plotWidth / static_cast<double>(groups);
     const double barWidth = 0.7 * groupWidth / static_cast<double>(series.size());
-    for (Index g = 0; g < groups; ++g) {
+    for (std::size_t g = 0; g < groups; ++g) {
         const double groupLeft = left + static_cast<double>(g) * groupWidth;
         for (std::size_t s = 0; s < series.size(); ++s) {
             const double x = groupLeft + 0.15 * groupWidth + static_cast<double>(s) * barWidth;
             const double y0 = yOf(0.0);
-            const double y1 = yOf(series[s].values(g));
+            const double y1 = yOf(series[s].values[g]);
             canvas.fill_rect(viz::Rect{x, std::min(y0, y1), barWidth - 2.0, std::fabs(y1 - y0)}, viz::Brush::solid(series[s].color));
         }
         canvas.set_pen(viz::Color{51, 51, 51});
@@ -228,7 +260,7 @@ viz::DisplayList bar_panel(const std::string& title, const std::vector<BarSeries
 
 //=============================================================================================================
 /** A line chart of the first @p samples of each of @p series (label, values at kSFreq), the first solid, the others dashed. */
-viz::DisplayList trace_chart(const std::string& title, const std::vector<std::pair<std::string, VectorXd>>& series, int samples,
+viz::DisplayList trace_chart(const std::string& title, const std::vector<std::pair<std::string, Vector<double>>>& series, int samples,
                              double width, double height, const viz::TextMetrics& metrics, const viz::Font& font)
 {
     static constexpr std::array<viz::Color, 2> kColors = {viz::Color{70, 130, 180}, viz::Color{200, 60, 40}};
@@ -240,7 +272,7 @@ viz::DisplayList trace_chart(const std::string& title, const std::vector<std::pa
         t[static_cast<std::size_t>(i)] = i / kSFreq;
     }
     for (std::size_t s = 0; s < series.size(); ++s) {
-        const std::vector<double> y(series[s].second.data(), series[s].second.data() + samples);
+        const std::vector<double> y(series[s].second.data_handle(), series[s].second.data_handle() + samples);
         chart.add_series(t, y, series[s].first, kColors[s % kColors.size()], s == 0 ? viz::LineStyle::Solid : viz::LineStyle::Dash);
     }
     return chart.render(width, height, metrics, font);
@@ -258,26 +290,37 @@ int main()
     std::mt19937 gen(seed);
     bool ok = true;
 
-    MatrixXd mixing(4, 4); // channels x sources
-    mixing << 1.0, 0.4, 0.2, 0.1, 0.3, 1.0, 0.5, 0.2, 0.2, 0.3, 1.0, 0.4, 0.1, 0.2, 0.3, 1.0;
+    Matrix<double> mixing(4, 4); // channels x sources
+    constexpr double weights[4][4] = {{1.0, 0.4, 0.2, 0.1}, {0.3, 1.0, 0.5, 0.2}, {0.2, 0.3, 1.0, 0.4}, {0.1, 0.2, 0.3, 1.0}};
+    for (std::size_t ch = 0; ch < 4; ++ch) {
+        for (std::size_t source = 0; source < 4; ++source) {
+            mixing[ch, source] = weights[ch][source];
+        }
+    }
 
     // CSP: source 0 is strong in class 0, source 1 is strong in class 1
-    std::vector<MatrixXd> cspEpochs;
-    VectorXi classes(40);
+    std::vector<Matrix<double>> cspEpochs;
+    std::array<int, 40> classes{};
     for (int e = 0; e < 40; ++e) {
-        classes(e) = e % 2;
-        MatrixXd sources = noise(gen, 4, 200);
-        sources.row(classes(e) == 0 ? 0 : 1) *= 4.0;
+        classes[e] = e % 2;
+        Matrix<double> sources = noise(gen, 4, 200);
+        for (std::size_t t = 0; t < sources.extent(1); ++t) {
+            sources[classes[e], t] *= 4.0;
+        }
         cspEpochs.push_back(mixing * sources);
     }
 
     //! [cluster_trials]
     // One row per trial, one log mean-square feature per channel. No labels or fitted spatial filters.
-    mne::Matrix<double> logPower(cspEpochs.size(), static_cast<std::size_t>(mixing.rows()));
+    mne::Matrix<double> logPower(cspEpochs.size(), mixing.extent(0));
     for (std::size_t i = 0; i < cspEpochs.size(); ++i) {
-        const VectorXd features = cspEpochs[i].array().square().rowwise().mean().log();
-        for (Index channel = 0; channel < features.size(); ++channel) {
-            logPower[i, channel] = features[channel];
+        const auto& epoch = cspEpochs[i];
+        for (std::size_t channel = 0; channel < epoch.extent(0); ++channel) {
+            double power = 0;
+            for (std::size_t t = 0; t < epoch.extent(1); ++t) {
+                power += epoch[channel, t] * epoch[channel, t];
+            }
+            logPower[i, channel] = std::log(power / static_cast<double>(epoch.extent(1)));
         }
     }
     KMeans clustering(KMeansDistance::SquaredEuclidean, KMeansStart::Sample, 5);
@@ -289,23 +332,23 @@ int main()
     //! [cluster_trials]
     // Cluster IDs have no intrinsic order. Compare the partition, not the numeric labels.
     bool samePartition = clustered && groups.size() == static_cast<std::size_t>(classes.size());
-    for (Index i = 0; samePartition && i < classes.size(); ++i) {
-        samePartition = (groups[i] == groups[0]) == (classes(i) == classes(0));
+    for (std::size_t i = 0; samePartition && i < classes.size(); ++i) {
+        samePartition = (groups[i] == groups[0]) == (classes[i] == classes[0]);
     }
     ok &= expect(samePartition, "K-means recovers both simulated conditions from unlabelled channel powers");
 
     //! [csp_fit_transform]
     CSP csp(2); // one filter per class
     csp.fit(cspEpochs, classes);
-    const MatrixXd cspFeatures = csp.transform(cspEpochs); // epochs x components, log band power
+    const Matrix<double> cspFeatures = csp.transform(cspEpochs); // epochs x components, log band power
     //! [csp_fit_transform]
     // Which component favours which class depends on the eigenvector order; score both assignments
     int agree = 0;
     for (int e = 0; e < 40; ++e) {
-        agree += (cspFeatures(e, 0) > cspFeatures(e, 1)) == (classes(e) == 1);
+        agree += (cspFeatures[e, 0] > cspFeatures[e, 1]) == (classes[e] == 1);
     }
     const int cspCorrect = std::max(agree, 40 - agree);
-    ok &= expect(csp.isFitted() && cspFeatures.rows() == 40 && cspFeatures.cols() == 2 && cspCorrect == 40,
+    ok &= expect(csp.isFitted() && cspFeatures.extent(0) == 40 && cspFeatures.extent(1) == 2 && cspCorrect == 40,
                  std::format("CSP log-power features separate {} of 40 epochs", cspCorrect));
 
     // Classify the last two trials before using their cue labels for supervised adaptation.
@@ -316,7 +359,7 @@ int main()
     trials.reserve(cspEpochs.size());
     for (const auto& epoch : cspEpochs) {
         const auto X = centered_epoch(epoch);
-        const double n = static_cast<double>(epoch.cols());
+        const double n = static_cast<double>(epoch.extent(1));
         covariances.push_back(X * X.T() / (n - 1));
         trials.push_back(covariances.back().view());
     }
@@ -327,48 +370,52 @@ int main()
         const auto covariance = trials[static_cast<std::size_t>(trial)];
         const int frozenLabel = baseline.predict(covariance);
         const int adaptiveLabel = adaptive.predict(covariance);
-        ok &= expect(frozenLabel == classes(trial) && adaptiveLabel == classes(trial),
+        ok &= expect(frozenLabel == classes[trial] && adaptiveLabel == classes[trial],
                      std::format("Riemannian MDM identifies held-out trial {}", trial));
-        adaptive.updateSupervised(covariance, classes(trial), 0.1);
+        adaptive.updateSupervised(covariance, classes[trial], 0.1);
     }
     //! [riemannian_mdm]
 
     // SPoC: the variance of source 2 tracks a continuous target
-    std::vector<MatrixXd> spocEpochs;
-    VectorXd target(40);
+    std::vector<Matrix<double>> spocEpochs;
+    std::array<double, 40> target{};
     for (int e = 0; e < 40; ++e) {
-        target(e) = 1.0 + 3.0 * (e % 8) / 7.0;
-        MatrixXd sources = noise(gen, 4, 200);
-        sources.row(2) *= target(e);
+        target[e] = 1.0 + 3.0 * (e % 8) / 7.0;
+        Matrix<double> sources = noise(gen, 4, 200);
+        for (std::size_t t = 0; t < sources.extent(1); ++t) {
+            sources[2, t] *= target[e];
+        }
         spocEpochs.push_back(mixing * sources);
     }
 
     //! [spoc_fit_transform]
     SPoC spoc(1);
     spoc.fit(spocEpochs, target);
-    const MatrixXd spocFeatures = spoc.transform(spocEpochs); // epochs x 1, log band power
+    const Matrix<double> spocFeatures = spoc.transform(spocEpochs); // epochs x 1, log band power
     //! [spoc_fit_transform]
-    const double spocCorr = correlation(spocFeatures.col(0), target.array().log().matrix());
+    Vector<double> logTarget(target.size()), logFeatures(target.size());
+    for (std::size_t i = 0; i < target.size(); ++i) {
+        logTarget[i] = std::log(target[i]);
+        logFeatures[i] = spocFeatures[i, 0];
+    }
+    const double spocCorr = correlation(logFeatures, logTarget);
     ok &= expect(std::fabs(spocCorr) > 0.9, std::format("SPoC power follows log(target): |r| {:g} > 0.9", std::fabs(spocCorr)));
 
     // SSD: source 3 is a 10 Hz rhythm, the others are broadband
-    MatrixXd ssdSources = noise(gen, 4, 4000);
-    for (int t = 0; t < ssdSources.cols(); ++t) {
-        ssdSources(3, t) = 3.0 * std::sin(2.0 * kPi * 10.0 * t / kSFreq) + 0.3 * ssdSources(3, t);
+    Matrix<double> ssdSources = noise(gen, 4, 4000);
+    for (std::size_t t = 0; t < ssdSources.extent(1); ++t) {
+        ssdSources[3, t] = 3.0 * std::sin(2.0 * kPi * 10.0 * static_cast<double>(t) / kSFreq) + 0.3 * ssdSources[3, t];
     }
-    const MatrixXd measurements = mixing * ssdSources;
-    const mne::MatrixView<const double> continuous(measurements.data(), static_cast<std::size_t>(measurements.rows()), static_cast<std::size_t>(measurements.cols()));
+    const auto continuous = mixing * ssdSources;
 
     //! [ssd_fit_transform]
     SSD ssd(2);
     ssd.fit(continuous, kSFreq, 8.0, 12.0, 3.0, 20.0); // signal band, surrounding reference band
     const auto rhythm = ssd.transform(continuous);     // components x samples, strongest SNR first
     //! [ssd_fit_transform]
-    VectorXd recovered(ssdSources.cols());
-    for (std::size_t t = 0; t < rhythm.extent(1); ++t) {
-        recovered[static_cast<Eigen::Index>(t)] = rhythm[0, t];
-    }
-    const double ssdCorr = std::fabs(correlation(recovered, ssdSources.row(3).transpose()));
+    auto recovered = row_values(rhythm, 0);
+    const auto planted = row_values(ssdSources, 3);
+    const double ssdCorr = std::fabs(correlation(recovered, planted));
     ok &= expect(ssdCorr > 0.9 && ssd.eigenvalues()[0] > ssd.eigenvalues()[1],
                  std::format("SSD component 0 recovers the 10 Hz source: |r| {:g} > 0.9", ssdCorr));
 
@@ -382,7 +429,7 @@ int main()
     const Expected<void> ssdSaved = write_ssd(ssdFile, ssd);
     const Expected<SSD> ssdLoaded = read_ssd(ssdFile);
     //! [decoder_files]
-    ok &= expect(cspSaved && cspLoaded && cspLoaded->transform(cspEpochs).isApprox(cspFeatures, 1e-12), "CSP read back from its HDF5 file transforms as before");
+    ok &= expect(cspSaved && cspLoaded && (cspLoaded->transform(cspEpochs) - cspFeatures).norm() <= 1e-12 * cspFeatures.norm(), "CSP read back from its HDF5 file transforms as before");
     ok &= expect(ssdSaved && ssdLoaded && (ssdLoaded->transform(continuous) - rhythm).norm() <= 1e-12 * rhythm.norm(), "SSD read back from its HDF5 file transforms as before");
 
     // The file is plain HDF5: h5io stores the CSP's attributes as members "key_<name>" of the group "mnepython"
@@ -394,26 +441,34 @@ int main()
         std::println("filters_ in {}: {} of shape {} x {}", utf8_from_path(cspFile.filename()), filters->datatype().description(), filters->shape()[0], filters->shape()[1]);
     }
     //! [hdf5_inspect]
-    const Expected<MatrixXd> storedFilters = filters ? filters->toMatrix() : Expected<MatrixXd>(std::unexpected(filters.error()));
-    ok &= expect(storedFilters && *storedFilters == csp.allFilters(), "the HDF5 dataset holds the CSP's filters bit for bit");
+    const auto& fitted = csp.allFilters();
+    bool identical = filters && filters->shape() == std::vector<std::uint64_t>{fitted.extent(0), fitted.extent(1)};
+    if (identical) {
+        const auto values = filters->toDoubles();
+        identical = values && values->size() == fitted.size();
+        for (std::size_t row = 0; identical && row < fitted.extent(0); ++row) {
+            for (std::size_t col = 0; identical && col < fitted.extent(1); ++col) {
+                identical = std::bit_cast<std::uint64_t>((*values)[row * fitted.extent(1) + col]) == std::bit_cast<std::uint64_t>(fitted[row, col]);
+            }
+        }
+    }
+    ok &= expect(identical, "the HDF5 dataset holds the CSP's filters bit for bit");
 
     // ICA labelling: blink-like, heartbeat-like, white (muscle-like) and slow (brain-like) components
     const int n = 2000;
-    MatrixXd eog(1, n), ecg(1, n), icaSources(4, n);
-    const MatrixXd white = noise(gen, 3, n);
+    Matrix<double> eog(1, n), ecg(1, n), icaSources(4, n);
+    const Matrix<double> white = noise(gen, 3, n);
     for (int t = 0; t < n; ++t) {
-        eog(0, t) = std::exp(-std::pow(std::fmod(t, 400.0) - 200.0, 2) / 200.0);
-        ecg(0, t) = std::exp(-std::pow(std::fmod(t, 170.0) - 85.0, 2) / 8.0);
-        icaSources(0, t) = eog(0, t) + 0.05 * white(0, t);
-        icaSources(1, t) = ecg(0, t) + 0.05 * white(1, t);
-        icaSources(2, t) = white(2, t);
-        icaSources(3, t) = std::sin(2.0 * kPi * 6.0 * t / kSFreq);
+        eog[0, t] = std::exp(-std::pow(std::fmod(t, 400.0) - 200.0, 2) / 200.0);
+        ecg[0, t] = std::exp(-std::pow(std::fmod(t, 170.0) - 85.0, 2) / 8.0);
+        icaSources[0, t] = eog[0, t] + 0.05 * white[0, t];
+        icaSources[1, t] = ecg[0, t] + 0.05 * white[1, t];
+        icaSources[2, t] = white[2, t];
+        icaSources[3, t] = std::sin(2.0 * kPi * 6.0 * t / kSFreq);
     }
 
     //! [ica_label_classify]
-    const ICALabel labels = ICALabel::classify(MatrixView<const double>(icaSources.data(), 4, n),
-                                               MatrixView<const double>(eog.data(), 1, n),
-                                               MatrixView<const double>(ecg.data(), 1, n), kSFreq);
+    const ICALabel labels = ICALabel::classify(icaSources, eog, ecg, kSFreq);
     const std::vector<int> reject = labels.artifactComponents(); // indices to drop before back-projection
     for (std::size_t k = 0; k < labels.size(); ++k) {
         std::println("component {} {} confidence {:g}", k, ICALabel::labelToString(labels.labels()[k]), labels.confidences()[k]);
@@ -429,21 +484,22 @@ int main()
     const viz::Color truthColor{160, 160, 160};
     const viz::Color estimateColor{70, 130, 180};
 
-    // Patterns (columns of the pseudoinverse of the filters) against the mixing columns of the sources they should find
+    // Compare sensor patterns with the known mixing columns of the simulated sources.
     viz::DisplayList patterns;
-    for (Index k = 0; k < std::min<Index>(2, csp.patterns().cols()); ++k) {
-        const VectorXd pattern = csp.patterns().col(k);
-        const int source = std::fabs(pattern.dot(mixing.col(0).normalized())) >= std::fabs(pattern.dot(mixing.col(1).normalized())) ? 0 : 1;
-        const VectorXd truth = mixing.col(source).normalized();
+    const std::array truths{unit_column(mixing, 0), unit_column(mixing, 1)};
+    for (std::size_t k = 0; k < std::min<std::size_t>(2, csp.patterns().extent(1)); ++k) {
+        const auto pattern = unit_column(csp.patterns(), k);
+        const auto source = std::fabs(linalg::dot(pattern.view(), truths[0].view())) >= std::fabs(linalg::dot(pattern.view(), truths[1].view())) ? 0 : 1;
+        const auto& truth = truths[source];
         place(patterns,
               bar_panel(std::format("CSP component {} vs source {}", k, source),
                         {{"true mixing", truthColor, truth}, {"CSP pattern", estimateColor, aligned_unit(pattern, truth)}}, 380, 460, metrics, font),
               380.0 * static_cast<double>(k), 0.0);
     }
-    if (spoc.patterns().cols() > 0) {
-        const VectorXd truth = mixing.col(2).normalized();
+    if (spoc.patterns().extent(1) > 0) {
+        const Vector<double> truth = unit_column(mixing, 2);
         place(patterns,
-              bar_panel("SPoC component 0 vs source 2", {{"true mixing", truthColor, truth}, {"SPoC pattern", estimateColor, aligned_unit(spoc.patterns().col(0), truth)}},
+              bar_panel("SPoC component 0 vs source 2", {{"true mixing", truthColor, truth}, {"SPoC pattern", estimateColor, aligned_unit(unit_column(spoc.patterns(), 0), truth)}},
                         380, 460, metrics, font),
               760.0, 0.0);
     }
@@ -457,15 +513,14 @@ int main()
     viz::DisplayList components;
     for (std::size_t k = 0; k < std::min<std::size_t>(labels.size(), 4); ++k) {
         const ICAComponentLabel label = labels.labels()[k];
-        const auto component = static_cast<Index>(k);
-        if (component >= icaSources.rows()) {
+        if (k >= icaSources.extent(0)) {
             continue;
         }
-        std::vector<std::pair<std::string, VectorXd>> series{{std::format("component {}", k), icaSources.row(component).transpose()}};
+        std::vector<std::pair<std::string, Vector<double>>> series{{std::format("component {}", k), row_values(icaSources, k)}};
         if (label == ICAComponentLabel::Eog) {
-            series.emplace_back("EOG reference", eog.row(0).transpose());
+            series.emplace_back("EOG reference", row_values(eog, 0));
         } else if (label == ICAComponentLabel::Ecg) {
-            series.emplace_back("ECG reference", ecg.row(0).transpose());
+            series.emplace_back("ECG reference", row_values(ecg, 0));
         }
         const std::size_t row = k / 2;
         const std::size_t column = k % 2;
@@ -480,8 +535,7 @@ int main()
                             "channels (red dashed) lie on the components labelled ocular and cardiac.");
 
     // SSD: the strongest component against the planted 10 Hz rhythm, scaled by least squares (sign and amplitude are free)
-    const VectorXd planted = ssdSources.row(3).transpose();
-    recovered *= recovered.dot(planted) / recovered.squaredNorm();
+    recovered *= linalg::dot(recovered.view(), planted.view()) / linalg::dot(recovered.view(), recovered.view());
     viz::FigureWriter::save(trace_chart("SSD component 0 vs planted 10 Hz source", {{"planted source 3", planted}, {"SSD component 0, scaled", recovered}}, 400,
                                         900, 460, metrics, font),
                             "ssd_component",

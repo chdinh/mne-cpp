@@ -23,9 +23,8 @@
  * Magazine 25(1), 2008.
  *
  * @ref mne::CSP mirrors the public surface of @c mne.decoding.CSP
- * but implements the GED inline with Eigen so no LAPACK dependency is
- * required, which matters for the WebAssembly target. Beyond the
- * upstream algorithm it provides the @c TransformMode switch
+ * and solves the generalized eigenproblem using the native math library.
+ * It provides the @c TransformMode switch
  * (@c AveragePower returns one log- or z-scored band-power feature per
  * component and epoch; @c CspSpace returns the time-resolved
  * projection), the closed-form @c inverseTransform back to sensor space
@@ -42,19 +41,14 @@
 // INCLUDES
 //=============================================================================================================
 
+#include <mne/math/matrix.h>
 #include <mne/ml/ml_global.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
-#include <vector>
+#include <span>
 
 //=============================================================================================================
 // DEFINE NAMESPACE mne
@@ -127,9 +121,10 @@ public:
      *
      * @param[in] epochs  Vector of epoch matrices, each (n_channels × n_times).
      * @param[in] y       Class label for each epoch (must contain exactly 2 unique values).
+     * @since 3.0.0
      */
-    void fit(const std::vector<Eigen::MatrixXd>& epochs,
-             const Eigen::VectorXi& y);
+    void fit(std::span<const Matrix<double>> epochs,
+             VectorView<const int> y);
 
     //=========================================================================================================
     /**
@@ -144,8 +139,9 @@ public:
      *
      * @param[in] epochs  Vector of epoch matrices, each (n_channels × n_times).
      * @return Feature matrix.
+     * @since 3.0.0
      */
-    Eigen::MatrixXd transform(const std::vector<Eigen::MatrixXd>& epochs) const;
+    Matrix<double> transform(std::span<const Matrix<double>> epochs) const;
 
     //=========================================================================================================
     /**
@@ -154,9 +150,10 @@ public:
      * @param[in] epochs  Epoch data.
      * @param[in] y       Class labels.
      * @return Feature matrix (same as transform output).
+     * @since 3.0.0
      */
-    Eigen::MatrixXd fitTransform(const std::vector<Eigen::MatrixXd>& epochs,
-                                 const Eigen::VectorXi& y);
+    Matrix<double> fitTransform(std::span<const Matrix<double>> epochs,
+                                VectorView<const int> y);
 
     //=========================================================================================================
     /**
@@ -167,32 +164,37 @@ public:
      * @param[in] X  Feature matrix (n_epochs × n_components).
      * @return Sensor-space projection (n_epochs × n_channels × n_components).
      *         Stored as (n_epochs, n_channels * n_components) flattened.
+     * @since 3.0.0
      */
-    Eigen::MatrixXd inverseTransform(const Eigen::MatrixXd& X) const;
+    Matrix<double> inverseTransform(MatrixView<const double> X) const;
 
     //=========================================================================================================
     /**
      * @return Spatial filters (n_components × n_channels).
+     * @since 3.0.0
      */
-    const Eigen::MatrixXd& filters() const;
+    const Matrix<double>& filters() const;
 
     //=========================================================================================================
     /**
      * @return Spatial patterns (n_channels × n_components).
+     * @since 3.0.0
      */
-    const Eigen::MatrixXd& patterns() const;
+    const Matrix<double>& patterns() const;
 
     //=========================================================================================================
     /**
      * @return Mean band power per component (computed during fit).
+     * @since 3.0.0
      */
-    const Eigen::VectorXd& mean() const;
+    const Vector<double>& mean() const;
 
     //=========================================================================================================
     /**
      * @return Standard deviation of band power per component (computed during fit).
+     * @since 3.0.0
      */
-    const Eigen::VectorXd& stddev() const;
+    const Vector<double>& stddev() const;
 
     //=========================================================================================================
     /**
@@ -218,31 +220,25 @@ public:
      *
      * @since 3.0.0
      */
-    static CSP fromDecomposition(Eigen::MatrixXd filters, Eigen::MatrixXd patterns, Eigen::VectorXd mean, Eigen::VectorXd stddev, int nComponents, TransformMode transformInto, bool useLog);
+    static CSP fromDecomposition(Matrix<double> filters, Matrix<double> patterns, Vector<double> mean, Vector<double> stddev, int nComponents, TransformMode transformInto, bool useLog);
 
-    const Eigen::MatrixXd& allFilters() const;  /**< @return All filters, one per row (MNE-Python's filters_). @since 3.0.0 */
-    const Eigen::MatrixXd& allPatterns() const; /**< @return All patterns, one per row (MNE-Python's patterns_). @since 3.0.0 */
-    TransformMode transformMode() const;        /**< @return The output of transform(). @since 3.0.0 */
-    bool usesLog() const;                       /**< @return Whether transform() takes the log of the band power. @since 3.0.0 */
+    const Matrix<double>& allFilters() const;  /**< @return All filters, one per row (MNE-Python's filters_). @since 3.0.0 */
+    const Matrix<double>& allPatterns() const; /**< @return All patterns, one per row (MNE-Python's patterns_). @since 3.0.0 */
+    TransformMode transformMode() const;       /**< @return The output of transform(). @since 3.0.0 */
+    bool usesLog() const;                      /**< @return Whether transform() takes the log of the band power. @since 3.0.0 */
 
 private:
     int m_nComponents;
     TransformMode m_transformInto;
     bool m_useLog;
 
-    Eigen::MatrixXd m_filters;     /**< Spatial filters (n_components × n_channels). */
-    Eigen::MatrixXd m_patterns;    /**< Spatial patterns (n_channels × n_components). */
-    Eigen::VectorXd m_mean;        /**< Mean band power per component. */
-    Eigen::VectorXd m_std;         /**< Std dev band power per component. */
-    Eigen::MatrixXd m_allFilters;  /**< All filters, one per row. */
-    Eigen::MatrixXd m_allPatterns; /**< All patterns, one per row. */
+    Matrix<double> m_filters;     /**< Spatial filters (n_components × n_channels). */
+    Matrix<double> m_patterns;    /**< Spatial patterns (n_channels × n_components). */
+    Vector<double> m_mean;        /**< Mean band power per component. */
+    Vector<double> m_std;         /**< Std dev band power per component. */
+    Matrix<double> m_allFilters;  /**< All filters, one per row. */
+    Matrix<double> m_allPatterns; /**< All patterns, one per row. */
     bool m_fitted = false;
-
-    /**
-     * Compute average band power features from filtered epochs.
-     */
-    Eigen::MatrixXd computePowerFeatures(
-        const std::vector<Eigen::MatrixXd>& epochs) const;
 };
 
 } // namespace mne

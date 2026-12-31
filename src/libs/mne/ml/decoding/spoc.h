@@ -40,19 +40,14 @@
 // INCLUDES
 //=============================================================================================================
 
+#include <mne/math/matrix.h>
 #include <mne/ml/ml_global.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
-#include <vector>
+#include <span>
 
 //=============================================================================================================
 // DEFINE NAMESPACE mne
@@ -65,16 +60,13 @@ namespace mne
 /**
  * @brief Source Power Comodulation decoder for continuous-target regression on band-power.
  *
- * Estimates a bank of spatial filters whose log band-power envelope is
- * maximally correlated with a continuous trial-level target. The fit
- * builds the unweighted trial-mean covariance and a target-weighted
- * covariance from centred labels, solves the resulting generalised
- * eigenvalue problem, and keeps the top @c n_components eigenvectors as
- * filters and the columns of their pseudoinverse as the corresponding
- * activation patterns. As with CSP, the patterns — not the filters —
- * are the quantity that should be plotted as topographies when
- * interpreting which cortical sources drive the regression, in line
- * with Haufe et al. 2014.
+ * Finds spatial filters whose trial power covaries with a continuous
+ * target. The generalized eigenproblem uses the mean trial covariance
+ * @f$C@f$ and its counterpart weighted by standardized targets. Filters
+ * are ordered by absolute eigenvalue. For each filter @f$w@f$ the
+ * corresponding activation pattern is @f$Cw/(w^T Cw)@f$.
+ * Plot these patterns to interpret sensor topographies (Haufe et al.
+ * 2014). Locating cortical generators requires a source model.
  *
  * After @ref fit the decoder behaves as a deterministic feature
  * extractor. @c AveragePower returns one (optionally log- or
@@ -120,9 +112,10 @@ public:
      *
      * @param[in] epochs  Vector of epoch matrices, each (n_channels × n_times).
      * @param[in] y       Continuous target variable (one value per epoch).
+     * @since 3.0.0
      */
-    void fit(const std::vector<Eigen::MatrixXd>& epochs,
-             const Eigen::VectorXd& y);
+    void fit(std::span<const Matrix<double>> epochs,
+             VectorView<const double> y);
 
     //=========================================================================================================
     /**
@@ -130,8 +123,9 @@ public:
      *
      * @param[in] epochs  Vector of epoch matrices.
      * @return Feature matrix.
+     * @since 3.0.0
      */
-    Eigen::MatrixXd transform(const std::vector<Eigen::MatrixXd>& epochs) const;
+    Matrix<double> transform(std::span<const Matrix<double>> epochs) const;
 
     //=========================================================================================================
     /**
@@ -140,33 +134,38 @@ public:
      * @param[in] epochs  Vector of epoch matrices, each (n_channels × n_times).
      * @param[in] y       Continuous target variable (one value per epoch).
      * @return Feature matrix: (n_epochs × n_components) band powers, or stacked (n_epochs·n_components × n_times) projections in CspSpace mode.
+     * @since 3.0.0
      */
-    Eigen::MatrixXd fitTransform(const std::vector<Eigen::MatrixXd>& epochs,
-                                 const Eigen::VectorXd& y);
+    Matrix<double> fitTransform(std::span<const Matrix<double>> epochs,
+                                VectorView<const double> y);
 
     //=========================================================================================================
     /**
      * @return Spatial filters (n_components × n_channels).
+     * @since 3.0.0
      */
-    const Eigen::MatrixXd& filters() const;
+    const Matrix<double>& filters() const;
 
     //=========================================================================================================
     /**
      * @return Spatial patterns (n_channels × n_components).
+     * @since 3.0.0
      */
-    const Eigen::MatrixXd& patterns() const;
+    const Matrix<double>& patterns() const;
 
     //=========================================================================================================
     /**
      * @return Mean band power per component (computed during fit).
+     * @since 3.0.0
      */
-    const Eigen::VectorXd& mean() const;
+    const Vector<double>& mean() const;
 
     //=========================================================================================================
     /**
      * @return Standard deviation of band power per component.
+     * @since 3.0.0
      */
-    const Eigen::VectorXd& stddev() const;
+    const Vector<double>& stddev() const;
 
     //=========================================================================================================
     /**
@@ -192,28 +191,25 @@ public:
      *
      * @since 3.0.0
      */
-    static SPoC fromDecomposition(Eigen::MatrixXd filters, Eigen::MatrixXd patterns, Eigen::VectorXd mean, Eigen::VectorXd stddev, int nComponents, TransformMode transformInto, bool useLog);
+    static SPoC fromDecomposition(Matrix<double> filters, Matrix<double> patterns, Vector<double> mean, Vector<double> stddev, int nComponents, TransformMode transformInto, bool useLog);
 
-    const Eigen::MatrixXd& allFilters() const;  /**< @return All filters, one per row (MNE-Python's filters_). @since 3.0.0 */
-    const Eigen::MatrixXd& allPatterns() const; /**< @return All patterns, one per row (MNE-Python's patterns_). @since 3.0.0 */
-    TransformMode transformMode() const;        /**< @return The output of transform(). @since 3.0.0 */
-    bool usesLog() const;                       /**< @return Whether transform() takes the log of the band power. @since 3.0.0 */
+    const Matrix<double>& allFilters() const;  /**< @return All filters, one per row (MNE-Python's filters_). @since 3.0.0 */
+    const Matrix<double>& allPatterns() const; /**< @return All patterns, one per row (MNE-Python's patterns_). @since 3.0.0 */
+    TransformMode transformMode() const;       /**< @return The output of transform(). @since 3.0.0 */
+    bool usesLog() const;                      /**< @return Whether transform() takes the log of the band power. @since 3.0.0 */
 
 private:
     int m_nComponents;
     TransformMode m_transformInto;
     bool m_useLog;
 
-    Eigen::MatrixXd m_filters;
-    Eigen::MatrixXd m_patterns;
-    Eigen::VectorXd m_mean;
-    Eigen::VectorXd m_std;
-    Eigen::MatrixXd m_allFilters;  /**< All filters, one per row. */
-    Eigen::MatrixXd m_allPatterns; /**< All patterns, one per row. */
+    Matrix<double> m_filters;
+    Matrix<double> m_patterns;
+    Vector<double> m_mean;
+    Vector<double> m_std;
+    Matrix<double> m_allFilters;  /**< All filters, one per row. */
+    Matrix<double> m_allPatterns; /**< All patterns, one per row. */
     bool m_fitted = false;
-
-    Eigen::MatrixXd computePowerFeatures(
-        const std::vector<Eigen::MatrixXd>& epochs) const;
 };
 
 } // namespace mne

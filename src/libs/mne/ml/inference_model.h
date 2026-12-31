@@ -23,7 +23,7 @@
  *
  * Inputs and outputs flow through @ref mne::InferenceTensor, the shared
  * N-dimensional float32 carrier, which gives ONNX Runtime a zero-copy
- * path into its own tensor representation while keeping Eigen-based
+ * path into its own tensor representation while keeping native
  * pre/post-processing in mne-cpp idiomatic. Implementations are
  * shared through @c std::shared_ptr, so
  * models can be parked on UI threads and invoked from worker threads

@@ -35,7 +35,6 @@ target_include_directories(${PROJECT_NAME} PUBLIC $<BUILD_INTERFACE:${CMAKE_CURR
 target_link_libraries(${PROJECT_NAME} PUBLIC mne_ml)
 target_link_libraries(${PROJECT_NAME} PRIVATE
   mne_base
-  Eigen3::Eigen
   onnxruntime::onnxruntime)
 
 # Code that links mne_ml_onnx (directly) may register and use the ONNX backend.

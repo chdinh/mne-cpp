@@ -12,10 +12,10 @@
  * Builds the unweighted trial-mean covariance @f$\Sigma@f$ and the
  * target-weighted covariance @f$\Sigma_z@f$ from centred labels, solves
  * the generalised eigenproblem @f$\Sigma_z w = \lambda \Sigma w@f$ with
- * Eigen's @c GeneralizedSelfAdjointEigenSolver, and keeps the
+ * @c mne::linalg::generalized_eigh, and keeps the
  * @c n_components eigenvectors with the largest absolute eigenvalues as
- * spatial filters. Activation patterns are computed as the columns of
- * the pseudoinverse of the filter matrix and stored alongside the per-
+ * spatial filters. Each activation pattern is the sensor covariance
+ * times the filter divided by projected variance. We also store the
  * component mean and standard deviation of the band-power features so
  * that subsequent calls to @ref SPoC::transform can z-score on
  * demand without re-fitting.
@@ -35,12 +35,8 @@
 //=============================================================================================================
 
 #include "spoc.h"
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Eigenvalues>
+#include "spatial_power_p.h"
+#include <mne/math/linalg_kernels.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -50,13 +46,14 @@
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 
@@ -71,132 +68,89 @@ SPoC::SPoC(int nComponents,
 
 //=============================================================================================================
 
-void SPoC::fit(const std::vector<MatrixXd>& epochs,
-               const VectorXd& y)
+void SPoC::fit(std::span<const Matrix<double>> epochs,
+               VectorView<const double> y)
 {
-    if (epochs.empty()) {
-        throw std::invalid_argument("SPoC::fit: epochs must be non-empty");
+    if (epochs.size() < 2 || epochs.size() != y.size() || m_nComponents <= 0) {
+        throw std::invalid_argument("SPoC::fit: provide two or more epochs, one target per epoch and a positive component count");
     }
-    if (static_cast<int>(epochs.size()) != y.size()) {
-        throw std::invalid_argument(
-            "SPoC::fit: epochs and y must have the same length");
+    const auto channels = epochs.front().extent(0);
+    const double n = static_cast<double>(epochs.size());
+    const double meanTarget = std::accumulate(y.begin(), y.end(), 0.0) / n;
+    double variance = 0.0;
+    for (double value : y) {
+        variance += (value - meanTarget) * (value - meanTarget);
     }
-
-    // Delegate core GED (SPoC algorithm)
-    const auto n_epochs = static_cast<Index>(epochs.size());
-    const auto n_ch = epochs[0].rows();
-
-    // 1. Normalize target
-    double z_mean = y.mean();
-    double z_std = std::sqrt(
-        (y.array() - z_mean).square().sum() / static_cast<double>(n_epochs - 1));
-    VectorXd z = (y.array() - z_mean).matrix();
-    if (z_std > 1e-15)
-        z /= z_std;
-
-    // 2. Per-epoch covariance → C and Cz
-    MatrixXd C = MatrixXd::Zero(n_ch, n_ch);
-    MatrixXd Cz = MatrixXd::Zero(n_ch, n_ch);
-
-    for (Index e = 0; e < n_epochs; ++e) {
-        const auto& X = epochs[static_cast<size_t>(e)];
-        MatrixXd Xc = X.colwise() - X.rowwise().mean();
-        MatrixXd cov_e = (Xc * Xc.transpose()) / static_cast<double>(Xc.cols());
-        C += cov_e;
-        Cz += z(e) * cov_e;
-    }
-    C /= static_cast<double>(n_epochs);
-    Cz /= static_cast<double>(n_epochs);
-
-    // 3. Generalized eigenvalue problem: Cz w = λ C w
-    GeneralizedSelfAdjointEigenSolver<MatrixXd> solver(Cz, C);
-    if (solver.info() != Eigen::Success) {
-        throw std::runtime_error(
-            "SPoC::fit: eigenvalue decomposition failed");
+    const double deviationTarget = std::sqrt(variance / (n - 1.0));
+    if (!(deviationTarget > 0.0 && std::isfinite(deviationTarget))) {
+        throw std::invalid_argument("SPoC::fit: targets must be finite and vary between epochs");
     }
 
-    const VectorXd& all_evals = solver.eigenvalues();
-    const MatrixXd& all_evecs = solver.eigenvectors();
+    Matrix<double> covariance(channels, channels), weighted(channels, channels);
+    for (std::size_t i = 0; i < epochs.size(); ++i) {
+        const auto epoch = detail::epoch_covariance(epochs[i], channels, false);
+        covariance += epoch;
+        weighted += ((y[i] - meanTarget) / deviationTarget) * epoch;
+    }
+    covariance /= n;
+    weighted /= n;
+    Matrix<double> vectors(channels, channels);
+    Vector<double> spectrum(channels);
+    if (!linalg::generalized_eigh(weighted.view(), covariance.view(), spectrum.view(), vectors.view())) {
+        throw std::runtime_error("SPoC::fit: cannot solve the generalized eigenproblem. Check sensor rank");
+    }
 
-    // 4. Sort by |eigenvalue| descending
-    std::vector<int> idx(static_cast<size_t>(n_ch));
-    std::iota(idx.begin(), idx.end(), 0);
-    std::sort(idx.begin(), idx.end(), [&](int a, int b) {
-        return std::abs(all_evals(a)) > std::abs(all_evals(b));
+    std::vector<std::size_t> order(channels);
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        return std::abs(spectrum[a]) > std::abs(spectrum[b]);
     });
-
-    int n_comp = std::min(m_nComponents, static_cast<int>(n_ch));
-    m_filters.resize(n_comp, n_ch);
-
-    for (int i = 0; i < n_comp; ++i) {
-        int j = idx[static_cast<size_t>(i)];
-        VectorXd w = all_evecs.col(j);
-        double norm = w.norm();
-        if (norm > 0.0)
-            w /= norm;
-        m_filters.row(i) = w.transpose();
+    const auto count = std::min(static_cast<std::size_t>(m_nComponents), channels);
+    Matrix<double> filters(count, channels);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto index = order[i];
+        double norm = 0.0;
+        for (std::size_t c = 0; c < channels; ++c) {
+            norm = std::hypot(norm, vectors[c, index]);
+        }
+        for (std::size_t c = 0; c < channels; ++c) {
+            filters[i, c] = vectors[c, index] / norm;
+        }
     }
 
-    // 5. Patterns: A = C W inv(W^T C W)
-    MatrixXd Wt = m_filters.transpose();
-    MatrixXd CW = C * Wt;
-    MatrixXd WtCW = Wt.transpose() * CW;
-    m_patterns = (CW * WtCW.inverse()); // (n_ch × n_comp) — already correct shape
-
-    // Compute mean band power for z-score normalisation
-    MatrixXd powerFeatures = computePowerFeatures(epochs);
-    m_mean = powerFeatures.colwise().mean();
-
-    m_std = VectorXd(powerFeatures.cols());
-    for (int c = 0; c < powerFeatures.cols(); ++c) {
-        VectorXd centered = powerFeatures.col(c).array() - m_mean(c);
-        m_std(c) = std::sqrt(centered.squaredNorm() / static_cast<double>(centered.size()));
+    // A generalized eigenvector normalized to unit sensor length is still orthogonal in C.
+    // The diagonal of W C W^T therefore scales each pattern independently.
+    auto patterns = filters * covariance;
+    for (std::size_t i = 0; i < count; ++i) {
+        double power = 0.0;
+        for (std::size_t c = 0; c < channels; ++c) {
+            power += patterns[i, c] * filters[i, c];
+        }
+        if (!(power > 0 && std::isfinite(power))) {
+            throw std::runtime_error("SPoC::fit: invalid projected power");
+        }
+        for (std::size_t c = 0; c < channels; ++c) {
+            patterns[i, c] /= power;
+        }
     }
-
-    m_allFilters = m_filters;
-    m_allPatterns = m_patterns.transpose();
-    m_fitted = true;
+    auto [mean, deviation] = detail::spatial_moments(filters, epochs);
+    *this = fromDecomposition(std::move(filters), std::move(patterns), std::move(mean), std::move(deviation), m_nComponents, m_transformInto, m_useLog);
 }
 
 //=============================================================================================================
 
-MatrixXd SPoC::transform(const std::vector<MatrixXd>& epochs) const
+Matrix<double> SPoC::transform(std::span<const Matrix<double>> epochs) const
 {
     if (!m_fitted) {
         throw std::runtime_error("SPoC::transform: not fitted");
     }
-
-    if (m_transformInto == TransformMode::CspSpace) {
-        const int nEpochs = static_cast<int>(epochs.size());
-        const int nComp = static_cast<int>(m_filters.rows());
-        const int nTimes = epochs.empty() ? 0 : static_cast<int>(epochs[0].cols());
-
-        MatrixXd result(nEpochs * nComp, nTimes);
-        for (int e = 0; e < nEpochs; ++e) {
-            result.middleRows(static_cast<Eigen::Index>(e) * nComp, nComp) = m_filters * epochs[static_cast<size_t>(e)];
-        }
-        return result;
-    }
-
-    // AveragePower mode
-    MatrixXd X = computePowerFeatures(epochs);
-
-    if (m_useLog) {
-        X = X.array().max(1e-30).log().matrix();
-    } else {
-        for (int c = 0; c < X.cols(); ++c) {
-            const double scale = m_std(c) == 0.0 ? 1.0 : m_std(c);
-            X.col(c) = (X.col(c).array() - m_mean(c)) / scale;
-        }
-    }
-
-    return X;
+    return detail::transform_spatial(m_filters, epochs, m_transformInto == TransformMode::CspSpace, m_useLog, m_mean, m_std);
 }
 
 //=============================================================================================================
 
-MatrixXd SPoC::fitTransform(const std::vector<MatrixXd>& epochs,
-                            const VectorXd& y)
+Matrix<double> SPoC::fitTransform(std::span<const Matrix<double>> epochs,
+                                  VectorView<const double> y)
 {
     fit(epochs, y);
     return transform(epochs);
@@ -204,7 +158,7 @@ MatrixXd SPoC::fitTransform(const std::vector<MatrixXd>& epochs,
 
 //=============================================================================================================
 
-const MatrixXd& SPoC::filters() const
+const Matrix<double>& SPoC::filters() const
 {
     if (!m_fitted) {
         throw std::runtime_error("SPoC::filters: not fitted");
@@ -214,7 +168,7 @@ const MatrixXd& SPoC::filters() const
 
 //=============================================================================================================
 
-const MatrixXd& SPoC::patterns() const
+const Matrix<double>& SPoC::patterns() const
 {
     if (!m_fitted) {
         throw std::runtime_error("SPoC::patterns: not fitted");
@@ -224,7 +178,7 @@ const MatrixXd& SPoC::patterns() const
 
 //=============================================================================================================
 
-const VectorXd& SPoC::mean() const
+const Vector<double>& SPoC::mean() const
 {
     if (!m_fitted) {
         throw std::runtime_error("SPoC::mean: not fitted");
@@ -234,7 +188,7 @@ const VectorXd& SPoC::mean() const
 
 //=============================================================================================================
 
-const VectorXd& SPoC::stddev() const
+const Vector<double>& SPoC::stddev() const
 {
     if (!m_fitted) {
         throw std::runtime_error("SPoC::stddev: not fitted");
@@ -251,19 +205,12 @@ bool SPoC::isFitted() const
 
 //=============================================================================================================
 
-SPoC SPoC::fromDecomposition(MatrixXd filters, MatrixXd patterns, VectorXd mean, VectorXd stddev, int nComponents, TransformMode transformInto, bool useLog)
+SPoC SPoC::fromDecomposition(Matrix<double> filters, Matrix<double> patterns, Vector<double> mean, Vector<double> stddev, int nComponents, TransformMode transformInto, bool useLog)
 {
-    if (filters.size() == 0 || patterns.rows() != filters.rows() || patterns.cols() != filters.cols()) {
-        throw std::invalid_argument("SPoC::fromDecomposition: filters and patterns must have the same, non-zero shape");
-    }
-    const Eigen::Index n = std::clamp<Eigen::Index>(nComponents, 1, filters.rows());
-    if (transformInto == TransformMode::AveragePower && !useLog &&
-        (mean.size() < n || stddev.size() < n || !mean.head(n).allFinite() || !stddev.head(n).allFinite() || (stddev.head(n).array() < 0).any())) {
-        throw std::invalid_argument("SPoC::fromDecomposition: z-scoring requires a finite mean and nonnegative finite deviation per selected component");
-    }
+    auto [selected, maps] = detail::select_spatial(filters, patterns, nComponents, transformInto == TransformMode::AveragePower && !useLog, mean, stddev);
     SPoC out(nComponents, transformInto, useLog);
-    out.m_filters = filters.topRows(n);
-    out.m_patterns = patterns.topRows(n).transpose();
+    out.m_filters = std::move(selected);
+    out.m_patterns = std::move(maps);
     out.m_mean = std::move(mean);
     out.m_std = std::move(stddev);
     out.m_allFilters = std::move(filters);
@@ -274,14 +221,14 @@ SPoC SPoC::fromDecomposition(MatrixXd filters, MatrixXd patterns, VectorXd mean,
 
 //=============================================================================================================
 
-const MatrixXd& SPoC::allFilters() const
+const Matrix<double>& SPoC::allFilters() const
 {
     return m_allFilters;
 }
 
 //=============================================================================================================
 
-const MatrixXd& SPoC::allPatterns() const
+const Matrix<double>& SPoC::allPatterns() const
 {
     return m_allPatterns;
 }
@@ -298,23 +245,4 @@ SPoC::TransformMode SPoC::transformMode() const
 bool SPoC::usesLog() const
 {
     return m_useLog;
-}
-
-//=============================================================================================================
-
-MatrixXd SPoC::computePowerFeatures(
-    const std::vector<MatrixXd>& epochs) const
-{
-    const int nEpochs = static_cast<int>(epochs.size());
-    const int nComp = static_cast<int>(m_filters.rows());
-
-    MatrixXd features(nEpochs, nComp);
-    for (int e = 0; e < nEpochs; ++e) {
-        MatrixXd filtered = m_filters * epochs[static_cast<size_t>(e)];
-        for (int c = 0; c < nComp; ++c) {
-            features(e, c) = filtered.row(c).squaredNorm() / static_cast<double>(filtered.cols());
-        }
-    }
-
-    return features;
 }

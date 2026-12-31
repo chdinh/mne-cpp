@@ -20,6 +20,7 @@ set(SOURCES
   decoding/adaptive_lda_p.h
   decoding/universal_brain_probe_p.h
   decoding/universal_brain_probe.cpp
+  decoding/spatial_power_p.h
   decoding/csp.cpp
   decoding/riemannian_mdm.cpp
   decoding/spoc.cpp
@@ -58,8 +59,7 @@ target_include_directories(${PROJECT_NAME} PUBLIC $<BUILD_INTERFACE:${CMAKE_CURR
 set(MNE_LIBS_REQUIRED mne_base mne_math)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    ${MNE_LIBS_REQUIRED}
-    Eigen3::Eigen)
+    ${MNE_LIBS_REQUIRED})
 
 # ModelTrainer exposes PythonRunner; WebAssembly cannot start processes
 if(NOT WASM)

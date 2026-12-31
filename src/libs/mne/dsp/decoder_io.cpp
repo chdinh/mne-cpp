@@ -138,6 +138,11 @@ H5ioValue decoder_array(MatrixView<const double> matrix)
     return H5ioValue::array(HDF5Value::fromFloats(std::move(values), {matrix.extent(0), matrix.extent(1)}));
 }
 
+H5ioValue decoder_array(VectorView<const double> vector)
+{
+    return H5ioValue::array(HDF5Value::fromFloats(std::vector<double>(vector.begin(), vector.end()), {vector.size()}));
+}
+
 Expected<Eigen::MatrixXd> matrix_of(const H5ioValue& state, std::string_view key)
 {
     const H5ioValue* value = state.find(key);
@@ -179,14 +184,14 @@ Expected<Decoder> read_power_decoder(const std::filesystem::path& path, std::str
     if (!state) {
         return std::unexpected(state.error());
     }
-    auto filters = matrix_of(*state, "filters_");
-    auto patterns = matrix_of(*state, "patterns_");
-    auto mean = vector_of(*state, "mean_");
-    auto stddev = vector_of(*state, "std_");
+    auto filters = decoder_matrix(*state, "filters_");
+    auto patterns = decoder_matrix(*state, "patterns_");
+    auto mean = decoder_vector(*state, "mean_");
+    auto stddev = decoder_vector(*state, "std_");
     if (!filters || !patterns || !mean || !stddev) {
         return std::unexpected(!filters ? filters.error() : (!patterns ? patterns.error() : (!mean ? mean.error() : stddev.error())));
     }
-    if (filters->rows() == 0 || filters->rows() != patterns->rows() || filters->cols() != patterns->cols()) {
+    if (filters->extent(0) == 0 || filters->extent(0) != patterns->extent(0) || filters->extent(1) != patterns->extent(1)) {
         return damaged(std::format("{}: filters_ and patterns_ differ in shape", utf8_from_path(path.filename())));
     }
     const std::string into = text_of(*state, "transform_into");
@@ -195,7 +200,11 @@ Expected<Decoder> read_power_decoder(const std::filesystem::path& path, std::str
     }
     const H5ioValue* log = state->find("log");
     const bool useLog = log == nullptr || log->isNone() || log->toBool();
-    const auto nComponents = static_cast<int>(integer_of(*state, "n_components", filters->rows()));
+    const auto count = integer_of(*state, "n_components", static_cast<std::int64_t>(filters->extent(0)));
+    if (count <= 0 || !std::in_range<int>(count)) {
+        return damaged(std::format("{}: invalid component count", utf8_from_path(path.filename())));
+    }
+    const auto nComponents = static_cast<int>(count);
     const auto mode = into == "csp_space" ? Decoder::TransformMode::CspSpace : Decoder::TransformMode::AveragePower;
     try {
         return Decoder::fromDecomposition(*std::move(filters), *std::move(patterns), *std::move(mean), *std::move(stddev), nComponents, mode, useLog);
@@ -209,7 +218,7 @@ H5ioValue int64_array(const std::vector<std::int64_t>& values)
     return H5ioValue::array(HDF5Value::fromIntegers(values, {values.size()}));
 }
 
-H5ioValue identity_order(Eigen::Index n)
+H5ioValue identity_order(std::int64_t n)
 {
     std::vector<std::int64_t> order(static_cast<std::size_t>(n));
     for (std::size_t i = 0; i < order.size(); ++i) {
@@ -222,26 +231,26 @@ H5ioValue identity_order(Eigen::Index n)
 template<class Decoder>
 H5ioValue power_decoder_state(const Decoder& decoder)
 {
-    const Eigen::MatrixXd& filters = decoder.allFilters();
+    const auto& filters = decoder.allFilters();
     const bool power = decoder.transformMode() == Decoder::TransformMode::AveragePower;
     H5ioValue state = H5ioValue::dict();
     state.insert("cov_method_params", H5ioValue::none());
     state.insert("dec_type", H5ioValue::string("single"));
-    state.insert("evals_", H5ioValue::vector(Eigen::VectorXd::Zero(filters.rows())));
-    state.insert("filters_", H5ioValue::matrix(filters));
+    state.insert("evals_", H5ioValue::array(HDF5Value::fromFloats(std::vector<double>(filters.extent(0)), {filters.extent(0)})));
+    state.insert("filters_", decoder_array(filters));
     state.insert("info", H5ioValue::none());
     // None is MNE-Python's default: the log of the band power, which csp_space requires
     state.insert("log", power && !decoder.usesLog() ? H5ioValue::boolean(false) : H5ioValue::none());
     if (power) {
-        state.insert("mean_", H5ioValue::vector(decoder.mean()));
-        state.insert("std_", H5ioValue::vector(decoder.stddev()));
+        state.insert("mean_", decoder_array(decoder.mean()));
+        state.insert("std_", decoder_array(decoder.stddev()));
     }
-    state.insert("n_components", H5ioValue::integer(decoder.filters().rows()));
-    state.insert("n_features_in_", H5ioValue::integer(filters.cols()));
-    state.insert("patterns_", H5ioValue::matrix(decoder.allPatterns()));
+    state.insert("n_components", H5ioValue::integer(static_cast<std::int64_t>(decoder.filters().extent(0))));
+    state.insert("n_features_in_", H5ioValue::integer(static_cast<std::int64_t>(filters.extent(1))));
+    state.insert("patterns_", decoder_array(decoder.allPatterns()));
     state.insert("rank", H5ioValue::none());
     state.insert("reg", H5ioValue::none());
-    state.insert("sorter_", identity_order(filters.rows()));
+    state.insert("sorter_", identity_order(static_cast<std::int64_t>(filters.extent(0))));
     state.insert("transform_into", H5ioValue::string(power ? "average_power" : "csp_space"));
     return state;
 }
@@ -265,7 +274,7 @@ Expected<void> mne::write_csp(const std::filesystem::path& path, const CSP& csp)
         return std::unexpected(Error(ErrorCode::InvalidArgument, "write_csp: the CSP is not fitted"));
     }
     H5ioValue state = power_decoder_state(csp);
-    state.insert("classes_", H5ioValue::vector(Eigen::Vector2d(0.0, 1.0)));
+    state.insert("classes_", H5ioValue::array(HDF5Value::fromFloats({0.0, 1.0}, {2})));
     state.insert("component_order", H5ioValue::string("mutual_info"));
     state.insert("cov_est", H5ioValue::string("concat"));
     state.insert("norm_trace", H5ioValue::boolean(false));
