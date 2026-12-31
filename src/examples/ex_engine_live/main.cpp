@@ -382,13 +382,15 @@ int main(int argc, char* argv[])
     if (channel) {
         (*channel)->grant_agents(true); // what the operator's control.grant does
     }
-    const CommandOutcome granted = agent ? (*agent)->call("pipeline/filter/h_freq", JSONObject{{"value", 30.0}}) : CommandOutcome(std::unexpected(CommandError{}));
+    ControlTrace receipt;
+    const CommandOutcome granted = agent ? (*agent)->call("pipeline/filter/h_freq", JSONObject{{"value", 30.0}}, std::chrono::seconds(5), receipt) : CommandOutcome(std::unexpected(CommandError{}));
     const std::vector<ControlClientInfo> connected = channel ? (*channel)->clients() : std::vector<ControlClientInfo>{};
     //! [engine_live_control_channel]
-    ok &= expect(observed && !forbidden && forbidden.error().code == "forbidden" && granted && clientChanges.load() == 2 && connected.size() == 1,
+    ok &= expect(observed && !forbidden && forbidden.error().code == "forbidden" && granted && clientChanges.load() == 2 && connected.size() == 1 && receipt.client_id == connected.front().id && receipt.trace_id > 0,
                  std::format("Over the control channel an agent read the cut-off, was refused to change it ({}), and changed it once granted",
                              forbidden ? std::string() : forbidden.error().message));
     if (agent) {
+        std::println("  Recording annotation metadata for the accepted change: client_id={}, trace_id={}", receipt.client_id, receipt.trace_id);
         (*agent)->close();
     }
     if (channel) {
