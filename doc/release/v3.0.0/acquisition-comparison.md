@@ -53,8 +53,17 @@ short-run failures remain visible even though both 15-second pairs met the rate 
   BrainFlow libraries. A standalone C++ consumer linked only to the vendor
   library reproduced this report on 5.23.0 and 5.24.0 with board −1.
   The consumer prepared the board, started an 8,192-frame buffer, then queried
-  the count and drained the available frames every 4 ms. This result cannot
-  distinguish a library defect from synchronization invisible to the sanitizer.
-  Repeat with an instrumented vendor build. No suppression is used.
+  the count and drained the available frames every 4 ms.
+- The [buffer](https://github.com/brainflow-dev/brainflow/blob/5.23.0/src/utils/data_buffer.cpp)
+  and its [acquire/release spin lock](https://github.com/brainflow-dev/brainflow/blob/5.23.0/src/utils/inc/spinlock.h)
+  matched byte for byte between both release tags, including the buffer header.
+  A second test compiled that unchanged buffer as a separate shared library. One
+  producer submitted 65,536 frames of 32 consecutive doubles to an 8,192-frame
+  buffer, pausing at 8,000 pending frames. One reader drained at most 17 frames
+  per call. Instrumenting the consumer alone reproduced the sanitizer report in
+  the buffer copy. Instrumenting both sides passed five repetitions and verified
+  every value. This points to synchronization invisible across the uninstrumented
+  binary boundary. The full vendor library still needs an instrumented run.
+  No suppression is used.
 - Repeat on the supported runtime range, physical devices and other platforms.
   Independent hardware clocks and full end-to-end loop measurements remain open.
