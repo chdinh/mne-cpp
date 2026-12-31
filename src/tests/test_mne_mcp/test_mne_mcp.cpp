@@ -368,14 +368,14 @@ public:
     Gateway& operator=(Gateway&&) = delete;
 
     /** Starts the gateway; without @p everything without the command-line tools and the applications of its manifest. */
-    [[nodiscard]] bool start(const mne::StringList& arguments = {}, bool everything = false)
+    [[nodiscard]] bool start(const mne::StringList& arguments = {}, bool everything = false, std::string_view program = "mne_mcp")
     {
         mne::StringList all = arguments;
         if (!everything) {
             all.push_back("--no-tools");
             all.push_back("--no-apps");
         }
-        m_process = std::make_unique<mne::test::ChildProcess>(executable("mne_mcp"), all, mne::ProcessOptions{}, mne::test::ChildInput::Writable);
+        m_process = std::make_unique<mne::test::ChildProcess>(executable(program), all, mne::ProcessOptions{}, mne::test::ChildInput::Writable);
         return m_process->wait_for_started(std::chrono::milliseconds(10000));
     }
 
@@ -553,6 +553,7 @@ public:
     void initTestCase();
     void init();
     void commandLine();
+    void dispatchesInstalledCommands();
     void configuresClients();
     void listsToolsWithoutApplications();
     void checksProtocolVersionsAndMessages();
@@ -630,6 +631,51 @@ void TestMneMcp::commandLine()
     MNE_VERIFY(tooFast.err.find("error (usage)") != std::string::npos);
     // Standard input closed at once: the gateway ends cleanly
     MNE_COMPARE(run_tool({"--no-cache"}).exit_code, 0);
+}
+
+//=============================================================================================================
+
+void TestMneMcp::dispatchesInstalledCommands()
+{
+    const auto dispatch = [](const mne::StringList& args) {
+        mne::ProcessOptions options;
+        options.timeout = std::chrono::seconds(15);
+        return mne::run_process(executable("mne"), args, options);
+    };
+    const auto list = dispatch({"list", "--json"});
+    MNE_VERIFY(list.ok());
+    const JSONArray commands = JSONDocument::from_json(list.std_out).object()["commands"].to_array();
+    MNE_VERIFY(!commands.empty());
+    bool gatewayListed = false;
+    bool showFiffListed = false;
+    for (const auto& entry : commands) {
+        MNE_VERIFY(!entry["group"].to_string().empty());
+        const auto tool = entry["tool"].to_string();
+        gatewayListed |= tool == "mne_mcp" && entry["command"].to_string() == "mcp";
+        showFiffListed |= tool == "mne_show_fiff" && entry["command"].to_string() == "show_fiff";
+        MNE_VERIFY(tool != "mne_mcp_fake_tool");
+    }
+    MNE_VERIFY(gatewayListed);
+    if (std::filesystem::exists(executable("mne_show_fiff"))) {
+        MNE_VERIFY(showFiffListed);
+        const auto shortName = dispatch({"show_fiff", "--describe-json"});
+        const auto fullName = dispatch({"mne_show_fiff", "--describe-json"});
+        MNE_VERIFY(shortName.ok() && fullName.ok());
+        MNE_COMPARE(shortName.std_out, fullName.std_out);
+        MNE_COMPARE(JSONDocument::from_json(shortName.std_out).object()["name"].to_string(), std::string("mne_show_fiff"));
+    }
+    for (const auto& name : {"../mne_mcp", "mne_mcp_fake_tool", "mne", "list_extra"}) {
+        const auto rejected = dispatch({name, "--json"});
+        MNE_COMPARE(rejected.exit_code, 2);
+        MNE_VERIFY(rejected.std_out.empty());
+        MNE_COMPARE(JSONDocument::from_json(rejected.std_err).object()["code"].to_string(), std::string("usage"));
+    }
+
+    // Exercise the real transport. The command must enter the gateway's stdio loop without a text preamble.
+    Gateway gateway;
+    MNE_VERIFY(gateway.start({"mcp", "--no-cache"}, false, "mne"));
+    MNE_COMPARE(gateway.request("ping", JSONObject())["result"]["resultType"].to_string(), std::string("complete"));
+    MNE_COMPARE(gateway.finish(), 0);
 }
 
 //=============================================================================================================
@@ -1716,4 +1762,4 @@ void TestMneMcp::reportsBrokenToolsAndApplications()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))
+MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))

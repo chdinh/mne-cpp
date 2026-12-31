@@ -444,18 +444,28 @@ interface, so every device has a simulated twin with the same control surface.
   Use `--describe-json` for discovery. Direct attachment through `--control` and
   serving individual tools over MCP with `--mcp` remain planned.
 
-  The `mne` dispatcher adds what a single tool cannot: discovery, several commands in
-  one process without intermediate files, and batches over datasets:
+  The `mne` dispatcher lists installed commands by category and runs them as separate
+  processes. The list comes from the same build targets as the gateway manifest.
+  Both `mne mcp` and `mne_mcp` enter the same gateway in process.
 
   ```bash
-  mne list                                    # all commands, grouped by category
+  mne list
+  mne list --json
+  mne show_fiff --help
+  mne show_fiff --describe-json
+  mne mcp
+  ```
+
+  In-memory pipelines, operation discovery by registry ID and batches over datasets
+  remain planned. Examples of the proposed syntax follow.
+
+  ```bash
   mne preprocessing.filter.bandpass --help    # generated from the schema
   mne run sample_raw.fif \
     --cmd preprocessing.filter.bandpass --params '{"l_freq":1,"h_freq":40}' \
     --cmd epochs.from_events --params '{"event_id":{"auditory/left":1},"tmin":-0.2,"tmax":0.5}' \
     --out sample-epo.fif
   mne batch --pipeline pipeline.mna --in ./bids --out ./derivatives
-  mne mcp                                     # the MCP gateway
   ```
 
   This changes what each command-line tool has to do, besides moving its logic out
@@ -607,7 +617,7 @@ and [Anthropic's guidance on tool definitions](https://platform.claude.com/docs/
 | `mne_command` | `search`, `describe`, `run`, `batch`, for the long tail of offline commands |
 
 :::note In place
-`mne_mcp` (`src/tools/server/mne_mcp`; `mne mcp` once the dispatcher exists) serves MCP
+`mne_mcp` (also `mne mcp`, in `src/tools/server/mne_mcp`) serves MCP
 2026-07-28 over stdio and, for today's clients, the `initialize` handshake of 2025-11-25
 and earlier revisions in the same process. It reaches every application with an instance
 file as an `agent` client and generates `mne_instances`, `mne_setup`, `mne_device`,

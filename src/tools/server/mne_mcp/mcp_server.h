@@ -67,6 +67,12 @@
 namespace mcpgateway
 {
 
+/**
+ * @brief Runs the shared gateway including configuration, consent and the stdio loop.
+ * @since 3.0.0
+ */
+int gateway_main(int argc, char* argv[]);
+
 //=============================================================================================================
 /**
  * @brief The MCP server of the gateway over stdio: dual-era protocol, tools, resources and subscriptions.

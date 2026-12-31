@@ -10,7 +10,14 @@ sidebar_position: 13
 
 `mne_mcp` is the MCP gateway of MNE-CPP: a [Model Context Protocol](https://modelcontextprotocol.io) server that lets
 an agent (Claude, Copilot, Codex, Gemini, a script built on an MCP SDK) use MNE-CPP on this computer through one
-entry point. Run `mne_mcp` to start the gateway. Its default client name is `mne mcp`.
+entry point. Run `mne mcp` or `mne_mcp` to start the same gateway. Both commands use the same consent settings,
+read and write roots, and default client name `mne mcp`. If your Python environment also supplies a command called
+`mne`, use `mne_mcp` or the full path to the executable in the MNE-CPP `bin` folder.
+
+Use `mne list` for a local list of installed commands by category and `mne list --json` to read that list in a script.
+For example, `mne show_fiff --help` and `mne_show_fiff --help` print the same options. These direct commands run
+with your user permissions. To inspect the tools the gateway offers an agent, use `mne mcp --list-tools`.
+
 An agent reaches three kinds of things through it:
 
 - **The running applications**, above all the acquisition service of MNE Scan (`mne_scan --headless --control`). The

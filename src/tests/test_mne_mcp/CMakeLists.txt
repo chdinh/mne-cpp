@@ -42,7 +42,7 @@ endif()
 
 # The test runs the gateway, the tools next to it, the fake tool, ex_viz_application on demand and, for the agent
 # session, the MNE Scan service
-add_dependencies(${PROJECT_NAME} mne_mcp mne_mcp_fake_tool)
+add_dependencies(${PROJECT_NAME} mne_mcp mne_dispatcher mne_mcp_fake_tool)
 foreach(target IN ITEMS mne_scan ex_viz_application mne_list_proj mne_evoked_data_summary mne_show_fiff mne_sensor_locations)
     if(TARGET ${target})
         add_dependencies(${PROJECT_NAME} ${target})

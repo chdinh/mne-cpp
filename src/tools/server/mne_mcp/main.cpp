@@ -196,7 +196,7 @@ int configure_clients(const CommandLineParser& parser, const McpServerCommand& c
 // MAIN
 //=============================================================================================================
 
-int main(int argc, char* argv[])
+int mcpgateway::gateway_main(int argc, char* argv[])
 {
     CommandLineParser parser(
         "The MCP gateway of MNE-CPP (`mne mcp`): an MCP server on standard input and output that reaches every running "
