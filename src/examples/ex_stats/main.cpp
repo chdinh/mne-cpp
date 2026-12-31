@@ -196,8 +196,8 @@ int main()
     // Two triangles sharing the edge 1-2 form a 4-vertex mesh
     MatrixX3i tris(2, 3);
     tris << 0, 1, 2, 1, 2, 3;
-    const SparseMatrix<int> spatial = Adjacency::fromSourceSpace(tris, 4);
-    const SparseMatrix<int> spatioTemporal = Adjacency::fromSourceSpaceTemporal(tris, 4, 5); // index = vertex * 5 + time
+    const auto spatial = Adjacency::fromSourceSpace(tris, 4);
+    const auto spatioTemporal = Adjacency::fromSourceSpaceTemporal(tris, 4, 5); // index = vertex * 5 + time
     //! [adjacency_usage]
     const MatrixXi dense = MatrixXi(spatial);
     ok &= expect(dense(0, 1) == 1 && dense(1, 3) == 1 && dense(0, 3) == 0 && dense == dense.transpose(),
@@ -207,11 +207,7 @@ int main()
 
     //! [cluster_permutation_test_usage]
     // 12 subjects, 8 channels on a line, 1 time point; channels 2-4 carry an effect in condition B
-    SparseMatrix<int> chain(8, 8);
-    for (int i = 0; i + 1 < 8; ++i) {
-        chain.insert(i, i + 1) = 1;
-        chain.insert(i + 1, i) = 1;
-    }
+    const auto chain = Adjacency::chain(8);
     std::vector<MatrixXd> condA, condB;
     for (int s = 0; s < 12; ++s) {
         MatrixXd noiseA(8, 1), noiseB(8, 1);
@@ -266,11 +262,7 @@ int main()
             effect(ch, t) = 2.5 * std::exp(-0.5 * std::pow((ch - 6) / 1.5, 2) - 0.5 * std::pow((t - 20) / 4.0, 2));
         }
     }
-    SparseMatrix<int> line(kChannels, kChannels);
-    for (int i = 0; i + 1 < kChannels; ++i) {
-        line.insert(i, i + 1) = 1;
-        line.insert(i + 1, i) = 1;
-    }
+    const auto line = Adjacency::chain(kChannels);
     std::vector<MatrixXd> mapA;
     std::vector<MatrixXd> mapB;
     for (int s = 0; s < 12; ++s) {
