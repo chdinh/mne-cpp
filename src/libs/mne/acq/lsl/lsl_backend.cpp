@@ -149,6 +149,7 @@ struct Config
     std::string name;
     std::string type;
     std::string sourceId;
+    std::string uid;
     double timeout = 5.0;
     ThreadPolicy thread;
     bool simulate = false;
@@ -163,6 +164,7 @@ StreamExpected<Config> parseConfig(const DeviceURI& uri)
     c.name = uri.target;
     c.type = std::string(uri.param("type").value_or(""));
     c.sourceId = std::string(uri.param("source_id").value_or(""));
+    c.uid = std::string(uri.param("uid").value_or(""));
     const auto timeout = paramDouble(uri, "timeout", 5.0, 0.0, 3600.0);
     auto thread = paramThreadPolicy(uri);
     const auto simulate = paramBool(uri, "simulate", false);
@@ -178,6 +180,9 @@ StreamExpected<Config> parseConfig(const DeviceURI& uri)
     c.channels = static_cast<std::size_t>(*channels);
     c.sfreq = *sfreq;
     c.seed = *seed;
+    if (!c.uid.empty() && (c.simulate || !c.name.empty() || !c.type.empty() || !c.sourceId.empty())) {
+        return StreamError(StreamErrorCode::InvalidParameter, "lsl://?uid= identifies one outlet. Omit name, type, source_id and simulate.");
+    }
     if (c.simulate) {
         // Resolved by a source id of its own, so a real stream of the same name is never read instead
         static std::atomic<unsigned> count{0};
@@ -185,17 +190,20 @@ StreamExpected<Config> parseConfig(const DeviceURI& uri)
         c.type = "EEG";
         c.sourceId = std::format("mne-acq-simulator-{}-{}", Clock::now().time_since_epoch().count(), count++);
     }
-    if (c.name.empty() && c.type.empty() && c.sourceId.empty()) {
-        return StreamError(StreamErrorCode::InvalidParameter, "lsl:// needs a stream name, type= or source_id=, e.g. lsl://BioSemi");
+    if (c.uid.empty() && c.name.empty() && c.type.empty() && c.sourceId.empty()) {
+        return StreamError(StreamErrorCode::InvalidParameter, "lsl:// needs a stream name, type=, source_id= or uid=, e.g. lsl://BioSemi");
     }
     c.timeout = *timeout;
     c.thread = std::move(*thread);
     return c;
 }
 
-/** The property to resolve by: the name, else source_id, else type. */
+/** Discovery selects one outlet by UID, independent of any duplicate stream names or source IDs. */
 std::pair<std::string, std::string> selector(const Config& c)
 {
+    if (!c.uid.empty()) {
+        return {"uid", c.uid};
+    }
     if (c.simulate) {
         return {"source_id", c.sourceId};
     }
@@ -207,6 +215,36 @@ std::pair<std::string, std::string> selector(const Config& c)
     }
     return {"type", c.type};
 }
+
+/** Discovery and open must agree on which streams can supply a regular sample buffer. */
+StreamExpected<SampleFormat> sampleFormat(const LSLStreamInfo& resolved)
+{
+    if (resolved.channel_count() <= 0) {
+        return StreamError(StreamErrorCode::UnsupportedFormat, "The stream has no channels.");
+    }
+    if (resolved.channel_format() != LSLChannelFormat::String &&
+        (!(resolved.nominal_srate() > 0.0) || !(360.0 * resolved.nominal_srate() < static_cast<double>(std::numeric_limits<long long>::max())))) {
+        return StreamError(StreamErrorCode::UnsupportedFormat, "The lsl:// device needs a finite, positive regular sample rate.");
+    }
+    switch (resolved.channel_format()) {
+        case mne::LSLChannelFormat::Float32:
+            return SampleFormat::Float32;
+        case mne::LSLChannelFormat::Double64:
+        case mne::LSLChannelFormat::Int64:
+            return SampleFormat::Float64;
+        case mne::LSLChannelFormat::Int32:
+            return SampleFormat::Int32;
+        case mne::LSLChannelFormat::Int16:
+        case mne::LSLChannelFormat::Int8:
+            return SampleFormat::Int16;
+        case mne::LSLChannelFormat::String:
+            return StreamError(StreamErrorCode::UnsupportedFormat, "Read string markers with LSLStreamInlet::pull_chunk_string().");
+        default:
+            return StreamError(StreamErrorCode::UnsupportedFormat, "Unknown LSL channel format.");
+    }
+}
+
+//=============================================================================================================
 
 /**
  * The connected inlet: pulls samples as doubles, which hold every value exactly, and stores them in @p format. A
@@ -524,29 +562,11 @@ private:
     /** Fills @p stream from the stream's full info: native format, channel names, kinds and units. */
     StreamError describe(const mne::LSLStreamInfo& resolved, StreamInfo& stream)
     {
-        switch (resolved.channel_format()) {
-            case mne::LSLChannelFormat::Float32:
-                stream.format = SampleFormat::Float32;
-                break;
-            case mne::LSLChannelFormat::Double64:
-            case mne::LSLChannelFormat::Int64:
-                stream.format = SampleFormat::Float64;
-                break;
-            case mne::LSLChannelFormat::Int32:
-                stream.format = SampleFormat::Int32;
-                break;
-            case mne::LSLChannelFormat::Int16:
-            case mne::LSLChannelFormat::Int8:
-                stream.format = SampleFormat::Int16;
-                break;
-            case mne::LSLChannelFormat::String:
-                return {StreamErrorCode::UnsupportedFormat, "string (marker) LSL streams are not supported yet"};
-            default:
-                return {StreamErrorCode::UnsupportedFormat, "LSL channel format " + std::to_string(static_cast<int>(resolved.channel_format()))};
+        const auto format = sampleFormat(resolved);
+        if (!format) {
+            return format.error();
         }
-        if (resolved.nominal_srate() <= 0.0) {
-            return {StreamErrorCode::UnsupportedFormat, "irregular-rate LSL streams are not supported yet"};
-        }
+        stream.format = *format;
         mne::LSLStreamInlet inlet(resolved);
         StreamExpected<mne::LSLStreamInfo> fullInfo = inlet.info(std::max(m_config.timeout, 1.0));
         if (!fullInfo) {
@@ -556,7 +576,7 @@ private:
         stream.name = info.name();
         stream.sourceId = info.source_id();
         stream.sfreq = info.nominal_srate();
-        stream.clockDomain = "lsl:" + info.source_id();
+        stream.clockDomain = "lsl:" + (info.source_id().empty() ? info.uid() : info.source_id());
         m_device = info.name() + " (" + info.type() + ") on " + info.hostname();
         const std::vector<mne::LSLChannelDescription>& described = info.channels();
         for (std::size_t c = 0; c < static_cast<std::size_t>(std::max(0, info.channel_count())); ++c) {
@@ -724,6 +744,7 @@ DeviceSchemeInfo schemeInfo()
     info.parameters = {
         {"type", "string", "", "Resolve by stream type (e.g. EEG) instead of the name."},
         {"source_id", "string", "", "Resolve by source id instead of the name."},
+        {"uid", "string", "", "Resolve one running outlet by unique ID, as returned by discovery."},
         {"timeout", "double", "5", "Seconds to wait for the stream to appear."},
         {"cpus", "string", "", "Comma-separated CPUs for the reader thread."},
         {"priority", "string", "normal", "Reader thread priority: normal, high or realtime."},
@@ -740,10 +761,12 @@ std::vector<DiscoveredDevice> discover(std::chrono::milliseconds timeout)
     std::vector<DiscoveredDevice> out;
     const double seconds = static_cast<double>(timeout.count()) / 1000.0;
     for (const mne::LSLStreamInfo& info : mne::resolve_streams(seconds)) {
-        out.push_back({"lsl://" + info.name(), info.name(), "lsl",
-                       std::to_string(info.channel_count()) + " ch, " +
-                           std::to_string(static_cast<long long>(info.nominal_srate())) + " Hz, " + info.type(),
-                       true});
+        const DeviceURI uri{"lsl", {}, {{"uid", info.uid()}}};
+        const auto format = sampleFormat(info);
+        const auto detail = format
+            ? std::format("{} ch, {} Hz, {}", info.channel_count(), info.nominal_srate(), info.type())
+            : std::string(format.error().context());
+        out.push_back({uri.toString(), info.name(), "lsl", detail, static_cast<bool>(format)});
     }
     return out;
 }

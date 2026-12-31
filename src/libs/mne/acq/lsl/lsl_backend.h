@@ -14,6 +14,9 @@
  * (discovery, data protocol 1.10, full info, time correction) with any LSL outlet, liblsl's included; liblsl
  * is not loaded. DeviceDescription::backendVersion is "in-tree".
  *
+ * Discovery returns lsl://?uid=... for one running outlet even when names or source IDs coincide.
+ * Use source_id= for a stable, unique source expected to restart with a new outlet UID.
+ *
  * open() resolves the outlet and reads its description. start() connects the sample feed, so check the
  * returned status in case the outlet went away. stop() disconnects and discards uncommitted samples.
  * Restarting keeps the ring's sample positions but begins a fresh subscription.
@@ -23,8 +26,8 @@
  * with label, type and unit), falling back to the stream type and "TYPE n" names. The clock model maps
  * samples to LSL timestamps plus time_correction(), refreshed every second. Each start probes for up to
  * 2 s before the first pull. Until correction succeeds or if a timestamp is unusable, the model uses
- * the host receive time and reports ClockSource::Host. Irregular-rate and string
- * (marker) streams are not supported yet.
+ * the host receive time and reports ClockSource::Host. The device requires regular numeric
+ * samples. For irregular string markers use LSLStreamInlet::pull_chunk_string().
  *
  * @code
  * mne::register_lsl_scheme(); // once, before the first lsl:// URI is opened

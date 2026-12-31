@@ -102,6 +102,9 @@ public:
         if (m_info.channel_format() == LSLChannelFormat::Undefined || m_info.channel_count() <= 0) {
             return StreamError(StreamErrorCode::InvalidParameter, "LSLStreamInfo has no channel format or channels");
         }
+        if (!(m_info.nominal_srate() >= 0.0 && 360.0 * m_info.nominal_srate() < static_cast<double>(std::numeric_limits<long long>::max()))) {
+            return StreamError(StreamErrorCode::InvalidParameter, "Invalid sampling rate in LSLStreamInfo");
+        }
         auto connection = TCPSocket::connect(host, static_cast<std::uint16_t>(port), kConnect);
         if (!connection) {
             return StreamError(StreamErrorCode::DeviceNotFound, "Failed to connect to outlet: " + connection.error().message());
@@ -218,6 +221,13 @@ public:
         const LSLStreamInfo full = LSLStreamInfo::from_string(xml);
         if (full.name().empty()) {
             return StreamError(StreamErrorCode::DeviceIo, "The outlet sent no valid stream info");
+        }
+        // The data port can be reused between the discovery reply and this TCP request.
+        // Never attach another stream's channel names or physical units to our samples.
+        if (full.uid() != m_info.uid() || full.source_id() != m_info.source_id() || full.name() != m_info.name() ||
+            full.type() != m_info.type() || full.channel_count() != m_info.channel_count() ||
+            full.channel_format() != m_info.channel_format() || full.nominal_srate() != m_info.nominal_srate()) {
+            return StreamError(StreamErrorCode::DeviceIo, "LSL outlet or stream metadata changed. Discover the stream again.");
         }
         m_info.set_channels(full.channels());
         m_hasFullInfo = true;

@@ -251,6 +251,7 @@ public:
     void pylslReadsInTreeOutlet();
     void pylslEchoesMarkers();
     void simulatesAStream();
+    void discoversOutlets();
     void rejectsBadUris();
 
 private:
@@ -635,6 +636,49 @@ void TestAcqLsl::simulatesAStream()
 
 //=============================================================================================================
 
+void TestAcqLsl::discoversOutlets()
+{
+    const std::string name = uniqueName("ambiguous") + " ?simulate=1";
+    LSLStreamOutlet signals(LSLStreamInfo(name, "EEG", 2, 100.25, LSLChannelFormat::Float32));
+    LSLStreamOutlet markers(LSLStreamInfo(name, "Markers", 2, 0.0, LSLChannelFormat::String));
+    bool foundSignals = false;
+    bool foundMarkers = false;
+    for (const auto& entry : DeviceRegistry::instance().discover(1500ms)) {
+        if (entry.scheme != "lsl" || entry.label != name) {
+            continue;
+        }
+        if (entry.uri == "lsl://?uid=" + signals.info().uid()) {
+            MNE_VERIFY(entry.available);
+            MNE_COMPARE(entry.detail, std::string("2 ch, 100.25 Hz, EEG"));
+            auto device = AcquisitionDevice::open(entry.uri);
+            MNE_VERIFY(device);
+            const auto info = device->stream().info();
+            MNE_COMPARE(info->sfreq, 100.25);
+            MNE_COMPARE(info->name, name);
+            MNE_COMPARE(info->clockDomain, "lsl:" + signals.info().uid());
+            foundSignals = true;
+        } else if (entry.uri == "lsl://?uid=" + markers.info().uid()) {
+            MNE_VERIFY(!entry.available);
+            MNE_VERIFY(entry.detail.contains("pull_chunk_string"));
+            MNE_COMPARE(AcquisitionDevice::open(entry.uri).error().code(), StreamErrorCode::UnsupportedFormat);
+            foundMarkers = true;
+        }
+    }
+    MNE_VERIFY(foundSignals && foundMarkers);
+
+    // Independent simulated port reuse: keep the original short info, but connect to the other outlet.
+    auto stale = signals.info();
+    stale.set_data_host("127.0.0.1");
+    stale.set_data_port(markers.info().data_port());
+    LSLStreamInlet inlet(stale);
+    const auto full = inlet.info(2.0);
+    MNE_VERIFY(!full);
+    MNE_COMPARE(full.error().code(), StreamErrorCode::DeviceIo);
+    MNE_VERIFY(full.error().context().find("metadata changed") != std::string::npos);
+}
+
+//=============================================================================================================
+
 void TestAcqLsl::rejectsBadUris()
 {
     const auto code = [](const std::string& uri) {
@@ -642,6 +686,8 @@ void TestAcqLsl::rejectsBadUris()
         return device ? StreamErrorCode::None : device.error().code();
     };
     MNE_COMPARE(code("lsl://"), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(code("lsl://x?uid=y"), StreamErrorCode::InvalidParameter);
+    MNE_COMPARE(code("lsl://?uid=x&simulate=1"), StreamErrorCode::InvalidParameter);
     MNE_COMPARE(code("lsl://x?library=liblsl"), StreamErrorCode::InvalidParameter); // the parameter is gone
     MNE_COMPARE(code("lsl://x?library=intree"), StreamErrorCode::InvalidParameter);
     MNE_COMPARE(code("lsl://x?timeout=-1"), StreamErrorCode::InvalidParameter);
@@ -669,4 +715,4 @@ void TestAcqLsl::rejectsBadUris()
     MNE_VERIFY(listed);
 }
 
-MNE_TEST_MAIN(TestAcqLsl, MNE_TEST(clockAnchors), MNE_TEST(clockRestart), MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(pylslEchoesMarkers), MNE_TEST(simulatesAStream), MNE_TEST(rejectsBadUris))
+MNE_TEST_MAIN(TestAcqLsl, MNE_TEST(clockAnchors), MNE_TEST(clockRestart), MNE_TEST_DATA(readsLiblslOutlets), MNE_TEST(readsPylslOutlet), MNE_TEST_DATA(readsInTreeOutlet), MNE_TEST(pylslReadsInTreeOutlet), MNE_TEST(pylslEchoesMarkers), MNE_TEST(simulatesAStream), MNE_TEST(discoversOutlets), MNE_TEST(rejectsBadUris))
