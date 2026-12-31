@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "scan_ubm_stream.h"
+#include "../../common/ubm_geometry_p.h"
 #include "../../common/ubm_pool_p.h"
 #include <mne/ml/ml.h>
 
@@ -73,10 +74,18 @@ Expected<void> validate_input(const StreamInfo& info, const auto& channels, bool
     if (channels.empty() || channels.size() != info.channels.size() || channels.size() > (eeg ? 129u : 306u)) {
         return fail(ErrorCode::InvalidArgument, "Expected one set of MNI305 features per input channel (up to 129 EEG or 306 MEG).");
     }
+    // Use the same physical checks as offline decoding, before the worker starts.
+    std::vector<mne::detail::UBMSensor> sensors;
+    sensors.reserve(channels.size());
     for (std::size_t i = 0; i < channels.size(); ++i) {
-        if (!matches_channel(info.channels[i], channels[i], eeg) || std::ranges::count(info.channels, channels[i].name, &StreamChannelInfo::name) != 1) {
-            return fail(ErrorCode::InvalidArgument, "Check unique channel names, order, SI units and MNI305 features at row {}.", i);
+        const auto& channel = channels[i];
+        if (!matches_channel(info.channels[i], channel, eeg)) {
+            return fail(ErrorCode::InvalidArgument, "Check channel order, SI units and MNI305 features at row {}.", i);
         }
+        sensors.push_back({channel.name, std::vector<double>(channel.position.begin(), channel.position.end())});
+    }
+    if (const auto error = mne::detail::ubm_geometry_error(sensors, !eeg); !error.empty()) {
+        return fail(ErrorCode::InvalidArgument, "{}", error);
     }
     return {};
 }

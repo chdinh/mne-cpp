@@ -301,6 +301,16 @@ void TestScanUBMStream::rejectsInvalidTraining()
         return Stream::fitCalibration(info, features, samples, end);
     };
     MNE_VERIFY(fit());
+    const auto validPosition = features[1].position;
+    for (auto invalid : {std::vector<float>{0, 0, 0}, features[0].position, std::vector<float>{-0.04f, 1e-7f, 0.07f}}) {
+        features[1].position = invalid;
+        MNE_VERIFY(!fit());
+        auto bad = calibration();
+        bad[1].position = invalid;
+        // A self-consistent feature ID cannot make invalid geometry acceptable.
+        MNE_VERIFY(!Stream::prepare(info, bad, 800, probe(Stream::recipe(bad)), encoder()));
+    }
+    features[1].position = validPosition;
     MNE_VERIFY(!fit(0) && !fit(1) && !fit(6));
     info.replayFirstSample = std::numeric_limits<std::int32_t>::max();
     const std::int64_t first = *info.replayFirstSample;
@@ -587,6 +597,14 @@ void TestScanUBMStream::checksMegUnitsAndPositions()
                                },
                                2};
     };
+    for (const float length : {0.0f, 0.5f, 1.001f}) {
+        auto wrong = features;
+        wrong[0].position[5] = length;
+        MNE_VERIFY(!Stream::fitCalibration(info, wrong, training, 25800));
+        auto bad = channels;
+        bad[0].position = wrong[0].position;
+        MNE_VERIFY(!Stream::prepare(info, bad, 800, probe(Stream::recipe(bad), "meg"), meg()));
+    }
     auto stream = Stream::prepare(info, channels, 800, frozen, meg());
     MNE_VERIFY(stream);
     std::vector<double> data(3200, 3 * mag);
