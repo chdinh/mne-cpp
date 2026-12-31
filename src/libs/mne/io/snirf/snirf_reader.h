@@ -131,6 +131,7 @@ private:
  * Writes fNIRS raw data as mne_nirs.io.write_raw_snirf does (SNIRF 1.1, one data block in SI units, LengthUnit
  * m, the optode positions of loc, the digitization points as landmarks, one stimulus per annotation
  * description), so that mne.io.read_raw_snirf reads the same channels, positions, data and annotations.
+ * The file origin is the first stored sample, dated to microsecond precision, with stimuli relative to it.
  *
  * @param[in] path   The .snirf file (replaced if it exists).
  * @param[in] raw    Raw data whose channels are all continuous-wave amplitude or optical density, or HbO and

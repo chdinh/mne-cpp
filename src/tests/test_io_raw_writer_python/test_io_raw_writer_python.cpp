@@ -435,7 +435,7 @@ void TestIoRawWriterPython::mnePythonReadsTheRecording()
         }
     }
     // SNIRF: what write_raw_snirf() wrote from the spool, read by mne.io.read_raw_snirf exactly, HbO and HbR with their
-    // optodes, dated by the first sample in whole seconds (MeasurementTime as MNE-NIRS writes it), stimuli from the
+    // optodes, dated by the first sample to the microsecond, stimuli from the
     // first sample.
     {
         const Raw nirs = test::make_nirs_recording();
@@ -449,7 +449,7 @@ void TestIoRawWriterPython::mnePythonReadsTheRecording()
         MNE_COMPARE(read["sfreq"].to_double(), 10.0);
         MNE_COMPARE(read["n_times"].to_integer(), std::int64_t(120));
         MNE_COMPARE(read["meas_date"].to_array()[0].to_integer(), static_cast<std::int64_t>(nirs.info.meas_date[0]) + 2);
-        MNE_COMPARE(read["meas_date"].to_array()[1].to_integer(), std::int64_t(0));
+        MNE_COMPARE(read["meas_date"].to_array()[1].to_integer(), static_cast<std::int64_t>(nirs.info.meas_date[1]));
         const JSONArray& annotations = read["annotations"].to_array();
         MNE_COMPARE(annotations.size(), std::size_t(2));
         MNE_COMPARE(std::string(annotations[0].to_array()[2].to_string()), std::string("task"));

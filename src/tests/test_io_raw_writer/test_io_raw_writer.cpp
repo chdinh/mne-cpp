@@ -103,7 +103,7 @@ void TestIoRawWriter::initTestCase()
 void TestIoRawWriter::viewsBlocks()
 {
     MatrixXd columnMajor(3, 5);
-    Matrix<float, Dynamic, Dynamic, RowMajor> rowMajor(3, 5);
+    Eigen::Matrix<float, Dynamic, Dynamic, RowMajor> rowMajor(3, 5);
     for (Index c = 0; c < 3; ++c) {
         for (Index s = 0; s < 5; ++s) {
             columnMajor(c, s) = static_cast<double>(10 * c + s);
@@ -215,7 +215,7 @@ void TestIoRawWriter::appendsStoredValues()
     for (ChannelInfo& ch : source.info.chs) {
         ch.cal = 1e-7f;
     }
-    Matrix<std::int16_t, Dynamic, Dynamic> stored(source.info.nchan, 20000);
+    Eigen::Matrix<std::int16_t, Dynamic, Dynamic> stored(source.info.nchan, 20000);
     for (Index c = 0; c < stored.rows(); ++c) {
         for (Index s = 0; s < stored.cols(); ++s) {
             stored(c, s) = static_cast<std::int16_t>((s * 37 + c * 1009) % 65536 - 32768);
@@ -576,7 +576,34 @@ void TestIoRawWriter::writesSnirf()
     MNE_COMPARE(back.first_samp, 0);
     MNE_COMPARE(back.last_samp, 119);
     MNE_VERIFY(back.info.ch_names == source.info.ch_names);
-    MNE_COMPARE(back.info.meas_date[0], source.info.meas_date[0] + 2); // whole seconds of the first sample's date
+    MNE_COMPARE(back.info.meas_date[0], source.info.meas_date[0] + 2);
+    MNE_COMPARE(back.info.meas_date[1], source.info.meas_date[1]);
+    // Direct export of the original nonzero first_samp must use the same timeline as recording.
+    const auto directPath = m_dir.file_path("direct.snirf");
+    MNE_VERIFY(write_raw_snirf(directPath, source));
+    const auto direct = read_raw_snirf(directPath);
+    MNE_VERIFY(direct);
+    MNE_COMPARE(direct->info.meas_date[0], back.info.meas_date[0]);
+    MNE_COMPARE(direct->info.meas_date[1], back.info.meas_date[1]);
+    MNE_COMPARE(direct->annotations.size(), back.annotations.size());
+    MNE_COMPARE(direct->annotations[0].onset, 2.0);
+    MNE_COMPARE(direct->annotations[1].onset, 8.5);
+    MNE_VERIFY(!write_raw_snirf(directPath, source, std::numeric_limits<double>::infinity()));
+
+    // A short capture may stop after one sample. Preserve the rate and roll
+    // the UTC date across midnight even though no second timestamp exists.
+    auto single = test::make_nirs_recording();
+    single.last_samp = single.first_samp;
+    single.info.meas_date[0] = 86'399;
+    single.info.meas_date[1] = 999'999;
+    const auto singlePath = m_dir.file_path("single.snirf");
+    MNE_VERIFY(write_raw_snirf(singlePath, single));
+    const auto one = read_raw_snirf(singlePath);
+    MNE_VERIFY(one);
+    MNE_COMPARE(one->last_samp, 0);
+    MNE_COMPARE(one->info.sfreq, 10.0F);
+    MNE_COMPARE(one->info.meas_date[0], 86'401);
+    MNE_COMPARE(one->info.meas_date[1], 999'999);
     MNE_VERIFY(back.read_raw_segment(data, times));
     MNE_VERIFY(data == expected);
     MNE_COMPARE(back.annotations.size(), std::size_t(2));

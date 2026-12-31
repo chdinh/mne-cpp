@@ -16,8 +16,8 @@
  * converts it with write_raw_snirf() in finish() (SNIRF 1.1 as MNE-NIRS writes it), then removes the spool. A
  * recording cut off by a crash is the spool, which mne.io.read_raw_fif reads and write_raw() converts later.
  *
- * The SNIRF file starts at the first sample: its measurement date is meas_date + first_samp / sfreq (whole seconds,
- * as MNE-NIRS writes MeasurementTime) and the stimuli count from the first sample. The channels are those
+ * The SNIRF file starts at the first sample: its measurement date is meas_date + first_samp / sfreq to microsecond
+ * precision, and the stimuli count from the first sample. The channels are those
  * write_raw_snirf() stores: all continuous-wave amplitude, all optical density, or HbO and HbR, named
  * "S<source>_D<detector> <wavelength or type>", checked in begin(). SNIRF names a wavelength for HbO and HbR as well,
  * and MNE-Python needs two: haemoglobin channels without one (live streams deliver none) get 1 (HbO) and 2 (HbR),

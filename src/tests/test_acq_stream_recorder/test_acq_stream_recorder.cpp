@@ -624,7 +624,7 @@ void TestStreamRecorder::recordsOpticalIntensity()
     ClockModel clock;
     clock.sfreq = info.sfreq;
     clock.anchorHostNs = 1'000'000'000;
-    clock.utcOffsetNs = 1'699'999'999'000'000'000LL;
+    clock.utcOffsetNs = 1'699'999'999'987'654'000LL;
     writer->setClock(clock);
     StreamRecorderOptions options;
     options.bufferSamples = 10;
@@ -652,6 +652,8 @@ void TestStreamRecorder::recordsOpticalIntensity()
     const auto raw = read_raw_snirf(path);
     MNE_VERIFY2(raw, raw ? std::string() : std::string(raw.error().what()));
     MNE_COMPARE(raw->info.sfreq, 10.0F);
+    MNE_COMPARE(raw->info.meas_date[0], 1'700'000'000);
+    MNE_COMPARE(raw->info.meas_date[1], 987654);
     MNE_COMPARE(raw->info.chs.size(), expected.channels);
     MNE_COMPARE(raw->annotations.size(), 1u);
     MNE_COMPARE(raw->annotations[0].onset, 2.0);

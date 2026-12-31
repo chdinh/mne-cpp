@@ -895,6 +895,14 @@ Expected<void> mne::write_raw_snirf(const std::filesystem::path& path, const Raw
     if (auto checked = detail::check_snirf_channels(info); !checked) {
         return checked;
     }
+    const double rate = sfreq == 0.0 ? static_cast<double>(info.sfreq) : sfreq;
+    if (!(rate > 0.0) || rate > std::numeric_limits<float>::max() || static_cast<float>(rate) == 0.0F) {
+        return fail(ErrorCode::InvalidArgument, "SNIRF requires a finite positive sampling rate");
+    }
+    const double firstTime = static_cast<double>(raw.first_samp) / rate;
+    if (std::abs(firstTime) > std::numeric_limits<std::int32_t>::max()) {
+        return fail(ErrorCode::InvalidArgument, "SNIRF start time exceeds the measurement date range");
+    }
     std::vector<std::tuple<int, int, std::string>> parsed;
     for (const ChannelInfo& ch : info.chs) {
         parsed.push_back(*source_detector(ch.ch_name));
@@ -931,9 +939,16 @@ Expected<void> mne::write_raw_snirf(const std::filesystem::path& path, const Raw
     root.createDataset("formatVersion", bytes("1.1"));
 
     HDF5WriteGroup& tags = nirs.createGroup("metaDataTags");
-    const std::chrono::sys_seconds date{std::chrono::seconds(info.meas_date[0] < 0 ? 946684800 : info.meas_date[0])};
+    // The SNIRF timeline starts at the first stored sample, while FIFF
+    // dates sample zero. Keep the fractional second for cross-modal alignment.
+    const std::chrono::sys_time<std::chrono::microseconds> sampleZero{
+        std::chrono::seconds(info.meas_date[0] < 0 ? 946684800 : info.meas_date[0]) +
+        std::chrono::microseconds(info.meas_date[0] < 0 ? 0 : info.meas_date[1])};
+    const auto start = sampleZero + std::chrono::microseconds(std::llround(firstTime * 1e6));
+    const auto date = std::chrono::floor<std::chrono::seconds>(start);
+    const auto micros = (start - date).count();
     tags.createDataset("MeasurementDate", bytes(std::format("{:%Y-%m-%d}", date)));
-    tags.createDataset("MeasurementTime", bytes(std::format("{:%H:%M:%S}Z", date)));
+    tags.createDataset("MeasurementTime", bytes(micros ? std::format("{:%H:%M:%S}.{:06}Z", date, micros) : std::format("{:%H:%M:%S}Z", date)));
     tags.createDataset("SubjectID", bytes(""));
     tags.createDataset("LengthUnit", bytes("m"));
     tags.createDataset("TimeUnit", bytes("s"));
@@ -948,8 +963,8 @@ Expected<void> mne::write_raw_snirf(const std::filesystem::path& path, const Raw
 
     HDF5WriteGroup& block = nirs.createGroup("data1");
     block.createDataset("dataTimeSeries", HDF5Value::fromMatrix(data.transpose()));
-    const double rate = sfreq > 0.0 ? sfreq : static_cast<double>(info.sfreq);
-    Eigen::VectorXd t(data.cols());
+    // A single sample still needs a rate. Two entries encode onset and period.
+    Eigen::VectorXd t(std::max<Eigen::Index>(data.cols(), 2));
     for (Eigen::Index i = 0; i < t.size(); ++i) {
         t[i] = static_cast<double>(i) / rate;
     }
@@ -1027,7 +1042,7 @@ Expected<void> mne::write_raw_snirf(const std::filesystem::path& path, const Raw
         std::vector<double> rows;
         for (const Annotation& a : raw.annotations) {
             if (a.description == description) {
-                rows.insert(rows.end(), {a.onset, a.duration, static_cast<double>(index)});
+                rows.insert(rows.end(), {a.onset - firstTime, a.duration, static_cast<double>(index)});
             }
         }
         HDF5WriteGroup& stim = nirs.createGroup(std::format("stim{}", index));
