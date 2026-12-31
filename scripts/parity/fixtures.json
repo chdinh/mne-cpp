@@ -1065,11 +1065,13 @@
     },
     "test_tool_inverse_estimates": {
       "generators": [
+        "src/tests/test_tool_inverse_estimates/data/make_cmne_oracle.py",
         "src/tests/test_tool_inverse_estimates/data/make_estimates_oracle.py",
         "src/tests/test_tool_inverse_estimates/data/make_point_oracle.py",
         "src/tests/test_tool_inverse_estimates/data/make_smooth_oracle.py"
       ],
       "fixtures": {
+        "src/tests/test_tool_inverse_estimates/data/cmne.json": "089ef0e3bd1da09c1309164102c34fe3f6ae3b91a1d45ca797003c258c935587",
         "src/tests/test_tool_inverse_estimates/data/estimates_oracle.json": "fd283d70e6f14e670593e66f1b382f2de147d67aaea3950a692a8382235fab20",
         "src/tests/test_tool_inverse_estimates/data/point-ave.fif": "e22a8c1aeb45e2d75664d2728a381c6b806b366a43d1da0a3eabf6d0cef243ee",
         "src/tests/test_tool_inverse_estimates/data/point-cov.fif": "57cb1174ac77758859169d497a23e44cccdf9c4de367b4ed51fec63824e18d1f",
