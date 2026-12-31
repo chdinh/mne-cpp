@@ -36,6 +36,7 @@
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -54,6 +55,7 @@ namespace
 {
 
 constexpr std::chrono::milliseconds kConnect{5000};
+constexpr std::size_t kReadBytes = 65536;
 
 using Clock = std::chrono::steady_clock;
 
@@ -107,6 +109,11 @@ public:
         if (!(m_info.nominal_srate() >= 0.0 && 360.0 * m_info.nominal_srate() < static_cast<double>(std::numeric_limits<long long>::max()))) {
             return StreamError(StreamErrorCode::InvalidParameter, "Invalid sampling rate in LSLStreamInfo");
         }
+        const std::size_t width = valueSize(m_info.channel_format());
+        const auto channels = static_cast<std::size_t>(m_info.channel_count());
+        if (width && channels > (m_buffer.max_size() - kReadBytes - 9) / width) {
+            return StreamErrorCode::UnsupportedFormat;
+        }
         auto connection = TCPSocket::connect(host, static_cast<std::uint16_t>(port), kConnect);
         if (!connection) {
             return StreamError(StreamErrorCode::DeviceNotFound, "Failed to connect to outlet: " + connection.error().message());
@@ -130,6 +137,10 @@ public:
         }
         if (!result.ok()) {
             closeStream();
+        } else if (width) {
+            // At most an incomplete frame (tag, timestamp and payload) plus one socket read.
+            // The test patterns have already sized the decoder's scratch values.
+            m_buffer.reserve(kReadBytes + 9 + channels * width);
         }
         return result;
     }
@@ -142,7 +153,7 @@ public:
         m_lastTimestamp = 0.0;
     }
 
-    StreamError waitForSamples(std::chrono::milliseconds timeout)
+    StreamError waitForSamples(std::chrono::milliseconds timeout, bool consume = false)
     {
         if (timeout.count() < 0 || timeout.count() > std::numeric_limits<int>::max()) {
             return StreamErrorCode::InvalidParameter;
@@ -156,6 +167,10 @@ public:
                 double timestamp = 0.0;
                 const int result = m_reader.read(m_buffer, pos, tag, timestamp, m_values);
                 if (result == 1) {
+                    if (consume) {
+                        m_lastTimestamp = stamp(tag, timestamp);
+                        m_pos = pos;
+                    }
                     return {};
                 }
                 if (result < 0 || !m_socket.is_open()) {
@@ -170,8 +185,47 @@ public:
             if (polled && remaining.count() == 0) {
                 return StreamErrorCode::Timeout;
             }
+            // Keep only the partial frame before appending more data.
+            if (m_pos != 0) {
+                m_buffer.erase(0, m_pos);
+                m_pos = 0;
+            }
             receive(remaining, false);
             polled = true;
+        }
+    }
+
+    StreamExpected<std::size_t> pullChunkDouble(std::span<double> samples, std::span<double> timestamps, std::chrono::milliseconds timeout)
+    {
+        if (valueSize(m_info.channel_format()) == 0 || m_info.channel_count() <= 0) {
+            return StreamErrorCode::UnsupportedFormat;
+        }
+        const auto channels = static_cast<std::size_t>(m_info.channel_count());
+        if (timestamps.empty() || samples.size() % channels != 0 || samples.size() / channels != timestamps.size()) {
+            return StreamErrorCode::ShapeMismatch;
+        }
+        const std::less<const double*> before;
+        if (before(samples.data(), timestamps.data() + timestamps.size()) && before(timestamps.data(), samples.data() + samples.size())) {
+            return StreamErrorCode::InvalidParameter;
+        }
+        if (auto ready = waitForSamples(timeout, true); !ready.ok()) {
+            return ready;
+        }
+        std::size_t count = 0;
+        for (;;) {
+            std::copy(m_values.begin(), m_values.end(), samples.data() + count * channels);
+            timestamps[count++] = m_lastTimestamp;
+            if (count == timestamps.size()) {
+                return count;
+            }
+            std::uint8_t tag = 0;
+            double timestamp = 0.0;
+            // Do not discard a valid prefix. The next call checks the unconsumed frame,
+            // waiting for its remaining bytes or reporting a malformed sample.
+            if (m_reader.read(m_buffer, m_pos, tag, timestamp, m_values) != 1) {
+                return count;
+            }
+            m_lastTimestamp = stamp(tag, timestamp);
         }
     }
 
@@ -238,7 +292,7 @@ public:
         }
         // The outlet sends the XML and closes the connection.
         std::string xml;
-        std::array<std::byte, 65536> chunk{};
+        std::array<std::byte, kReadBytes> chunk;
         while (xml.find("</info>") == std::string::npos) {
             const auto got = connection->read_some(chunk, left(deadline));
             if (!got) {
@@ -331,7 +385,7 @@ private:
     /** Appends what has arrived within @p timeout to m_buffer; closes the stream if the outlet went away. */
     bool receive(std::chrono::milliseconds timeout, bool drain = true)
     {
-        std::array<std::byte, 65536> chunk{};
+        std::array<std::byte, kReadBytes> chunk;
         bool any = false;
         while (true) {
             const auto got = m_socket.read_some(chunk, any ? std::chrono::milliseconds(0) : timeout);
@@ -355,7 +409,7 @@ private:
         const Clock::time_point deadline = Clock::now() + kConnect;
         std::size_t end = std::string::npos;
         while ((end = m_buffer.find("\r\n\r\n")) == std::string::npos) {
-            if (Clock::now() >= deadline || m_buffer.size() > 65536 || !m_socket.is_open() || !receive(left(deadline))) {
+            if (Clock::now() >= deadline || m_buffer.size() > 65536 || !m_socket.is_open() || !receive(left(deadline), false)) {
                 return StreamError(StreamErrorCode::DeviceIo, "Timeout waiting for the outlet's response");
             }
         }
@@ -393,7 +447,7 @@ private:
             double timestamp = 0.0;
             int result = 0;
             while ((result = m_reader.read(m_buffer, m_pos, tag, timestamp, m_values)) == 0) {
-                if (Clock::now() >= deadline || !m_socket.is_open() || !receive(left(deadline))) {
+                if (Clock::now() >= deadline || !m_socket.is_open() || !receive(left(deadline), false)) {
                     return StreamError(StreamErrorCode::DeviceIo, "Timeout waiting for the test-pattern samples");
                 }
             }
@@ -495,6 +549,13 @@ std::vector<std::vector<double>> LSLStreamInlet::pull_chunk_double()
 std::vector<std::vector<double>> LSLStreamInlet::pull_chunk_double(std::vector<double>& timestamps)
 {
     return m_pImpl->pullChunk<double>(&timestamps);
+}
+
+//=============================================================================================================
+
+StreamExpected<std::size_t> LSLStreamInlet::pull_chunk_double(std::span<double> samples, std::span<double> timestamps, std::chrono::milliseconds timeout)
+{
+    return m_pImpl->pullChunkDouble(samples, timestamps, timeout);
 }
 
 //=============================================================================================================

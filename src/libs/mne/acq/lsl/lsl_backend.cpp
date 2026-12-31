@@ -47,6 +47,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <thread>
 #include <utility>
@@ -308,7 +309,7 @@ StreamExpected<SampleFormat> sampleFormat(const LSLStreamInfo& resolved)
 //=============================================================================================================
 
 /**
- * The connected inlet: pulls samples as doubles, which hold every value exactly, and stores them in @p format. A
+ * The connected inlet pulls numeric frames as doubles and writes them in the stream format. A
  * second, unconnected inlet of the same stream estimates the time correction, so the clock thread and the data
  * thread share no state.
  */
@@ -341,42 +342,30 @@ public:
     void close()
     {
         m_inlet.close_stream();
-        m_pending.clear();
-        m_stamps.clear();
-        m_next = 0;
     }
 
     LslLink(const LslLink&) = delete;
     LslLink& operator=(const LslLink&) = delete;
 
-    /** Pulls up to @p frames frames into @p out; returns the count and the timestamp of the last. */
-    StreamExpected<std::size_t> pull(std::byte* out, std::size_t frames, double& lastTimestamp)
+    /** Keep the socket wait bounded so stop() also completes promptly on an idle outlet. */
+    StreamExpected<std::size_t> pull(std::span<double> samples, std::span<double> timestamps)
     {
-        if (m_pending.empty()) {
-            // Wait on socket readiness instead of a polling sleep. Bound the
-            // wait so stop() also completes promptly on an idle outlet.
-            if (const auto ready = m_inlet.wait_for_samples(std::chrono::milliseconds(20)); !ready.ok()) {
-                return ready;
-            }
-            m_pending = m_inlet.pull_chunk_double(m_stamps);
-            m_next = 0;
-            if (m_pending.empty()) {
-                return StreamErrorCode::DeviceIo;
-            }
+        return m_inlet.pull_chunk_double(samples, timestamps, std::chrono::milliseconds(20));
+    }
+
+    /** Convert the requested part directly into the reserved ring region. */
+    void write(std::byte* out, std::span<const double> samples, std::size_t first, std::size_t count) const
+    {
+        const auto values = samples.subspan(first * m_channels, count * m_channels);
+        if (m_format == SampleFormat::Float64) {
+            std::memcpy(out, values.data(), values.size_bytes());
+            return;
         }
-        const std::size_t size = bytes_per_sample(m_format);
-        std::size_t n = 0;
-        for (; n < frames && m_next < m_pending.size(); ++n, ++m_next) {
-            const std::vector<double>& sample = m_pending[m_next];
-            for (std::size_t c = 0; c < m_channels; ++c) {
-                store(out + (n * m_channels + c) * size, c < sample.size() ? sample[c] : 0.0);
-            }
+        const auto width = bytes_per_sample(m_format);
+        for (const double value : values) {
+            store(out, value);
+            out += width;
         }
-        lastTimestamp = m_stamps[m_next - 1];
-        if (m_next == m_pending.size()) {
-            m_pending.clear();
-        }
-        return n;
     }
 
     /**
@@ -401,9 +390,6 @@ private:
     void store(std::byte* at, double value) const
     {
         switch (m_format) {
-            case SampleFormat::Float64:
-                storeAs<double>(at, value);
-                break;
             case SampleFormat::Int32:
                 storeAs<std::int32_t>(at, value);
                 break;
@@ -420,9 +406,6 @@ private:
     mne::LSLStreamInlet m_clock; // clock thread
     SampleFormat m_format;
     std::size_t m_channels;
-    std::vector<std::vector<double>> m_pending;
-    std::vector<double> m_stamps;
-    std::size_t m_next = 0;
 };
 
 //=============================================================================================================
@@ -664,10 +647,13 @@ private:
 
     StreamError addStream(StreamInfo stream)
     {
-        m_frameBytes = stream.channels.size() * bytes_per_sample(stream.format);
         m_sfreq = stream.sfreq;
-        m_block = static_cast<std::size_t>(std::max(1.0, std::round(m_sfreq / 100.0)));
-        m_scratch.resize(m_block * stream.channels.size() * 8);
+        const double block = std::max(1.0, std::round(m_sfreq / 100.0));
+        if (stream.channels.empty() || block >= static_cast<double>(m_scratch.max_size() / stream.channels.size())) {
+            return StreamError(StreamErrorCode::UnsupportedFormat, "The LSL frame size or sampling rate exceeds the acquisition buffer limits.");
+        }
+        m_stamps.resize(static_cast<std::size_t>(block));
+        m_scratch.resize(m_stamps.size() * stream.channels.size());
         auto writer = addInputStream(std::move(stream));
         if (!writer) {
             return writer.error();
@@ -749,8 +735,7 @@ private:
         Clock::time_point lastClock;
         std::uint64_t published = 0; // time corrections the published clock includes
         while (!m_stop.load(std::memory_order_acquire)) {
-            double timestamp = std::numeric_limits<double>::quiet_NaN();
-            const auto chunk = m_link->pull(m_scratch.data(), m_block, timestamp);
+            const auto chunk = m_link->pull(m_scratch, m_stamps);
             if (!chunk) {
                 if (chunk.error() == StreamErrorCode::Timeout) {
                     continue;
@@ -780,14 +765,14 @@ private:
             std::size_t done = 0;
             for (std::size_t p = 0; p < view->partCount(); ++p) {
                 const SampleBlockWritePart& part = view->part(p);
-                std::memcpy(part.at(0, 0), m_scratch.data() + done * m_frameBytes, part.samples * m_frameBytes);
+                m_link->write(part.at(0, 0), m_scratch, done, part.samples);
                 done += part.samples;
             }
             // The ring keeps its sample count across stop/start. Publish the
             // model before waking readers, including on the very first commit.
             const std::uint64_t corrections = m_corrections.load(std::memory_order_acquire);
             if (lastClock == Clock::time_point{} || pulled - lastClock >= std::chrono::seconds(1) || corrections != published) {
-                publishClock(view->firstSample() + n - 1, timestamp, pulled);
+                publishClock(view->firstSample() + n - 1, m_stamps[n - 1], pulled);
                 lastClock = pulled;
                 published = corrections;
             }
@@ -802,9 +787,8 @@ private:
     std::unique_ptr<LslLink> m_link;
     StreamWriter* m_writer = nullptr;
     bool m_ended = false; // set by the data thread, checked only after stop() has joined it
-    std::vector<std::byte> m_scratch;
-    std::size_t m_frameBytes = 0;
-    std::size_t m_block = 1;
+    std::vector<double> m_scratch;
+    std::vector<double> m_stamps;
     double m_sfreq = 0.0;
     std::atomic<double> m_correction{std::numeric_limits<double>::quiet_NaN()}; // seconds to add to stream timestamps; written by the clock thread
     std::atomic<std::uint64_t> m_corrections{0};                                // estimates so far

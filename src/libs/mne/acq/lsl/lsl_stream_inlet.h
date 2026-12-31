@@ -48,6 +48,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <vector>
 #include <memory>
@@ -199,6 +200,28 @@ public:
      * @return A vector of samples, where each sample is a vector of double channel values.
      */
     [[nodiscard]] std::vector<std::vector<double>> pull_chunk_double(std::vector<double>& timestamps);
+
+    //=========================================================================================================
+    /**
+     * Read a bounded chunk from a numeric stream into caller-owned storage.
+     *
+     * Wait for the first complete frame, then return as many complete buffered frames as fit
+     * without waiting for more data. The next pull resumes at the first unread frame. Values
+     * retain the outlet's units. As in the vector overload, converting 64-bit integers outside
+     * the exact integer range of double may lose precision.
+     *
+     * @param[out] samples     Channels vary fastest. Frame @c s and channel @c c are stored at
+     *                         @c s*channel_count+c. Provide exactly channel_count doubles per timestamp.
+     * @param[out] timestamps  Nonempty storage, separate from @p samples. Each entry holds one frame's
+     *                         timestamp in seconds on the outlet host's local_clock().
+     * @param[in]  timeout     Maximum wait for the first complete frame in milliseconds. Zero polls once.
+     * @return Number of frames written (1 through timestamps.size()). Unused entries stay unchanged.
+     *         ShapeMismatch for a wrong buffer size, InvalidParameter for overlap or an invalid timeout,
+     *         UnsupportedFormat for nonnumeric channels, Timeout if no frame arrived, EndOfStream after
+     *         the last complete frame, or DeviceIo for malformed or truncated data.
+     * @since 3.0.0
+     */
+    [[nodiscard]] StreamExpected<std::size_t> pull_chunk_double(std::span<double> samples, std::span<double> timestamps, std::chrono::milliseconds timeout);
 
     //=========================================================================================================
     /**

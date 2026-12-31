@@ -21,6 +21,8 @@
 #include <mne/acq/lsl/lsl_stream_info.h>
 #include <mne/acq/lsl/lsl_stream_inlet.h>
 #include <mne/acq/lsl/lsl_stream_outlet.h>
+#include <mne/network/tcp_server.h>
+#include <mne/network/tcp_socket.h>
 #include <mne/network/udp_socket.h>
 #include <mne/acq/lsl/detail/lsl_protocol.h>
 
@@ -30,6 +32,7 @@
 
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <algorithm>
 #include <numeric>
 #include <array>
@@ -117,6 +120,8 @@ public:
     void testStreamInletPullWithoutOpen();
     void testIdleOutletClock();
     void testTimeCorrectionOutlastsSlowReplies();
+    void testBoundedNumericPull();
+    void testIncompleteNumericFeed();
     void testStringMarkers();
 
     //=========================================================================================================
@@ -850,6 +855,133 @@ void TestLsl::testInletFetchesFullInfo()
 
 //=============================================================================================================
 
+void TestLsl::testBoundedNumericPull()
+{
+    using namespace std::chrono_literals;
+    const LSLStreamInfo info("Bounded", "EEG", 3, 1024.0, LSLChannelFormat::Double64);
+    auto outlet = std::make_unique<LSLStreamOutlet>(info);
+    auto resolved = outlet->info();
+    resolved.set_data_host("127.0.0.1");
+    LSLStreamInlet inlet(resolved);
+    MNE_VERIFY(inlet.open_stream().ok());
+    MNE_TRY_VERIFY_WITH_TIMEOUT(outlet->have_consumers(), 2000);
+    std::array<double, 3 * 17> data{};
+    std::array<double, 17> stamps{};
+    const auto empty = inlet.pull_chunk_double(data, stamps, 0ms);
+    MNE_VERIFY(!empty && empty.error() == StreamErrorCode::Timeout);
+
+    // Every wire frame is 33 bytes. One push spans more than two full socket reads,
+    // crossing both frame and output boundaries with a short final chunk.
+    constexpr std::size_t frames = 5201;
+    std::vector<double> samples(3 * frames);
+    std::vector<double> timestamps(frames);
+    for (std::size_t i = 0; i < frames; ++i) {
+        timestamps[i] = 123.0 + static_cast<double>(i) / 1024.0;
+        for (std::size_t c = 0; c < 3; ++c) {
+            samples[3 * i + c] = static_cast<double>(3 * i + c) + 0.125;
+        }
+    }
+    MNE_VERIFY(outlet->push_chunk(samples, timestamps));
+    MNE_VERIFY(inlet.wait_for_samples(2s).ok());
+    // Invalid calls leave the first sample available.
+    const auto shortBuffer = inlet.pull_chunk_double(std::span(data).first(50), stamps, 0ms);
+    MNE_VERIFY(!shortBuffer && shortBuffer.error() == StreamErrorCode::ShapeMismatch);
+    const auto noStorage = inlet.pull_chunk_double({}, {}, 0ms);
+    MNE_VERIFY(!noStorage && noStorage.error() == StreamErrorCode::ShapeMismatch);
+    const auto alias = inlet.pull_chunk_double(data, std::span(data).subspan(5, 17), 0ms);
+    MNE_VERIFY(!alias && alias.error() == StreamErrorCode::InvalidParameter);
+    const auto badWait = inlet.pull_chunk_double(data, stamps, -1ms);
+    MNE_VERIFY(!badWait && badWait.error() == StreamErrorCode::InvalidParameter);
+
+    std::size_t next = 0;
+    while (next < frames) {
+        data.fill(-1.0);
+        stamps.fill(-1.0);
+        const auto count = inlet.pull_chunk_double(data, stamps, 2s);
+        MNE_VERIFY(count && *count > 0 && *count <= stamps.size() && *count <= frames - next);
+        for (std::size_t i = 0; i < stamps.size(); ++i) {
+            MNE_COMPARE(stamps[i], i < *count ? timestamps[next + i] : -1.0);
+            for (std::size_t c = 0; c < 3; ++c) {
+                MNE_COMPARE(data[3 * i + c], i < *count ? samples[3 * (next + i) + c] : -1.0);
+            }
+        }
+        next += *count;
+    }
+
+    // Consume the timestamped first frame separately from its deduced successors.
+    outlet->push_chunk_double({{1, 2, 3}, {4, 5, 6}, {7, 8, 9}});
+    outlet.reset();
+    double first = 0;
+    for (int i = 0; i < 3; ++i) {
+        const auto count = inlet.pull_chunk_double(std::span(data).first(3), std::span(stamps).first(1), 2s);
+        MNE_VERIFY(count && *count == 1);
+        if (i == 0) {
+            first = stamps[0];
+        }
+        MNE_COMPARE(stamps[0], first + static_cast<double>(i) / 1024.0);
+        MNE_COMPARE(data[0], 3.0 * i + 1.0);
+        MNE_COMPARE(data[2], 3.0 * i + 3.0);
+    }
+    const auto closed = inlet.pull_chunk_double(data, stamps, 2s);
+    MNE_VERIFY(!closed && closed.error() == StreamErrorCode::EndOfStream);
+}
+
+//=============================================================================================================
+
+void TestLsl::testIncompleteNumericFeed()
+{
+    using namespace std::chrono_literals;
+    for (const char tail : {'\x02', '\x7f'}) { // truncated timestamp or invalid sample tag
+        auto server = TCPServer::listen("127.0.0.1", 0);
+        MNE_VERIFY(server);
+        LSLStreamInfo info("Incomplete", "EEG", 1, 128.0, LSLChannelFormat::Double64);
+        info.set_data_host("127.0.0.1");
+        info.set_data_port(server->port());
+        std::jthread peer([&] {
+            auto client = server->accept(5s);
+            if (!client) {
+                return;
+            }
+            std::string request;
+            std::array<std::byte, 4096> input{};
+            while (!request.ends_with("\r\n\r\n")) {
+                const auto n = client->read_some(input, 5s);
+                if (!n) {
+                    return;
+                }
+                request.append(reinterpret_cast<const char*>(input.data()), *n);
+            }
+            // Native-order protocol 1.10. Write the two test patterns, one valid
+            // sample and the truncated or malformed tail without the outlet encoder.
+            std::string response = "LSL/110 200 OK\r\nData-Protocol-Version: 110\r\n\r\n";
+            const auto append = [&](double time, double value) {
+                response += '\x02';
+                response.append(reinterpret_cast<const char*>(&time), sizeof(time));
+                response.append(reinterpret_cast<const char*>(&value), sizeof(value));
+            };
+            append(123456.789, 16777221.0);
+            append(123456.789, 16777219.0);
+            append(17.25, -31.125);
+            response += tail;
+            static_cast<void>(client->write(std::as_bytes(std::span(response)), 5s));
+        });
+        LSLStreamInlet inlet(info);
+        MNE_VERIFY(inlet.open_stream().ok());
+        std::array<double, 2> data{};
+        std::array<double, 2> stamps{};
+        const auto first = inlet.pull_chunk_double(data, stamps, 2s);
+        MNE_VERIFY(first && *first == 1);
+        MNE_COMPARE(data[0], -31.125);
+        MNE_COMPARE(stamps[0], 17.25);
+        const auto invalid = inlet.pull_chunk_double(data, stamps, 2s);
+        MNE_VERIFY(!invalid && invalid.error() == StreamErrorCode::DeviceIo);
+        const auto end = inlet.pull_chunk_double(data, stamps, 0ms);
+        MNE_VERIFY(!end && end.error() == StreamErrorCode::EndOfStream);
+    }
+}
+
+//=============================================================================================================
+
 void TestLsl::testStringMarkers()
 {
     LSLStreamInfo info("E2E_Markers", "Markers", 2, 0.0, LSLChannelFormat::String, "marker_src");
@@ -858,6 +990,10 @@ void TestLsl::testStringMarkers()
     resolved.set_data_host("127.0.0.1");
     LSLStreamInlet inlet(resolved);
     MNE_VERIFY(inlet.open_stream().ok());
+    std::array<double, 2> data{};
+    std::array<double, 1> oneTimestamp{};
+    const auto numeric = inlet.pull_chunk_double(data, oneTimestamp, std::chrono::milliseconds(0));
+    MNE_VERIFY(!numeric && numeric.error() == StreamErrorCode::UnsupportedFormat);
     const std::vector<std::vector<std::string>> markers{{"9007199254740993", "cue:left"},
                                                         {"00007", std::string("x\0y", 3)},
                                                         {"00007", ""},
@@ -1165,4 +1301,4 @@ void TestLsl::testBuildInfo()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestLsl, MNE_TEST(testStreamInfoDefaultConstruction), MNE_TEST(testStreamInfoParameterizedConstruction), MNE_TEST(testStreamInfoCopyConstruction), MNE_TEST(testStreamInfoCopyAssignment), MNE_TEST(testStreamInfoAccessors), MNE_TEST(testStreamInfoNetworkEndpoint), MNE_TEST(testStreamInfoAutoGeneratedFields), MNE_TEST(testStreamInfoUniqueUids), MNE_TEST(testChannelFormatValues), MNE_TEST(testChannelFormatDefault), MNE_TEST(testStreamInfoRoundTrip), MNE_TEST(testStreamInfoRoundTripAllFormats), MNE_TEST(testStreamInfoSerializationFormat), MNE_TEST(testStreamInfoDeserializationInvalidHeader), MNE_TEST(testStreamInfoDeserializationTooFewFields), MNE_TEST(testStreamInfoDeserializationEmptyString), MNE_TEST(testStreamInfoSpecialCharacters), MNE_TEST(testStreamInfoPreservesDataPort), MNE_TEST(testStreamInfoChannelDescription), MNE_TEST(testStreamInfoParsesLiblslDescription), MNE_TEST(testStreamOutletInfo), MNE_TEST(testStreamOutletPortAssignment), MNE_TEST(testStreamOutletNoConsumersInitially), MNE_TEST(testStreamInletOpenInvalidHost), MNE_TEST(testStreamInletPullWithoutOpen), MNE_TEST(testIdleOutletClock), MNE_TEST(testTimeCorrectionOutlastsSlowReplies), MNE_TEST(testStringMarkers), MNE_TEST(testOutletInletSingleSample), MNE_TEST(testOutletInletMultipleChunks), MNE_TEST(testOutletInletMultiChannel), MNE_TEST(testOutletInletLargeChunk), MNE_TEST(testOutletMultipleInlets), MNE_TEST(testInletFetchesFullInfo), MNE_TEST_DATA(testOutletInletNativeFormats), MNE_TEST(testResolveStreamsFindsOutlet), MNE_TEST(testResolveStreamByName), MNE_TEST(testResolveStreamByType), MNE_TEST(testResolveStreamBySourceId), MNE_TEST(testResolveStreamsTimeout), MNE_TEST(testResolveStreamNoMatch), MNE_TEST(testResolveStreamsMultipleOutlets), MNE_TEST(testOutletAnswersGroupQueryOnLoopback), MNE_TEST(testBuildInfo))
+MNE_TEST_MAIN(TestLsl, MNE_TEST(testStreamInfoDefaultConstruction), MNE_TEST(testStreamInfoParameterizedConstruction), MNE_TEST(testStreamInfoCopyConstruction), MNE_TEST(testStreamInfoCopyAssignment), MNE_TEST(testStreamInfoAccessors), MNE_TEST(testStreamInfoNetworkEndpoint), MNE_TEST(testStreamInfoAutoGeneratedFields), MNE_TEST(testStreamInfoUniqueUids), MNE_TEST(testChannelFormatValues), MNE_TEST(testChannelFormatDefault), MNE_TEST(testStreamInfoRoundTrip), MNE_TEST(testStreamInfoRoundTripAllFormats), MNE_TEST(testStreamInfoSerializationFormat), MNE_TEST(testStreamInfoDeserializationInvalidHeader), MNE_TEST(testStreamInfoDeserializationTooFewFields), MNE_TEST(testStreamInfoDeserializationEmptyString), MNE_TEST(testStreamInfoSpecialCharacters), MNE_TEST(testStreamInfoPreservesDataPort), MNE_TEST(testStreamInfoChannelDescription), MNE_TEST(testStreamInfoParsesLiblslDescription), MNE_TEST(testStreamOutletInfo), MNE_TEST(testStreamOutletPortAssignment), MNE_TEST(testStreamOutletNoConsumersInitially), MNE_TEST(testStreamInletOpenInvalidHost), MNE_TEST(testStreamInletPullWithoutOpen), MNE_TEST(testIdleOutletClock), MNE_TEST(testTimeCorrectionOutlastsSlowReplies), MNE_TEST(testBoundedNumericPull), MNE_TEST(testIncompleteNumericFeed), MNE_TEST(testStringMarkers), MNE_TEST(testOutletInletSingleSample), MNE_TEST(testOutletInletMultipleChunks), MNE_TEST(testOutletInletMultiChannel), MNE_TEST(testOutletInletLargeChunk), MNE_TEST(testOutletMultipleInlets), MNE_TEST(testInletFetchesFullInfo), MNE_TEST_DATA(testOutletInletNativeFormats), MNE_TEST(testResolveStreamsFindsOutlet), MNE_TEST(testResolveStreamByName), MNE_TEST(testResolveStreamByType), MNE_TEST(testResolveStreamBySourceId), MNE_TEST(testResolveStreamsTimeout), MNE_TEST(testResolveStreamNoMatch), MNE_TEST(testResolveStreamsMultipleOutlets), MNE_TEST(testOutletAnswersGroupQueryOnLoopback), MNE_TEST(testBuildInfo))
