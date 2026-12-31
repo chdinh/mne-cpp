@@ -63,6 +63,53 @@ bool calibrated(const JSONObject& summary)
         summary["version"].to_integer() >= steps + 1;
 }
 
+// Called only for consecutive feedback on an already validated sample grid.
+// An older log can omit the model throughout. Never silently drop it mid-run.
+bool valid_alpha_model(const JSONObject& summary, const JSONObject& previous, bool first, bool sliding)
+{
+    if (!summary.contains("baseline_model")) {
+        return previous.empty();
+    }
+    const auto& model = summary["baseline_model"].to_object();
+    const auto revision = model["version"].to_integer();
+    const auto applied = model["sample"].to_integer();
+    const auto& ends = model["window_ends"].to_array();
+    const auto sample = summary["sample"].to_integer();
+    const auto window = summary["window"].to_integer();
+    const auto hop = summary["hop"].to_integer();
+    const auto firstUse = 3 + (window + hop - 1) / hop;
+    if (!model["version"].is_integer() || revision < 1 || revision > summary["version"].to_integer() - firstUse ||
+        !model["sample"].is_integer() || applied < 0 || applied > sample || (sample - applied) % hop ||
+        model["reason"].to_string() != (revision == 1 ? "calibration" : "sliding") || (!sliding && revision != 1) || ends.size() != 4) {
+        return false;
+    }
+    auto last = -1LL;
+    for (const auto& end : ends) {
+        const auto value = end.to_integer();
+        if (!end.is_integer() || value < window - 1 || value <= last || value > applied - window || (applied - value) % hop) {
+            return false;
+        }
+        last = value;
+    }
+    const auto mean = model["mean_v2"].to_double(-1);
+    const auto sd = model["sd_v2"].to_double(-1);
+    // The log carries round-trip doubles. Repeat the kernel's population
+    // normalization and variance floor before showing any reported level.
+    if (!(mean >= 0) || !std::isfinite(mean) || !std::isfinite(sd) || !(sd > 1e-12 * mean) ||
+        (summary["power_v2"].to_double() - mean) / sd != summary["z_score"].to_double()) {
+        return false;
+    }
+    if (first || model == previous) {
+        return true;
+    }
+    if (previous.empty() || !sliding || revision - previous["version"].to_integer() != 1 || applied != sample) {
+        return false;
+    }
+    // A single hop makes at most one new window eligible.
+    const auto& prior = previous["window_ends"].to_array();
+    return ends[0] == prior[1] && ends[1] == prior[2] && ends[2] == prior[3] && sample - last - window < hop;
+}
+
 bool valid_input_clock(const ClockModel& clock)
 {
     const double effective = clock.sfreq * clock.rateCorrection;
@@ -168,6 +215,7 @@ bool ScanAlphaReplay::armByOperator(Time first, std::chrono::nanoseconds period,
     m_maxAge = std::min(maxAge, std::chrono::nanoseconds{999'999'999});
     m_lastValidPaint = Time::max();
     m_sliding.reset();
+    m_lastModel = {};
     m_rate = 0;
     m_lastSample = -1;
     return !m_referenceDomain.empty() && !m_channel.empty() && m_schedule.armByOperator(first, period, m_maxAge);
@@ -215,6 +263,8 @@ std::optional<ScanFrameCorrelation::Record> ScanAlphaReplay::submit(const ScanEv
             source = Source::Stale;
         } else if (m_lastSample >= 0 && (version - m_lastVersion != 1 || event.sample - m_lastSample != hop)) {
             source = Source::Gap;
+        } else if (!valid_alpha_model(result, m_lastModel, m_lastSample < 0, baseline == "sliding")) {
+            source = Source::Invalid;
         } else {
             source = Source::Ready;
             request.visual = ScanFrameSchedule::Gauge{scan_alpha_level(score.to_double()), decided};
@@ -235,6 +285,7 @@ std::optional<ScanFrameCorrelation::Record> ScanAlphaReplay::submit(const ScanEv
     if (m_schedule.nextRequest()) {
         m_sliding = baseline == "sliding";
         m_rate = result["sfreq"].to_double();
+        m_lastModel = result["baseline_model"].to_object();
         m_lastSample = event.sample;
         m_lastVersion = version;
         if (response && response->event == event.sequence) {

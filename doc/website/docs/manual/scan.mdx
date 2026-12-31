@@ -135,6 +135,13 @@ first use. Its `version` starts at 1 for `calibration` and advances only when
 the eligible population changes in `sliding` mode. A gap restarts calibration.
 The separate update version counts publications, including rejections.
 
+For timing replay, keep `baseline_model` intact in the logged alpha summary.
+Scan checks that the four reference ends are on the correct hop grid and
+precede the decision window, then recomputes the score. A changed frozen
+model, conflicting revision or inconsistent score blanks the frame and
+ends the interval. Older logs without model snapshots remain usable, but
+cannot support this check.
+
 ### Trace a feedback decision back to the input sample
 
 Try a single simulated decision from a terminal. The commands open no window and

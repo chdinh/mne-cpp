@@ -1310,6 +1310,70 @@ public:
         MNE_VERIFY(!replay.submit(entry, first + 500ms, first + 500ms));
     }
 
+    void baselineEvidence()
+    {
+        const auto command = scan_alpha_replay_command();
+        auto params = command.examples.front();
+        auto slot = params["slots"][0].to_object();
+        auto alpha = slot["alpha"].to_object();
+        alpha["baseline"] = "sliding";
+        alpha["power_v2"] = 4e-12;
+        alpha["z_score"] = 1.0;
+        const JSONObject original{{"sample", 274}, {"version", 1}, {"reason", "calibration"}, {"mean_v2", 2e-12}, {"sd_v2", 2e-12}, {"window_ends", JSONArray{99, 124, 149, 174}}};
+        const auto run = [&](const JSONObject& model) {
+            alpha["baseline_model"] = model;
+            slot["alpha"] = alpha;
+            params["slots"] = JSONArray{slot};
+            return command.handler(params);
+        };
+        const auto valid = run(original);
+        MNE_VERIFY(valid && (*valid)["frames"][0]["level"].to_double() == 0.75);
+        const auto invalid = [&](std::string_view key, JSONValue value) {
+            auto model = original;
+            model[key] = std::move(value);
+            const auto response = run(model);
+            return response && (*response)["frames"][0]["status"].to_string() == "invalid" && (*response)["frames"][0]["level"].is_null();
+        };
+        MNE_VERIFY(invalid("window_ends", JSONArray{99, 124, 149, 199})); // Overlap with current decision.
+        MNE_VERIFY(invalid("window_ends", JSONArray{99, 124, 124, 174}));
+        MNE_VERIFY(invalid("window_ends", JSONArray{99, 124, 150, 174}));
+        MNE_VERIFY(invalid("sample", 299));
+        MNE_VERIFY(invalid("version", 2));
+        MNE_VERIFY(invalid("reason", "sliding"));
+        MNE_VERIFY(invalid("mean_v2", 1e-12));
+        MNE_VERIFY(invalid("sd_v2", 0));
+        MNE_VERIFY(invalid("sd_v2", 1e-12));
+        alpha["baseline_model"] = original;
+        slot["alpha"] = alpha;
+        auto next = slot;
+        next["event"] = 10;
+        next["sample"] = 299;
+        next["processing_start_ns"] = 254'000'000;
+        next["decided_ns"] = 255'000'000;
+        next["submitted_ns"] = 260'000'000;
+        alpha["sample"] = 299;
+        alpha["version"] = 9;
+        const auto second = [&] {
+            next["alpha"] = alpha;
+            params["slots"] = JSONArray{slot, next};
+            const auto response = command.handler(params);
+            return response && (*response)["frames"][1]["level"].to_double() == 0.75;
+        };
+        auto revised = original;
+        revised["sample"] = 299;
+        revised["version"] = 2;
+        revised["reason"] = "sliding";
+        revised["window_ends"] = JSONArray{124, 149, 174, 199};
+        alpha["baseline_model"] = revised;
+        MNE_VERIFY(second());
+        revised["version"] = 1;
+        revised["reason"] = "calibration";
+        alpha["baseline_model"] = revised;
+        MNE_VERIFY(!second()); // A changed population cannot reuse version 1.
+        alpha.remove("baseline_model");
+        MNE_VERIFY(!second());
+    }
+
     void lslMarkers()
     {
         using Grid = ScanFrameSchedule;
@@ -1427,4 +1491,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(chronology), MNE_TEST(triggerEvidence), MNE_TEST(observationResets), MNE_TEST(calibrationGrid), MNE_TEST(lslMarkers), MNE_TEST(lslMarkerReplay), MNE_TEST(operatorAndStop))
+MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(chronology), MNE_TEST(triggerEvidence), MNE_TEST(observationResets), MNE_TEST(calibrationGrid), MNE_TEST(baselineEvidence), MNE_TEST(lslMarkers), MNE_TEST(lslMarkerReplay), MNE_TEST(operatorAndStop))
