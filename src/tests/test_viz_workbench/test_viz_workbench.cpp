@@ -1534,6 +1534,52 @@ void build_shell(WorkbenchShell& shell, TileWorkspace& workspace, RenderSurfaceC
     shell.palette().set_entries({entry("record.stop", "Stop recording", "Recording", "Ctrl+Shift+R"), entry("marker.note", "Add note", "Events", "N")});
 }
 
+void test_compact_welcome()
+{
+    TileWorkspace workspace;
+    WorkbenchShell shell(workspace);
+    CountingSurface surface;
+    shell.attach(&surface);
+    WelcomeContent welcome;
+    welcome.title = "Welcome to MNE Analyze";
+    welcome.subtitle = "Source analysis of MEG and EEG";
+    std::vector<std::string> ids;
+    for (int i = 0; i < 4; ++i) {
+        const std::string id = std::to_string(i);
+        welcome.presets.push_back({id, "Open a subject", "Subject folder", Icon::Brain, i == 0, "Choose subject"});
+        ids.push_back("welcome.preset." + id);
+    }
+    for (int i = 0; i < 4; ++i) {
+        const std::string id = std::to_string(i);
+        welcome.recent.push_back({id, "Session " + id, "Folder", {}, "", Icon::Folder});
+        ids.push_back("welcome.recent." + id);
+    }
+    shell.set_welcome(welcome);
+    std::string command;
+    WorkbenchShell::Callbacks callbacks;
+    callbacks.command = [&](const std::string& id) {
+        command = id;
+    };
+    shell.set_callbacks(callbacks);
+    for (int width : {480, 800, 1280}) {
+        shell.set_view_size(width, 500);
+        static_cast<void>(shell.frame(target_of(width, 500)));
+        double bottom = 0.0;
+        for (const auto& id : ids) {
+            const auto row = shell.region_rect(id);
+            CHECK(row.has_value());
+            if (row) {
+                CHECK(row->width >= 200.0 && row->x >= 0.0 && row->right() <= width);
+                CHECK(row->height >= 24.0 && row->y >= bottom && row->bottom() < 480.0);
+                bottom = row->bottom();
+                command.clear();
+                click(shell, row->center());
+                CHECK(command == id);
+            }
+        }
+    }
+}
+
 void test_version_and_recording_controls()
 {
     SolidView view(Color{255, 255, 255});
@@ -3314,6 +3360,7 @@ int main()
     test_compositor();
     test_compositor_damage();
     test_embedded_services();
+    test_compact_welcome();
     test_version_and_recording_controls();
     test_shell();
     test_tool_registry();

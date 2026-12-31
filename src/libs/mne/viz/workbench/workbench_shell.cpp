@@ -3726,6 +3726,63 @@ DisplayList WorkbenchShell::draw_status(const Rect& r)
 
 //=============================================================================================================
 
+namespace
+{
+
+// At high display scales the dock can leave less room than a single pair of cards.
+// Reserve a row for every action and recent file before spending space on the subtitle.
+void compact_welcome(const Rect& r, const WelcomeContent& w, const Theme& t, const ChromePainter& painter, HitRegions& regions, const auto& state)
+{
+    const double width = std::min(600.0, r.width - 2.0 * std::min(20.0, 0.05 * r.width));
+    const double x = r.x + (r.width - width) / 2.0;
+    const double count = static_cast<double>(w.presets.size() + std::max<std::size_t>(1, w.recent.size()));
+    const bool subtitle = !w.subtitle.empty() && r.height >= 128.0 + count * 38.0;
+    const double header = std::min(r.height * 0.32, subtitle ? 88.0 : 50.0);
+    const double section = std::min(32.0, r.height * 0.09);
+    const double pitch = std::min(54.0, (r.height - header - section - 8.0) / count);
+    if (pitch <= 0.0 || width <= 0.0) {
+        return;
+    }
+    const double gap = std::min(7.0, pitch * 0.15);
+    double y = r.y + std::max(0.0, (r.height - header - section - count * pitch) * 0.35);
+    painter.text({x, y, width, std::min(40.0, header)}, w.title, t.font(t.display_font_size, true), t.text);
+    if (subtitle) {
+        painter.text_block({x, y + 40.0, width, 36.0}, w.subtitle, t.font(t.font_size), t.muted_text, 17.0, 2);
+    }
+    y += header;
+    const auto action = [&](const std::string& id, Icon icon, const std::string& label, const std::string& hint, bool primary) {
+        const Rect row{x, y, width, pitch - gap};
+        const ControlState s = state(id);
+        const Color ink = primary ? t.accent_text : t.text;
+        painter.surface(row, t.radius_medium, primary ? t.accent : (s.hovered ? t.hover : t.surface), s.hovered ? t.border_strong : t.border, Theme::Elevation::Raised);
+        const double size = std::min({18.0, row.height * 0.65, width * 0.1});
+        const double inset = std::min(12.0, width * 0.06);
+        painter.icon(icon, {x + inset, row.center().y - size / 2.0, size, size}, primary ? ink : t.accent_foreground);
+        painter.text({x + 2.0 * inset + size, y, width - 4.0 * inset - 2.0 * size, row.height}, label, t.font(t.font_size, true), ink);
+        painter.icon(Icon::ChevronRight, {row.right() - inset - size, row.center().y - size / 2.0, size, size}, primary ? ink : t.muted_text);
+        if (s.focused) {
+            painter.focus_ring(row, t.radius_medium);
+        }
+        regions.add(HitRegion{row, id, hint, true});
+        y += pitch;
+    };
+    for (const PresetCard& card : w.presets) {
+        action("welcome.preset." + card.id, card.icon, card.action_label.empty() ? card.title : card.action_label, card.description, card.primary);
+    }
+    painter.text({x, y, width, section}, w.recent_title, t.font(t.caption_font_size + 1.0, true), t.muted_text);
+    y += section;
+    if (w.recent.empty()) {
+        painter.text({x, y, width, pitch - gap}, w.recent_empty, t.font(t.font_size), t.muted_text);
+    }
+    for (const RecentSetup& recent : w.recent) {
+        action("welcome.recent." + recent.id, recent.icon, recent.title, recent.subtitle, false);
+    }
+}
+
+} // namespace
+
+//=============================================================================================================
+
 DisplayList WorkbenchShell::draw_welcome(const Rect& r)
 {
     HitRegions& regions = m_layerRegions["welcome"];
@@ -3753,6 +3810,12 @@ DisplayList WorkbenchShell::draw_welcome(const Rect& r)
     const double footerHeight = w.footer.empty() ? 0.0 : 22.0;
     const double hero = std::clamp(r.height - 48.0 - (40.0 + footerTop + footerHeight), 56.0, 100.0);
     const double contentHeight = 40.0 + hero + footerTop + footerHeight;
+    const double available = (columnWidth - std::round(columnWidth * 0.38) - 24.0 - cardGap) / 2.0;
+    if (available < 200.0 || r.height < contentHeight + 24.0 ||
+        std::any_of(w.presets.begin(), w.presets.end(), [&](const PresetCard& preset) { return !preset.action_label.empty() && painter.button_width(preset.action_label, false) + 60.0 > available; })) {
+        compact_welcome(r, w, t, painter, regions, [&](const std::string& id) { return control_state(id); });
+        return canvas.take();
+    }
     double y = r.y + std::max(24.0, std::round((r.height - contentHeight) * 0.42));
     {
         canvas.save();
@@ -3862,6 +3925,9 @@ DisplayList WorkbenchShell::draw_welcome(const Rect& r)
         for (const std::string& tag : recent.tags) {
             const Font tagFont = t.font(t.caption_font_size, true);
             const double tw = painter.text_width(tagFont, tag) + 12.0;
+            if (tx + tw > row.right() - 24.0) {
+                break;
+            }
             const Rect tagRect{tx, row.y + 36.0, tw, 18.0};
             canvas.set_pen(Pen::none());
             canvas.set_brush(Brush::solid(t.accent_subtle));
@@ -3881,7 +3947,7 @@ DisplayList WorkbenchShell::draw_welcome(const Rect& r)
         const double fy = std::max(y + rows * (cardHeight + cardGap) + 18.0, list.bottom() + 34.0);
         const Font footerFont = t.font(t.font_size);
         const double kw = palette_shortcut_width(painter, t);
-        const double tw = painter.text_width(footerFont, w.footer);
+        const double tw = std::min(columnWidth - kw - 12.0, painter.text_width(footerFont, w.footer));
         const double total = tw + kw + 10.0;
         double fx = x0 + (columnWidth - total) / 2.0;
         painter.text(Rect{fx, fy, tw + 1.0, 22.0}, w.footer, footerFont, t.muted_text);
