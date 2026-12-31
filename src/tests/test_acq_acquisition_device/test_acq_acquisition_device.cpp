@@ -318,6 +318,7 @@ public:
     void testSyntheticMeg();
     void testSyntheticRealtimePacing();
     void testSyntheticStopRestart();
+    void testSyntheticRestartClock();
     void testSyntheticInvalidParameters_data();
     void testSyntheticInvalidParameters();
     void testSyntheticMultiRateStreams();
@@ -918,6 +919,41 @@ void TestAcquisitionDevice::testSyntheticStopRestart()
                                      std::to_string(static_cast<double>(frames) / 2000.0));
     MNE_VERIFY(reference.samples.size() >= resumed.samples.size());
     MNE_VERIFY(std::equal(resumed.samples.begin(), resumed.samples.end(), reference.samples.begin()));
+}
+
+//=============================================================================================================
+
+void TestAcquisitionDevice::testSyntheticRestartClock()
+{
+    // One gating reader holds the producer at a reproducible block boundary
+    // between optical samples. No wall-clock sleep selects the restart sample.
+    auto device = AcquisitionDevice::open("synthetic://?eeg=1&sfreq=1000&fnirs=1&fnirs_sfreq=7&block=127&realtime=0");
+    MNE_VERIFY(device);
+    StreamReaderOptions gating;
+    gating.gating = true;
+    const auto primary = device->stream(0);
+    const auto optical = device->stream(1);
+    auto hold = primary.reader(StreamReader::ReadMode::Lossless, gating);
+    MNE_VERIFY(hold && device->start().ok());
+    MNE_TRY_VERIFY_WITH_TIMEOUT(primary.stats().writerWaits > 0, 10000);
+    MNE_VERIFY(device->stop().ok());
+    const auto eegSample = primary.stats().committed;
+    const auto opticalSample = optical.stats().committed;
+    MNE_VERIFY(eegSample > 0 && eegSample % 1000 != 0);
+    MNE_COMPARE(opticalSample, (7 * eegSample + 999) / 1000);
+    MNE_VERIFY(device->start().ok());
+    const auto a = primary.clock();
+    const auto b = optical.clock();
+    MNE_COMPARE(a.anchorSample, eegSample);
+    MNE_COMPARE(b.anchorSample, opticalSample);
+    MNE_COMPARE(a.physicalNs(0), b.physicalNs(0));
+    MNE_COMPARE(a.utcOffsetNs, b.utcOffsetNs);
+    // Closed form in integer nanoseconds, rounded to the nearest 1/7 second.
+    const auto opticalNs = (opticalSample * 1'000'000'000ULL + 3) / 7;
+    const auto shift = static_cast<std::int64_t>(opticalNs - eegSample * 1'000'000ULL);
+    MNE_VERIFY(shift > 0 && shift <= 142'857'143);
+    MNE_COMPARE(b.anchorHostNs - a.anchorHostNs, shift);
+    MNE_VERIFY(device->stop().ok());
 }
 
 //=============================================================================================================
@@ -1682,4 +1718,4 @@ void TestAcquisitionDevice::testSyntheticControls()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestAcquisitionDevice, MNE_TEST(testRegistryListsCompiledSchemes), MNE_TEST(testUriParse), MNE_TEST_DATA(testUriInvalid), MNE_TEST(testUriRoundTrip), MNE_TEST(testRegistryErrors), MNE_TEST(testRegistryCustomScheme), MNE_TEST(testDiscover), MNE_TEST(testBackendStreamCreationErrors), MNE_TEST(testDeviceLifeCycle), MNE_TEST(testDeviceStartFailure), MNE_TEST(testDeviceReportedError), MNE_TEST(testDeviceOutputStream), MNE_TEST(testDeviceStreamsLookup), MNE_TEST(testDeviceMove), MNE_TEST(testSyntheticDefaults), MNE_TEST(testSyntheticDeterministic), MNE_TEST(testSyntheticDurationAndEvents), MNE_TEST(testSyntheticNoiseAndRhythm), MNE_TEST(testSyntheticOddballResponses), MNE_TEST(testSyntheticMeg), MNE_TEST(testSyntheticRealtimePacing), MNE_TEST(testSyntheticStopRestart), MNE_TEST_DATA(testSyntheticInvalidParameters), MNE_TEST(testSyntheticMultiRateStreams), MNE_TEST(testSyntheticCoprimeRates), MNE_TEST(testSyntheticMultiRateResponses), MNE_TEST(testSyntheticFnirsRealism), MNE_TEST(testSyntheticFunctionalUltrasound), MNE_TEST(testRealtimeRecordingIsComplete), MNE_TEST(testBackpressureReplayIsLossless), MNE_TEST(testImpedances), MNE_TEST(testControlQueueUnderContention), MNE_TEST(testControlsAreChecked), MNE_TEST(testBackendControlDefaults), MNE_TEST(testCommandTimeout), MNE_TEST(testSyntheticControls))
+MNE_TEST_MAIN(TestAcquisitionDevice, MNE_TEST(testRegistryListsCompiledSchemes), MNE_TEST(testUriParse), MNE_TEST_DATA(testUriInvalid), MNE_TEST(testUriRoundTrip), MNE_TEST(testRegistryErrors), MNE_TEST(testRegistryCustomScheme), MNE_TEST(testDiscover), MNE_TEST(testBackendStreamCreationErrors), MNE_TEST(testDeviceLifeCycle), MNE_TEST(testDeviceStartFailure), MNE_TEST(testDeviceReportedError), MNE_TEST(testDeviceOutputStream), MNE_TEST(testDeviceStreamsLookup), MNE_TEST(testDeviceMove), MNE_TEST(testSyntheticDefaults), MNE_TEST(testSyntheticDeterministic), MNE_TEST(testSyntheticDurationAndEvents), MNE_TEST(testSyntheticNoiseAndRhythm), MNE_TEST(testSyntheticOddballResponses), MNE_TEST(testSyntheticMeg), MNE_TEST(testSyntheticRealtimePacing), MNE_TEST(testSyntheticStopRestart), MNE_TEST(testSyntheticRestartClock), MNE_TEST_DATA(testSyntheticInvalidParameters), MNE_TEST(testSyntheticMultiRateStreams), MNE_TEST(testSyntheticCoprimeRates), MNE_TEST(testSyntheticMultiRateResponses), MNE_TEST(testSyntheticFnirsRealism), MNE_TEST(testSyntheticFunctionalUltrasound), MNE_TEST(testRealtimeRecordingIsComplete), MNE_TEST(testBackpressureReplayIsLossless), MNE_TEST(testImpedances), MNE_TEST(testControlQueueUnderContention), MNE_TEST(testControlsAreChecked), MNE_TEST(testBackendControlDefaults), MNE_TEST(testCommandTimeout), MNE_TEST(testSyntheticControls))

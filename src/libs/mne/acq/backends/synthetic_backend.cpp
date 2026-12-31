@@ -1223,8 +1223,15 @@ public:
         if (m_output != nullptr) {
             m_output->setClock(clock);
         }
+        // A restart can fall between two optical samples. The next sample
+        // of a slower stream then belongs after the primary restart instant.
+        // Re-anchor each rate through their shared physical time of sample zero.
+        const auto originNs = clock.physicalNs(0);
         for (ModalityStream& stream : m_streams) {
             clock.sfreq = stream.model.sfreq();
+            clock.anchorSample = 0;
+            clock.anchorHostNs = originNs;
+            clock.anchorHostNs = clock.physicalNs(stream.next);
             clock.anchorSample = stream.next;
             stream.writer->setClock(clock);
         }
