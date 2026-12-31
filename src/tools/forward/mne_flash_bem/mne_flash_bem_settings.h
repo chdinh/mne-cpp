@@ -15,6 +15,12 @@
 #define MNEFLASHBEMSETTINGS_H
 
 //=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include <mne/base/base.h>
+
+//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -108,7 +114,14 @@ public:
      */
     std::string flashDir() const;
 
+    /** @return The parser for structured results. @since 3.0.0 */
+    const mne::CommandLineParser& commandLine() const
+    {
+        return m_parser;
+    }
+
 private:
+    mne::CommandLineParser m_parser;
     std::string m_sSubject;        /**< Subject name. */
     std::string m_sSubjectsDir;    /**< Subjects directory path. */
     std::string m_sFreeSurferHome; /**< FreeSurfer home path. */

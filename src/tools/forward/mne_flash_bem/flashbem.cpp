@@ -183,7 +183,9 @@ bool readTriFile(const std::string& fileName, MatrixX3f& rr, MatrixX3i& tris)
     }
     std::string line;
     int nvert = 0;
-    if (!std::getline(in, line) || !(std::istringstream(line) >> nvert) || nvert <= 0) {
+    std::error_code fileError;
+    const auto bytes = std::filesystem::file_size(path_from_utf8(fileName), fileError);
+    if (!std::getline(in, line) || !(std::istringstream(line) >> nvert) || nvert <= 0 || fileError || static_cast<std::uintmax_t>(nvert) > bytes / 3) {
         Log::critical("Invalid vertex count in {}", fileName);
         return false;
     }
@@ -211,7 +213,7 @@ bool readTriFile(const std::string& fileName, MatrixX3f& rr, MatrixX3i& tris)
         if (numbered)
             vertex >> number;
         // Read as double and round to float, as QTextStream did
-        if (!(vertex >> x >> y >> z)) {
+        if (!(vertex >> x >> y >> z) || (numbered && number != k + 1)) {
             Log::critical("Error reading vertex {} from {}", k, fileName);
             return false;
         }
@@ -222,7 +224,7 @@ bool readTriFile(const std::string& fileName, MatrixX3f& rr, MatrixX3i& tris)
 
     int ntri = 0;
     in >> ntri;
-    if (ntri <= 0) {
+    if (!in || ntri <= 0 || static_cast<std::uintmax_t>(ntri) > bytes / 5 || !rr.allFinite()) {
         Log::critical("Invalid triangle count in {}", fileName);
         return false;
     }
@@ -232,7 +234,7 @@ bool readTriFile(const std::string& fileName, MatrixX3f& rr, MatrixX3i& tris)
         if (numbered)
             in >> number;
         in >> v1 >> v2 >> v3;
-        if (!in || std::min({v1, v2, v3}) < 1 || std::max({v1, v2, v3}) > nvert) {
+        if (!in || (numbered && number != k + 1) || v1 == v2 || v1 == v3 || v2 == v3 || std::min({v1, v2, v3}) < 1 || std::max({v1, v2, v3}) > nvert) {
             Log::critical("Error reading triangle {} from {}", k, fileName);
             return false;
         }
@@ -274,7 +276,17 @@ int FlashBem::run()
     //
     // Validate environment — ported from mne_flash_bem shell script
     //
-    if (m_settings.freeSurferHome().empty()) {
+    const auto& parser = m_settings.commandLine();
+    const bool reuse = parser.is_set("reuse");
+    if (reuse && (parser.is_set("noconvert") || parser.is_set("noflash30") || parser.is_set("flash-dir") || parser.is_set("unwarp"))) {
+        Log::critical("--reuse takes meshes from bem/flash. Omit MRI acquisition and segmentation options.");
+        return 1;
+    }
+    if (!reuse && parser.is_set("overwrite")) {
+        Log::critical("Use --overwrite with --reuse to replace existing .surf files.");
+        return 1;
+    }
+    if (!reuse && m_settings.freeSurferHome().empty()) {
         Log::critical("The FreeSurfer environment needs to be set up for this script.");
         Log::critical("Please set FREESURFER_HOME.");
         return 1;
@@ -291,6 +303,10 @@ int FlashBem::run()
     //
     // Derive paths
     //
+    if (m_settings.subject() == "." || m_settings.subject() == ".." || m_settings.subject().find_first_of("/\\") != std::string::npos) {
+        Log::critical("Specify a subject name without directory components.");
+        return 1;
+    }
     std::string subjectDir = m_settings.subjectsDir() + "/" + m_settings.subject();
     std::string mriDir = subjectDir + "/mri";
     std::string mriFlashDir = mriDir + "/flash";
@@ -305,6 +321,8 @@ int FlashBem::run()
         return 1;
     }
 
+    if (reuse)
+        return convertTriToSurf(bemDir, paramDir) ? 0 : 1;
     const std::string startTime = currentDateTimeText();
 
     Log::info("{}", "");
@@ -431,7 +449,7 @@ bool FlashBem::runCommand(const std::string& program, const StringList& args,
         options.working_dir = path_from_utf8(workDir);
     }
 
-    const ProcessResult result = runForwarded(program, args, options);
+    const ProcessResult result = m_settings.commandLine().json_output() ? run_process(path_from_utf8(program), args, options) : runForwarded(program, args, options);
 
     if (!result.started) {
         Log::critical("Failed to start {} : {}", program, result.error);
@@ -814,24 +832,30 @@ bool FlashBem::convertTriToSurf(const std::string& bemDir, const std::string& pa
     // Create flash output directory
     //
     std::string flashBemDir = bemDir + "/flash";
-    makePath(flashBemDir);
-
-    //
-    // Read the flash5_reg.mgz volume to get the vox-to-RAS transform
-    //   This is needed for the coordinate transform when converting
-    //   from the .tri file (which uses voxel-based coordinates from
-    //   mri_make_bem_surfaces) to surface RAS coordinates.
-    //
-    std::string flash5RegFile = paramDir + "/flash5_reg.mgz";
-
-    //
-    // Convert each surface using mne_convert_surface equivalent:
-    //   mne_convert_surface --tri ${surf}.tri --surfout ${surf}.surf --swap --mghmri flash5_reg.mgz
-    //
-    // In the original script, the .tri files are produced by mri_make_bem_surfaces
-    // and placed in the bem/ directory. We move them to bem/flash/ and convert.
-    //
+    const auto& parser = m_settings.commandLine();
+    const bool reuse = parser.is_set("reuse");
+    if (reuse ? !dirExists(flashBemDir) : !makePath(flashBemDir)) {
+        Log::critical("Cannot access the surface directory {}.", flashBemDir);
+        return false;
+    }
+    const std::string flash5RegFile = paramDir + "/flash5_reg.mgz";
+    JSONArray files;
     const StringList surfNames = {"inner_skull", "outer_skull", "outer_skin"};
+
+    // Existing TRI files are in surface RAS (mm). Validate all inputs and outputs before replacing anything.
+    if (reuse) {
+        for (const auto& layer : surfNames) {
+            const auto base = flashBemDir + "/" + layer;
+            if (fileExists(base + ".surf") && (!parser.is_set("overwrite") || dirExists(base + ".surf"))) {
+                Log::critical("{}.surf already exists. Use --reuse --overwrite to replace generated surfaces.", base);
+                return false;
+            }
+            MatrixX3f rr;
+            MatrixX3i tris;
+            if (!readTriFile(base + ".tri", rr, tris))
+                return false;
+        }
+    }
 
     for (const std::string& surfName : surfNames) {
         Log::info("\n{} ...\n", surfName);
@@ -840,7 +864,7 @@ bool FlashBem::convertTriToSurf(const std::string& bemDir, const std::string& pa
         std::string triSrc = std::format("{}/{}.tri", bemDir, surfName);
         std::string triDst = std::format("{}/{}.tri", flashBemDir, surfName);
 
-        if (fileExists(triSrc)) {
+        if (!reuse && fileExists(triSrc)) {
             // Remove existing destination if present
             removeFile(triDst);
             std::error_code ec;
@@ -855,18 +879,7 @@ bool FlashBem::convertTriToSurf(const std::string& bemDir, const std::string& pa
         }
 
         //
-        // Use mne_convert_surface to do the conversion, as in the original script:
-        //   mne_convert_surface --tri inner_skull.tri --surfout inner_skull.surf
-        //                       --swap --mghmri $SUBJECTS_DIR/$SUBJECT/mri/flash/parameter_maps/flash5_reg.mgz
-        //
-        // We look for mne_convert_surface in the MNE bin directory.
-        // If not available, we try the FreeSurfer bin directory.
-        //
-        // Note: The original mne_convert_surface C tool reads the .tri file,
-        //       applies the MGH vox-to-surface-RAS transform from the mghmri
-        //       volume, swaps triangle winding, and writes a FreeSurfer binary
-        //       surface file.
-        //
+        // A reused TRI set is self-contained and always uses the native converter.
         std::string mneConvertSurface;
 
         // Try to find mne_convert_surface in PATH or known locations
@@ -879,13 +892,14 @@ bool FlashBem::convertTriToSurf(const std::string& bemDir, const std::string& pa
         }
         searchPaths.push_back(m_settings.freeSurferHome() + "/bin");
 
-        for (const std::string& path : searchPaths) {
-            std::string candidate = path + "/mne_convert_surface";
-            if (fileExists(candidate)) {
-                mneConvertSurface = candidate;
-                break;
+        if (!reuse)
+            for (const std::string& path : searchPaths) {
+                std::string candidate = path + "/mne_convert_surface";
+                if (fileExists(candidate)) {
+                    mneConvertSurface = candidate;
+                    break;
+                }
             }
-        }
 
         if (mneConvertSurface.empty()) {
             //
@@ -923,7 +937,7 @@ bool FlashBem::convertTriToSurf(const std::string& bemDir, const std::string& pa
             std::vector<mne::Transform> additionalTrans;
             std::string subjectMriDir = m_settings.subjectsDir() + "/" + m_settings.subject() + "/mri";
 
-            if (!MGHReader::read(flash5RegFile, volData, additionalTrans, subjectMriDir, false)) {
+            if (!reuse && !MGHReader::read(flash5RegFile, volData, additionalTrans, subjectMriDir, false)) {
                 Log::critical("Could not read MGH file {}", flash5RegFile);
                 return false;
             }
@@ -946,30 +960,19 @@ bool FlashBem::convertTriToSurf(const std::string& bemDir, const std::string& pa
 
             // Magic number for triangle surface: 0xFFFFFE
             const std::array<std::uint8_t, 3> magic = {0xFF, 0xFF, 0xFE};
-            surfFile->write(magic.data(), magic.size());
-
-            // Two lines of text (created_by + newline)
             const std::string_view comment = "created by mne_flash_bem\n\n";
-            surfFile->write(comment.data(), comment.size());
-
-            // Number of vertices and faces
-            surfFile->write_big_endian(static_cast<std::int32_t>(nvert));
-            surfFile->write_big_endian(static_cast<std::int32_t>(ntri));
-
-            // Vertex coordinates (as float32)
-            for (int k = 0; k < nvert; ++k) {
-                surfFile->write_big_endian(rr(k, 0));
-                surfFile->write_big_endian(rr(k, 1));
-                surfFile->write_big_endian(rr(k, 2));
+            bool ok = surfFile->write(magic.data(), magic.size()) == magic.size() && surfFile->write(comment.data(), comment.size()) == comment.size() &&
+                surfFile->write_big_endian(static_cast<std::int32_t>(nvert)) && surfFile->write_big_endian(static_cast<std::int32_t>(ntri));
+            for (int k = 0; ok && k < nvert; ++k)
+                for (int axis = 0; axis < 3; ++axis)
+                    ok = ok && surfFile->write_big_endian(rr(k, axis));
+            for (int k = 0; ok && k < ntri; ++k)
+                for (int corner = 0; corner < 3; ++corner)
+                    ok = ok && surfFile->write_big_endian(static_cast<std::int32_t>(tris(k, corner)));
+            if (!ok || !surfFile->flush()) {
+                Log::critical("Could not finish writing {}.", surfOut);
+                return false;
             }
-
-            // Triangle vertex indices (as int32, 0-based)
-            for (int k = 0; k < ntri; ++k) {
-                surfFile->write_big_endian(static_cast<std::int32_t>(tris(k, 0)));
-                surfFile->write_big_endian(static_cast<std::int32_t>(tris(k, 1)));
-                surfFile->write_big_endian(static_cast<std::int32_t>(tris(k, 2)));
-            }
-
             surfFile->close();
             Log::info("Written {}", surfOut);
         } else {
@@ -985,7 +988,21 @@ bool FlashBem::convertTriToSurf(const std::string& bemDir, const std::string& pa
                 return false;
             }
         }
+        const auto output = flashBemDir + "/" + surfName + ".surf";
+        const auto mesh = FreeSurferSurface::read_geometry(path_from_utf8(output));
+        if (!mesh || mesh->rr.rows() == 0 || mesh->tris.rows() == 0 || !mesh->rr.allFinite() ||
+            mesh->tris.minCoeff() < 0 || mesh->tris.maxCoeff() >= mesh->rr.rows()) {
+            Log::critical("Invalid FreeSurfer surface in {}.", output);
+            return false;
+        }
+        JSONArray lo, hi;
+        for (int axis = 0; axis < 3; ++axis) {
+            lo += mesh->rr.col(axis).minCoeff();
+            hi += mesh->rr.col(axis).maxCoeff();
+        }
+        files += JSONObject{{"file", output}, {"layer", surfName}, {"vertices", static_cast<int>(mesh->rr.rows())}, {"triangles", static_cast<int>(mesh->tris.rows())}, {"min_m", lo}, {"max_m", hi}};
     }
+    parser.print_result(JSONObject{{"files", files}, {"subject", m_settings.subject()}, {"fiff_coord_frame", FIFFV_COORD_MRI}, {"reused", reuse}});
 
     return true;
 }

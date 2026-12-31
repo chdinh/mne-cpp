@@ -23,6 +23,7 @@
 //=============================================================================================================
 
 #include <cstdlib>
+#include <utility>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -84,13 +85,20 @@ MNEFlashBemSettings::MNEFlashBemSettings(int* argc, char** argv)
                        ""});
     parser.add_option({{"unwarp"}, "Apply gradient distortion unwarping using grad_unwarp with this option.", "option", ""});
     parser.add_option({{"subject"}, "Subject name (overrides SUBJECT env var).", "name", ""});
-    parser.add_option({{"subjects-dir"}, "Subjects directory (overrides SUBJECTS_DIR env var).", "dir", ""});
+    parser.add_option({{"subjects-dir"}, "Subjects directory (overrides SUBJECTS_DIR env var).", "dir", "", CommandLineValueInfo::input_file()});
     parser.add_option({{"flash-dir"},
                        "Directory containing flash05/ and flash30/ subdirectories "
                        "(default: current working directory).",
                        "dir",
                        ""});
 
+    parser.add_option({{"reuse"}, "Convert the three existing bem/flash/*.tri meshes to FreeSurfer surfaces without running external commands.", "", ""});
+    parser.add_option({{"overwrite"}, "Permit --reuse to replace the three generated .surf files.", "", ""});
+    const JSONObject text{{"type", "string"}}, integer{{"type", "integer"}};
+    const JSONObject point{{"type", "array"}, {"items", JSONObject{{"type", "number"}}}, {"minItems", 3}, {"maxItems", 3}, {"x-unit", "m"}};
+    const JSONObject layer{{"type", "object"}, {"properties", JSONObject{{"file", text}, {"layer", text}, {"vertices", integer}, {"triangles", integer}, {"min_m", point}, {"max_m", point}}}, {"required", JSONArray{"file", "layer", "vertices", "triangles", "min_m", "max_m"}}};
+    parser.add_json_option(JSONObject{{"type", "object"}, {"properties", JSONObject{{"files", JSONObject{{"type", "array"}, {"minItems", 3}, {"maxItems", 3}, {"items", layer}}}, {"subject", text}, {"fiff_coord_frame", integer}, {"reused", JSONObject{{"type", "boolean"}}}}}, {"required", JSONArray{"files", "subject", "fiff_coord_frame", "reused"}}});
+    parser.set_effects({"write_file"});
     parser.process(*argc, argv, "mne_flash_bem", MNE_CPP_VERSION);
 
     if (parser.is_set("noflash30")) {
@@ -111,6 +119,7 @@ MNEFlashBemSettings::MNEFlashBemSettings(int* argc, char** argv)
     if (parser.is_set("flash-dir")) {
         m_sFlashDir = parser.value("flash-dir");
     }
+    m_parser = std::move(parser);
 }
 
 //=============================================================================================================

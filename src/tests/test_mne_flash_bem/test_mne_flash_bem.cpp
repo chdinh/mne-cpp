@@ -423,6 +423,12 @@ void TestMneFlashBem::testStubNoFlash30()
     MNE_COMPARE(calls[5], mne::StringList({"mri_make_bem_surfaces", "synthetic"}));
 
     compareSurfaces(subjectDir + "/bem/flash");
+    MNE_VERIFY(runStubbed(stub, subjectsDir, {"--reuse"}) != 0);
+    MNE_VERIFY(runStubbed(stub, subjectsDir, {"--reuse", "--overwrite", "--unwarp", "x"}) != 0);
+    MNE_COMPARE(runStubbed(stub, subjectsDir, {"--reuse", "--overwrite", "--json"}), 0);
+    MNE_VERIFY(m_sLastOutput.contains("\"reused\":true"));
+    MNE_COMPARE(stub.calls().size(), calls.size());
+    compareSurfaces(subjectDir + "/bem/flash");
     MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(subjectDir + "/bem/inner_skull_tmp.tri")));
     MNE_VERIFY(!std::filesystem::is_directory(mne::path_from_utf8(mriDir + "/flash5")));
     MNE_VERIFY(!std::filesystem::is_directory(mne::path_from_utf8(mriDir + "/T1")));

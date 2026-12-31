@@ -222,6 +222,10 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     (work / "magnes.txt").write_text("".join(f"{i + 1}e-12 -{2 * i + 1}e-12\n" for i in range(10)))
     (work / "refpos.txt").write_text("R1 10 0 20\nR2 0 10 25\nA 0 0 0\nB 100 0 0\nC 0 100 0\n")
     (work / "megpos.txt").write_text("C -95 8 -4\nA 5 8 -4\nB 5 108 -4\n")
+    flash = work / "anatomy/mini/bem/flash"
+    flash.mkdir(parents=True)
+    for layer in ("inner_skull", "outer_skull", "outer_skin"):
+        shutil.copyfile(tests / f"test_mne_flash_bem/data/{layer}.tri", flash / f"{layer}.tri")
     watershed = work / "anatomy/mini/bem/watershed"
     watershed.mkdir(parents=True)
     for part in ("brain", "inner_skull", "outer_skull", "outer_skin"):
@@ -333,6 +337,7 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_flash_bem": ["--subjects-dir", "anatomy", "--subject", "mini", "--reuse"],
         "mne_watershed_bem": ["--subjects-dir", "anatomy", "--subject", "mini", "--reuse"],
         "mne_setup_mri": ["--subjects-dir", "anatomy", "--subject", "mini", "--mri", "T1.mgz", "--mri", "brain.mgh"],
         "mne_setup_forward_model": ["--subjects-dir", "head-models", "--subject", "tiny", "--homog",
@@ -484,6 +489,7 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_flash_bem": {"subject": "mini", "fiff_coord_frame": 5, "reused": True},
         "mne_watershed_bem": {"file": "anatomy/mini/bem/mini-head.fif", "subject": "mini", "id": 4,
                               "vertices": 162, "triangles": 320, "fiff_coord_frame": 5,
                               "reused": True, "missing_surfaces": []},
@@ -586,6 +592,18 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_flash_bem":
+        for layer, name_part in zip(result["files"], ("inner_skull", "outer_skull", "outer_skin")):
+            reference = forward.parents[1] / f"test_mne_flash_bem/data/{name_part}.surf"
+            data = (work / layer["file"]).read_bytes().split(b"\n\n", 1)[1]
+            if (layer["layer"] != name_part or layer["vertices"] != 162 or layer["triangles"] != 320
+                    or data != reference.read_bytes().split(b"\n\n", 1)[1]):
+                return f"FLASH {name_part} geometry or winding differs from MNE-Python"
+            rows = list(struct.iter_unpack(">3f", data[8:8+162*12]))
+            for axis, coords in enumerate(zip(*rows)):
+                if (abs(min(coords) * 0.001 - layer["min_m"][axis]) > 1e-8
+                        or abs(max(coords) * 0.001 - layer["max_m"][axis]) > 1e-8):
+                    return "FLASH bounds must convert surface RAS mm to metres"
     if name == "mne_watershed_bem":
         if (len(result["surfaces"]) != 4 or any(not (work / f).is_file() for f in result["surfaces"])
                 or any(abs(c - d) > 1e-7 for c, d in zip(result["min_m"], (-0.0835, -0.0846, -0.0498)))

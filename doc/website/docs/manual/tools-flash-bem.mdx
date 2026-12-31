@@ -23,6 +23,9 @@ mne_flash_bem [options]
 | Option | Description |
 |---|---|
 | `--noflash30` | Only 5-degree flash data available; average flash-5 echoes instead of combining with flash-30 |
+| `--reuse` | Convert existing inner skull, outer skull and scalp .tri meshes in bem/flash to .surf files without external programs. |
+| `--overwrite` | With --reuse, allow replacement of existing .surf outputs. |
+| `--json` | Report all three surface files, vertex and face counts and bounds in MRI surface RAS (m). |
 | `--noconvert` | Skip DICOM-to-MGZ conversion step |
 | `--unwarp <option>` | Apply gradient distortion unwarping |
 | `--subject <name>` | Subject name. Overrides `SUBJECT` environment variable. |

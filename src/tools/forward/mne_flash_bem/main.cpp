@@ -28,8 +28,13 @@
 
 #include "mne_flash_bem_settings.h"
 #include "flashbem.h"
-
 #include <mne/base/base.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <string>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -61,5 +66,18 @@ int main(int argc, char* argv[])
     MNEFlashBemSettings settings(&argc, argv);
     FlashBem flashBem(settings);
 
-    return flashBem.run();
+    const auto& parser = settings.commandLine();
+    if (!parser.json_output())
+        return flashBem.run();
+    mne::LogCapture messages;
+    mne::Log::set_level(mne::Log::Level::Warning);
+    if (flashBem.run() == 0)
+        return 0;
+    std::string diagnostic;
+    for (const auto& entry : messages.entries()) {
+        if (!diagnostic.empty())
+            diagnostic += " ";
+        diagnostic += entry.message;
+    }
+    return parser.fail("flash", diagnostic.empty() ? "FLASH conversion failed." : diagnostic);
 }
