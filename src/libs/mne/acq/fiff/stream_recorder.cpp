@@ -587,6 +587,7 @@ struct StreamRecorder::Impl
         }
         for (const RecorderEvent& n : notes) {
             list.push_back(annotation(n.sample, n.duration, n.description));
+            list.back().extras = n.extras;
         }
         if (chunk) {
             for (const Skip& s : chunk->skips) {
@@ -1130,7 +1131,7 @@ StreamExpected<std::uint64_t> StreamRecorder::setPaused(bool paused)
 
 //=============================================================================================================
 
-StreamError StreamRecorder::annotate(std::uint64_t sample, std::uint64_t duration, std::string description)
+StreamError StreamRecorder::annotate(std::uint64_t sample, std::uint64_t duration, std::string description, Annotation::Extras extras)
 {
     if (!m_pImpl || !m_pImpl->recording.load(std::memory_order_acquire)) {
         return StreamError(StreamErrorCode::InvalidState, "the recorder does not record");
@@ -1139,7 +1140,7 @@ StreamError StreamRecorder::annotate(std::uint64_t sample, std::uint64_t duratio
     if (m_pImpl->annotationsWritten) {
         return StreamError(StreamErrorCode::InvalidState, "the annotations of the recording are written already");
     }
-    m_pImpl->pending.push_back({sample, duration, 0, std::move(description), true});
+    m_pImpl->pending.push_back({sample, duration, 0, std::move(description), true, std::move(extras)});
     return {};
 }
 

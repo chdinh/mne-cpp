@@ -230,7 +230,7 @@ StreamError RecordingSession::stop()
         for (const RecorderEvent& e : events) {
             const std::uint64_t sample = d.map_onset(i, e.sample);
             const std::uint64_t duration = d.map_duration(i, e.sample, e.duration);
-            const StreamError mapped = e.text ? recorder.annotate(sample, duration, e.description)
+            const StreamError mapped = e.text ? recorder.annotate(sample, duration, e.description, e.extras)
                                               : recorder.addEvent({sample, static_cast<std::uint32_t>(std::min<std::uint64_t>(duration, UINT32_MAX)), e.code});
             if (!mapped.ok() && error.ok()) {
                 error = mapped;
@@ -245,12 +245,12 @@ StreamError RecordingSession::stop()
 
 //=============================================================================================================
 
-StreamError RecordingSession::annotate(std::uint64_t sample, std::uint64_t duration, std::string description)
+StreamError RecordingSession::annotate(std::uint64_t sample, std::uint64_t duration, std::string description, Annotation::Extras extras)
 {
     if (!m_pImpl || m_pImpl->stopped) {
         return StreamError(StreamErrorCode::InvalidState, "the session does not record");
     }
-    return m_pImpl->recorders[m_pImpl->eventStream].annotate(sample, duration, std::move(description));
+    return m_pImpl->recorders[m_pImpl->eventStream].annotate(sample, duration, std::move(description), std::move(extras));
 }
 
 //=============================================================================================================

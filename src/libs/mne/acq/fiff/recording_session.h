@@ -46,6 +46,7 @@
 #include <mne/acq/sample_stream.h>
 #include <mne/acq/stream_error.h>
 #include <mne/acq/thread_policy.h>
+#include <mne/core/annotations.h>
 #include <mne/core/dig_point_set.h>
 #include <mne/core/transform.h>
 #include <mne/io/bids/bids_path.h>
@@ -174,9 +175,10 @@ public:
      * @param[in] duration      Duration in samples of the event stream.
      * @param[in] description   The annotation's text.
      *
+     * @param[in] extras   Per-annotation FIFF metadata, such as a control client and trace ID.
      * @return As StreamRecorder::annotate().
      */
-    StreamError annotate(std::uint64_t sample, std::uint64_t duration, std::string description);
+    StreamError annotate(std::uint64_t sample, std::uint64_t duration, std::string description, Annotation::Extras extras = {});
 
     /** @return The modalities in stream order. */
     [[nodiscard]] std::vector<SessionModality> modalities() const;

@@ -59,6 +59,7 @@
 #include <mne/acq/sample_stream.h>
 #include <mne/acq/stream_error.h>
 #include <mne/acq/thread_policy.h>
+#include <mne/core/annotations.h>
 #include <mne/core/dig_point_set.h>
 #include <mne/core/info.h>
 #include <mne/core/transform.h>
@@ -140,11 +141,12 @@ struct StreamRecorderStats
  */
 struct RecorderEvent
 {
-    std::uint64_t sample = 0;   /**< Stream sample index of the onset. */
-    std::uint64_t duration = 0; /**< Duration in samples. */
-    std::int32_t code = 0;      /**< Event code; 0 for text annotations. */
-    std::string description;    /**< Label of the code (StreamInfo::eventLabels), the code, or the annotation's text. */
-    bool text = false;          /**< A text annotation of annotate() rather than an event. */
+    std::uint64_t sample = 0;    /**< Stream sample index of the onset. */
+    std::uint64_t duration = 0;  /**< Duration in samples. */
+    std::int32_t code = 0;       /**< Event code; 0 for text annotations. */
+    std::string description;     /**< Label of the code (StreamInfo::eventLabels), the code, or the annotation's text. */
+    bool text = false;           /**< A text annotation of annotate() rather than an event. */
+    Annotation::Extras extras{}; /**< Per-annotation metadata carried across synchronized streams. */
 };
 
 ACQ_STD_MEMBERS_BEGIN
@@ -253,9 +255,10 @@ public:
      * @param[in] duration      Duration in samples; 0 for an instant.
      * @param[in] description   The annotation's text.
      *
+     * @param[in] extras   Per-annotation FIFF metadata, such as a control client and trace ID.
      * @return Success, or InvalidState (not recording, or the annotations are written already).
      */
-    StreamError annotate(std::uint64_t sample, std::uint64_t duration, std::string description);
+    StreamError annotate(std::uint64_t sample, std::uint64_t duration, std::string description, Annotation::Extras extras = {});
 
     //=========================================================================================================
     /**

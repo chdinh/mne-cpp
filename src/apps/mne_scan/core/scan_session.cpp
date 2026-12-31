@@ -186,10 +186,14 @@ std::string change_label(const ControlClientInfo& client, std::string_view metho
 }
 
 /** A control server reports a successful change after the handler returns. A stop has closed the file by then. */
-std::string closing_change()
+auto close_recording(RecordingOutput& output)
 {
     const auto caller = ControlServer::calling_client();
-    return caller && caller->trace_id ? change_label(caller->client, caller->method, caller->trace_id, caller->params) : std::string{};
+    if (!caller || !caller->trace_id) {
+        return output.stop();
+    }
+    return output.stop(change_label(caller->client, caller->method, caller->trace_id, caller->params),
+                       {{"client_id", static_cast<std::int64_t>(caller->client.id)}, {"trace_id", static_cast<std::int64_t>(caller->trace_id)}});
 }
 
 /** @return The client a command runs for: its client of the control channel, or the operator of this process (the window of --window, a script, a test) outside a call of it. */
@@ -1825,7 +1829,7 @@ void ScanSession::finish_run_locked(const std::string& why)
         log("session", "info", std::format("Trigger reader '{}' received {} events, lost {} and could not align {}.", source->source, source->stats.received, source->stats.reader.eventsLost, source->stats.unmapped), std::move(summary));
     }
     if (const std::shared_ptr<RecordingOutput> active = recorder(); active && active->status().state != RecordingOutputState::Idle) {
-        auto finished = active->stop(closing_change());
+        auto finished = close_recording(*active);
         log("recording", finished ? "info" : "high",
             finished ? std::format("Recording stopped with the acquisition: {}", finished->file) : std::format("Recording failed: {}", finished.error().message),
             finished ? finished->to_json() : JSONObject());
@@ -2170,7 +2174,7 @@ EngineExpected<JSONObject> ScanSession::stop_recording()
     if (!active) {
         return engine_error(EngineErrorCode::NotReady, "the setup has no recording_output node");
     }
-    auto finished = active->stop(closing_change());
+    auto finished = close_recording(*active);
     if (!finished) {
         return std::unexpected(finished.error());
     }
@@ -2214,8 +2218,9 @@ EngineExpected<JSONObject> ScanSession::add_marker(const std::string& label, std
         }
     }
     JSONObject data{{"code", code}};
-    if (called_by_agent()) {
+    if (const auto caller = ControlServer::calling_client()) {
         data.insert("client", caller_json());
+        data.insert("trace_id", static_cast<std::int64_t>(caller->trace_id));
     }
     const std::uint64_t sequence = m_events.append(
         ScanEvent{.sequence = 0, .time = {}, .kind = "marker", .severity = "info", .text = label, .sample = sample, .data = std::move(data)});
@@ -2264,11 +2269,15 @@ void ScanSession::annotate(const ScanEvent& event)
         text += std::format(" [agent '{}': marker.add]", event.data["client"]["name"].to_string());
     }
     // A BIDS session stamps the marker on its event stream, which can run at a different rate from the graph.
-    if (event.kind == "marker" && event.sample >= 0 && !status.session) {
-        std::ignore = active->annotate(text, static_cast<std::uint64_t>(event.sample));
-    } else {
-        std::ignore = active->annotate(text);
+    Annotation::Extras extras;
+    if (const auto trace = event.data["trace_id"].to_integer(); trace > 0) {
+        extras.emplace("client_id", event.data["client"]["id"].to_integer());
+        extras.emplace("trace_id", trace);
     }
+    const auto sample = event.kind == "marker" && event.sample >= 0 && !status.session
+        ? static_cast<std::uint64_t>(event.sample)
+        : RecordingOutput::kLatest;
+    std::ignore = active->annotate(std::move(text), sample, 0, std::move(extras));
 }
 
 //=============================================================================================================

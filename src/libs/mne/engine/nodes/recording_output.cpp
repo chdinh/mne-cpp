@@ -406,7 +406,7 @@ EngineExpected<RecordingStatus> RecordingOutput::stop()
 
 //=============================================================================================================
 
-EngineExpected<RecordingStatus> RecordingOutput::stop(std::string final_annotation)
+EngineExpected<RecordingStatus> RecordingOutput::stop(std::string final_annotation, Annotation::Extras extras)
 {
     {
         const std::lock_guard lock(m_impl->mutex);
@@ -420,8 +420,8 @@ EngineExpected<RecordingStatus> RecordingOutput::stop(std::string final_annotati
             // the file when FIFF stores seconds as float32 and readers crop it.
             const auto end = d.eventStream ? d.eventStream->stats().committed : d.writer->stream().stats().committed;
             const auto at = end ? end - 1 : 0;
-            closing = d.eventStream ? d.session.annotate(at, 0, std::move(final_annotation))
-                                    : d.recorder.annotate(at, 0, std::move(final_annotation));
+            closing = d.eventStream ? d.session.annotate(at, 0, std::move(final_annotation), std::move(extras))
+                                    : d.recorder.annotate(at, 0, std::move(final_annotation), std::move(extras));
             if (closing.ok()) {
                 ++d.annotations;
             }
@@ -452,7 +452,7 @@ EngineExpected<RecordingStatus> RecordingOutput::stop(std::string final_annotati
 
 //=============================================================================================================
 
-EngineExpected<void> RecordingOutput::annotate(std::string text, std::uint64_t sample, std::uint64_t duration)
+EngineExpected<void> RecordingOutput::annotate(std::string text, std::uint64_t sample, std::uint64_t duration, Annotation::Extras extras)
 {
     const std::lock_guard lock(m_impl->mutex);
     Impl& d = *m_impl;
@@ -466,7 +466,7 @@ EngineExpected<void> RecordingOutput::annotate(std::string text, std::uint64_t s
         const std::int64_t mapped = static_cast<std::int64_t>(sample) - d.offset.load(std::memory_order_acquire);
         at = std::min(at, static_cast<std::uint64_t>(std::max<std::int64_t>(mapped, 0)));
     }
-    const StreamError added = d.eventStream ? d.session.annotate(at, duration, std::move(text)) : d.recorder.annotate(at, duration, std::move(text));
+    const StreamError added = d.eventStream ? d.session.annotate(at, duration, std::move(text), std::move(extras)) : d.recorder.annotate(at, duration, std::move(text), std::move(extras));
     if (!added.ok()) {
         return engine_error(EngineErrorCode::Failed, std::format("cannot annotate the recording: {}", added.text()));
     }

@@ -697,6 +697,9 @@ void TestScanSession::recordsMarkersAndClientChanges()
         MNE_VERIFY(trace > 0);
         MNE_VERIFY(change->text.contains(std::format("trace {}]", trace)));
         MNE_COMPARE(std::ranges::count(annotations, change->text, &Annotation::description), 1);
+        const auto control = std::ranges::find(annotations, change->text, &Annotation::description);
+        MNE_COMPARE(std::get<std::int64_t>(control->extras.at("trace_id")), trace);
+        MNE_COMPARE(std::get<std::int64_t>(control->extras.at("client_id")), change->data["client"]["id"].to_integer());
     }
     MNE_VERIFY(annotated(annotations, "markers_raw.fif"));
     MNE_VERIFY(annotated(annotations, "recording paused"));
@@ -711,6 +714,9 @@ void TestScanSession::recordsMarkersAndClientChanges()
         const auto note = std::ranges::find(annotations, label, &Annotation::description);
         MNE_VERIFY(note != annotations.end());
         MNE_COMPARE(std::llround(note->onset * raw->info.sfreq), marker.sample);
+        MNE_VERIFY(marker.data["trace_id"].to_integer() > 0);
+        MNE_COMPARE(std::get<std::int64_t>(note->extras.at("trace_id")), marker.data["trace_id"].to_integer());
+        MNE_COMPARE(std::get<std::int64_t>(note->extras.at("client_id")), marker.data["client"]["id"].to_integer());
     }
 
     session.close_control_channel();

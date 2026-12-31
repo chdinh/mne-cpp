@@ -30,6 +30,7 @@
 //=============================================================================================================
 
 #include <mne/base/json.h>
+#include <mne/core/annotations.h>
 #include <mne/core/dig_point_set.h>
 #include <mne/core/transform.h>
 #include <mne/engine/engine_error.h>
@@ -242,10 +243,11 @@ public:
      * Always closes the recorder, even if the final annotation fails.
      *
      * @param[in] final_annotation   Closing command, or empty to stop without an annotation.
+     * @param[in] extras   Per-annotation FIFF metadata, such as a control client and trace ID.
      * @return Final status, or an error if annotation or recording failed.
      * @since 3.0.0
      */
-    EngineExpected<RecordingStatus> stop(std::string final_annotation);
+    EngineExpected<RecordingStatus> stop(std::string final_annotation, Annotation::Extras extras = {});
 
     //=========================================================================================================
     /**
@@ -256,9 +258,10 @@ public:
      *                       sample taken. A sample in a pause keeps its position inside the skipped interval.
      * @param[in] duration   Duration in samples; 0 for an instant.
      *
+     * @param[in] extras   Per-annotation FIFF metadata, such as a control client and trace ID.
      * @return Nothing, or InvalidParameter (it does not record) or Failed.
      */
-    EngineExpected<void> annotate(std::string text, std::uint64_t sample = kLatest, std::uint64_t duration = 0);
+    EngineExpected<void> annotate(std::string text, std::uint64_t sample = kLatest, std::uint64_t duration = 0, Annotation::Extras extras = {});
 
     /** @return The state, files and progress; control path. */
     [[nodiscard]] RecordingStatus status() const;

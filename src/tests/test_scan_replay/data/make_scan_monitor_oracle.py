@@ -59,6 +59,7 @@ def check_recording(source, recorded) -> None:
     skip = np.zeros(recorded.n_times, dtype=bool)
     commands = {}
     markers = []
+    marker_traces = []
     trace = re.compile(r"^(?:agent|operator) '.*?': (recording\.(?:start|pause|resume|stop)) .* \[client (\d+), trace (\d+)\]$")
     for note in recorded.annotations:
         sample = int(round((note["onset"] - recorded.first_time) * sfreq))
@@ -69,11 +70,14 @@ def check_recording(source, recorded) -> None:
             skip[sample:sample + round(note["duration"] * sfreq)] = True
         if text.startswith("probe (5)"):
             markers.append(sample)
+            marker_traces.append((note["extras"].get("client_id"), note["extras"].get("trace_id")))
         match = trace.fullmatch(text)
         if match:
             name, client, identifier = match.groups()
             if name in commands or not int(client) or not int(identifier):
                 raise ValueError(f"invalid or duplicate command annotation for {name}")
+            if (note["extras"].get("client_id"), note["extras"].get("trace_id")) != (int(client), int(identifier)):
+                raise ValueError(f"FIFF control metadata disagrees with {name}")
             commands[name] = (sample, int(identifier))
     names = ("recording.start", "recording.pause", "recording.resume", "recording.stop")
     if set(commands) != set(names):
@@ -85,6 +89,9 @@ def check_recording(source, recorded) -> None:
         raise ValueError("out-of-order commands or duplicate trace IDs")
     if len(markers) != 1 or not positions[2] <= markers[0] <= positions[3]:
         raise ValueError("expected one probe marker between resume and stop")
+    client, trace_id = marker_traces[0]
+    if not isinstance(client, int) or client <= 0 or not isinstance(trace_id, int) or trace_id <= 0 or trace_id in identifiers:
+        raise ValueError("missing or duplicate marker trace metadata")
     if skip.all():
         raise ValueError("no recorded samples to compare")
     for start in range(0, recorded.n_times, 4096):
