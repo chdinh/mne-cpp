@@ -30,6 +30,7 @@
 #include <mne/io/edf/edf_writer.h>
 #include <mne/io/fiff/fiff_raw_io.h>
 #include <mne/io/fiff/fiff_raw_writer.h>
+#include <mne/io/fiff/fiff_stream.h>
 #include <mne/io/raw_reader.h>
 #include <mne/io/snirf/snirf_reader.h>
 #include <mne/io/snirf/snirf_writer.h>
@@ -189,6 +190,25 @@ void TestIoRawWriter::writesFiff()
 
 void TestIoRawWriter::appendsStoredValues()
 {
+    // MNE-Python rejects a recording without a measurement date if its annotations
+    // have an absolute origin. Check both MNE-CPP and FIFF missing-date encodings.
+    for (const int seconds : {-1, 0}) {
+        Raw undated = test::make_recording();
+        undated.info.meas_date[0] = seconds;
+        undated.info.meas_date[1] = seconds == 0 ? 2147483647 : 0;
+        const auto output = m_dir.file_path(std::format("undated{}-raw.fif", seconds));
+        MNE_VERIFY(write_raw(output, undated).has_value());
+        auto stream = FIFFStream::open(output);
+        MNE_VERIFY(stream);
+        Annotations read;
+        std::int32_t origin[2] = {};
+        MNE_VERIFY(stream->read_annotations(stream->dirtree(), read, origin));
+        MNE_COMPARE(origin[0], -1);
+        MNE_COMPARE(origin[1], 0);
+        MNE_COMPARE(read.size(), undated.annotations.size());
+        MNE_COMPARE(read[0].onset, undated.annotations[0].onset);
+    }
+
     // Stored int16 values keep their bits; the file is split into linked parts at splitBytes.
     Raw source = test::make_recording();
     for (ChannelInfo& ch : source.info.chs) {

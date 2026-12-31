@@ -315,6 +315,15 @@ struct FIFFRawWriter::Impl
         return metadata_block(written.data());
     }
 
+    /** Raw annotations share the measurement origin. A FIFF missing-date sentinel is not a UTC timestamp. */
+    void write_annotations(FIFFStream& tags) const
+    {
+        if (annotations.empty())
+            return;
+        const bool undated = (measDate[0] == -1 && measDate[1] == 0) || (measDate[0] == 0 && measDate[1] == std::numeric_limits<std::int32_t>::max());
+        tags.write_annotations(annotations, undated ? nullptr : measDate);
+    }
+
     /** End of a part: link to the next part, end of the raw data, and for the last part the annotations. */
     Block trailer(bool last) const
     {
@@ -331,7 +340,7 @@ struct FIFFRawWriter::Impl
             tags.end_block(FIFFB_RAW_DATA);
             // The first part ends its measurement block when the annotations are known, at the end.
             if (part == 0 && last) {
-                tags.write_annotations(annotations, measDate);
+                write_annotations(tags);
             }
             if (part != 0 || last) {
                 tags.end_block(FIFFB_MEAS);
@@ -343,7 +352,7 @@ struct FIFFRawWriter::Impl
     Block first_part_annotations() const
     {
         return metadata_block(fiff_tags([&](FIFFStream& tags) {
-            tags.write_annotations(annotations, measDate);
+            write_annotations(tags);
             tags.end_block(FIFFB_MEAS);
         }));
     }
