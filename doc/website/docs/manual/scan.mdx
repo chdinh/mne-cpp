@@ -129,7 +129,7 @@ on the same sample clock as the update. The reference windows can overlap
 one another. None overlaps the window being scored.
 
 For `feedback`, recompute `z_score` as `(power_v2 - mean_v2) / sd_v2` with
-the mean and population standard deviation from this model. Both are in V².
+the mean and population standard deviation from this model. Both are in VÂ².
 Keep the gauge blank for `zero_variance`. The model's `sample` marks its
 first use. Its `version` starts at 1 for `calibration` and advances only when
 the eligible population changes in `sliding` mode. A gap restarts calibration.

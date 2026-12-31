@@ -151,7 +151,10 @@ int main()
     const AverageTFR morlet = AverageTFR::morlet(signal, kSFreq, morletFreqs, 7.0);
     //! [morlet_tfr_compute]
     const VectorXd middle = morlet.tfrData[0].col(n / 2);
-    // Power of a sine of amplitude A is ~ A^2 times a common wavelet gain: 20 Hz carries 4x the 55 Hz power
+    // The fixed-cycle wavelet has a longer integration time at lower frequencies.
+    // mne.time_frequency.tfr_array_morlet (1.13.2), zero_mean=True, output="power", sample 200.
+    ok &= expect(std::abs(middle(0) - 19.74660640102421) < 1e-10 && std::abs(middle(1) - 0.0014350874564119757) < 1e-12 && std::abs(middle(2) - 1.7955009753878761) < 1e-10,
+                 "Morlet power agrees with MNE-Python at the tones and between them");
     ok &= expect(middle(0) > 3.0 * middle(2) && middle(2) > 10.0 * middle(1),
                  std::format("Morlet power at 20/35/55 Hz: {:g} / {:g} / {:g}", middle(0), middle(1), middle(2)));
 
@@ -237,19 +240,25 @@ int main()
     psdPlot.set_y_label("Power spectral density [a.u.\u00b2/Hz]");
     FigureWriter::save(psdPlot.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "multitaper_psd", "Spectrum::multitaper: peaks at 20 and 55 Hz with a quarter of the power at 55 Hz, as the amplitudes 1 and 0.5 predict.");
 
-    // Morlet power over 5-95 Hz: two horizontal bands
-    const RowVectorXd scanFreqs = RowVectorXd::LinSpaced(46, 5.0, 95.0);
+    // Sample both tones exactly. At 6 Hz the entire seven-cycle wavelet fits the epoch.
+    const RowVectorXd scanFreqs = RowVectorXd::LinSpaced(90, 6.0, 95.0);
     const AverageTFR scan = AverageTFR::morlet(signal, kSFreq, scanFreqs, 7.0);
     MatrixXd morletPower = scan.tfrData[0].colwise().reverse(); // highest frequency in the first row, drawn at the top
+    const double peakPower = morletPower.maxCoeff();
+    for (auto& power : std::span(morletPower.data(), morletPower.size())) {
+        power = 10.0 * std::log10(std::max(1e-4, power / peakPower));
+    }
     ImagePlot tfrImage;
+    tfrImage.set_color_range(-40.0, 0.0);
     tfrImage.set_data(morletPower);
     tfrImage.set_colormap("viridis");
     tfrImage.set_title("Morlet power, 7 cycles");
     tfrImage.set_x_label("Time [s]");
     tfrImage.set_y_label("Frequency [Hz]");
-    tfrImage.set_colorbar_label("Power");
-    tfrImage.set_extent(0.0, (n - 1) / kSFreq, scanFreqs(0), scanFreqs(scanFreqs.size() - 1)); // bottom row 5 Hz, top 95 Hz
-    FigureWriter::save(tfrImage.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "morlet_tfr", "AverageTFR::morlet from 5 to 95 Hz: constant power in the 20 Hz and 55 Hz bands, blurred at the edges by the wavelet length.");
+    tfrImage.set_colorbar_label("Power [dB re peak]");
+    // The extent describes pixel edges, with centres at each sample and frequency.
+    tfrImage.set_extent(-0.5 / kSFreq, (n - 0.5) / kSFreq, scanFreqs(0) - 0.5, scanFreqs(scanFreqs.size() - 1) + 0.5);
+    FigureWriter::save(tfrImage.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "morlet_tfr", "Morlet power relative to its peak. The 20 and 55 Hz tones form sustained bands. The longer wavelets at low frequencies spread edge effects further in time.");
 
     std::vector<double> times(n);
     for (int t = 0; t < n; ++t) {
