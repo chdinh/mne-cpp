@@ -24,6 +24,8 @@
 //=============================================================================================================
 
 #include <charconv>
+#include <cmath>
+#include <limits>
 #include <format>
 
 //=============================================================================================================
@@ -60,7 +62,7 @@ template<typename T>
 bool number(std::string_view text, T& value)
 {
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-    return ec == std::errc() && end == text.data() + text.size();
+    return ec == std::errc() && end == text.data() + text.size() && std::isfinite(value);
 }
 
 } // namespace
@@ -96,11 +98,16 @@ StreamExpected<BabyMEGInfo> mne::detail::parse_babymeg_info(std::string_view tex
             ok = ok && number(fields[1 + i], channel.loc[i]);
         }
         ok = ok && number(fields[13], channel.coil_type) && number(fields[14], channel.cal) && number(fields[15], channel.gain);
-        if (!ok || channel.gain == 0.0F) {
+        // The FIFF range is stored as float(1 / gain). A zero calibration or a nonfinite
+        // range loses the signal and would also invalidate the derived digital trigger word.
+        if (!ok || channel.cal == 0.0F || channel.gain == 0.0F || std::abs(1.0 / channel.gain) > std::numeric_limits<float>::max()) {
             return broken(std::format("has a malformed channel {}", info.channels.size()));
         }
     }
-    if (info.channels.size() != channels || channels == 0 || !(info.rate > 0.0) || info.samples == 0) {
+    // The FIFF header holds the rate as float. The interleaved ring rounds its four
+    // seconds of frames up to the next power of two, at most doubling their size.
+    if (info.channels.size() != channels || channels == 0 || info.rate < std::numeric_limits<float>::min() || info.samples == 0 ||
+        info.rate >= static_cast<double>(std::numeric_limits<std::size_t>::max() / channels / sizeof(float)) / 8.0) {
         return broken(std::format("announces {} channels at {} Hz in packages of {} and describes {}", channels, info.rate, info.samples,
                                   info.channels.size()));
     }

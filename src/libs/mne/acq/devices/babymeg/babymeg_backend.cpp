@@ -169,6 +169,10 @@ NeuromagChannel channel_record(const BabyMEGChannel& channel, std::size_t index)
             break;
         case fiff_kind::kStim:
             ch.kind = fiff_kind::kStim;
+            // TRG001 through TRG008 carry voltages. DTRG01 holds their derived bit mask.
+            if (channel.name == "DTRG01") {
+                ch.unit = fiff_unit::kNone;
+            }
             break;
         case fiff_kind::kEeg:
             ch.kind = fiff_kind::kEeg;

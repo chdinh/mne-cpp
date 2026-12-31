@@ -59,6 +59,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -942,6 +943,8 @@ private:
     std::thread m_thread;
 };
 
+#endif
+
 /**
  * A BabyMEG server: its command port answers INFO with MEG001 (cal 1e-13, gain 0.5), the trigger line TRG001 and
  * DTRG01 at 600 Hz in packages of four samples; its data port answers the first two DATA requests with a package
@@ -950,32 +953,25 @@ private:
 class FakeBabyMeg
 {
 public:
-    FakeBabyMeg()
+    explicit FakeBabyMeg(std::string description = {})
     {
-        for (auto [fd, port] : {std::pair{&m_data, &m_data_port}, std::pair{&m_command, &m_command_port}}) {
-            *fd = ::socket(AF_INET, SOCK_STREAM, 0);
-            sockaddr_in tcp{};
-            tcp.sin_family = AF_INET;
-            tcp.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            socklen_t length = sizeof(tcp);
-            if (*fd >= 0 && ::bind(*fd, reinterpret_cast<sockaddr*>(&tcp), sizeof(tcp)) == 0 && ::listen(*fd, 2) == 0 &&
-                ::getsockname(*fd, reinterpret_cast<sockaddr*>(&tcp), &length) == 0) {
-                *port = ntohs(tcp.sin_port);
+        auto command = TCPServer::listen("127.0.0.1", 0);
+        auto data = TCPServer::listen("127.0.0.1", 0);
+        if (!command || !data) {
+            return;
+        }
+        m_command_port = command->port();
+        m_data_port = data->port();
+        m_threads.emplace_back([this, listener = std::move(*command), text = std::move(description)]() mutable {
+            if (auto client = listener.accept(5s)) {
+                serve_commands(*client, std::move(text));
             }
-        }
-        m_threads.emplace_back([this] { serve_commands(); });
-        m_threads.emplace_back([this] { serve_data(); });
-    }
-
-    ~FakeBabyMeg()
-    {
-        for (const int fd : {m_data, m_command}) {
-            ::shutdown(fd, SHUT_RDWR);
-            ::close(fd);
-        }
-        for (std::thread& thread : m_threads) {
-            thread.join();
-        }
+        });
+        m_threads.emplace_back([this, listener = std::move(*data)]() mutable {
+            if (auto client = listener.accept(5s)) {
+                serve_data(*client);
+            }
+        });
     }
 
     FakeBabyMeg(const FakeBabyMeg&) = delete;
@@ -998,61 +994,49 @@ public:
     }
 
 private:
-    static void send_message(int fd, std::string_view command, const std::vector<std::byte>& body)
+    static void send_message(TCPSocket& socket, std::string_view command, const std::vector<std::byte>& body)
     {
         std::vector<std::byte> out;
         const auto chars = std::as_bytes(std::span(command));
         out.insert(out.end(), chars.begin(), chars.end());
         append_value(out, static_cast<std::uint32_t>(body.size()), true);
         out.insert(out.end(), body.begin(), body.end());
-        static_cast<void>(::send(fd, out.data(), out.size(), 0));
+        static_cast<void>(socket.write(out, 5s));
     }
 
     /** @return The next 4-character command, empty when the client left. */
-    std::string command(int fd)
+    std::string command(TCPSocket& socket)
     {
         std::array<char, 4> text{};
-        std::size_t got = 0;
-        while (got < text.size()) {
-            const ssize_t n = ::recv(fd, text.data() + got, text.size() - got, 0);
-            if (n <= 0) {
-                return {};
-            }
-            got += static_cast<std::size_t>(n);
+        if (socket.read(std::as_writable_bytes(std::span(text)), 5s)) {
+            return {};
         }
         std::lock_guard<std::mutex> lock(m_mutex);
         return m_commands.emplace_back(text.data(), text.size());
     }
 
-    void serve_commands()
+    void serve_commands(TCPSocket& socket, std::string text)
     {
-        const int fd = ::accept(m_command, nullptr, nullptr);
-        if (fd < 0) {
-            return;
-        }
-        if (command(fd) == "INFO") {
-            const std::string text = "INFO:3:4:600:MEG001|1,0.07,0,0,1,0,0,0,1,0,0,0,1,7002,1e-13,0.5;"
-                                     "TRG001|1,0,0,0,0,0,0,0,0,0,0,0,0,3,1,1;DTRG01|1,0,0,0,0,0,0,0,0,0,0,0,0,3,1,1;";
+        if (command(socket) == "INFO") {
+            if (text.empty()) {
+                text = "INFO:3:4:600:MEG001|1,0.07,0,0,1,0,0,0,1,0,0,0,1,7002,1e-13,0.5;"
+                       "TRG001|1,0,0,0,0,0,0,0,0,0,0,0,0,3,1,1;DTRG01|1,0,0,0,0,0,0,0,0,0,0,0,0,3,1,1;";
+            }
             const auto chars = std::as_bytes(std::span(text));
-            send_message(fd, "INFO", std::vector<std::byte>(chars.begin(), chars.end()));
+            send_message(socket, "INFO", std::vector<std::byte>(chars.begin(), chars.end()));
         }
-        ::close(fd);
     }
 
-    void serve_data()
+    void serve_data(TCPSocket& socket)
     {
-        const int fd = ::accept(m_data, nullptr, nullptr);
-        if (fd < 0) {
-            return;
-        }
         int packages = 0;
         while (true) {
-            const std::string request = command(fd);
+            const std::string request = command(socket);
             if (request.empty() || request == "QREL") {
                 break;
             }
             if (request == "QUIT") {
-                send_message(fd, "QUIT", {});
+                send_message(socket, "QUIT", {});
             } else if (request == "DATA" && packages < 2) {
                 std::vector<std::byte> body = {std::byte{'4'}};
                 for (int i = 0; i < 4; ++i) {
@@ -1061,22 +1045,20 @@ private:
                         append_value(body, v, true);
                     }
                 }
-                send_message(fd, "DATR", body);
+                send_message(socket, "DATR", body);
                 ++packages;
             }
         }
-        ::close(fd);
     }
 
-    int m_data = -1;
-    int m_command = -1;
     int m_data_port = 0;
     int m_command_port = 0;
     std::mutex m_mutex;
     std::vector<std::string> m_commands;
-    std::vector<std::thread> m_threads;
+    std::vector<std::jthread> m_threads;
 };
 
+#if !defined(_WIN32)
 /**
  * A Fastrak at the far end of a pseudo-terminal: it records the commands it receives, answers the first "C"
  * with two updates of stations 1 and 2 (between them a station that is not used and lines that are no
@@ -1281,6 +1263,8 @@ public:
     void testBabyMegInvalidParameters();
     void testBabyMegServerUnavailable();
     void testBabyMegReadsTheServer();
+    void testBabyMegInvalidDescription_data();
+    void testBabyMegInvalidDescription();
     void testBrainFlowDiscovery();
     void testBrainFlowStreamLayout();
     void testBrainFlowReadsTheBoard();
@@ -3060,6 +3044,9 @@ void TestAcqDevices::testBabyMegStreamLayout()
     MNE_COMPARE(info->channels[6].fiff->kind, 301);
     MNE_COMPARE(info->channels[0].scale, double(1e-13F) * double(1.0F / 0.5F));
     MNE_COMPARE(info->channels[8].name, std::string("TRG001"));
+    MNE_COMPARE(info->channels[8].unit, StreamUnit::Volt);
+    MNE_COMPARE(info->channels[16].unit, StreamUnit::None);
+    MNE_VERIFY(info->channels[16].fiff && info->channels[16].fiff->unit == -1); // FIFF_UNIT_NONE
     MNE_COMPARE(info->channels[16].name, std::string("DTRG01"));
     MNE_COMPARE(info->channels[16].kind, StreamChannelKind::Stim);
     // The sensor positions reach the measurement info: r0 of the first sensor lies on the 7.5 cm sphere
@@ -3081,6 +3068,10 @@ void TestAcqDevices::testBabyMegMatchesSynthetic()
     for (std::size_t s = 0; s < meg.frames(); ++s) {
         for (std::size_t c = 0; c < 4; ++c) {
             MNE_VERIFY(std::abs(meg.at(s, c) - direct.at(s, c)) <= 1e-6 * std::abs(direct.at(s, c)) + 1e-20);
+        }
+        const auto code = static_cast<std::uint32_t>(direct.at(s, 4));
+        for (std::size_t bit = 0; bit < 8; ++bit) {
+            MNE_COMPARE(meg.at(s, 4 + bit), (code & (1U << bit)) ? 5.0 : 0.0);
         }
         MNE_COMPARE(meg.at(s, 12), direct.at(s, 4)); // DTRG01 is the trigger word
     }
@@ -3125,9 +3116,6 @@ void TestAcqDevices::testBabyMegServerUnavailable()
 
 void TestAcqDevices::testBabyMegReadsTheServer()
 {
-#if defined(_WIN32)
-    MNE_SKIP("the fake server uses POSIX sockets");
-#else
     FakeBabyMeg server;
     MNE_VERIFY(server.data_port() > 0 && server.command_port() > 0);
     auto device = AcquisitionDevice::open(std::format("babymeg://127.0.0.1?port={}&command_port={}", server.data_port(), server.command_port()));
@@ -3137,6 +3125,8 @@ void TestAcqDevices::testBabyMegReadsTheServer()
     MNE_COMPARE(info->channelCount(), std::size_t(3));
     MNE_COMPARE(info->channels[0].name, std::string("MEG001"));
     MNE_COMPARE(info->channels[1].kind, StreamChannelKind::Stim);
+    MNE_COMPARE(info->channels[1].unit, StreamUnit::Volt);
+    MNE_COMPARE(info->channels[2].unit, StreamUnit::None);
 
     // Two packages of four samples; the third request finds the server idle until QUIT
     auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
@@ -3150,6 +3140,7 @@ void TestAcqDevices::testBabyMegReadsTheServer()
     }
     const std::array<float, 8> word = {0, 0, 1, 1, 1, 0, 0, 1};
     for (std::size_t s = 0; s < 8; ++s) {
+        MNE_COMPARE(got[3 * s + 1], 5.0F * word[s]);
         MNE_COMPARE(got[3 * s + 2], word[s]);
     }
     device->close();
@@ -3157,7 +3148,36 @@ void TestAcqDevices::testBabyMegReadsTheServer()
     const std::vector<std::string> expected = {"INFO", "DATA", "DATA", "DATA", "QUIT", "QREL"};
     MNE_TRY_VERIFY_WITH_TIMEOUT(server.commands().size() >= expected.size(), 2000);
     MNE_COMPARE(server.commands(), expected);
-#endif
+}
+
+//=============================================================================================================
+
+void TestAcqDevices::testBabyMegInvalidDescription_data()
+{
+    mne::test::add_column<std::string>("description");
+    const auto channel = [](const char* name, const char* rate, const char* position, const char* cal, const char* gain) {
+        mne::test::new_row(name) << std::format("INFO:1:4:{}:MEG001|1,{},0,0,1,0,0,0,1,0,0,0,1,7002,{},{};", rate, position, cal, gain);
+    };
+    channel("nonfinite rate", "inf", "0.07", "1e-13", "0.5");
+    channel("unrepresentable rate", "1e50", "0.07", "1e-13", "0.5");
+    channel("nonfinite position", "600", "nan", "1e-13", "0.5");
+    channel("zero calibration", "600", "0.07", "0", "0.5");
+    channel("nonfinite calibration", "600", "0.07", "inf", "0.5");
+    channel("nonfinite gain", "600", "0.07", "1e-13", "nan");
+    channel("unrepresentable range", "600", "0.07", "1e-13", "1e-40");
+}
+
+//=============================================================================================================
+
+void TestAcqDevices::testBabyMegInvalidDescription()
+{
+    MNE_FETCH(std::string, description);
+    FakeBabyMeg server(description);
+    MNE_VERIFY(server.data_port() > 0 && server.command_port() > 0);
+    auto device = AcquisitionDevice::open(std::format("babymeg://127.0.0.1?port={}&command_port={}", server.data_port(), server.command_port()));
+    MNE_VERIFY(!device);
+    MNE_COMPARE(device.error().code(), StreamErrorCode::DeviceIo);
+    MNE_VERIFY2(device.error().text().contains("channel description"), device.error().text());
 }
 
 //=============================================================================================================
@@ -3933,4 +3953,4 @@ void TestAcqDevices::testBrainFlowFileMatchesBrainFlow()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestAcqDevices, MNE_TEST(testBrainAmpScheme), MNE_TEST(testBrainAmpStreamLayout), MNE_TEST(testBrainAmpMatchesSynthetic), MNE_TEST(testBrainAmpWaitsForGatingReader), MNE_TEST(testBrainAmpResolution), MNE_TEST(testBrainAmpClipsAtFullScale), MNE_TEST(testBrainAmpNeedsAmplifiers), MNE_TEST(testBrainAmpRealtimePacing), MNE_TEST_DATA(simulatorClockRestart), MNE_TEST_DATA(testBrainAmpInvalidParameters), MNE_TEST(testBrainAmpHardwareUnavailable), MNE_TEST(testTmsiStreamLayout), MNE_TEST(testTmsiMatchesSynthetic), MNE_TEST_DATA(testTmsiRate), MNE_TEST(testTmsiChannelSubset), MNE_TEST(testTmsiImpedances), MNE_TEST(testTmsiWaitsForGatingReader), MNE_TEST_DATA(testTmsiInvalidParameters), MNE_TEST(testTmsiHardwareUnavailable), MNE_TEST(testUnicornSimulator), MNE_TEST(testUnicornSdk), MNE_TEST(testUnicornDisconnect), MNE_TEST(testGusbampStreamLayout), MNE_TEST(testGusbampChainsUnits), MNE_TEST(testGusbampMatchesSynthetic), MNE_TEST(testGusbampImpedances), MNE_TEST(testGusbampWaitsForGatingReader), MNE_TEST_DATA(testGusbampInvalidParameters), MNE_TEST(testGusbampHardwareUnavailable), MNE_TEST(testEegoStreamLayout), MNE_TEST(testEegoMatchesSynthetic), MNE_TEST(testEegoImpedances), MNE_TEST(testEegoWaitsForGatingReader), MNE_TEST(testEegoHoldsSecondsForALateReader), MNE_TEST_DATA(testEegoInvalidParameters), MNE_TEST(testEegoHardwareUnavailable), MNE_TEST(testEegoDriverReadsTheSdk), MNE_TEST(testNeuromagStreamLayout), MNE_TEST(testNeuromagMatchesSynthetic), MNE_TEST(testNeuromagWaitsForGatingReader), MNE_TEST_DATA(testNeuromagInvalidParameters), MNE_TEST(testNeuromagHardwareUnavailable), MNE_TEST(testNeuromagReadsTheDataServer), MNE_TEST(testPolhemusStreamLayout), MNE_TEST(testPolhemusSimulatorSweepsTheStylus), MNE_TEST(testPolhemusButtonPressIsAnEvent), MNE_TEST_DATA(testPolhemusInvalidParameters), MNE_TEST(testPolhemusHardwareUnavailable), MNE_TEST(testPolhemusReadsTheSerialPort), MNE_TEST(testFtBufferStreamLayout), MNE_TEST(testFtBufferMatchesNeuromag), MNE_TEST(testFtBufferWaitsForGatingReader), MNE_TEST_DATA(testFtBufferInvalidParameters), MNE_TEST(testFtBufferServerUnavailable), MNE_TEST(testFtBufferReadsTheServer), MNE_TEST(testRtServerStreamLayout), MNE_TEST(testRtServerMatchesNeuromag), MNE_TEST(testRtServerRestarts), MNE_TEST_DATA(testRtServerInvalidParameters), MNE_TEST(testRtServerServerUnavailable), MNE_TEST(testRtServerReadsTheServer), MNE_TEST(testNatusStreamLayout), MNE_TEST(testNatusMatchesSynthetic), MNE_TEST(testNatusWaitsForGatingReader), MNE_TEST_DATA(testNatusInvalidParameters), MNE_TEST(testNatusReceivesDatagrams), MNE_TEST(testBabyMegStreamLayout), MNE_TEST(testBabyMegMatchesSynthetic), MNE_TEST_DATA(testBabyMegInvalidParameters), MNE_TEST(testBabyMegServerUnavailable), MNE_TEST(testBabyMegReadsTheServer), MNE_TEST(testBrainFlowDiscovery), MNE_TEST(testBrainFlowStreamLayout), MNE_TEST(testBrainFlowReadsTheBoard), MNE_TEST(testBrainFlowPassesInputParams), MNE_TEST_DATA(testBrainFlowInvalidParameters), MNE_TEST(testBrainFlowLibraryUnavailable), MNE_TEST(testBrainFlowRefusesUnsupportedVersion), MNE_TEST(testBrainFlowSyntheticBoard), MNE_TEST(testBrainFlowStreamerSendsTheBoardLayout), MNE_TEST(testBrainFlowStreamerRefusesUnknownBoards), MNE_TEST(testStreamingBoardDecodesDatagrams), MNE_TEST(testStreamingBoardSimulates), MNE_TEST_DATA(testStreamingBoardInvalidParameters), MNE_TEST(testBrainFlowFileReplays), MNE_TEST_DATA(testBrainFlowFileRefusesMalformedFiles), MNE_TEST(testBrainFlowFileMatchesBrainFlow), MNE_TEST_DATA(testStreamingBoardMatchesBrainFlow))
+MNE_TEST_MAIN(TestAcqDevices, MNE_TEST(testBrainAmpScheme), MNE_TEST(testBrainAmpStreamLayout), MNE_TEST(testBrainAmpMatchesSynthetic), MNE_TEST(testBrainAmpWaitsForGatingReader), MNE_TEST(testBrainAmpResolution), MNE_TEST(testBrainAmpClipsAtFullScale), MNE_TEST(testBrainAmpNeedsAmplifiers), MNE_TEST(testBrainAmpRealtimePacing), MNE_TEST_DATA(simulatorClockRestart), MNE_TEST_DATA(testBrainAmpInvalidParameters), MNE_TEST(testBrainAmpHardwareUnavailable), MNE_TEST(testTmsiStreamLayout), MNE_TEST(testTmsiMatchesSynthetic), MNE_TEST_DATA(testTmsiRate), MNE_TEST(testTmsiChannelSubset), MNE_TEST(testTmsiImpedances), MNE_TEST(testTmsiWaitsForGatingReader), MNE_TEST_DATA(testTmsiInvalidParameters), MNE_TEST(testTmsiHardwareUnavailable), MNE_TEST(testUnicornSimulator), MNE_TEST(testUnicornSdk), MNE_TEST(testUnicornDisconnect), MNE_TEST(testGusbampStreamLayout), MNE_TEST(testGusbampChainsUnits), MNE_TEST(testGusbampMatchesSynthetic), MNE_TEST(testGusbampImpedances), MNE_TEST(testGusbampWaitsForGatingReader), MNE_TEST_DATA(testGusbampInvalidParameters), MNE_TEST(testGusbampHardwareUnavailable), MNE_TEST(testEegoStreamLayout), MNE_TEST(testEegoMatchesSynthetic), MNE_TEST(testEegoImpedances), MNE_TEST(testEegoWaitsForGatingReader), MNE_TEST(testEegoHoldsSecondsForALateReader), MNE_TEST_DATA(testEegoInvalidParameters), MNE_TEST(testEegoHardwareUnavailable), MNE_TEST(testEegoDriverReadsTheSdk), MNE_TEST(testNeuromagStreamLayout), MNE_TEST(testNeuromagMatchesSynthetic), MNE_TEST(testNeuromagWaitsForGatingReader), MNE_TEST_DATA(testNeuromagInvalidParameters), MNE_TEST(testNeuromagHardwareUnavailable), MNE_TEST(testNeuromagReadsTheDataServer), MNE_TEST(testPolhemusStreamLayout), MNE_TEST(testPolhemusSimulatorSweepsTheStylus), MNE_TEST(testPolhemusButtonPressIsAnEvent), MNE_TEST_DATA(testPolhemusInvalidParameters), MNE_TEST(testPolhemusHardwareUnavailable), MNE_TEST(testPolhemusReadsTheSerialPort), MNE_TEST(testFtBufferStreamLayout), MNE_TEST(testFtBufferMatchesNeuromag), MNE_TEST(testFtBufferWaitsForGatingReader), MNE_TEST_DATA(testFtBufferInvalidParameters), MNE_TEST(testFtBufferServerUnavailable), MNE_TEST(testFtBufferReadsTheServer), MNE_TEST(testRtServerStreamLayout), MNE_TEST(testRtServerMatchesNeuromag), MNE_TEST(testRtServerRestarts), MNE_TEST_DATA(testRtServerInvalidParameters), MNE_TEST(testRtServerServerUnavailable), MNE_TEST(testRtServerReadsTheServer), MNE_TEST(testNatusStreamLayout), MNE_TEST(testNatusMatchesSynthetic), MNE_TEST(testNatusWaitsForGatingReader), MNE_TEST_DATA(testNatusInvalidParameters), MNE_TEST(testNatusReceivesDatagrams), MNE_TEST(testBabyMegStreamLayout), MNE_TEST(testBabyMegMatchesSynthetic), MNE_TEST_DATA(testBabyMegInvalidParameters), MNE_TEST(testBabyMegServerUnavailable), MNE_TEST(testBabyMegReadsTheServer), MNE_TEST_DATA(testBabyMegInvalidDescription), MNE_TEST(testBrainFlowDiscovery), MNE_TEST(testBrainFlowStreamLayout), MNE_TEST(testBrainFlowReadsTheBoard), MNE_TEST(testBrainFlowPassesInputParams), MNE_TEST_DATA(testBrainFlowInvalidParameters), MNE_TEST(testBrainFlowLibraryUnavailable), MNE_TEST(testBrainFlowRefusesUnsupportedVersion), MNE_TEST(testBrainFlowSyntheticBoard), MNE_TEST(testBrainFlowStreamerSendsTheBoardLayout), MNE_TEST(testBrainFlowStreamerRefusesUnknownBoards), MNE_TEST(testStreamingBoardDecodesDatagrams), MNE_TEST(testStreamingBoardSimulates), MNE_TEST_DATA(testStreamingBoardInvalidParameters), MNE_TEST(testBrainFlowFileReplays), MNE_TEST_DATA(testBrainFlowFileRefusesMalformedFiles), MNE_TEST(testBrainFlowFileMatchesBrainFlow), MNE_TEST_DATA(testStreamingBoardMatchesBrainFlow))
