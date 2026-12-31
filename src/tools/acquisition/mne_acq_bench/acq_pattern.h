@@ -18,6 +18,7 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -25,6 +26,21 @@
 
 namespace acqbench
 {
+
+/**
+ * Provision a paced stream for at least 100 ms of scheduler jitter. A
+ * block-count floor alone covers only 8.39 ms at 62.5 MHz. The live
+ * producer never waits for the reader, even if it overruns this ring.
+ *
+ * @since 3.0.0
+ */
+constexpr std::size_t ring_samples(std::size_t blockSamples, double samplesPerSecond)
+{
+    const auto tenth = static_cast<std::size_t>(samplesPerSecond / 10.0);
+    const auto minimum = tenth + (static_cast<double>(tenth) * 10.0 < samplesPerSecond);
+    return std::bit_ceil(std::max<std::size_t>({65536, 16 * blockSamples, minimum}));
+}
+
 
 /**
  * A view can span producer blocks or start inside one. For each fragment,

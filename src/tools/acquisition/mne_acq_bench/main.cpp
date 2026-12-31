@@ -372,7 +372,7 @@ struct StreamCase
     bool display = false;        /**< Also attach a Latest reader polling the newest second, as a display does. */
     double rate = 0.0;           /**< Samples per second and channel; 0 = as fast as the consumer takes them. */
     std::uint64_t bytes = 0;     /**< Data to move. */
-    SampleStreamOptions options; /**< Ring knobs; capacitySamples 0 = max(65536, 16 blocks). */
+    SampleStreamOptions options; /**< Ring knobs; capacitySamples 0 selects the block and time based default. */
     CpuPair cpus = kUnpinned;    /**< Producer (the calling thread) and consumer CPUs. */
 };
 
@@ -402,7 +402,7 @@ StreamResult streamThroughput(const StreamCase& c)
                      : std::bit_floor(std::max<std::size_t>(1, 65536 / frame));
     SampleStreamOptions options = c.options;
     if (options.capacitySamples == 0) {
-        options.capacitySamples = std::max<std::size_t>(65536, 16 * block);
+        options.capacitySamples = acqbench::ring_samples(block, c.rate);
     }
     const std::size_t capacity = std::bit_ceil(options.capacitySamples);
     std::vector<Page> dmaPages;

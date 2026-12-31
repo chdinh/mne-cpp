@@ -109,6 +109,7 @@ class TestMneAcqBench
 public:
     void reportsTheConfiguredRates();
     void measuresTheSelectedRows();
+    void sizesPacedRingsByTime();
     void verifiesEveryPayloadByte();
     void measuresProcessCpuTime();
     void reportsStructuredMeasurements();
@@ -244,6 +245,17 @@ void TestMneAcqBench::measuresProcessCpuTime()
 
 //=============================================================================================================
 
+void TestMneAcqBench::sizesPacedRingsByTime()
+{
+    MNE_COMPARE(acqbench::ring_samples(32768, 0.0), std::size_t{524288});
+    MNE_COMPARE(acqbench::ring_samples(16, 20000.0), std::size_t{65536});
+    MNE_COMPARE(acqbench::ring_samples(512, 655360.0), std::size_t{65536});
+    MNE_COMPARE(acqbench::ring_samples(512, 655361.0), std::size_t{131072});
+    MNE_COMPARE(acqbench::ring_samples(32768, 62.5e6), std::size_t{8388608});
+}
+
+//=============================================================================================================
+
 void TestMneAcqBench::verifiesEveryPayloadByte()
 {
     // At sample 1003 the final sample of block 250 has byte 251. Each
@@ -334,4 +346,4 @@ void TestMneAcqBench::refusesBadArguments()
     }
 }
 
-MNE_TEST_MAIN(TestMneAcqBench, MNE_TEST(reportsTheConfiguredRates), MNE_TEST(measuresTheSelectedRows), MNE_TEST(verifiesEveryPayloadByte), MNE_TEST(measuresProcessCpuTime), MNE_TEST(reportsStructuredMeasurements), MNE_TEST(refusesBadArguments))
+MNE_TEST_MAIN(TestMneAcqBench, MNE_TEST(reportsTheConfiguredRates), MNE_TEST(measuresTheSelectedRows), MNE_TEST(sizesPacedRingsByTime), MNE_TEST(verifiesEveryPayloadByte), MNE_TEST(measuresProcessCpuTime), MNE_TEST(reportsStructuredMeasurements), MNE_TEST(refusesBadArguments))
