@@ -152,6 +152,31 @@ public:
     /** Transfer exclusive use of a verified local UBM export to the worker. @since 3.0.0 */
     static Expected<Encoder> bind(UniversalBrainEncoder encoder);
 
+    /** Stimulus at the original 200 Hz sample, with the condition ID used in the protocol. @since 3.0.0 */
+    struct Stimulus
+    {
+        std::int64_t sample;
+        int conditionId;
+    };
+
+    /** Matching training statistics and frozen probe for start_with_ubm(). @since 3.0.0 */
+    struct Calibration
+    {
+        std::vector<Channel> channels;
+        std::string probeJson;
+    };
+
+    /**
+     * Fit a native 200 Hz probe on chronological, non-overlapping eight-second contexts.
+     * Each stimulus requires two seconds before and six seconds from onset. Statistics use the entire
+     * prefix through the last context, excluding its right boundary. Later columns are never read.
+     * Samples are channel-major within each time point, in SI from stream zero. The caller retains
+     * the encoder for subsequent inference and must not run it concurrently. @since 3.0.0
+     */
+    [[nodiscard]] static Expected<Calibration> fitProbe(const StreamInfo& info, std::span<const ChannelFeatures> features,
+                                                        std::span<const double> samples, std::span<const int> conditionIds, std::span<const Stimulus> stimuli,
+                                                        Encoder& encoder, double shrinkage = 0.1);
+
     /**
      * Validate an external reader and frozen probe on the same original sample clock and preallocate buffers.
      * Use only a probe trained with recipe(channels); supply verified MNI305 features, not head/device coordinates.

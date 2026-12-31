@@ -488,7 +488,19 @@ reports `replay: true` for a replay stream; this is separate from the offline `s
 For a native 200 Hz stream, `ScanUBMStream::fitCalibration` fits each channel’s median and interquartile
 range in SI units on the training prefix. `trainingEnd` is the first **excluded** sample on the original
 clock. The calibration must match the frozen probe’s training boundary, channel order and MNI305
-features. Missing or flat training channels are rejected. This does not fit the probe or load an encoder.
+features. Missing or flat training channels are rejected.
+
+To fit the matching linear probe, bind a verified encoder with `ScanUBMStream::bind` and call
+`ScanUBMStream::fitProbe` on the control thread before acquisition. Supply channel features in stream
+order, the SI samples from stream zero, condition IDs in score order and chronological training stimuli.
+Use original sample numbers, including the replay file’s first sample. Each context covers two seconds
+before onset and six seconds from onset. Adjacent contexts may touch but must never overlap.
+
+For example, on a replay starting at sample 25,800, onsets 26,200, 27,800, 29,400 and 31,000 use
+exactly samples 25,800 through 32,199. The first held-out context starts at 32,200 and its prediction
+is anchored at 32,600. Later samples have no effect on calibration. Pass the returned `channels` and
+`probeJson` together with the same encoder to `start_with_ubm`. Keep that encoder exclusive to the
+session. A probe fitted with the offline filtering recipe is incompatible with this native stream.
 
 Use `latest` only when `state` is `available`. It gives the predicted condition ID and scores in `condition_ids`
 order. Otherwise it is null: `waiting` for the first result, `stale` after a gap, dropped window or stream

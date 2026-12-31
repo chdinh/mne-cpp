@@ -90,6 +90,25 @@ Expected<void> validate_input(const StreamInfo& info, const auto& channels, bool
     return {};
 }
 
+InferenceTensor channel_positions(std::span<const ScanUBMStream::Channel> channels)
+{
+    std::vector<float> features;
+    for (const auto& channel : channels) {
+        features.insert(features.end(), channel.position.begin(), channel.position.end());
+    }
+    return InferenceTensor(std::move(features), {1, std::ssize(channels), std::ssize(channels.front().position)});
+}
+
+double normalized_sample(double sample, const ScanUBMStream::Channel& channel) noexcept MNE_NONBLOCKING
+{
+    return (sample - channel.median) / channel.iqr;
+}
+
+float clipped_sample(double normalized) noexcept MNE_NONBLOCKING
+{
+    return static_cast<float>(std::clamp(normalized, -20.0, 20.0));
+}
+
 constexpr bool valid_training_prefix(std::int64_t first, std::int64_t trainingEnd, std::size_t available)
 {
     return first >= 0 && trainingEnd >= first && trainingEnd - first >= 2 && std::cmp_less_equal(trainingEnd - first, available);
@@ -165,11 +184,7 @@ struct ScanUBMStream::State
     , ring(channels.size() * Window::length)
     , replay(info.replayFirstSample.has_value())
     {
-        std::vector<float> features;
-        for (const auto& channel : channels) {
-            features.insert(features.end(), channel.position.begin(), channel.position.end());
-        }
-        positions = InferenceTensor(std::move(features), {1, std::ssize(channels), std::ssize(channels.front().position)});
+        positions = channel_positions(channels);
         for (auto& job : jobs) {
             job.data.resize(ring.size());
         }
@@ -327,6 +342,76 @@ Expected<ScanUBMStream::Encoder> ScanUBMStream::bind(UniversalBrainEncoder encod
                    capacity};
 }
 
+Expected<ScanUBMStream::Calibration> ScanUBMStream::fitProbe(const StreamInfo& info, std::span<const ChannelFeatures> features,
+                                                             std::span<const double> samples, std::span<const int> conditionIds, std::span<const Stimulus> stimuli, Encoder& encoder, double shrinkage)
+{
+    if (!encoder.encode || std::ssize(features) > encoder.capacity || stimuli.empty() ||
+        (encoder.identity.modality != "eeg" && encoder.identity.modality != "meg")) {
+        return fail(ErrorCode::InvalidArgument, "Need training stimuli and a bound EEG or MEG encoder with capacity for all channels.");
+    }
+    const auto first = info.replayFirstSample.value_or(0);
+    auto end = first;
+    constexpr int after = Window::length - Window::anchor;
+    for (const auto& stimulus : stimuli) {
+        if (end < 0 || stimulus.sample < end || stimulus.sample - end < Window::anchor ||
+            stimulus.sample > std::numeric_limits<std::int64_t>::max() - after ||
+            std::ranges::find(conditionIds, stimulus.conditionId) == conditionIds.end()) {
+            return fail(ErrorCode::InvalidArgument, "Check the condition and full, disjoint context [-2, 6) s at training sample {}.", stimulus.sample);
+        }
+        end = stimulus.sample + after;
+    }
+    auto channels = fitCalibration(info, features, samples, end);
+    if (!channels) {
+        return std::unexpected(channels.error());
+    }
+    auto identity = encoder.identity;
+    const auto featureId = recipe(*channels);
+    if (identity.modality != (features.front().position.size() == 3 ? "eeg" : "meg") ||
+        (!identity.featureId.empty() && identity.featureId != featureId)) {
+        return fail(ErrorCode::InvalidArgument, "The encoder modality or feature recipe differs from the training channels.");
+    }
+    identity.featureId = featureId;
+    const auto positions = channel_positions(*channels);
+    const auto rows = channels->size();
+    std::vector<float> data(rows * Window::length);
+    std::vector<std::vector<double>> embeddings;
+    std::vector<Probe::Event> training;
+    embeddings.reserve(stimuli.size());
+    training.reserve(stimuli.size());
+    for (const auto& stimulus : stimuli) {
+        const auto begin = stimulus.sample - Window::anchor;
+        const auto start = static_cast<std::size_t>(begin - first);
+        for (std::size_t i = 0; i < Window::length; ++i) {
+            for (std::size_t c = 0; c < rows; ++c) {
+                const auto value = normalized_sample(samples[(start + i) * rows + c], (*channels)[c]);
+                if (!std::isfinite(value)) {
+                    return fail(ErrorCode::InvalidArgument, "Non-finite standardized training sample at channel {}.", (*channels)[c].name);
+                }
+                data[c * Window::length + i] = clipped_sample(value);
+            }
+        }
+        const auto x = InferenceTensor::view(data.data(), {1, std::ssize(*channels), Window::length});
+        const auto tokens = encoder.encode(x, positions);
+        if (!tokens) {
+            return std::unexpected(tokens.error());
+        }
+        if (tokens->ndim() != 3 || tokens->shape(1) != std::ssize(*channels) * (Window::length / UniversalBrainEncoder::tokenSamples)) {
+            return fail(ErrorCode::Format, "Expected 16 tokens per channel at training sample {}.", stimulus.sample);
+        }
+        auto pooled = mne::detail::pool_ubm_event(*tokens);
+        if (!pooled) {
+            return std::unexpected(pooled.error());
+        }
+        embeddings.push_back(std::move(*pooled));
+        training.push_back({begin, stimulus.sample + after, stimulus.conditionId, {stimulus.sample, embeddings.back()}});
+    }
+    const auto probe = Probe::fit(identity, conditionIds, training, shrinkage);
+    if (!probe) {
+        return std::unexpected(probe.error());
+    }
+    return Calibration{std::move(*channels), probe->toJson()};
+}
+
 Expected<std::unique_ptr<ScanUBMStream>> ScanUBMStream::prepare(const StreamInfo& info, std::vector<Channel> channels, int stride,
                                                                 std::string_view probeJson, Encoder encoder)
 {
@@ -461,12 +546,12 @@ bool ScanUBMStream::push(const StreamReadResult& block, std::span<const double> 
     for (std::size_t i = 0; i < block.samples; ++i) {
         for (std::size_t c = 0; c < s.channels.size(); ++c) {
             const auto& channel = s.channels[c];
-            const double value = (samples[i * s.channels.size() + c] - channel.median) / channel.iqr;
+            const double value = normalized_sample(samples[i * s.channels.size() + c], channel);
             if (!std::isfinite(value)) {
                 reset();
                 return false;
             }
-            s.ring[c * Window::length + s.cursor] = static_cast<float>(std::clamp(value, -20.0, 20.0));
+            s.ring[c * Window::length + s.cursor] = clipped_sample(value);
         }
         ++original;
         s.cursor = (s.cursor + 1) % Window::length;

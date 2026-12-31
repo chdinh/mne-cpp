@@ -92,6 +92,7 @@ class TestScanUBMStream
 {
 public:
     void readsIrregularBlocks();
+    void fitsNativeProbe();
     void excludesTrainingPrefix();
     void countsOnlyHeldOutLoss();
     void rejectsInvalidTraining();
@@ -173,6 +174,61 @@ void TestScanUBMStream::readsIrregularBlocks()
     MNE_COMPARE(report.fromReady.count, 2u);
     MNE_VERIFY(report.queueWait.max <= report.fromReady.max);
     MNE_VERIFY(report.compute.p50 <= report.compute.p99 && report.compute.p99 <= report.fromReady.p99);
+}
+
+void TestScanUBMStream::fitsNativeProbe()
+{
+    const auto info = input();
+    const std::vector<Stream::ChannelFeatures> features{{"A", {-0.04f, 0, 0.07f}}, {"B", {0.04f, 0, 0.07f}}};
+    const std::vector<int> ids{7, 2};
+    std::vector<Stream::Stimulus> events{{26200, 7}, {27800, 2}, {29400, 7}, {31000, 2}};
+    // Each level occupies a quarter of both rows. Linear quartiles are -1.5 and +1.5 in units of 2^-20 V.
+    std::vector<double> data(2 * 8000, std::numeric_limits<double>::quiet_NaN());
+    const std::vector<double> levels{-3, 1, -1, 3};
+    for (std::size_t i = 0; i < 6400; ++i) {
+        data[2 * i] = levels[i / 1600] * unit;
+        data[2 * i + 1] = 2 * data[2 * i];
+    }
+    auto model = encoder();
+    const auto fit = Stream::fitProbe(info, features, data, ids, events, model);
+    MNE_VERIFY(fit);
+    MNE_COMPARE(fit->channels[0].median, 0.0);
+    MNE_COMPARE(fit->channels[0].iqr, 3 * unit);
+    MNE_COMPARE(fit->channels[1].iqr, 6 * unit);
+    MNE_COMPARE(fit->channels[0].trainingEnd, 32200);
+    const auto frozen = JSONDocument::from_json(fit->probeJson).object();
+    MNE_COMPARE(frozen["training_end"].to_integer(), 32200);
+    MNE_VERIFY(frozen["features"].to_object()["feature_id"].to_string() == Stream::recipe(fit->channels));
+    // The first held-out column may be missing, an outlier or valid data. None can influence fitting.
+    auto held = std::span(data).last(3200);
+    std::ranges::fill(held, 1000 * unit);
+    const auto repeat = Stream::fitProbe(info, features, data, ids, events, model);
+    MNE_VERIFY(repeat && fit->probeJson == repeat->probeJson);
+    MNE_VERIFY(!Stream::fitProbe(info, features, std::span(data).first(12798), ids, events, model));
+    events.back().sample -= 1;
+    MNE_VERIFY(!Stream::fitProbe(info, features, data, ids, events, model));
+    events.back().sample = std::numeric_limits<std::int64_t>::max();
+    MNE_VERIFY(!Stream::fitProbe(info, features, data, ids, events, model));
+    events.back() = {31000, 99};
+    MNE_VERIFY(!Stream::fitProbe(info, features, data, ids, events, model));
+    auto sink = Stream::prepare(info, fit->channels, 800, fit->probeJson, std::move(model));
+    MNE_VERIFY(sink);
+    MNE_VERIFY((*sink)->push({6400, 1600}, held));
+    (*sink)->drain();
+    const auto positive = (*sink)->report();
+    MNE_VERIFY(positive.latest);
+    MNE_COMPARE(positive.latest->window.sample, 32600);
+    MNE_COMPARE(positive.latest->predicted, 2);
+    std::ranges::fill(held, -1000 * unit);
+    MNE_VERIFY((*sink)->push({8000, 800}, held.first(1600)));
+    (*sink)->drain();
+    MNE_VERIFY((*sink)->push({8800, 800}, held.last(1600)));
+    (*sink)->drain();
+    const auto negative = (*sink)->report();
+    MNE_VERIFY(negative.latest);
+    MNE_COMPARE(negative.latest->window.sample, 34200);
+    MNE_COMPARE(negative.latest->predicted, 7);
+    MNE_VERIFY(std::abs(positive.latest->scores[1] + negative.latest->scores[1]) < 1e-10);
 }
 
 void TestScanUBMStream::excludesTrainingPrefix()
@@ -759,4 +815,4 @@ void TestScanUBMStream::recoversAfterFailure()
     MNE_VERIFY(scan_ubm_status_json(sink.report())["state"].to_string() == "stale");
 }
 
-MNE_TEST_MAIN(TestScanUBMStream, MNE_TEST(readsIrregularBlocks), MNE_TEST(excludesTrainingPrefix), MNE_TEST(countsOnlyHeldOutLoss), MNE_TEST(rejectsInvalidTraining), MNE_TEST(invalidatesBeforeReaderCatchesUp), MNE_TEST(withdrawsOnUnreadOverrun), MNE_TEST(observesSyntheticSession), MNE_TEST(rejectsIncompatibleCalibration), MNE_TEST(checksMegUnitsAndPositions), MNE_TEST(restartsAfterGaps), MNE_TEST(dropsWithoutWaiting), MNE_TEST(recoversAfterFailure))
+MNE_TEST_MAIN(TestScanUBMStream, MNE_TEST(readsIrregularBlocks), MNE_TEST(fitsNativeProbe), MNE_TEST(excludesTrainingPrefix), MNE_TEST(countsOnlyHeldOutLoss), MNE_TEST(rejectsInvalidTraining), MNE_TEST(invalidatesBeforeReaderCatchesUp), MNE_TEST(withdrawsOnUnreadOverrun), MNE_TEST(observesSyntheticSession), MNE_TEST(rejectsIncompatibleCalibration), MNE_TEST(checksMegUnitsAndPositions), MNE_TEST(restartsAfterGaps), MNE_TEST(dropsWithoutWaiting), MNE_TEST(recoversAfterFailure))
