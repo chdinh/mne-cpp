@@ -24,6 +24,7 @@
 #include <mne/ml/decoding/eeg_image_reconstruction_p.h>
 #include <mne/ml/decoding/eeg_image_retrieval_p.h>
 #include <mne/ml/decoding/image_retrieval_p.h>
+#include <mne/ml/decoding/speech_audio_p.h>
 #include <mne/ml/decoding/speech_envelope_p.h>
 #include <mne/ml/decoding/speech_retrieval_p.h>
 #include <mne/ml/decoding/speech_synthesis_p.h>
@@ -34,6 +35,7 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -904,8 +906,130 @@ CommandOutcome decode_synthesis(const JSONObject& input, const JSONObject& param
                       {"intelligibility_verified", false}};
 }
 
+CommandOutcome decode_mixture(const JSONObject& input, const JSONObject& params, const viz::JobContext& job)
+{
+    const auto& training = input["training"];
+    const auto& held = input["held_out"];
+    const auto& candidates = held["candidates"].to_array();
+    const auto unit = input["unit"].to_string();
+    const auto rate = input["sfreq"].to_double();
+    const auto drift = input["max_drift_ppm"].to_double();
+    if (input.size() != 8 || !input["listener"].is_integer() || !std::in_range<std::uint32_t>(input["listener"].to_integer()) ||
+        !input["max_drift_ppm"].is_number() || !input["attention"].is_object() || (unit != "V" && unit != "T" && unit != "T/m") ||
+        training.to_object().size() != 4 || held.to_object().size() != 4 || candidates.size() != 2) {
+        return invalid_data("Provide one listener, common V, T or T/m units, max_drift_ppm, one training audio source, two held-out candidates and attention intervals.");
+    }
+    const auto& channels = training["channels"].to_array();
+    auto train = read_block(training, channels);
+    if (!train) {
+        return std::unexpected(train.error());
+    }
+    auto test = read_block(held, channels);
+    if (!test) {
+        return std::unexpected(test.error());
+    }
+    const int first = params["first_lag"].to_int();
+    const int last = params["last_lag"].to_int();
+    const auto warmup = params["warmup"].to_integer();
+    const double ridge = params["ridge"].to_double();
+    const auto targetStart = warmup + std::max(0, -first);
+    const auto trainSize = train->end() - train->begin;
+    const auto count = trainSize - targetStart - std::max(0, last);
+    if (test->begin < train->end() || first > last || (last - first + 1) * std::ssize(channels) > 256 || count < 3 ||
+        test->end() - test->begin - targetStart - std::max(0, last) < 3) {
+        return invalid_data("Use chronologically separate training and test blocks with at least three complete lag windows and up to 256 channel-lag pairs.");
+    }
+    job.progress(0.1, "Checking source identities and measured audio clocks");
+    const std::array sources{&training["audio"], &candidates[0], &candidates[1]};
+    std::array<detail::AlignedAudio, 3> aligned;
+    std::set<std::int64_t> ids;
+    std::set<std::string_view> streams;
+    JSONArray clocks;
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+        if (job.cancelled()) {
+            return std::unexpected(CommandError{"cancelled", "Cancelled", {}});
+        }
+        const auto& source = *sources[i];
+        const auto& block = i ? *test : *train;
+        const auto text = source["pcm16_le"].to_string();
+        const auto id = source["source_audio"].to_integer();
+        if (source.to_object().size() != 4 || !source["source_audio"].is_integer() || !std::in_range<std::uint32_t>(id) ||
+            !source["sfreq"].is_integer() || !std::in_range<int>(source["sfreq"].to_integer()) ||
+            !ids.insert(id).second || !streams.insert(text).second) {
+            return invalid_data("Give training and each candidate distinct source_audio IDs and different mono PCM streams with integer audio rates.");
+        }
+        const auto pcm = from_base64(text);
+        if (!pcm || to_base64(*pcm) != text) {
+            return invalid_data("Supply canonical base64 of signed mono 16-bit little-endian PCM without a WAV header.");
+        }
+        std::vector<detail::AudioBoundary> anchors;
+        for (const auto& pair : source["anchors"].to_array()) {
+            const auto& row = pair.to_array();
+            if (row.size() != 2 || !row[0].is_integer() || !row[1].is_integer() || !std::in_range<std::size_t>(row[1].to_integer())) {
+                return invalid_data("Each audio boundary needs [original sensor sample, nonnegative PCM frame]. Include the exclusive end.");
+            }
+            anchors.push_back({row[0].to_integer(), static_cast<std::size_t>(row[1].to_integer())});
+        }
+        const int audioRate = source["sfreq"].to_int();
+        auto values = detail::align_speech_audio(*pcm, anchors, block.begin, block.data.extent(1), rate, audioRate, drift);
+        if (!values) {
+            return invalid_data(std::format("Source {}: {}", id, values.error().what()));
+        }
+        clocks.append(JSONObject{{"source_audio", id}, {"sfreq", audioRate}, {"anchors", source["anchors"]}, {"drift_ppm", values->driftPpm}, {"max_abs_drift_ppm", values->peakAbsoluteDriftPpm}});
+        aligned[i] = std::move(*values);
+    }
+    // Estimate offsets only from the union of complete training lag windows.
+    const auto start = warmup + std::max(0, first);
+    const auto stop = trainSize + std::min(0, last);
+    JSONArray offsets;
+    for (std::size_t c = 0; c < channels.size(); ++c) {
+        double mean = 0;
+        for (auto i = start; i < stop; ++i) {
+            mean += train->data[c, static_cast<std::size_t>(i)];
+        }
+        mean /= static_cast<double>(stop - start);
+        offsets.append(mean);
+        for (auto* block : {&*train, &*test}) {
+            for (std::size_t i = 0; i < block->data.extent(1); ++i) {
+                block->data[c, i] -= mean;
+            }
+        }
+    }
+    auto& target = aligned[0].rms;
+    const auto base = target.begin() + targetStart;
+    const auto mean = std::accumulate(base, base + count, 0.0) / count;
+    if (std::all_of(base, base + count, [&](double value) { return value == *base; })) {
+        return invalid_data("The training speech RMS is constant over complete lag windows. Check the audio track and timing.");
+    }
+    for (auto& sample : target) {
+        sample -= mean;
+    }
+    job.progress(0.5, "Fitting the speech decoder on the calibration recording");
+    detail::SpeechEnvelopeDecoder decoder;
+    if (!decoder.fit(train->data.view(), target, {rate, first, last, static_cast<std::size_t>(warmup), ridge})) {
+        return invalid_data("Check the training EEG or MEG scale and ridge penalty.");
+    }
+    if (job.cancelled()) {
+        return std::unexpected(CommandError{"cancelled", "Cancelled", {}});
+    }
+    const auto decoded = decoder.predict(test->data.view(), rate);
+    if (!decoded) {
+        return invalid_data("Cannot decode the held-out sensor samples. Check the sensor scale and lag window.");
+    }
+    JSONArray envelope;
+    for (double sample : decoded->envelope.view()) {
+        envelope.append(sample);
+    }
+    const auto begin = test->begin + static_cast<std::int64_t>(decoded->firstSample);
+    JSONObject result{{"listener", input["listener"]}, {"sfreq", rate}, {"unit", input["unit"]}, {"channels", channels}, {"training_end", train->end()}, {"begin", begin}, {"end", begin + static_cast<std::int64_t>(decoded->envelope.size())}, {"first_lag", first}, {"last_lag", last}, {"warmup", warmup}, {"ridge", ridge}, {"lookahead_s", std::max(0, last) / rate}, {"audio_sources", std::move(clocks)}, {"max_drift_ppm", drift}, {"training_rms_mean", mean}, {"training_sensor_means", std::move(offsets)}, {"envelope", std::move(envelope)}};
+    return score_attention(input["attention"], *decoded, aligned[1].rms, aligned[2].rms, *test, rate, std::move(result));
+}
+
 CommandOutcome decode_speech(const JSONObject& input, const JSONObject& params, const viz::JobContext& job)
 {
+    if (input["schema"].to_string() == "mne-analyze/speech-pcm-1") {
+        return decode_mixture(input, params, job);
+    }
     if (input["schema"].to_string() == "mne-analyze/speech-synthesis-1") {
         return decode_synthesis(input, params, job);
     }
@@ -1049,8 +1173,8 @@ void AnalyzeCommands::register_decoding_commands()
         } else if (task == Task::Speech) {
             entry.id = "analyze.decode.speech_envelope";
             entry.label = "Reconstruct speech envelope";
-            entry.description = "Offline backward ridge model on separate training and held-out sensor blocks. Compare aligned envelopes or synthesize neural and training-only audio with speech-synthesis-1. Positive lags use future samples.";
-            entry.result = analyze_result_schema("{job, label}; result: reconstructed envelope, original [begin, end), lookahead_s, correlations and candidate A, B or null. Optional audio_clock checks alignment and drift. Optional attention intervals replace the global choice with balanced accuracy, counts and control correlations by duration. Alternatively retrieval ranks candidate utterances by envelope correlation, separating seen and unseen speakers. The synthesis schema returns unclipped neural_audio and prior_audio, audio_sfreq in Hz and [audio_begin, audio_end).");
+            entry.description = "Offline backward ridge model on separate training and held-out sensor blocks. Compare aligned envelopes, correct measured clock drift with speech-pcm-1 or synthesize paired audio with speech-synthesis-1. Positive lags use future samples.";
+            entry.result = analyze_result_schema("{job, label}; result: reconstructed envelope, original [begin, end), lookahead_s, correlations and candidate A, B or null. Optional audio_clock checks alignment and drift. The PCM schema returns corrected attention scores, audio_sources with drift and training means. Optional attention intervals replace the global choice with balanced accuracy, counts and control correlations by duration. Alternatively retrieval ranks candidate utterances by envelope correlation, separating seen and unseen speakers. The synthesis schema returns unclipped neural_audio and prior_audio, audio_sfreq in Hz and [audio_begin, audio_end).");
             entry.params = analyze_object_schema(JSONObject{{"file", file}, {"first_lag", integer("First lag", -16383, 16383)}, {"last_lag", integer("Last lag", -16383, 16383)}, {"warmup", integer("Warmup", 0, 16383)}, {"ridge", JSONObject{{"type", "number"}, {"title", "Ridge penalty"}, {"description", "Positive penalty in squared sensor units."}, {"exclusiveMinimum", 0}}}},
                                                  {"file", "first_lag", "last_lag", "ridge"});
             entry.examples = {JSONObject{{"file", "speech-envelope.json"}, {"first_lag", -1}, {"last_lag", 1}, {"warmup", 2}, {"ridge", 2e-12}}};

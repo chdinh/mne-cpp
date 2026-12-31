@@ -1209,6 +1209,80 @@ the end. All three means use the same `paired_windows` with defined correlations
 the means are null. This fixed cyclic shift checks sensitivity to alignment. It cannot establish
 statistical significance. The fixture uses simulated data only.
 
+### Decode a local recording with measured audio clocks
+
+To evaluate a mixture from EEG or MEG and three separate mono PCM16 WAV files, use
+`scripts/ml/check_speech_pcm.py` with MNE-Python, NumPy and SciPy. The first WAV contains
+the training story. The next two contain the held-out source tracks in A, B order.
+Use material you have permission to process. Keep recordings, prepared JSON and results private.
+
+Start with a synthetic check from the repository root. This creates temporary FIFF sensor data
+and modulated noise, verifies the native results against an independent energy integral and
+ridge fit, and checks rejection of timing and source-identity errors.
+
+```sh
+python scripts/ml/check_speech_pcm.py --mcp /path/to/mne_mcp
+```
+
+For a local experiment, save an alignment plan. This example uses a 100 Hz recording and
+8 kHz tracks. Replace the indices with boundaries measured independently in your session.
+
+```json
+{
+  "listener": 5, "channels": ["Cz", "Pz"], "max_drift_ppm": 600,
+  "training": {
+    "begin": 1200, "end": 1600,
+    "audio": {"source_audio": 71, "anchors": [[1200, 11], [1400, 16019], [1600, 32015]]}
+  },
+  "held_out": {
+    "begin": 1700, "end": 2100,
+    "candidates": [
+      {"source_audio": 72, "anchors": [[1700, 11], [1900, 16019], [2100, 32015]]},
+      {"source_audio": 73, "anchors": [[1700, 11], [1900, 16019], [2100, 32015]]}
+    ]
+  },
+  "attention": {
+    "window_samples": [50, 100],
+    "intervals": [
+      {"begin": 1700, "end": 1900, "attended": "A"},
+      {"begin": 1900, "end": 2100, "attended": "B"}
+    ]
+  }
+}
+```
+
+```sh
+python scripts/ml/check_speech_pcm.py --raw listener_raw.fif --plan alignment.json \
+  --wav story.wav source-A.wav source-B.wav --first-lag -1 --last-lag 3 \
+  --warmup 2 --ridge 2e-12 --mcp /path/to/mne_mcp
+```
+
+To use the desktop, replace `--mcp /path/to/mne_mcp` with `--prepare /private/new-folder`.
+Choose **Envelope** in Analyze, open the resulting `speech-pcm.json` and enter the same lags,
+warmup and ridge penalty. The manifest contains the entire selected sensor blocks and full
+WAV payloads in base64. Keep it under 16 MiB. Choose up to 128 good EEG channels in volts,
+magnetometers in tesla or gradiometers in tesla per metre, all of one type. Avoid BAD spans
+and EDGE boundaries. Each block contains 2–16,384 original samples. Use disjoint recordings
+of the source material with distinct unsigned IDs. Crops of the same recording must share
+an ID to prevent leakage.
+
+Each anchor pairs an **absolute sensor sample** with a **zero-based PCM frame boundary**.
+Supply both the first sample and the **exclusive end** of each block, plus intermediate anchors
+where possible. Analyze rejects a segment whose measured clock-rate discrepancy exceeds
+`max_drift_ppm`, chosen in advance between 0 and 10,000. Positive drift means the audio clock
+runs faster. Here the local slopes are +500 and −250 ppm despite a net +125 ppm. The model
+assumes a linear clock relationship between anchors. Unmeasured gaps or offsets can invalidate
+the result.
+
+`analyze.decode.speech_envelope` with `mne-analyze/speech-pcm-1` integrates squared signed PCM
+over each sensor interval, weighting fractional frames by their duration. It then takes the
+square root and divides by full scale. Each `envelope` value predicts a baseline-relative RMS
+for the interval starting at the corresponding sensor sample. The decoder estimates channel
+means and the RMS baseline only over training samples contributing to complete lag windows.
+The result includes these means, original support, measured drift and the attention controls
+described above. Choose lags and penalty on separate calibration recordings. This synthetic
+test cannot establish speech decoding accuracy.
+
 ### Synthesize paired audio without a test utterance
 
 Choose **Envelope** with the [noise-vocoder fixture](https://github.com/chdinh/mne-cpp/blob/staging/src/tests/workflows/mne-analyze/speech-synthesis.json).

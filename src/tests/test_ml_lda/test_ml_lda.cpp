@@ -19,6 +19,7 @@
 #include <mne/ml/decoding/adaptive_lda_p.h>
 #include <mne/ml/decoding/eeg_image_reconstruction_p.h>
 #include <mne/ml/decoding/eeg_image_retrieval_p.h>
+#include <mne/ml/decoding/speech_audio_p.h>
 #include <mne/ml/decoding/speech_envelope_p.h>
 #include <mne/ml/decoding/speech_retrieval_p.h>
 #include <mne/ml/decoding/speech_synthesis_p.h>
@@ -410,6 +411,45 @@ public:
         MNE_VERIFY(score && std::abs(*score + 1.0) < 1e-14);
         prediction.envelope[1] = std::numeric_limits<double>::infinity();
         MNE_VERIFY(!prediction.correlation(inverted));
+    }
+
+    void alignedAudio()
+    {
+        using mne::detail::AudioBoundary;
+        using mne::detail::align_speech_audio;
+        // First and last frames are guards. A sensor interval covers 2.5 frames:
+        // (-1, 0, half of +0.5), then (half of +0.5, -0.5, 0).
+        const std::uint16_t codes[]{32767, 32768, 0, 16384, 49152, 0, 32767};
+        std::vector<std::byte> pcm;
+        for (auto code : codes) {
+            pcm.push_back(static_cast<std::byte>(code & 255));
+            pcm.push_back(static_cast<std::byte>(code >> 8));
+        }
+        const AudioBoundary anchors[]{{1200, 1}, {1202, 6}};
+        const auto result = align_speech_audio(pcm, anchors, 1200, 2, 400.0, 1000, 0);
+        MNE_VERIFY(result);
+        MNE_COMPARE(result->rms.size(), 2u);
+        MNE_VERIFY(std::abs(result->rms[0] - std::sqrt(0.45)) < 1e-14);
+        MNE_VERIFY(std::abs(result->rms[1] - std::sqrt(0.15)) < 1e-14);
+        MNE_COMPARE(result->driftPpm, 0.0);
+        MNE_VERIFY(!align_speech_audio(pcm, anchors, 1201, 2, 400.0, 1000, 0));
+        MNE_VERIFY(!align_speech_audio(std::span(pcm).first(11), anchors, 1200, 2, 400.0, 1000, 0));
+        MNE_VERIFY(!align_speech_audio(std::span(pcm).first(10), anchors, 1200, 2, 400.0, 1000, 0));
+        MNE_VERIFY(!align_speech_audio(pcm, anchors, 1200, 2, 400.0, 1000, -1));
+        MNE_VERIFY(!align_speech_audio(pcm, anchors, 1200, 2, std::numeric_limits<double>::quiet_NaN(), 1000, 0));
+        // Equal and opposite clock slopes hide an excursion in the end-to-end average.
+        std::vector<std::byte> noise(800, std::byte{1});
+        AudioBoundary measured[]{{101, 0}, {103, 201}, {105, 400}};
+        const auto bent = align_speech_audio(noise, measured, 101, 4, 1000, 100000, 5000);
+        MNE_VERIFY(bent);
+        MNE_COMPARE(bent->driftPpm, 0.0);
+        MNE_COMPARE(bent->peakAbsoluteDriftPpm, 5000.0);
+        MNE_VERIFY(std::ranges::all_of(bent->rms, [](double v) { return v == 257.0 / 32768; }));
+        MNE_VERIFY(!align_speech_audio(noise, measured, 101, 4, 1000, 100000, 4999));
+        measured[1].frame = 400;
+        MNE_VERIFY(!align_speech_audio(noise, measured, 101, 4, 1000, 100000, 5000));
+        measured[1] = {101, 200};
+        MNE_VERIFY(!align_speech_audio(noise, measured, 101, 4, 1000, 100000, 5000));
     }
 
     void speechSynthesis()
@@ -911,4 +951,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestMLLDA, MNE_TEST(imbalancedBatch), MNE_TEST(frozenScoring), MNE_TEST(weightedDrift), MNE_TEST(delayedLabelsAndReplay), MNE_TEST(binaryRecalibration), MNE_TEST(failedUpdatesAreAtomic), MNE_TEST(invalidCalibrationAndPrediction), MNE_TEST(envelopeHeldOutBlock), MNE_TEST(envelopeLagSignAndRidge), MNE_TEST(envelopeCorrelationScaleAndSupport), MNE_TEST(envelopeInvalidInputs), MNE_TEST(attentionWindows), MNE_TEST(envelopeClockAlignment), MNE_TEST(speechSynthesis), MNE_TEST(speechBank), MNE_TEST(speechRetrieval), MNE_TEST(speechTranscriptErrors), MNE_TEST(imageDctControls), MNE_TEST(imageReconstruction), MNE_TEST(eegImageRetrieval), MNE_TEST(visualFieldControls), MNE_TEST(visualTransitionWeighting))
+MNE_TEST_MAIN(TestMLLDA, MNE_TEST(imbalancedBatch), MNE_TEST(frozenScoring), MNE_TEST(weightedDrift), MNE_TEST(delayedLabelsAndReplay), MNE_TEST(binaryRecalibration), MNE_TEST(failedUpdatesAreAtomic), MNE_TEST(invalidCalibrationAndPrediction), MNE_TEST(envelopeHeldOutBlock), MNE_TEST(envelopeLagSignAndRidge), MNE_TEST(envelopeCorrelationScaleAndSupport), MNE_TEST(envelopeInvalidInputs), MNE_TEST(attentionWindows), MNE_TEST(envelopeClockAlignment), MNE_TEST(alignedAudio), MNE_TEST(speechSynthesis), MNE_TEST(speechBank), MNE_TEST(speechRetrieval), MNE_TEST(speechTranscriptErrors), MNE_TEST(imageDctControls), MNE_TEST(imageReconstruction), MNE_TEST(eegImageRetrieval), MNE_TEST(visualFieldControls), MNE_TEST(visualTransitionWeighting))
