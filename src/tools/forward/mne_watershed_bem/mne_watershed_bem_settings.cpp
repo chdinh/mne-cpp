@@ -34,6 +34,8 @@
 using namespace MNEWATERSHEDBEM;
 using mne::CommandLineParser;
 using mne::CommandLineValueInfo;
+using mne::JSONArray;
+using mne::JSONObject;
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS

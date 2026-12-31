@@ -379,7 +379,7 @@ CommandOutcome replay_alpha(const JSONObject& params)
             uncertainty = raw["uncertainty_ns"].to_double(-1);
         }
         const auto marker = ScanFrameCorrelation::parseLslMarker(raw["fields"].to_array().to_string_list(), raw["timestamp_s"].to_double(-1), raw["domain"].to_std_string(), uncertainty);
-        if (!marker || marker->event > std::numeric_limits<std::int64_t>::max()) {
+        if (!marker || !std::in_range<std::int64_t>(marker->event)) {
             return invalid(std::format("lsl_markers[{}] needs a clock domain, a valid outlet time in seconds and two strings for the logged event ID and label.", lslMarkers.size()));
         }
         const auto& reading = marker->observation;
