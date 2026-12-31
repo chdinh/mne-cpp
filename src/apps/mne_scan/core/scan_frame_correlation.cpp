@@ -201,10 +201,23 @@ bool ScanFrameCorrelation::respond(const ScanFrameSchedule::Response& response, 
 bool ScanFrameCorrelation::observe(std::uint64_t event, Kind kind, Observation observation)
 {
     const auto it = m_pending.find(event);
-    if (it == m_pending.end() || observation.domain.empty() || (!observation.time && !observation.streamEvent) || !valid_uncertainty(observation.uncertaintyNs)) {
+    if (it == m_pending.end() || observation.domain.empty() || (!observation.time && (!observation.streamEvent || observation.uncertaintyNs)) ||
+        !valid_uncertainty(observation.uncertaintyNs)) {
+        return false;
+    }
+    if (const auto& pulse = observation.streamEvent; pulse && pulse->duration > std::numeric_limits<std::uint64_t>::max() - pulse->sample) {
         return false;
     }
     Record& record = it->second;
+    // Delivery order can differ from physical order. Compare timestamps directly
+    // to avoid overflowing a signed duration, and never compare independent clocks.
+    const auto precedes = [](const Observation& a, const Observation& b) {
+        return a.time && b.time && a.domain == b.domain && *a.time < *b.time;
+    };
+    if ((kind == Kind::Presented && record.measured && precedes(*record.measured, observation)) ||
+        (kind == Kind::Measured && record.presented && precedes(observation, *record.presented))) {
+        return false;
+    }
     const auto attach = [&](std::optional<Observation>& slot) {
         if (slot) {
             return false;

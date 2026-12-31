@@ -1095,6 +1095,45 @@ public:
         MNE_VERIFY(!(*lost)["frames"][0].to_object().contains("render_missed"));
     }
 
+    void chronology()
+    {
+        using Clock = ScanFrameCorrelation;
+        using Reading = Clock::Kind;
+        using Grid = ScanFrameSchedule;
+        for (const bool measuredFirst : {true, false}) {
+            Clock pending(2);
+            Grid schedule;
+            MNE_VERIFY(schedule.armByOperator(first, 10ms, 8ms));
+            ScanEvent entry;
+            entry.sequence = 120;
+            entry.sample = 450;
+            MNE_VERIFY(pending.add(entry, schedule.submit(first, Grid::Source::Ready, {120, 450, Grid::Cue{1}}), {"EEG"}));
+            const auto time = first.time_since_epoch();
+            if (measuredFirst) {
+                MNE_VERIFY(pending.observe(120, Reading::Measured, {"probe", time}));
+                MNE_VERIFY(!pending.observe(120, Reading::Presented, {"probe", time + 1ns}));
+                MNE_VERIFY(pending.observe(120, Reading::Presented, {"probe", time}));
+            } else {
+                MNE_VERIFY(pending.observe(120, Reading::Presented, {"probe", time}));
+                MNE_VERIFY(!pending.observe(120, Reading::Measured, {"probe", time - 1ns}));
+                MNE_VERIFY(pending.observe(120, Reading::Measured, {"probe", time}));
+            }
+            constexpr auto high = std::numeric_limits<std::uint64_t>::max();
+            MNE_VERIFY(!pending.observe(120, Reading::Trigger, {"EEG", {}, {}, StreamEvent{high - 1, 2, 7}}));
+            MNE_VERIFY(!pending.observe(120, Reading::Trigger, {"EEG", {}, 5.0, StreamEvent{high - 1, 1, 7}}));
+            MNE_VERIFY(pending.observe(120, Reading::Trigger, {"EEG", {}, {}, StreamEvent{high - 1, 1, 7}}));
+            const auto paired = pending.takeNext();
+            MNE_VERIFY(paired && paired->measured && paired->presented && paired->trigger);
+            MNE_VERIFY(paired->measured->time == time && paired->presented->time == time);
+            MNE_VERIFY(!pending.takeNext());
+            ++entry.sequence;
+            ++entry.sample;
+            MNE_VERIFY(pending.add(entry, schedule.submit(first + 10ms, Grid::Source::Ready, {121, 451, Grid::Cue{2}}), {"EEG"}));
+            MNE_VERIFY(pending.observe(121, Reading::Presented, {"swap", time + 20ms}));
+            MNE_VERIFY(pending.observe(121, Reading::Measured, {"photodiode", 100ns}));
+        }
+    }
+
     void operatorAndStop()
     {
         Schedule schedule;
@@ -1116,4 +1155,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(operatorAndStop))
+MNE_TEST_MAIN(TestScanFrames, MNE_TEST(replay), MNE_TEST(responses), MNE_TEST(correlateOnce), MNE_TEST(sampleClockDiscontinuity), MNE_TEST(invalidEvidence), MNE_TEST(faultsBlankUntilRearmed), MNE_TEST(motorImagery), MNE_TEST(alphaGauge), MNE_TEST(alphaTiming), MNE_TEST(triggerMapping), MNE_TEST(inputClock), MNE_TEST(responseTiming), MNE_TEST(evidence), MNE_TEST(readerLoss), MNE_TEST(blockTiming), MNE_TEST(renderTiming), MNE_TEST(chronology), MNE_TEST(operatorAndStop))

@@ -141,7 +141,12 @@ public:
     /** Attach the first matching captureResponse() result. @since 3.0.0 */
     [[nodiscard]] bool respond(const ScanFrameSchedule::Response& response, std::optional<double> uncertaintyNs = {});
 
-    /** Attach the first valid reading of this kind to a pending event. @since 3.0.0 */
+    /**
+     * Attach the first valid reading of this kind. On the same clock, measured
+     * onset cannot precede presentation. Timestamp uncertainty requires a timestamp.
+     * Invalid evidence leaves the slot open for a corrected reading.
+     * @since 3.0.0
+     */
     [[nodiscard]] bool observe(std::uint64_t event, Kind kind, Observation observation);
 
     /** Deliver the oldest record exactly once, even when some evidence is still missing. @since 3.0.0 */

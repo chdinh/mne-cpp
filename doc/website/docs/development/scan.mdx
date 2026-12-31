@@ -45,6 +45,9 @@ external trigger, LSL marker, presentation or measurement evidence with `observe
 its own clock domain, uncertainty and any original stream sample. No observation is inferred from host time.
 
 Evidence can arrive out of order while its event is pending. The first valid reading of each kind wins.
+If two timestamps share a clock, onset cannot precede presentation. The correlator refuses
+a conflicting second reading and leaves its slot open for corrected evidence. A sample-only
+trigger or marker has no timestamp uncertainty.
 When the window is full, `add()` refuses the next frame: drain with `takeNext()` and retry. Draining closes
 the oldest event even if evidence is missing. Later arrivals cannot reopen it or attach to a reused frame
 index. This replay path does not operate a display or a device.
