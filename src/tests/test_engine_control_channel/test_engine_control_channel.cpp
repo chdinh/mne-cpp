@@ -347,14 +347,22 @@ void TestEngineControlChannel::keepsAgentsObservingUntilTheOperatorGrants()
     MNE_COMPARE((*agent)->call("control.grant").error().code, std::string("forbidden"));
     MNE_VERIFY(!(*server)->agents_may_act());
 
-    MNE_VERIFY((*operatorClient)->call("control.grant"));
+    ControlTrace consent;
+    MNE_VERIFY((*operatorClient)->call("control.grant", {}, 5s, consent));
     MNE_VERIFY((*server)->agents_may_act());
-    MNE_VERIFY((*agent)->call("test.set"));
-    const CommandOutcome gain = (*agent)->call("devices/amp/gain", JSONObject{{"value", 3.0}});
+    ControlTrace setting;
+    MNE_VERIFY((*agent)->call("test.set", {}, 5s, setting));
+    ControlTrace gainTrace;
+    const CommandOutcome gain = (*agent)->call("devices/amp/gain", JSONObject{{"value", 3.0}}, 5s, gainTrace);
     MNE_VERIFY(gain);
     MNE_COMPARE(gain->to_object()["value"].to_double(), 3.0);
+    auto reused = gainTrace;
+    MNE_VERIFY((*agent)->call("devices/amp/gain", {}, 5s, reused));
+    MNE_VERIFY(reused.client_id == 0 && reused.trace_id == 0);
     MNE_VERIFY((*operatorClient)->call("control.revoke"));
-    MNE_COMPARE((*agent)->call("test.set").error().code, std::string("forbidden"));
+    reused = gainTrace;
+    MNE_COMPARE((*agent)->call("test.set", {}, 5s, reused).error().code, std::string("forbidden"));
+    MNE_VERIFY(reused.client_id == 0 && reused.trace_id == 0);
     (*server)->grant_agents(true);
     MNE_VERIFY((*agent)->call("test.set"));
     (*server)->grant_agents(false);
@@ -363,6 +371,12 @@ void TestEngineControlChannel::keepsAgentsObservingUntilTheOperatorGrants()
     // control.grant, test.set and the gain by the agent, control.revoke, the application's grant, test.set, its revoke
     MNE_COMPARE(changes.size(), std::size_t{7});
     MNE_COMPARE(changes[0].method, std::string("control.grant"));
+    MNE_COMPARE(consent.client_id, changes[0].client.id);
+    MNE_COMPARE(consent.trace_id, changes[0].trace_id);
+    MNE_COMPARE(setting.client_id, changes[1].client.id);
+    MNE_COMPARE(setting.trace_id, changes[1].trace_id);
+    MNE_COMPARE(gainTrace.client_id, changes[2].client.id);
+    MNE_COMPARE(gainTrace.trace_id, changes[2].trace_id);
     MNE_COMPARE(changes[0].client.kind, ControlClientKind::Operator);
     for (std::size_t i = 0; i < changes.size(); ++i) {
         MNE_VERIFY(changes[i].trace_id > 0);

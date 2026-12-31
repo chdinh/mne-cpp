@@ -436,8 +436,11 @@ std::map<std::string, std::vector<JSONObject>> MCPInstanceHub::cached_registries
 
 //=============================================================================================================
 
-CommandOutcome MCPInstanceHub::call(std::string_view id, std::string_view method, const JSONObject& params, std::chrono::milliseconds timeout)
+CommandOutcome MCPInstanceHub::call(std::string_view id, std::string_view method, const JSONObject& params, std::chrono::milliseconds timeout, ControlTrace* trace)
 {
+    if (trace) {
+        *trace = {};
+    }
     std::shared_ptr<Link> link;
     {
         const std::lock_guard lock(m_mutex);
@@ -461,7 +464,7 @@ CommandOutcome MCPInstanceHub::call(std::string_view id, std::string_view method
             return std::unexpected(CommandError{"disconnected", std::format("cannot reach '{}': {}", id, link->error), "The application may have ended; mne_instances lists the running ones."});
         }
     }
-    return client->call(method, params, timeout);
+    return trace ? client->call(method, params, timeout, *trace) : client->call(method, params, timeout);
 }
 
 //=============================================================================================================

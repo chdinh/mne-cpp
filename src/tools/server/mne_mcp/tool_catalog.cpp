@@ -453,6 +453,17 @@ JSONObject local_result_schema(std::string_view description)
     return JSONObject{{"type", "object"}, {"description", description}};
 }
 
+/** The receipt belongs to the control server identified by the accompanying instance. */
+JSONObject trace_schema()
+{
+    const JSONObject identifier{{"type", "integer"}, {"minimum", 1}};
+    return JSONObject{{"type", "object"},
+                      {"description", "Server-assigned identifiers of a change, scoped to this instance."},
+                      {"properties", JSONObject{{"client_id", identifier}, {"trace_id", identifier}}},
+                      {"required", JSONArray{"client_id", "trace_id"}},
+                      {"additionalProperties", false}};
+}
+
 /** @return One MCP tool. */
 JSONObject tool_json(const ToolSpec& tool, const Known& known)
 {
@@ -571,6 +582,7 @@ JSONObject tool_json(const ToolSpec& tool, const Known& known)
          JSONObject{{"instance", string_property("The application that ran it.")},
                     {"action", string_property("The action.")},
                     {"command", string_property("The registry entry that ran.")},
+                    {"control_trace", trace_schema()},
                     {"result", JSONObject{{"description", "The result of the action; its schema per action below."}, {"anyOf", results}}},
                     {"error", JSONObject{{"type", "object"}, {"description", "Why the action failed or was refused."}, {"properties", JSONObject{{"code", JSONObject{{"type", "string"}}}, {"message", JSONObject{{"type", "string"}}}, {"hint", JSONObject{{"type", "string"}}}}}}},
                     {"truncated", JSONObject{{"type", "boolean"}, {"description", "Whether long lists or texts were shortened (detail)."}}}}},
@@ -654,6 +666,8 @@ JSONObject application_tool_json(const MCPApplicationSpec& spec, std::chrono::mi
         {"properties",
          JSONObject{{"instance", string_property("The instance that ran it.")},
                     {"command", string_property("The command.")},
+                    {"control_trace", trace_schema()},
+                    {"cancel_trace", trace_schema()},
                     {"launched", JSONObject{{"type", "boolean"}, {"description", "Whether the gateway started the instance for this call."}}},
                     {"result", JSONObject{{"description", "The command's result, as its result schema says."}}},
                     {"error", JSONObject{{"type", "object"}, {"description", "Why it failed or was refused: code, message, hint."}}},
@@ -815,13 +829,24 @@ private:
     const MCPCallContext* m_context;
     std::string m_instance;
     std::string m_command;
+    ControlTrace m_trace;
+    ControlTrace m_cancelTrace;
     bool m_launched = false;
 };
+
+/** Correlate with the application's change log without adding fields to the command result. */
+void add_trace(JSONObject& envelope, const char* key, const ControlTrace& trace)
+{
+    if (trace.trace_id != 0) {
+        envelope.insert(key, JSONObject{{"client_id", static_cast<std::int64_t>(trace.client_id)}, {"trace_id", static_cast<std::int64_t>(trace.trace_id)}});
+    }
+}
 
 JSONObject ToolCall::succeed(const JSONValue& result) const
 {
     bool truncated = false;
     JSONObject structured{{"action", m_action}, {"result", detailed(result, m_detail, truncated)}};
+    add_trace(structured, "control_trace", m_trace);
     if (!m_instance.empty()) {
         structured.insert("instance", m_instance);
     }
@@ -840,6 +865,8 @@ JSONObject ToolCall::succeed(const JSONValue& result) const
 JSONObject ToolCall::fail(const CommandError& error) const
 {
     JSONObject structured{{"action", m_action}, {"error", error.to_json()}};
+    add_trace(structured, "control_trace", m_trace);
+    add_trace(structured, "cancel_trace", m_cancelTrace);
     if (!m_instance.empty()) {
         structured.insert("instance", m_instance);
     }
@@ -936,7 +963,7 @@ JSONObject ToolCall::run_command(const ActionSpec& spec)
     for (const auto& [key, value] : fixed_params(spec)) {
         params.insert(key, value);
     }
-    return finish(m_hub.call(m_instance, spec.command, params, m_options.call_timeout));
+    return finish(m_hub.call(m_instance, spec.command, params, m_options.call_timeout, &m_trace));
 }
 
 JSONObject ToolCall::run_addressed(const ActionSpec& spec)
@@ -967,7 +994,7 @@ JSONObject ToolCall::run_addressed(const ActionSpec& spec)
     if (!view) {
         return fail(view.error());
     }
-    return finish(m_hub.call(m_instance, m_command, params, m_options.call_timeout));
+    return finish(m_hub.call(m_instance, m_command, params, m_options.call_timeout, &m_trace));
 }
 
 JSONObject ToolCall::run_local(const ActionSpec& spec)
@@ -1148,7 +1175,7 @@ JSONObject ToolCall::run_any()
     if (!view) {
         return fail(view.error());
     }
-    return finish(m_hub.call(m_instance, m_command, m_arguments["params"].to_object(JSONObject()), m_options.call_timeout));
+    return finish(m_hub.call(m_instance, m_command, m_arguments["params"].to_object(JSONObject()), m_options.call_timeout, &m_trace));
 }
 
 JSONObject ToolCall::wait()
@@ -1255,7 +1282,7 @@ JSONObject ToolCall::run_application(const MCPApplicationSpec& spec)
     if (m_cancelled.load()) {
         return fail(CommandError{"cancelled", "Cancelled before dispatch.", {}});
     }
-    const CommandOutcome outcome = m_hub.call(m_instance, m_command, m_arguments["params"].to_object(JSONObject()), m_options.call_timeout);
+    const CommandOutcome outcome = m_hub.call(m_instance, m_command, m_arguments["params"].to_object(JSONObject()), m_options.call_timeout, &m_trace);
     applications.touch(m_instance);
     if (outcome && m_context != nullptr && m_context->as_task) {
         return follow_job(*outcome);
@@ -1301,7 +1328,7 @@ JSONObject ToolCall::follow_job(const JSONValue& started)
             return succeed((*status)["result"]);
         }
     }
-    const auto cancelled = m_hub.call(m_instance, "app.cancel", JSONObject{{"job", id}}, m_options.call_timeout);
+    const auto cancelled = m_hub.call(m_instance, "app.cancel", JSONObject{{"job", id}}, m_options.call_timeout, &m_cancelTrace);
     if (!cancelled) {
         return fail(cancelled.error());
     }

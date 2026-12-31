@@ -155,11 +155,12 @@ public:
      * @param[in] method    A registry entry or a control.* method.
      * @param[in] params    Its parameters.
      * @param[in] timeout   Longest wait for the result.
+     * @param[out] trace    Optional server-assigned identifiers of a successful change.
      *
      * @return The result, or the application's structured error, or unknown_instance / disconnected.
      */
     [[nodiscard]] mne::CommandOutcome call(std::string_view id, std::string_view method, const mne::JSONObject& params,
-                                           std::chrono::milliseconds timeout);
+                                           std::chrono::milliseconds timeout, mne::ControlTrace* trace = nullptr);
 
 private:
     struct Link;

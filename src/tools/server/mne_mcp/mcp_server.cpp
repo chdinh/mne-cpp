@@ -147,7 +147,7 @@ JSONObject call_log_entry(const std::string& started, const std::string& name, c
         } else if (structured.contains("result")) {
             entry.insert("result", structured["result"]);
         }
-        for (const char* key : {"instance", "command", "truncated"}) {
+        for (const char* key : {"instance", "command", "truncated", "control_trace", "cancel_trace"}) {
             if (structured.contains(key)) {
                 entry.insert(key, structured[key]);
             }

@@ -87,6 +87,17 @@ Exit codes: 0 when standard input closes (or after `--help`, `--version`, `--des
 the clients were configured), 1 when AI agents are refused or a client's file could not be changed, 2 on a usage error.
 When standard input closes, the gateway stops the applications it started.
 
+### Match a gateway change to a recording
+
+When an application accepts a change, its control server assigns `client_id` and `trace_id`. Look for them in
+`structuredContent.control_trace` and in the matching `--log` entry. Use both identifiers together with the
+`instance` to match a change or marker with its FIFF annotation extras in MNE Scan. The identifiers are local
+to that application session. Observations, refused changes and older servers leave this field out.
+
+For a long job the identifiers refer to the command that started it. If the gateway also sends `app.cancel`,
+the optional log records that command's identifiers separately as `cancel_trace`. Protect the log like the data
+it describes because arguments and results can include paths, labels and measurements.
+
 ## Connect your MCP client
 
 `mne_mcp` writes itself into the configuration file of Claude Desktop, Claude Code, VS Code, Cursor or LM Studio:

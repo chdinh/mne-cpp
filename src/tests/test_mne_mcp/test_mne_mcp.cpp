@@ -50,6 +50,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <variant>
 #include <utility>
 #include <cstdint>
 #include <thread>
@@ -1189,8 +1190,21 @@ void TestMneMcp::logsToolCalls()
     Gateway again;
     MNE_VERIFY(again.start({"--no-cache", "--log", utf8_from_path(log)}));
     MNE_COMPARE(again.call("mne_observe", JSONObject{{"action", "status"}})["isError"].to_bool(true), false);
+    application.server().grant_agents(true);
+    const auto marked = again.call("mne_acquisition", JSONObject{{"action", "annotate"}, {"label", "eyes closed"}});
+    MNE_VERIFY(!marked["isError"].to_bool(true));
     MNE_COMPARE(again.finish(), 0);
-    MNE_COMPARE(split(read_text_file(log).value_or(""), '\n', true).size(), std::size_t{4});
+    const auto appended = split(read_text_file(log).value_or(""), '\n', true);
+    MNE_COMPARE(appended.size(), std::size_t{5});
+    // Observations and refusals have no change receipt. The changing command has the server's own ids
+    // both in the gateway's response and in its optional log.
+    MNE_VERIFY(!entries[0].contains("control_trace") && !entries[1].contains("control_trace"));
+    const auto trace = marked["structuredContent"]["control_trace"].to_object();
+    const auto changes = application.agent_changes();
+    MNE_COMPARE(changes.size(), std::size_t{1});
+    MNE_COMPARE(trace["client_id"].to_integer(), static_cast<std::int64_t>(changes.front().client.id));
+    MNE_COMPARE(trace["trace_id"].to_integer(), static_cast<std::int64_t>(changes.front().trace_id));
+    MNE_COMPARE(JSONDocument::from_json(appended.back()).object()["control_trace"].to_object(), trace);
 }
 
 //=============================================================================================================
@@ -1443,7 +1457,8 @@ void TestMneMcp::agentControlsTheScanService()
     MNE_VERIFY2(recorded["structuredContent"]["result"]["met"].to_bool(false), text_of(recorded).c_str());
     const JSONObject changed = gateway.call("mne_pipeline", JSONObject{{"action", "set"}, {"node", "filter"}, {"parameter", "h_freq"}, {"value", 30.0}});
     MNE_VERIFY2(!changed["isError"].to_bool(true), text_of(changed).c_str());
-    MNE_VERIFY(!gateway.call("mne_acquisition", JSONObject{{"action", "annotate"}, {"label", "agent marker"}})["isError"].to_bool(true));
+    const auto marker = gateway.call("mne_acquisition", JSONObject{{"action", "annotate"}, {"label", "agent marker"}});
+    MNE_VERIFY(!marker["isError"].to_bool(true));
     MNE_COMPARE(gateway.call("mne_pipeline", JSONObject{{"action", "get"}, {"node", "filter"}, {"parameter", "h_freq"}})["structuredContent"]["result"]["value"].to_double(), 30.0);
     // Results come as summaries, never as data
     MNE_VERIFY(gateway.call("mne_observe", JSONObject{{"action", "results"}})["structuredContent"]["result"].to_object().contains("average"));
@@ -1467,6 +1482,19 @@ void TestMneMcp::agentControlsTheScanService()
                 }),
                 1);
     MNE_VERIFY(annotated(annotations, "agent 'mne mcp': pipeline/filter/h_freq"));
+    const auto matches = [](const Annotation& note, const JSONObject& reply) {
+        const auto trace = reply["structuredContent"]["control_trace"].to_object();
+        for (const char* key : {"client_id", "trace_id"}) {
+            const auto found = note.extras.find(key);
+            if (found == note.extras.end() || !std::holds_alternative<std::int64_t>(found->second) ||
+                trace[key].to_integer() <= 0 || std::get<std::int64_t>(found->second) != trace[key].to_integer()) {
+                return false;
+            }
+        }
+        return true;
+    };
+    MNE_VERIFY(std::ranges::any_of(annotations, [&](const Annotation& note) { return note.description.contains("pipeline/filter/h_freq") && matches(note, changed); }));
+    MNE_VERIFY(std::ranges::any_of(annotations, [&](const Annotation& note) { return note.description.contains("agent marker") && matches(note, marker); }));
     MNE_COMPARE(std::ranges::count(annotations, "agent marker [agent 'mne mcp': marker.add]", &Annotation::description), 1);
     MNE_COMPARE(std::ranges::count_if(annotations, [](const Annotation& note) { return note.description.find("agent marker") != std::string::npos; }), 1);
 

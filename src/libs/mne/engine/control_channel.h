@@ -136,6 +136,21 @@ struct ENGINESHARED_EXPORT ControlClientInfo
 
 //=============================================================================================================
 /**
+ * @brief Identifiers a control server assigned to a successful change. Pair them with the server instance.
+ *
+ * The same identifiers appear on the server's ControlChange. Both are zero for an observation, an error
+ * or a reply from an older server. Each call has its own receipt, even when calls overlap.
+ *
+ * @since 3.0.0
+ */
+struct ControlTrace
+{
+    std::uint64_t client_id = 0; /**< Calling connection within the control server. */
+    std::uint64_t trace_id = 0;  /**< Change within the control server. */
+};
+
+//=============================================================================================================
+/**
  * @brief The client whose call the control channel runs on this thread, and the grant of agents at that moment.
  *
  * A command that runs other commands on behalf of its caller (ui.invoke runs window commands as the user would) asks
@@ -401,6 +416,20 @@ public:
      */
     [[nodiscard]] CommandOutcome call(std::string_view method, const JSONObject& params = {},
                                       std::chrono::milliseconds timeout = std::chrono::seconds(30));
+
+    //=========================================================================================================
+    /**
+     * Calls a method and returns its server-assigned identifiers separately from the command result.
+     *
+     * @param[in] method     A registry entry or a control.* method.
+     * @param[in] params     Its parameters.
+     * @param[in] timeout    Longest wait for the result.
+     * @param[out] trace     Receipt for this call, cleared when no change was reported.
+     *
+     * @return The same result or error as call() without a receipt.
+     * @since 3.0.0
+     */
+    [[nodiscard]] CommandOutcome call(std::string_view method, const JSONObject& params, std::chrono::milliseconds timeout, ControlTrace& trace);
 
     //=========================================================================================================
     /**

@@ -125,9 +125,14 @@ CommandError command_error_of(const JSONObject& error)
 }
 
 /** @return A JSON-RPC response with a result. */
-JSONObject result_message(const JSONValue& id, JSONValue result)
+JSONObject result_message(const JSONValue& id, JSONValue result, ControlTrace trace = {})
 {
-    return JSONObject{{"jsonrpc", "2.0"}, {"id", id}, {"result", std::move(result)}};
+    JSONObject message{{"jsonrpc", "2.0"}, {"id", id}, {"result", std::move(result)}};
+    // Keep correlation outside the command result. A handler can return any JSON type.
+    if (trace.trace_id != 0) {
+        message.insert("control_trace", JSONObject{{"client_id", static_cast<std::int64_t>(trace.client_id)}, {"trace_id", static_cast<std::int64_t>(trace.trace_id)}});
+    }
+    return message;
 }
 
 /** @return What a command with @p effects does, in words for a client it is refused to, e.g. "writes files". */
@@ -312,7 +317,7 @@ struct ControlServer::Impl
                                      std::string_view method, const JSONObject& params);
     std::size_t publish(std::string_view topic, const JSONObject& params);
     [[nodiscard]] AgentGrant current_grant() const;
-    std::optional<CommandError> set_access(bool act, bool always, const ControlClientInfo& by);
+    std::optional<CommandError> set_access(bool act, bool always, const ControlClientInfo& by, ControlTrace* trace = nullptr);
     bool remember(bool always);
     void report(const ControlChange& change);
 };
@@ -429,6 +434,7 @@ std::optional<JSONObject> ControlServer::Impl::handle(Connection& connection, st
     }
     client.may_act = client.kind == ControlClientKind::Operator || current_grant().may_act();
     JSONValue result;
+    ControlTrace trace;
     if (method == "control.registry") {
         result = registry.to_json();
     } else if (method == "control.subscribe" || method == "control.unsubscribe") {
@@ -457,7 +463,7 @@ std::optional<JSONObject> ControlServer::Impl::handle(Connection& connection, st
         if (client.kind != ControlClientKind::Operator) {
             return error_message(id, {"forbidden", "only an operator may grant or revoke access", "ask the operator at the acquisition computer"});
         }
-        if (std::optional<CommandError> refused = set_access(method == "control.grant", params["always"].to_bool(false), client)) {
+        if (std::optional<CommandError> refused = set_access(method == "control.grant", params["always"].to_bool(false), client, &trace)) {
             return error_message(id, *refused);
         }
         result = current_grant().to_json();
@@ -477,7 +483,7 @@ std::optional<JSONObject> ControlServer::Impl::handle(Connection& connection, st
     if (notification) {
         return std::nullopt;
     }
-    return result_message(id, std::move(result));
+    return result_message(id, std::move(result), trace);
 }
 
 //=============================================================================================================
@@ -548,7 +554,7 @@ std::optional<JSONObject> ControlServer::Impl::invoke(Connection& /*connection*/
     if (notification) {
         return std::nullopt;
     }
-    return result_message(id, *outcome);
+    return result_message(id, *outcome, ControlTrace{client.id, caller.trace_id});
 }
 
 //=============================================================================================================
@@ -578,7 +584,7 @@ AgentGrant ControlServer::Impl::current_grant() const
 
 //=============================================================================================================
 
-std::optional<CommandError> ControlServer::Impl::set_access(bool act, bool always, const ControlClientInfo& by)
+std::optional<CommandError> ControlServer::Impl::set_access(bool act, bool always, const ControlClientInfo& by, ControlTrace* trace)
 {
     AgentGrant now;
     std::function<void(bool)> remember;
@@ -603,7 +609,11 @@ std::optional<CommandError> ControlServer::Impl::set_access(bool act, bool alway
     JSONObject access = now.to_json();
     access.insert("by", by.to_json());
     publish("control.access", access);
-    report(ControlChange{.client = by, .method = act ? "control.grant" : "control.revoke", .params = JSONObject{{"always", always}}, .result = now.to_json(), .effects = EffectConfigure | EffectConsent, .trace_id = nextTrace.fetch_add(1, std::memory_order_relaxed)});
+    const auto traceId = nextTrace.fetch_add(1, std::memory_order_relaxed);
+    if (trace) {
+        *trace = ControlTrace{by.id, traceId};
+    }
+    report(ControlChange{.client = by, .method = act ? "control.grant" : "control.revoke", .params = JSONObject{{"always", always}}, .result = now.to_json(), .effects = EffectConfigure | EffectConsent, .trace_id = traceId});
     return std::nullopt;
 }
 
@@ -940,6 +950,15 @@ EngineExpected<std::unique_ptr<ControlClient>> ControlClient::connect(const Appl
 
 CommandOutcome ControlClient::call(std::string_view method, const JSONObject& params, std::chrono::milliseconds timeout)
 {
+    ControlTrace trace;
+    return call(method, params, timeout, trace);
+}
+
+//=============================================================================================================
+
+CommandOutcome ControlClient::call(std::string_view method, const JSONObject& params, std::chrono::milliseconds timeout, ControlTrace& trace)
+{
+    trace = {};
     if (!m_impl->open.load()) {
         return std::unexpected(CommandError{"disconnected", "the connection is closed", "connect again"});
     }
@@ -969,6 +988,13 @@ CommandOutcome ControlClient::call(std::string_view method, const JSONObject& pa
     const JSONObject message = reply.get();
     if (message.contains("error")) {
         return std::unexpected(command_error_of(message["error"].to_object()));
+    }
+    if (message.contains("control_trace")) {
+        const auto client = message["control_trace"]["client_id"].to_integer();
+        const auto change = message["control_trace"]["trace_id"].to_integer();
+        if (client > 0 && change > 0) {
+            trace = ControlTrace{static_cast<std::uint64_t>(client), static_cast<std::uint64_t>(change)};
+        }
     }
     return message["result"];
 }
