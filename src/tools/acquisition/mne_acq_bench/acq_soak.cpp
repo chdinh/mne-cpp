@@ -163,6 +163,12 @@ struct Amplifier
     std::size_t inputs;
     std::size_t block;
     double rate;
+    std::size_t meg = 0;
+
+    [[nodiscard]] std::size_t referenceChannels() const
+    {
+        return scheme == "natus" ? inputs : inputs + 1; // optional synthetic stimulus row
+    }
 };
 
 const Amplifier* amplifier(std::string_view scheme)
@@ -172,7 +178,10 @@ const Amplifier* amplifier(std::string_view scheme)
         {"gusbamp", "gusbamp://UB-1,UB-2?simulate=1&inputs=1-4&trigger=1&rate=256&seed=3", register_gusbamp_scheme, SampleFormat::Float32, 9, 8, 16, 256.0},
         {"tmsi", "tmsi://?simulate=1&exg=8&rate=1024&seed=3&block=8", register_tmsi_scheme, SampleFormat::Int32, 18, 16, 8, 1024.0},
         {"eego", "eego://?simulate=1&reference=8&bipolar=2&rate=500&seed=3", register_eego_scheme, SampleFormat::Float64, 12, 10, 5, 500.0},
-        {"unicorn", "unicorn://?simulate=1", register_unicorn_scheme, SampleFormat::Float32, 17, 8, 5, 250.0}};
+        {"unicorn", "unicorn://?simulate=1", register_unicorn_scheme, SampleFormat::Float32, 17, 8, 5, 250.0},
+        {"natus", "natus://?simulate=1&channels=6&rate=512&block=32&seed=3", register_natus_scheme, SampleFormat::Float32, 6, 6, 32, 512.0},
+        {"neuromag", "neuromag://?simulate=1&meg=4&eeg=2&rate=500&buffer=10&seed=3", register_neuromag_scheme, SampleFormat::Int32, 7, 6, 10, 500.0, 4},
+        {"babymeg", "babymeg://?simulate=1&meg=3&ref=1&rate=500&samples=50&seed=3", register_babymeg_scheme, SampleFormat::Float32, 13, 4, 50, 500.0, 4}};
     for (const auto& session : sessions) {
         if (scheme == session.scheme)
             return &session;
@@ -190,14 +199,40 @@ bool matches_layout(const Amplifier& amp, const StreamInfo& info)
         auto unit = StreamUnit::None;
         double scale = 1.0;
         double offset = 0.0;
-        if (c < amp.inputs) {
+        const auto& channel = info.channels[c];
+        if (c < amp.meg) {
+            kind = StreamChannelKind::Meg;
+            unit = StreamUnit::Tesla;
+            if (!channel.fiff || channel.fiff->coordFrame != 1)
+                return false;
+            if (amp.scheme == "babymeg") {
+                const bool ref = c == 3;
+                const auto& loc = channel.fiff->loc;
+                const auto radius = ref ? 0.095 : 0.075;
+                if (channel.fiff->coilType != (ref ? 7003 : 7002) || channel.fiff->kind != (ref ? 301 : 1) ||
+                    !(std::abs(std::hypot(loc[0], loc[1], loc[2]) - radius) < 1e-6))
+                    return false;
+                scale = 2.0 * static_cast<double>(1e-13F);
+            } else {
+                if (channel.fiff->coilType != 3024)
+                    return false;
+                scale = static_cast<double>(1e-15F);
+            }
+        } else if (amp.scheme == "babymeg") {
+            kind = StreamChannelKind::Stim;
+            unit = c == 12 ? StreamUnit::None : StreamUnit::Volt;
+        } else if (c < amp.inputs) {
             kind = c < 8 ? StreamChannelKind::Eeg : StreamChannelKind::Misc;
             unit = StreamUnit::Volt;
             if (amp.scheme == "tmsi") {
                 scale = c < 12 ? 0.0715256e-6 : 1e-6;
                 offset = c < 12 ? 0.0 : 100e-6;
-            } else if (amp.scheme == "brainamp") {
+            } else if (amp.scheme == "brainamp" || amp.scheme == "natus") {
                 scale = 100e-9;
+            } else if (amp.scheme == "neuromag") {
+                if (!channel.fiff || channel.fiff->coordFrame != 4)
+                    return false;
+                scale = static_cast<double>(1e-8F);
             } else if (amp.scheme != "eego") {
                 scale = 1e-6;
             }
@@ -218,7 +253,6 @@ bool matches_layout(const Amplifier& amp, const StreamInfo& info)
         } else if (amp.scheme == "tmsi") {
             unit = StreamUnit::Unknown;
         }
-        const auto& channel = info.channels[c];
         const auto matches = [](double actual, double expected) {
             return std::abs(actual - expected) <= 4 * std::numeric_limits<double>::epsilon() * std::abs(expected);
         };
@@ -236,9 +270,38 @@ double value_at(const std::byte* frame, std::size_t channel)
     return static_cast<double>(value);
 }
 
-/** Compare each native wire frame with the same seeded synthetic EEG in volts, including trigger and ramp. */
+/** Compare each native wire frame with the same seeded synthetic session in SI units, including trigger and ramp. */
 bool matches_frame(const Amplifier& amp, const std::byte* frame, const std::byte* reference, std::uint64_t sample)
 {
+    if (amp.scheme == "neuromag") {
+        // The generator writes EEG before MEG. Neuromag publishes MEG before EEG.
+        for (std::size_t c = 0; c < amp.inputs; ++c) {
+            const bool meg = c < amp.meg;
+            const auto row = meg ? c + amp.inputs - amp.meg : c - amp.meg;
+            const double step = static_cast<double>(meg ? 1e-15F : 1e-8F);
+            const double error = value_at<std::int32_t>(frame, c) * step - value_at<float>(reference, row);
+            if (!(std::abs(error) <= 0.5 * step + 1e-30))
+                return false;
+        }
+        return value_at<std::int32_t>(frame, amp.inputs) == value_at<float>(reference, amp.inputs);
+    }
+    if (amp.scheme == "babymeg") {
+        for (std::size_t c = 0; c < amp.meg; ++c) {
+            const auto tesla = value_at<float>(reference, c);
+            const auto error = value_at<float>(frame, c) * (2.0 * static_cast<double>(1e-13F)) - tesla;
+            if (!std::isfinite(tesla) || !(std::abs(error) <= 1e-6 * std::abs(tesla) + 1e-20))
+                return false;
+        }
+        const auto trigger = value_at<float>(reference, amp.meg);
+        if (!(trigger >= 0 && trigger <= 255) || value_at<float>(frame, 12) != trigger)
+            return false;
+        for (std::size_t bit = 0; bit < 8; ++bit) {
+            const double volts = (static_cast<unsigned>(trigger) & (1U << bit)) ? 5.0 : 0.0;
+            if (value_at<float>(frame, amp.meg + bit) != volts)
+                return false;
+        }
+        return true;
+    }
     for (std::size_t c = 0; c < amp.inputs; ++c) {
         const double volts = value_at<float>(reference, c);
         if (!std::isfinite(volts))
@@ -252,12 +315,15 @@ bool matches_frame(const Amplifier& amp, const std::byte* frame, const std::byte
             if (std::abs(value_at<std::int32_t>(frame, c) * step + offset - volts) > 0.5 * step + 1e-12)
                 return false;
         } else if (amp.format == SampleFormat::Float32) {
-            if (value_at<float>(frame, c) != static_cast<float>(volts * 1e6))
+            const auto raw = amp.scheme == "natus" ? volts / 1e-7 : volts * 1e6;
+            if (value_at<float>(frame, c) != static_cast<float>(raw))
                 return false;
         } else if (value_at<double>(frame, c) != volts) {
             return false;
         }
     }
+    if (amp.scheme == "natus")
+        return true;
     const double trigger = value_at<float>(reference, amp.inputs);
     switch (amp.format) {
         case SampleFormat::Int16:
@@ -306,14 +372,14 @@ class SessionOracle final : public Oracle
 public:
     static StreamExpected<std::unique_ptr<Oracle>> open(const std::string& uri, std::size_t sampleBytes, std::size_t frameBytes, const Amplifier* amp = nullptr)
     {
-        const auto referenceBytes = amp ? (amp->inputs + 1) * sizeof(float) : frameBytes;
+        const auto referenceBytes = amp ? amp->referenceChannels() * sizeof(float) : frameBytes;
         auto opened = openGated(uri, referenceBytes);
         if (!opened) {
             return opened.error();
         }
         if (amp) {
             const auto info = opened->first.stream().info();
-            if (info->format != SampleFormat::Float32 || info->channelCount() != amp->inputs + 1 || info->sfreq != amp->rate)
+            if (info->format != SampleFormat::Float32 || info->channelCount() != amp->referenceChannels() || info->sfreq != amp->rate)
                 return StreamErrorCode::ShapeMismatch;
         }
         return std::unique_ptr<Oracle>(new SessionOracle(std::move(*opened), amp ? sizeof(float) : sampleBytes, referenceBytes, frameBytes, amp));
@@ -1392,7 +1458,8 @@ SoakResult runSource(const std::string& source, const SoakSettings& settings)
         plan.rate = amp->rate;
         plan.block = amp->block;
         if (source != "unicorn") {
-            plan.referenceUri = std::format("synthetic://?eeg={}&stim=1&sfreq={}&block={}&seed=3&realtime=0", amp->inputs, amp->rate, amp->block);
+            plan.referenceUri = std::format("synthetic://?eeg={}&meg={}&stim={}&sfreq={}&block={}&seed=3&realtime=0",
+                                            amp->inputs - amp->meg, amp->meg, amp->referenceChannels() - amp->inputs, amp->rate, amp->block);
         }
         SoakRun(result, plan, settings).run({}, oracle);
     } else if (source == "brainflow") {

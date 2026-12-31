@@ -113,6 +113,7 @@ payload throughput and the following times in microseconds.
 
 ```bash
 mne_acq_bench --backend brainamp,gusbamp,tmsi,eego,unicorn --machine-id workstation --paced-seconds 30 --report amplifiers.json
+mne_acq_bench --backend neuromag,babymeg,natus --machine-id workstation --paced-seconds 30 --report sensors.json
 ```
 
 These names always select fixed software simulations. The command accepts no device URI, serial
@@ -126,10 +127,13 @@ needs separate measurements with each amplifier in the lab.
 | `tmsi` | 1,024 Hz | 8 | Eight EEG, four bipolar and four auxiliary inputs, trigger and 16-bit ramp |
 | `eego` | 500 Hz | 5 | Eight EEG and two bipolar inputs in volts, trigger and sample counter |
 | `unicorn` | 250 Hz | 5 | Eight 10 Hz waveforms with distinct phases, acceleration, angular velocity, battery, 24-bit counter and validation flag |
+| `neuromag` | 500 Hz | 10 | Four MEG channels at 1 fT per count, two EEG channels at 10 nV per count, channel order and trigger |
+| `babymeg` | 500 Hz | 50 | Three magnetometers and one reference, sensor radii in device coordinates, eight analog trigger voltages and their digital mask |
+| `natus` | 512 Hz | 32 | Six EEG channels in units of 0.1 microvolts |
 
-The benchmark checks channel types, SI scales and offsets on both opens. The first four sessions
-use a separate unpaced synthetic reference with the same seed. The Unicorn reference uses a
-25 microvolt sinusoid. Each timed run checks the device clock anchor and sample continuity.
+The benchmark checks channel types, SI scales and offsets on both opens. The Unicorn reference
+uses a 25 microvolt sinusoid. Each other session uses a separate unpaced synthetic reference
+with the same seed. Each timed run checks the device clock anchor and sample continuity.
 For simulators, `schedule_to_wake` measures delay from the transfer's nominal end on a schedule
 beginning at the call to `start()`. This includes the time to start the internal signal generator.
 

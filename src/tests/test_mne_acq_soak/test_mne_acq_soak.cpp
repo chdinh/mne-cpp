@@ -251,6 +251,9 @@ void TestMneAcqSoak::profilesBackend_data()
     session("tmsi", 18, 8, 4, 1024.0);
     session("eego", 12, 5, 8, 500.0);
     session("unicorn", 17, 5, 4, 250.0);
+    session("natus", 6, 32, 4, 512.0);
+    session("neuromag", 7, 10, 4, 500.0);
+    session("babymeg", 13, 50, 4, 500.0);
 }
 
 void TestMneAcqSoak::profilesBackend()
