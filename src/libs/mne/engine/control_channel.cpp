@@ -16,6 +16,7 @@
 
 #include "control_channel.h"
 #include "application_instance.h"
+#include "command_dispatch_p.h"
 #include <mne/network/tcp_server.h>
 #include <mne/network/tcp_socket.h>
 
@@ -577,7 +578,9 @@ std::optional<JSONObject> ControlServer::Impl::invoke(const AgentGrant& access, 
     }
     // The handler may ask who calls (calling_client()), e.g. ui.invoke for the window commands it runs
     const ControlCaller* outer = std::exchange(t_caller, &caller);
-    const CommandOutcome outcome = registry.invoke(method, params);
+    // A device or setup change can replace the entry under the same id after the access check.
+    // Invoke the exact handler whose effects we authorized and whose change we will report.
+    const CommandOutcome outcome = detail::dispatch_command(method, params, entry->params, entry->when, entry->enabled, entry->handler);
     t_caller = outer;
     if (!outcome) {
         return notification ? std::nullopt : std::optional<JSONObject>(error_message(id, outcome.error()));

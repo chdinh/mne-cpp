@@ -213,6 +213,7 @@ public:
     void initTestCase();
     void refusesWrongTokensAndBadRequests();
     void callsTheRegistry();
+    void checksTheEffectsOfReplacedCommands();
     void keepsAgentsObservingUntilTheOperatorGrants();
     void ordersAndRemembersTheGrant();
     void keepsTheRememberedGrantWithinItsLimits();
@@ -314,6 +315,49 @@ void TestEngineControlChannel::callsTheRegistry()
     MNE_VERIFY(clients);
     MNE_COMPARE(clients->to_object()["clients"].to_array().size(), std::size_t{1});
     MNE_COMPARE(clients->to_object()["clients"][0]["name"].to_std_string(), std::string("window"));
+}
+
+//=============================================================================================================
+
+void TestEngineControlChannel::checksTheEffectsOfReplacedCommands()
+{
+    std::atomic<int> changes{0};
+    CommandRegistry registry;
+    CommandEntry change;
+    change.id = "test.switch";
+    change.effects = EffectConfigure;
+    change.handler = [&changes](const JSONObject&) -> CommandOutcome {
+        return JSONValue(++changes);
+    };
+    CommandEntry read;
+    read.id = change.id;
+    read.effects = EffectObserve;
+    read.handler = [&changes](const JSONObject&) -> CommandOutcome {
+        return JSONValue(changes.load());
+    };
+    // A setup refresh replaces the command under the same name while its availability is checked.
+    read.enabled = [&registry, change]() {
+        return registry.add(change, true).has_value();
+    };
+    MNE_VERIFY(registry.add(std::move(read)));
+    auto server = ControlServer::start(registry, ControlServer::Options{});
+    MNE_VERIFY(server);
+    auto agent = ControlClient::connect("127.0.0.1", (*server)->port(), (*server)->token(), "assistant", ControlClientKind::Agent);
+    MNE_VERIFY(agent);
+    ControlTrace trace;
+    const auto first = (*agent)->call("test.switch", {}, 5s, trace);
+    MNE_VERIFY(first);
+    MNE_COMPARE(first->to_int(-1), 0);
+    MNE_VERIFY(trace.trace_id == 0);
+    const auto refused = (*agent)->call("test.switch", {}, 5s, trace);
+    MNE_VERIFY(!refused && refused.error().code == "forbidden");
+    MNE_VERIFY(trace.trace_id == 0);
+    MNE_COMPARE(changes.load(), 0);
+    (*server)->grant_agents(true);
+    const auto next = (*agent)->call("test.switch", {}, 5s, trace);
+    MNE_VERIFY(next);
+    MNE_COMPARE(next->to_int(-1), 1);
+    MNE_VERIFY(trace.trace_id != 0);
 }
 
 //=============================================================================================================
@@ -834,5 +878,5 @@ int main(int argc, char* argv[])
         return ring_reader(argv[2], argv[3]);
     }
     using MneTestSuite = TestEngineControlChannel;
-    return mne::test::run<TestEngineControlChannel>("TestEngineControlChannel", {MNE_TEST(refusesWrongTokensAndBadRequests), MNE_TEST(callsTheRegistry), MNE_TEST(keepsAgentsObservingUntilTheOperatorGrants), MNE_TEST(ordersAndRemembersTheGrant), MNE_TEST(keepsTheRememberedGrantWithinItsLimits), MNE_TEST(auditsAgentCallsBeforeAndAfterDispatch), MNE_TEST(notifiesSubscribers), MNE_TEST(reportsClientsAndStops), MNE_TEST(writesFindsAndRemovesInstanceFiles), MNE_TEST(sharesDisplayRingsWithAnotherProcess)}, argc, argv);
+    return mne::test::run<TestEngineControlChannel>("TestEngineControlChannel", {MNE_TEST(refusesWrongTokensAndBadRequests), MNE_TEST(callsTheRegistry), MNE_TEST(keepsAgentsObservingUntilTheOperatorGrants), MNE_TEST(ordersAndRemembersTheGrant), MNE_TEST(keepsTheRememberedGrantWithinItsLimits), MNE_TEST(auditsAgentCallsBeforeAndAfterDispatch), MNE_TEST(notifiesSubscribers), MNE_TEST(reportsClientsAndStops), MNE_TEST(writesFindsAndRemovesInstanceFiles), MNE_TEST(checksTheEffectsOfReplacedCommands), MNE_TEST(sharesDisplayRingsWithAnotherProcess)}, argc, argv);
 }

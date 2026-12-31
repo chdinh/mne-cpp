@@ -17,6 +17,7 @@
 #include "command_registry.h"
 
 #include "block_executor.h"
+#include "command_dispatch_p.h"
 #include "command_schema.h"
 #include "compiled_graph.h"
 #include "engine_api.h"
@@ -932,6 +933,14 @@ CommandOutcome CommandRegistry::invoke(std::string_view id, const JSONObject& pa
         schema = it->second.params;
         when = it->second.when;
     }
+    return detail::dispatch_command(id, params, schema, when, enabled, handler);
+}
+
+//=============================================================================================================
+
+CommandOutcome mne::detail::dispatch_command(std::string_view id, const JSONObject& params, const JSONObject& schema, std::string_view when,
+                                             const std::function<bool()>& enabled, const CommandEntry::Handler& handler)
+{
     if (!handler) {
         return std::unexpected(make_error("not_invocable", std::format("'{}' only describes; it cannot be invoked", id), "Its description says what it describes; run the commands its group lists."));
     }
