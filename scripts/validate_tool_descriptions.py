@@ -210,6 +210,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     (work / "activation.txt").write_text("0 6 -12\n94 -3 9\n", encoding="utf-8")
     (work / "volume.stc").write_bytes(struct.pack(">ff4i4f", -100, 4, 2, 79, 81, 2, 1, 0, -2.5, 3.25))
     point = tests / "test_tool_inverse_estimates/data"
+    (work / "lh.lateral.label").write_text("#!ascii label\n1\n94 -65 0 0 0\n", encoding="utf-8")
+    (work / "lh.both.label").write_text("#!ascii label\n2\n0 -35 0 0 0\n94 -65 0 0 0\n", encoding="utf-8")
     screenshot = tests / "test_tool_screenshot_regression/data"
     # Two time samples and two distinct vertices, peaking at the leftmost point of the sphere at -96 ms.
     (work / "activity-lh.stc").write_bytes(struct.pack(">ff4i4f", -100, 4, 2, 0, 94, 2, 1, 0, 0, -2))
@@ -313,6 +315,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_make_movie": ["--stcin", "activity", "--label", "lh.lateral.label", "--label", "lh.both.label",
+                           "--labelout", "courses.txt", "--tstep", "0.004"],
         "mne_compute_raw_inverse": ["--in", str(point / "point-ave.fif"), "--inv", str(point / "point-inv.fif"),
                                     "--set", "0", "--snr", "3", "--out", "rotating"],
         "mne_inverse_operator": ["--fwd", str(forward / "fwd_a-fwd.fif"), "--noisecov", str(point / "point-cov.fif"),
@@ -449,6 +453,9 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_make_movie": {"files": ["courses.txt"], "frames": 0, "hemispheres": [], "first_sample": 0,
+                           "last_sample": 1, "step_samples": 1, "labels": ["lh.lateral.label", "lh.both.label"],
+                           "matched_vertices": [1, 2]},
         "mne_compute_raw_inverse": {"input": "evoked", "method": "MNE", "normal": False, "sets": 1, "channels": 18,
                                     "sources": 8, "snr": 3, "skipped_labels": []},
         "mne_inverse_operator": {"file": "assembled-inv.fif", "channels": 18, "sources": 8, "components": 24,
@@ -503,6 +510,13 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_make_movie":
+        rows = [list(map(float, row.split())) for row in output.read_text().splitlines()]
+        expected_rows = [[-0.1, 0, 0.5], [-0.096, -2, -1]]
+        if (len(rows) != 2 or any(len(row) != 3 for row in rows)
+                or any(abs(a - b) > 1e-8 for row, expected_row in zip(rows, expected_rows)
+                       for a, b in zip(row, expected_row))):
+            return "label means, signed values or sample times changed"
     if name == "mne_compute_raw_inverse":
         oracle = json.loads((forward.parents[1] / "test_tool_inverse_estimates/data/point.json").read_text())
         if len(result["files"]) != 1:

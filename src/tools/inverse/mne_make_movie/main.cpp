@@ -18,6 +18,7 @@
 #include <mne/base/base.h>
 #include <mne/core/core.h>
 #include <mne/fs/fs.h>
+#include <mne/fwd/fwd.h>
 #include <mne/inv/inv.h>
 #include <mne/io/io.h>
 
@@ -39,6 +40,9 @@
 #include <format>
 #include <fstream>
 #include <set>
+#include <limits>
+#include <cstdint>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -57,17 +61,14 @@ using namespace Eigen;
 
 //=============================================================================================================
 
-static RGB valueToColor(double value, double fthresh, [[maybe_unused]] double fmid, double fmax, bool isSigned)
+static RGB value_to_color(double value, double fthresh, double fmid, double fmax, bool isSigned)
 {
     double absVal = std::abs(value);
-    if (absVal < fthresh)
+    if (absVal <= fthresh)
         return {128, 128, 128};
 
     // Interpolate between hot colors
-    double t = 0.0;
-    if (fmax > fthresh) {
-        t = std::clamp((absVal - fthresh) / (fmax - fthresh), 0.0, 1.0);
-    }
+    const double t = absVal < fmid ? 0.5 * (absVal - fthresh) / (fmid - fthresh) : 0.5 + 0.5 * std::min((absVal - fmid) / (fmax - fmid), 1.0);
 
     int r, g, b;
     if (t < 0.5) {
@@ -79,7 +80,7 @@ static RGB valueToColor(double value, double fthresh, [[maybe_unused]] double fm
         double s = (t - 0.5) / 0.5;
         r = 255;
         g = static_cast<int>(128 + 127 * s);
-        b = static_cast<int>(255 * s);
+        b = static_cast<int>((isSigned ? 96 : 255) * s);
     }
 
     if (isSigned && value < 0) {
@@ -92,111 +93,114 @@ static RGB valueToColor(double value, double fthresh, [[maybe_unused]] double fm
 
 //=============================================================================================================
 
-static RasterImage renderFrame(const FreeSurferSurface& surf,
-                               const VectorXd& values,
-                               int width, int height,
-                               double fthresh, double fmid, double fmax,
-                               bool isSigned,
-                               const std::string& viewName)
+/** Cached frontmost triangle and barycentric coordinates at a pixel centre. */
+struct SurfacePixel
+{
+    int triangle = -1;
+    float depth = -std::numeric_limits<float>::infinity();
+    float u = 0, v = 0;
+};
+
+/**
+ * Orthographic camera in FreeSurfer surface RAS. Cache visibility once for the entire sequence.
+ * In a left lateral view anterior is on the left. The right lateral view faces the opposite way.
+ */
+static std::vector<SurfacePixel> project_surface(const FreeSurferSurface& surf, int width, int height, const std::string& view)
+{
+    int x = 1, y = 2, z = 0;
+    float signX = surf.hemi() == 0 ? -1.f : 1.f, signY = -1.f, signZ = signX;
+    if (view == "med" || view == "medial") {
+        signX = -signX;
+        signZ = -signZ;
+    } else if (view == "dor" || view == "dorsal" || view == "ven" || view == "ventral") {
+        x = 0;
+        y = 1;
+        z = 2;
+        signX = 1.f;
+        signZ = (view == "dor" || view == "dorsal") ? 1.f : -1.f;
+        signY = -signZ;
+    } else if (view == "ros" || view == "rostral" || view == "cau" || view == "caudal") {
+        x = 0;
+        y = 2;
+        z = 1;
+        signZ = (view == "ros" || view == "rostral") ? 1.f : -1.f;
+        signX = -signZ;
+    } else if (view != "lat" && view != "lateral") {
+        return {};
+    }
+    const auto& rr = surf.rr();
+    const float minX = rr.col(x).minCoeff(), maxX = rr.col(x).maxCoeff();
+    const float minY = rr.col(y).minCoeff(), maxY = rr.col(y).maxCoeff();
+    if (!(maxX > minX && maxY > minY))
+        return {};
+    const float scale = 0.9f * std::min(static_cast<float>(width) / (maxX - minX), static_cast<float>(height) / (maxY - minY));
+    struct Point
+    {
+        float x, y, z;
+    };
+    std::vector<Point> points(static_cast<std::size_t>(rr.rows()));
+    for (int i = 0; i < rr.rows(); ++i)
+        points[i] = {0.5f * width + scale * signX * (rr(i, x) - 0.5f * (minX + maxX)),
+                     0.5f * height + scale * signY * (rr(i, y) - 0.5f * (minY + maxY)), signZ * rr(i, z)};
+    const auto& faces = surf.tris();
+    std::vector<SurfacePixel> pixels(static_cast<std::size_t>(width) * height);
+    for (int triangle = 0; triangle < faces.rows(); ++triangle) {
+        const auto& a = points[faces(triangle, 0)];
+        const auto& b = points[faces(triangle, 1)];
+        const auto& c = points[faces(triangle, 2)];
+        const float det = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
+        if (std::abs(det) < 1e-10f)
+            continue;
+        const int right = std::min(width - 1, static_cast<int>(std::max({a.x, b.x, c.x})));
+        const int bottom = std::min(height - 1, static_cast<int>(std::max({a.y, b.y, c.y})));
+        const int left = std::max(0, static_cast<int>(std::min({a.x, b.x, c.x})));
+        const int top = std::max(0, static_cast<int>(std::min({a.y, b.y, c.y})));
+        for (int py = top; py <= bottom; ++py) {
+            for (int px = left; px <= right; ++px) {
+                const float dx = px + 0.5f - c.x, dy = py + 0.5f - c.y;
+                const float u = ((b.y - c.y) * dx + (c.x - b.x) * dy) / det;
+                const float v = ((c.y - a.y) * dx + (a.x - c.x) * dy) / det;
+                const float w = 1.f - u - v;
+                if (std::min({u, v, w}) < -1e-5f)
+                    continue;
+                auto& pixel = pixels[static_cast<std::size_t>(py) * width + px];
+                const float depth = u * a.z + v * b.z + w * c.z;
+                if (depth > pixel.depth)
+                    pixel = {triangle, depth, u, v};
+            }
+        }
+    }
+    return pixels;
+}
+
+//=============================================================================================================
+
+static RasterImage render_frame(const FreeSurferSurface& surf, const std::vector<SurfacePixel>& pixels,
+                                const VectorXd& values, int width, int height, double fthresh, double fmid, double fmax,
+                                bool isSigned, const std::string& view)
 {
     RasterImage image(width, height);
-
-    const MatrixX3f& rr = surf.rr();
-    const MatrixX3i& tris = surf.tris();
-
-    if (rr.rows() == 0 || tris.rows() == 0)
-        return image;
-
-    // Simple orthographic projection
-    float cx = 0.0f, cy = 0.0f, cz = 0.0f;
-    for (int i = 0; i < rr.rows(); ++i) {
-        cx += rr(i, 0);
-        cy += rr(i, 1);
-        cz += rr(i, 2);
-    }
-    cx /= rr.rows();
-    cy /= rr.rows();
-    cz /= rr.rows();
-
-    // View rotation
-    int xIdx = 0, yIdx = 1;
-    float flipX = 1.0f, flipY = -1.0f;
-    if (viewName == "lat" || viewName == "lateral") {
-        xIdx = 1;
-        yIdx = 2;
-    } else if (viewName == "med" || viewName == "medial") {
-        xIdx = 1;
-        yIdx = 2;
-        flipX = -1.0f;
-    } else if (viewName == "dor" || viewName == "dorsal") {
-        xIdx = 0;
-        yIdx = 1;
-    } else if (viewName == "ven" || viewName == "ventral") {
-        xIdx = 0;
-        yIdx = 1;
-        flipY = 1.0f;
-    } else if (viewName == "ros" || viewName == "rostral") {
-        xIdx = 0;
-        yIdx = 2;
-    } else if (viewName == "cau" || viewName == "caudal") {
-        xIdx = 0;
-        yIdx = 2;
-        flipX = -1.0f;
-    }
-
-    // Find bounds
-    float minX = 1e10f, maxX = -1e10f, minY = 1e10f, maxY = -1e10f;
-    for (int i = 0; i < rr.rows(); ++i) {
-        float px = flipX * (rr(i, xIdx) - (xIdx == 0 ? cx : (xIdx == 1 ? cy : cz)));
-        float py = flipY * (rr(i, yIdx) - (yIdx == 0 ? cx : (yIdx == 1 ? cy : cz)));
-        if (px < minX)
-            minX = px;
-        if (px > maxX)
-            maxX = px;
-        if (py < minY)
-            minY = py;
-        if (py > maxY)
-            maxY = py;
-    }
-
-    float rangeX = maxX - minX;
-    float rangeY = maxY - minY;
-    float scale = std::min((width - 20) / rangeX, (height - 20) / rangeY);
-
-    // Draw triangles
-    for (int t = 0; t < tris.rows(); ++t) {
-        int i0 = tris(t, 0), i1 = tris(t, 1), i2 = tris(t, 2);
-
-        // Average value for this triangle
-        double triVal = 0.0;
-        int count = 0;
-        if (i0 < values.size()) {
-            triVal += values(i0);
-            count++;
+    const int axis = view.starts_with("dor") || view.starts_with("ven") ? 2 : view.starts_with("ros") || view.starts_with("cau") ? 1
+                                                                                                                                 : 0;
+    const auto& faces = surf.tris();
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const auto& p = pixels[static_cast<std::size_t>(y) * width + x];
+            if (p.triangle < 0)
+                continue;
+            const int a = faces(p.triangle, 0), b = faces(p.triangle, 1), c = faces(p.triangle, 2);
+            const float w = 1.f - p.u - p.v;
+            const double value = p.u * values(a) + p.v * values(b) + w * values(c);
+            const auto& nn = surf.nn();
+            const auto cosine = std::min(1.f, std::abs(p.u * nn(a, axis) + p.v * nn(b, axis) + w * nn(c, axis)));
+            const float light = 0.35f + 0.65f * cosine;
+            const RGB color = value_to_color(value, fthresh, fmid, fmax, isSigned);
+            const auto shade = [light](std::uint8_t channel) {
+                return static_cast<std::uint8_t>(light * channel);
+            };
+            image.set_pixel(x, y, {shade(color.r), shade(color.g), shade(color.b)});
         }
-        if (i1 < values.size()) {
-            triVal += values(i1);
-            count++;
-        }
-        if (i2 < values.size()) {
-            triVal += values(i2);
-            count++;
-        }
-        if (count > 0)
-            triVal /= count;
-
-        const RGB color = valueToColor(triVal, fthresh, fmid, fmax, isSigned);
-
-        auto project = [&](int idx) -> PointF {
-            float px = flipX * (rr(idx, xIdx) - (xIdx == 0 ? cx : (xIdx == 1 ? cy : cz)));
-            float py = flipY * (rr(idx, yIdx) - (yIdx == 0 ? cx : (yIdx == 1 ? cy : cz)));
-            return {(px - minX) * scale + 10, (py - minY) * scale + 10};
-        };
-
-        const std::array<PointF, 3> tri = {project(i0), project(i1), project(i2)};
-        image.fill_polygon(tri, color);
     }
-
     return image;
 }
 
@@ -214,49 +218,65 @@ int main(int argc, char* argv[])
     parser.add_version_option();
 
     // Input options
-    parser.add_option({{"stcin"}, "Input STC file prefix (left hemisphere assumed; -rh.stc auto-loaded).", "prefix", {}});
-    parser.add_option({{"inv"}, "Inverse operator file (alternative to --stcin: compute from data).", "file", {}});
-    parser.add_option({{"meas"}, "Measurement file (used with --inv).", "file", {}});
-    parser.add_option({{"set"}, "Data set number (default: 0).", "number", "0"});
-    parser.add_option({{"snr"}, "SNR for regularization (default: 3).", "value", "3.0"});
-    parser.add_option({{"method"}, "Inverse method: MNE, dSPM, sLORETA (default: dSPM).", "name", "dSPM"});
+    parser.add_option({{"stcin"}, "Input STC file prefix (left hemisphere assumed; -rh.stc auto-loaded).", "prefix", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"inv"}, "Inverse operator file (alternative to --stcin: compute from data).", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"meas"}, "Measurement file (used with --inv).", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"set"}, "Data set number (default: 0).", "number", "0", CommandLineValueInfo::integer(0)});
+    parser.add_option({{"snr"}, "SNR for regularization (default: 3).", "value", "3.0", CommandLineValueInfo::number(0)});
+    parser.add_option({{"method"}, "Inverse method: MNE, dSPM, sLORETA (default: dSPM).", "name", "dSPM", CommandLineValueInfo::one_of({"MNE", "dSPM", "sLORETA"})});
 
     // Time windowing
-    parser.add_option({{"tmin"}, "Start time in seconds.", "seconds", {}});
-    parser.add_option({{"tmax"}, "End time in seconds.", "seconds", {}});
-    parser.add_option({{"tstep"}, "Time step between frames in seconds.", "seconds", {}});
+    parser.add_option({{"tmin"}, "Start time in seconds.", "seconds", {}, CommandLineValueInfo::number()});
+    parser.add_option({{"tmax"}, "End time in seconds.", "seconds", {}, CommandLineValueInfo::number()});
+    parser.add_option({{"tstep"}, "Time step between frames in seconds.", "seconds", {}, CommandLineValueInfo::number(0)});
 
     // Surface options
     parser.add_option({{"subject"}, "FreeSurfer subject name.", "name", {}});
-    parser.add_option({{"subjects-dir"}, "FreeSurfer SUBJECTS_DIR (default: $SUBJECTS_DIR).", "dir", {}});
+    parser.add_option({{"subjects-dir"}, "FreeSurfer SUBJECTS_DIR (default: $SUBJECTS_DIR).", "dir", {}, CommandLineValueInfo::input_file()});
     parser.add_option({{"surface"}, "Surface to use (default: inflated).", "name", "inflated"});
     parser.add_option({{"lh"}, "Left hemisphere only.", {}, {}});
     parser.add_option({{"rh"}, "Right hemisphere only.", {}, {}});
     parser.add_option({{"view"}, "View: lat, med, dor, ven, ros, cau (default: lat).", "name", "lat"});
 
     // Color scaling
-    parser.add_option({{"fthresh"}, "Activation threshold (default: 3.0).", "value", "3.0"});
-    parser.add_option({{"fmid"}, "Mid-scale value (default: 6.0).", "value", "6.0"});
-    parser.add_option({{"fmax"}, "Maximum scale value (default: 10.0).", "value", "10.0"});
+    parser.add_option({{"fthresh"}, "Activation threshold (default: 3.0).", "value", "3.0", CommandLineValueInfo::number(0)});
+    parser.add_option({{"fmid"}, "Mid-scale value (default: 6.0).", "value", "6.0", CommandLineValueInfo::number(0)});
+    parser.add_option({{"fmax"}, "Maximum scale value (default: 10.0).", "value", "10.0", CommandLineValueInfo::number(0)});
     parser.add_option({{"signed"}, "Show signed values (positive + negative).", {}, {}});
 
     // Output options
-    parser.add_option({{"png"}, "Output PNG prefix.", "prefix", {}});
-    parser.add_option({{"width"}, "Image width in pixels (default: 800).", "pixels", "800"});
-    parser.add_option({{"height"}, "Image height in pixels (default: 600).", "pixels", "600"});
+    parser.add_option({{"png"}, "Output PNG prefix.", "prefix", {}, CommandLineValueInfo::output_file()});
+    parser.add_option({{"width"}, "Image width in pixels (default: 800).", "pixels", "800", CommandLineValueInfo::integer(16, 8192)});
+    parser.add_option({{"height"}, "Image height in pixels (default: 600).", "pixels", "600", CommandLineValueInfo::integer(16, 8192)});
 
     // Label options
-    parser.add_option({{"label"}, "Label file(s) for ROI extraction.", "file", {}});
-    parser.add_option({{"labelout"}, "Output text file for label time courses.", "file", {}});
+    parser.add_option({{"label"}, "Label file(s) for ROI extraction.", "file", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"labelout"}, "Output text file for label time courses.", "file", {}, CommandLineValueInfo::output_file()});
+
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"files", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}, {"minItems", 1}}},
+                                                  {"frames", JSONObject{{"type", "integer"}}},
+                                                  {"hemispheres", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}}},
+                                                  {"labels", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}}},
+                                                  {"matched_vertices", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "integer"}}}}},
+                                                  {"first_sample", JSONObject{{"type", "integer"}}},
+                                                  {"last_sample", JSONObject{{"type", "integer"}}},
+                                                  {"step_samples", JSONObject{{"type", "integer"}}},
+                                                  {"tmin_s", JSONObject{{"type", "number"}, {"x-unit", "s"}}},
+                                                  {"tmax_s", JSONObject{{"type", "number"}, {"x-unit", "s"}}},
+                                                  {"tstep_s", JSONObject{{"type", "number"}, {"x-unit", "s"}}}}},
+                                      {"required", JSONArray{"files", "frames", "hemispheres", "labels", "matched_vertices", "first_sample", "last_sample", "step_samples", "tmin_s", "tmax_s", "tstep_s"}}});
+    parser.set_effects({"write_file"});
 
     parser.process(argc, argv, "mne_make_movie", PROGRAM_VERSION);
 
-    // Numbers as QString::toInt / toDouble read them: 0 when the text is not a number
+    // Invalid values are rejected before indexing or rendering.
     const auto intValue = [&parser](const char* name) {
-        return to_int(parser.value(name)).value_or(0);
+        return to_int(parser.value(name)).value_or(-1);
     };
     const auto doubleValue = [&parser](const char* name) {
-        return to_double(parser.value(name)).value_or(0.0);
+        return to_double(parser.value(name)).value_or(std::numeric_limits<double>::quiet_NaN());
     };
 
     //=========================================================================
@@ -282,6 +302,14 @@ int main(int argc, char* argv[])
     //=========================================================================
     // Load source estimate
     //=========================================================================
+    if (parser.is_set("lh") && parser.is_set("rh"))
+        return parser.fail("usage", "Choose --lh or --rh, or omit both to use both hemispheres.");
+    if (parser.is_set("stcin") && (parser.is_set("inv") || parser.is_set("meas")))
+        return parser.fail("usage", "Choose --stcin or the --inv and --meas pair.");
+    if (parser.is_set("label") != parser.is_set("labelout") || (!parser.is_set("png") && !parser.is_set("labelout")))
+        return parser.fail("usage", "Choose --png for frames or --label and --labelout for time courses.");
+    if (parser.is_set("png") && (parser.value("png").empty() || width < 16 || width > 8192 || height < 16 || height > 8192 || !std::isfinite(fthresh) || !std::isfinite(fmid) || !std::isfinite(fmax) || !(0 <= fthresh && fthresh < fmid && fmid < fmax)))
+        return parser.fail("usage", "Choose a nonempty --png prefix, dimensions of 16 to 8192 pixels and 0 <= fthresh < fmid < fmax.");
     SourceEstimate stcLH, stcRH;
 
     if (parser.is_set("stcin")) {
@@ -294,8 +322,7 @@ int main(int argc, char* argv[])
         if (std::filesystem::exists(lhFile)) {
             auto read = SourceEstimate::read(lhFile);
             if (!read) {
-                Log::critical("{}", read.error().what());
-                return 1;
+                return parser.fail(read.error());
             }
             stcLH = std::move(*read);
             Log::info("Read LH STC: {} sources x {} time points (tmin={:.3f}, tstep={:.6f})", static_cast<int>(stcLH.data.rows()), static_cast<int>(stcLH.data.cols()), stcLH.tmin, stcLH.tstep);
@@ -304,16 +331,14 @@ int main(int argc, char* argv[])
         if (std::filesystem::exists(rhFile)) {
             auto read = SourceEstimate::read(rhFile);
             if (!read) {
-                Log::critical("{}", read.error().what());
-                return 1;
+                return parser.fail(read.error());
             }
             stcRH = std::move(*read);
             Log::info("Read RH STC: {} sources x {} time points", static_cast<int>(stcRH.data.rows()), static_cast<int>(stcRH.data.cols()));
         }
 
         if (stcLH.empty() && stcRH.empty()) {
-            Log::critical("No STC data loaded from prefix: {}", stcPrefix);
-            return 1;
+            return parser.fail("format", std::format("No STC data loaded from prefix: {}", stcPrefix));
         }
     } else if (parser.is_set("inv") && parser.is_set("meas")) {
         // Compute from inverse operator + measurement
@@ -321,25 +346,26 @@ int main(int argc, char* argv[])
         const std::string measFile = parser.value("meas");
         const int setNo = intValue("set");
         const double snr = doubleValue("snr");
-        const double lambda2 = 1.0 / (snr * snr);
+        const float lambda2 = static_cast<float>(1.0 / (snr * snr));
+        if (!(snr > 0) || !std::isfinite(lambda2) || lambda2 <= 0)
+            return parser.fail("usage", "Choose a finite, positive --snr.");
         const std::string method = parser.value("method");
 
+        if (method != "MNE" && method != "dSPM" && method != "sLORETA")
+            return parser.fail("usage", "Choose --method MNE, dSPM or sLORETA.");
         auto invOpRead = InverseOperator::read(path_from_utf8(invFile));
         if (!invOpRead) {
-            Log::critical("{}", invOpRead.error().what());
-            return 1;
+            return parser.fail(invOpRead.error());
         }
         InverseOperator& invOp = *invOpRead;
 
         auto read = read_evokeds(path_from_utf8(measFile));
         if (!read) {
-            Log::critical("{}", read.error().what());
-            return 1;
+            return parser.fail(read.error());
         }
         EvokedSet& evokedSet = *read;
         if (setNo < 0 || setNo >= std::ssize(evokedSet.evoked)) {
-            Log::critical("Set number {} out of range (have {} sets).", setNo, static_cast<long long>(evokedSet.evoked.size()));
-            return 1;
+            return parser.fail("usage", std::format("Set number {} out of range (have {} sets).", setNo, static_cast<long long>(evokedSet.evoked.size())));
         }
 
         Evoked evoked = evokedSet.evoked[static_cast<std::size_t>(setNo)];
@@ -348,13 +374,15 @@ int main(int argc, char* argv[])
         MinimumNorm minimumNorm(invOp, lambda2, method);
         const SourceEstimate stc = minimumNorm.calculateInverse(evoked);
         if (stc.empty()) {
-            Log::critical("Inverse computation failed.");
-            return 1;
+            return parser.fail("computation", "Inverse computation failed.");
         }
 
         // The estimate lists the sources of the left hemisphere first, then those of the right one
         const std::vector<std::vector<VertexIndex>> vertno = invOp.src.get_vertno();
-        const Index nLh = vertno.empty() ? stc.data.rows() : std::ssize(vertno[0]);
+        if (vertno.size() != 2 || invOp.src.hemiOf(0) != 0 || invOp.src.hemiOf(1) != 1 || stc.vertices != invOp.src.all_vertices() ||
+            stc.data.rows() != std::ssize(stc.vertices))
+            return parser.fail("format", "Rendering requires matching left and right cortical source spaces.");
+        const Index nLh = std::ssize(vertno[0]);
         const auto lhEnd = stc.vertices.begin() + nLh;
         stcLH = SourceEstimate(stc.data.topRows(nLh), std::vector<VertexIndex>(stc.vertices.begin(), lhEnd), stc.tmin, stc.tstep);
         if (stc.data.rows() > nLh) {
@@ -364,84 +392,107 @@ int main(int argc, char* argv[])
 
         // Resolve subject from inverse operator if not specified
         if (subject.empty()) {
-            subject = "sample";
+            subject = invOp.src[0].subject;
+            if (subject.empty())
+                subject = "sample";
         }
 
         Log::info("Computed STC: {} sources x {} time points", static_cast<int>(stcLH.data.rows()), static_cast<int>(stcLH.data.cols()));
     } else {
-        Log::critical("Provide either --stcin or both --inv and --meas.");
-        return 1;
+        return parser.fail("usage", "Provide either --stcin or both --inv and --meas.");
     }
 
-    // Use the non-empty STC for time parameters
+    if ((parser.is_set("lh") && stcLH.empty()) || (parser.is_set("rh") && stcRH.empty()))
+        return parser.fail("usage", "The selected hemisphere has no source estimate.");
     const SourceEstimate& refStc = stcLH.empty() ? stcRH : stcLH;
-
-    //=========================================================================
-    // Time windowing
-    //=========================================================================
-    int tStartIdx = 0;
-    int tEndIdx = static_cast<int>(refStc.data.cols()) - 1;
-    int tStepIdx = 1;
-
-    if (parser.is_set("tmin")) {
-        const double tmin = doubleValue("tmin");
-        tStartIdx = std::max(0, static_cast<int>((tmin - refStc.tmin) / refStc.tstep));
+    for (const auto* stc : {&stcLH, &stcRH}) {
+        if (stc->empty())
+            continue;
+        if (stc->data.cols() != refStc.data.cols() || stc->tmin != refStc.tmin || stc->tstep != refStc.tstep ||
+            !std::isfinite(stc->tmin) || !std::isfinite(stc->tstep) || !(stc->tstep > 0))
+            return parser.fail("format", "Both hemispheres must have matching sample counts, start times and positive sampling intervals.");
+        std::set<int> unique;
+        for (const auto vertex : stc->vertices)
+            if (!vertex.valid() || !unique.insert(vertex.value()).second)
+                return parser.fail("format", "Repeated or invalid source vertex.");
+        if (std::ssize(stc->vertices) != stc->data.rows() || !stc->data.allFinite())
+            return parser.fail("format", "Expected one finite time series per vertex.");
     }
-    if (parser.is_set("tmax")) {
-        const double tmax = doubleValue("tmax");
-        tEndIdx = std::min(static_cast<int>(refStc.data.cols()) - 1,
-                           static_cast<int>((tmax - refStc.tmin) / refStc.tstep));
-    }
-    if (parser.is_set("tstep")) {
-        const double tstep = doubleValue("tstep");
-        tStepIdx = std::max(1, static_cast<int>(tstep / refStc.tstep));
-    }
-
-    //=========================================================================
-    // Label extraction (if requested)
-    //=========================================================================
-    if (parser.is_set("label") && parser.is_set("labelout")) {
-        const std::string labelFile = parser.value("label");
-        const std::string labelOutFile = parser.value("labelout");
-
-        Label label;
-        if (!Label::read(path_from_utf8(labelFile), label)) {
-            Log::critical("Cannot read label: {}", labelFile);
-            return 1;
+    const auto sampleTime = [&](int i) {
+        return refStc.tmin + static_cast<double>(i) * refStc.tstep;
+    };
+    const int last = static_cast<int>(refStc.data.cols()) - 1;
+    const double start = parser.is_set("tmin") ? doubleValue("tmin") : refStc.tmin;
+    const double stop = parser.is_set("tmax") ? doubleValue("tmax") : sampleTime(last);
+    const double step = parser.is_set("tstep") ? doubleValue("tstep") : refStc.tstep;
+    const double begin = std::round((start - refStc.tmin) / refStc.tstep);
+    const double end = std::round((stop - refStc.tmin) / refStc.tstep);
+    const double stride = std::round(step / refStc.tstep);
+    if (!std::isfinite(begin) || !std::isfinite(end) || !std::isfinite(stride) || start > stop || begin < 0 || end > last ||
+        stride < 1 || stride > std::numeric_limits<int>::max() - last)
+        return parser.fail("usage", "Use an increasing time window inside the estimate and a positive --tstep of at least one sample.");
+    const int tStartIdx = static_cast<int>(begin), tEndIdx = static_cast<int>(end), tStepIdx = static_cast<int>(stride);
+    const int lastIndex = tStartIdx + (tEndIdx - tStartIdx) / tStepIdx * tStepIdx;
+    JSONArray outputs, labels, matched, rendered;
+    int frameCount = 0;
+    const StringList labelFiles = parser.values("label");
+    if (!labelFiles.empty()) {
+        const auto output = path_from_utf8(parser.value("labelout"));
+        std::error_code ec;
+        for (const auto& file : {parser.value("inv"), parser.value("meas"), parser.value("stcin") + "-lh.stc", parser.value("stcin") + "-rh.stc"})
+            if (!file.empty() && std::filesystem::equivalent(output, path_from_utf8(file), ec))
+                return parser.fail("usage", "Choose --labelout separately from the input files.");
+        std::vector<std::vector<Index>> selected;
+        std::vector<const SourceEstimate*> estimates;
+        for (const auto& file : labelFiles) {
+            Label label;
+            if (std::filesystem::equivalent(output, path_from_utf8(file), ec))
+                return parser.fail("usage", "Choose --labelout separately from the label files.");
+            if (!Label::read(path_from_utf8(file), label) || (label.hemi != 0 && label.hemi != 1))
+                return parser.fail("format", std::format("Cannot read a hemisphere-specific label from {}.", file));
+            const auto& stc = label.hemi == 1 ? stcRH : stcLH;
+            const std::set<int> vertices(label.vertices.data(), label.vertices.data() + label.vertices.size());
+            auto& rows = selected.emplace_back();
+            for (Index i = 0; i < std::ssize(stc.vertices); ++i)
+                if (vertices.contains(stc.vertices[static_cast<std::size_t>(i)].value()))
+                    rows.push_back(i);
+            if (rows.empty())
+                return parser.fail("format", std::format("No source in the matching hemisphere lies in label {}.", file));
+            estimates.push_back(&stc);
+            labels += file;
+            matched += static_cast<int>(rows.size());
         }
-
-        // The rows of the label's hemisphere whose source vertex lies in the label
-        const SourceEstimate& labelStc = label.hemi == 1 ? stcRH : stcLH;
-        const std::set<int> labelVertices(label.vertices.data(), label.vertices.data() + label.vertices.size());
-        std::vector<Index> rows;
-        for (Index i = 0; i < std::ssize(labelStc.vertices); ++i) {
-            if (labelVertices.contains(labelStc.vertices[static_cast<std::size_t>(i)].value()))
-                rows.push_back(i);
-        }
-        if (rows.empty()) {
-            Log::critical("No source of the {} hemisphere lies in label {}", label.hemi == 1 ? "right" : "left", labelFile);
-            return 1;
-        }
-        Log::info("Extracting label time course for {} of {} label vertices", static_cast<long long>(rows.size()),
-                  static_cast<long long>(label.vertices.size()));
-
-        std::ofstream out(path_from_utf8(labelOutFile));
-        if (!out) {
-            Log::critical("Cannot open output file: {}", labelOutFile);
-            return 1;
-        }
-
+        std::ofstream out(output);
+        if (!out)
+            return parser.fail("io", std::format("Cannot open output file: {}", parser.value("labelout")));
         for (int t = tStartIdx; t <= tEndIdx; t += tStepIdx) {
-            const double time = refStc.tmin + t * refStc.tstep;
-            double meanVal = 0.0;
-            for (const Index row : rows)
-                meanVal += labelStc.data(row, t);
-            meanVal /= static_cast<double>(rows.size());
-            out << format_number(time, 'f', 6) << "\t" << format_number(meanVal, 'e', 6) << "\n";
+            out << format_number(sampleTime(t), 'f', 9);
+            for (std::size_t i = 0; i < selected.size(); ++i) {
+                double sum = 0;
+                for (const auto row : selected[i])
+                    sum += estimates[i]->data(row, t);
+                out << '\t' << format_number(sum / static_cast<double>(selected[i].size()), 'e', 12);
+            }
+            out << '\n';
         }
-
-        Log::info("Written label time course to: {}", labelOutFile);
+        out.close();
+        if (!out)
+            return parser.fail("io", std::format("Cannot finish writing {}.", parser.value("labelout")));
+        outputs += parser.value("labelout");
     }
+    auto report = [&] {
+        parser.print_result(JSONObject{{"files", outputs},
+                                       {"frames", frameCount},
+                                       {"hemispheres", rendered},
+                                       {"labels", labels},
+                                       {"matched_vertices", matched},
+                                       {"first_sample", tStartIdx},
+                                       {"last_sample", lastIndex},
+                                       {"step_samples", tStepIdx},
+                                       {"tmin_s", sampleTime(tStartIdx)},
+                                       {"tmax_s", sampleTime(lastIndex)},
+                                       {"tstep_s", static_cast<double>(tStepIdx) * refStc.tstep}});
+    };
 
     //=========================================================================
     // Load surface and render frames
@@ -450,71 +501,73 @@ int main(int argc, char* argv[])
 
     if (pngPrefix.empty()) {
         Log::info("No --png specified; skipping frame rendering.");
-        Log::info("Use --png <prefix> to export image frames.");
+        report();
         return 0;
     }
 
     if (subject.empty() || subjectsDir.empty()) {
-        Log::critical("--subject and --subjects-dir (or $SUBJECTS_DIR) are required for rendering.");
-        return 1;
+        return parser.fail("usage", "--subject and --subjects-dir (or $SUBJECTS_DIR) are required for rendering.");
     }
 
     const bool doLH = !parser.is_set("rh");
     const bool doRH = !parser.is_set("lh");
 
-    int frameCount = 0;
 
-    auto renderHemi = [&](const std::string& hemi) -> bool {
+    auto renderHemi = [&](const std::string& hemi) -> int {
+        const SourceEstimate& hemiStc = (hemi == "lh") ? stcLH : stcRH;
+        if (hemiStc.empty())
+            return 0;
         const std::string surfPath = subjectsDir + "/" + subject + "/surf/" + hemi + "." + surfName;
         FreeSurferSurface surf;
         if (!FreeSurferSurface::read(path_from_utf8(surfPath), surf)) {
-            Log::critical("Cannot read surface: {}", surfPath);
-            return false;
+            return parser.fail("format", std::format("Cannot read surface: {}", surfPath));
         }
         Log::info("Loaded surface {}: {} vertices, {} triangles", surfPath, static_cast<int>(surf.rr().rows()), static_cast<int>(surf.tris().rows()));
 
-        // Select the appropriate STC for this hemisphere
-        const SourceEstimate& hemiStc = (hemi == "lh") ? stcLH : stcRH;
-        if (hemiStc.empty()) {
-            Log::info("No STC data for {} hemisphere, skipping.", hemi);
-            return true;
-        }
-
+        if (surf.rr().rows() == 0 || surf.tris().rows() == 0 || !surf.rr().allFinite() || !surf.nn().allFinite() ||
+            surf.tris().minCoeff() < 0 || surf.tris().maxCoeff() >= surf.rr().rows())
+            return parser.fail("format", std::format("Invalid mesh in {}.", surfPath));
+        for (const auto vertex : hemiStc.vertices)
+            if (vertex.value() >= surf.rr().rows())
+                return parser.fail("format", std::format("STC vertex {} is outside {}.", vertex.value(), surfPath));
+        const auto pixels = project_surface(surf, width, height, viewName);
+        if (pixels.empty())
+            return parser.fail("usage", "Choose a valid --view and a nondegenerate surface.");
+        rendered += hemi;
+        VectorXd surfValues = VectorXd::Zero(surf.rr().rows());
         for (int t = tStartIdx; t <= tEndIdx; t += tStepIdx) {
-            // Map STC data to surface vertices
-            VectorXd surfValues = VectorXd::Zero(surf.rr().rows());
-
-            const std::vector<VertexIndex>& verts = hemiStc.vertices;
-            for (int i = 0; i < std::ssize(verts); ++i) {
-                const int surfVert = verts[static_cast<std::size_t>(i)].value();
-                if (surfVert < surfValues.size() && i < hemiStc.data.rows()) {
-                    surfValues(surfVert) = hemiStc.data(i, t);
-                }
-            }
-
-            RasterImage frame = renderFrame(surf, surfValues, width, height,
-                                            fthresh, fmid, fmax, isSigned, viewName);
+            for (int i = 0; i < std::ssize(hemiStc.vertices); ++i)
+                surfValues(hemiStc.vertices[i].value()) = hemiStc.data(i, t);
+            RasterImage frame = render_frame(surf, pixels, surfValues, width, height, fthresh, fmid, fmax, isSigned, viewName);
 
             // Add time annotation
-            const double time = refStc.tmin + t * refStc.tstep;
-            frame.draw_text(10, height - 10, std::format("t = {} ms", format_number(time * 1000.0, 'f', 1)), {255, 255, 255}, 2);
+            const double time = sampleTime(t);
+            if (width >= 200 && height >= 100)
+                frame.draw_text(10, height - 10, std::format("t = {} ms", format_number(time * 1000.0, 'f', 1)), {255, 255, 255}, 2);
 
             const std::string framePath = std::format("{}-{}-{:05}.png", pngPrefix, hemi, frameCount);
             if (!frame.save_png(path_from_utf8(framePath))) {
-                Log::critical("Cannot save frame: {}", framePath);
-                return false;
+                return parser.fail("io", std::format("Cannot save frame: {}", framePath));
             }
+            outputs += framePath;
             frameCount++;
         }
-        return true;
+        return 0;
     };
 
-    if ((doLH && !renderHemi("lh")) || (doRH && !renderHemi("rh")))
+    if (doLH && renderHemi("lh") != 0)
+        return 1;
+    if (doRH && renderHemi("rh") != 0)
         return 1;
 
     Log::info("Exported {} frame(s) to {}-*.png", frameCount, pngPrefix);
     Log::info("\nTo create a movie, use:");
-    Log::info("  ffmpeg -framerate 24 -i {}-lh-%05d.png -c:v libx264 -pix_fmt yuv420p movie.mp4", pngPrefix);
+    const bool left = doLH && !stcLH.empty();
+    if (left)
+        Log::info("  ffmpeg -framerate 24 -i \"{}-lh-%05d.png\" -c:v libx264 -pix_fmt yuv420p left.mp4", pngPrefix);
+    if (doRH && !stcRH.empty())
+        Log::info("  ffmpeg -framerate 24 -start_number {} -i \"{}-rh-%05d.png\" -c:v libx264 -pix_fmt yuv420p right.mp4", left ? frameCount / 2 : 0, pngPrefix);
 
+    report();
     return 0;
 }

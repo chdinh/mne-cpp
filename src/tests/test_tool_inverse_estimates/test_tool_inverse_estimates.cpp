@@ -25,6 +25,7 @@
 #include "../common/test_files.h"
 #include <mne/base/byte_stream.h>
 #include <mne/base/json.h>
+#include <mne/base/raster_image.h>
 #include <mne/core/evoked.h>
 #include <mne/core/evoked_set.h>
 #include <mne/fwd/source_space/source_space.h>
@@ -498,6 +499,23 @@ void TestToolInverseEstimates::testMakeMovieFrames()
         MNE_COMPARE(pngSize(prefix + "-" + frame + ".png"), std::pair(48, 36));
     MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(prefix + "-lh-00002.png")));
 
+    // Diametrically opposite vertices project onto the same central pixel of the fixture ellipsoid.
+    // The camera-facing side must win regardless of face order. Positive is warm, negative is cool.
+    const std::string depth = scratch("depth");
+    MatrixXd impulse(2, 1);
+    impulse << 9, -9;
+    const std::vector<VertexIndex> sides{VertexIndex(94), VertexIndex(121)};
+    MNE_VERIFY(SourceEstimate(impulse, sides, 0.f, 0.01f).write(depth + "-lh.stc"));
+    for (const std::string view : {"lat", "med"}) {
+        const auto dest = scratch("depth-" + view);
+        const auto frame = run("mne_make_movie", {"--stcin", depth, "--lh", "--signed", "--subject", "tiny", "--subjects-dir", fixture("../../test_tool_screenshot_regression/data/subjects"), "--surface", "white", "--view", view, "--width", "241", "--height", "241", "--png", dest});
+        MNE_VERIFY2(frame.exitCode == 0, frame.output);
+        const auto png = RasterImage::load_png(mne::path_from_utf8(dest + "-lh-00000.png"));
+        MNE_VERIFY(png.has_value());
+        const auto pixel = png->pixel(120, 120);
+        MNE_VERIFY2(view == "lat" ? pixel.r > pixel.b : pixel.b > pixel.r, view);
+    }
+
     // Every view renders one frame of the left hemisphere
     for (const char* view : {"med", "dor", "ven", "ros", "cau"}) {
         const std::string out = scratch(std::string("view-") + view);
@@ -548,10 +566,18 @@ void TestToolInverseEstimates::testMakeMovieRejectsBadInput()
     vertices << 0, 1;
     MNE_VERIFY(SourceEstimate(data, make_indices<VertexIndex>(vertices), 0.0f, 0.01f).write((prefix + "-lh.stc")));
     MNE_COMPARE(run("mne_make_movie", {"--stcin", prefix, "--label", scratch("missing.label"), "--labelout", scratch("x.txt")}).exitCode, 1);
+    for (const auto& args : {mne::StringList{"--tstep", "0"}, mne::StringList{"--tmin", "nan"}, mne::StringList{"--tmax", "2"},
+                             mne::StringList{"--lh", "--rh"}, mne::StringList{"--rh"}, mne::StringList{"--fmid", "11"}}) {
+        const mne::StringList valid{"--stcin", prefix, "--subject", "sample", "--subjects-dir", m_sTestData + "subjects", "--surface", "white", "--png", prefix};
+        MNE_COMPARE(run("mne_make_movie", valid + args).exitCode, 1);
+    }
     // The right-hemisphere label has no source in an estimate of the left hemisphere only
     MNE_COMPARE(run("mne_make_movie", {"--stcin", prefix, "--label", fixture("rh.transversetemporal.label"), "--labelout", scratch("x.txt")}).exitCode, 1);
     MNE_COMPARE(run("mne_make_movie", {"--stcin", prefix, "--png", prefix}).exitCode, 1);
     MNE_COMPARE(run("mne_make_movie", {"--stcin", prefix, "--subject", "sample", "--subjects-dir", m_sTestData + "subjects", "--surface", "nosuch", "--png", prefix}).exitCode, 1);
+    MNE_VERIFY(SourceEstimate(data, make_indices<VertexIndex>(vertices), 0.f, 0.02f).write(prefix + "-rh.stc"));
+    const auto mismatch = run("mne_make_movie", {"--stcin", prefix, "--subject", "sample", "--subjects-dir", m_sTestData + "subjects", "--surface", "white", "--png", prefix});
+    MNE_VERIFY2(mismatch.exitCode == 1 && mismatch.output.contains("matching sample"), mismatch.output);
 }
 
 //=============================================================================================================

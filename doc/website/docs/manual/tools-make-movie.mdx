@@ -95,3 +95,18 @@ ffmpeg -framerate 10 -pattern_type glob \
 - [mne_compute_mne](tools-compute-mne.mdx) — Compute MNE/dSPM/sLORETA source estimates
 - [mne_process_stc](tools-process-stc.mdx) — Scale, export, or copy STC files
 - [mne_smooth](tools-smooth.mdx) — Spatial smoothing for cortical source estimates
+
+## Check frames and time courses
+
+Use `--json` to record output paths, hemispheres, the selected sample range
+and the actual interval between frames in seconds. Endpoints and step sizes
+are rounded to the nearest sample. Both hemispheres must share one time axis.
+
+Repeat `--label` to write several means to one table. Its first column holds
+time in seconds. The remaining columns follow the order of the labels on the
+command line. The JSON result names those labels and records how many sources
+contributed to each mean.
+
+A lateral view looks toward the outer surface of the chosen hemisphere.
+With `--signed`, warm colours indicate positive values and cool colours
+indicate negative values. `--fmid` sets the transition to brighter colours.
