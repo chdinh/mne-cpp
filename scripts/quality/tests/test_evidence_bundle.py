@@ -76,6 +76,16 @@ class EvidenceBundleTest(unittest.TestCase):
         self.assertEqual(pinned["history"], [{"run": "run/1", "date": "2026-10-01", "linux": 12.5, "windows": 61.3},
                                              {"run": "run/2", "date": "2026-10-08", "linux": 12.5, "windows": 61.3}])
 
+    def test_first_data_timings_reach_the_dashboard_without_the_full_sample_log(self):
+        path = self.onboarding / "onboarding-linux.json"
+        report = json.loads(path.read_text())
+        timing = {"ok": True, "first_data_seconds": 4.12, "limit_seconds": 300}
+        report["first_data"] = {"installer": dict(timing, steps=[{"ok": True}], samples_v=[0.00001])}
+        path.write_text(json.dumps(report))
+        entry = evidence_bundle.onboarding_summary([path])["linux"]
+        self.assertEqual(entry["first_data"], {"installer": timing})
+        self.assertFalse(entry["ok"])  # Original G8 status remains independent of G12.
+
     def test_tampering_is_detected(self):
         self.build()
         self.assertIn("pending", json.loads((self.bundle / "index.json").read_text())["gates"]["G7_signing"]["status"])

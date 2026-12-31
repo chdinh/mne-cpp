@@ -30,7 +30,8 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DOCS = ("doc/website/docs/development/buildguide-cmake.mdx",)
+DOCS = ("doc/website/docs/development/buildguide-cmake.mdx", "doc/website/docs/get-started.mdx")
+FILES = {"sdk-cmake": "CMakeLists.txt", "sdk-main": "main.cpp"}
 COMMANDS_JSON = Path(__file__).with_name("setup_commands.json")
 
 _MARKER = re.compile(r"^\{/\*\s*onboarding:\s*([a-z-]+)\s*\*/\}\s*$")
@@ -52,12 +53,19 @@ def extract(text: str, source: str) -> dict[str, list[str]]:
         if i >= len(lines) or not _FENCE.match(lines[i].strip()):
             raise ValueError(f"{source}:{i}: onboarding marker '{marker.group(1)}' is not followed by a code block")
         i += 1
-        block = commands.setdefault(marker.group(1), [])
+        name = marker.group(1)
+        if name in FILES and name in commands:
+            raise ValueError(f"{source}:{i}: duplicate {FILES[name]}")
+        block = commands.setdefault(name, [])
         while i < len(lines) and not _FENCE.match(lines[i].strip()):
             line = lines[i].strip()
-            if line and not line.startswith(("#", "REM ", "::")):
+            if name in FILES:
+                block.append(lines[i])
+            elif line and not line.startswith(("#", "REM ", "::")):
                 block.append(line)
             i += 1
+        if i == len(lines):
+            raise ValueError(f"{source}:{i}: unterminated onboarding block {name}")
         i += 1
     return commands
 
@@ -102,8 +110,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     commands = extract_docs(REPO_ROOT)
-    if not commands:
-        print("ERROR: no onboarding markers found in " + ", ".join(DOCS), file=sys.stderr)
+    required = {"unix", "windows", "linux", *FILES,
+                *(f"{path}-{os}" for path in ("sdk", "installer") for os in ("windows", "unix"))}
+    missing_blocks = sorted(name for name in required if not commands.get(name))
+    if missing_blocks:
+        print("ERROR: missing onboarding blocks: " + ", ".join(missing_blocks), file=sys.stderr)
+        return 1
+    if len(commands["sdk-main"]) > 25:
+        print("ERROR: the first C++ program exceeds 25 lines including main and blank lines", file=sys.stderr)
         return 1
     rendered = json.dumps(commands, indent=2) + "\n"
     if args.write:
@@ -113,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         missing = missing_scripts(REPO_ROOT)
         if missing:
-            print("ERROR: the build guide runs scripts that do not exist:\n  " + "\n  ".join(missing), file=sys.stderr)
+            print("ERROR: the onboarding pages run scripts that do not exist:\n  " + "\n  ".join(missing), file=sys.stderr)
             return 1
         committed = COMMANDS_JSON.read_text(encoding="utf-8") if COMMANDS_JSON.exists() else ""
         if committed != rendered:

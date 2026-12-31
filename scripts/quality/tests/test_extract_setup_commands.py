@@ -12,6 +12,7 @@ import io
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -65,6 +66,22 @@ class ExtractSetupCommandsTest(unittest.TestCase):
     def test_committed_commands_match_the_docs(self) -> None:
         self.assertEqual(extractor.main(["--check"]), 0)
 
+    def test_extracts_the_verbatim_cpp_program(self) -> None:
+        docs = extractor.extract_docs(_REPO_ROOT)
+        self.assertIn("#include <mne/acq/acq.h>", docs["sdk-main"])
+        self.assertIn("", docs["sdk-main"])
+        self.assertIn("find_package(MNE-CPP 3.0 REQUIRED COMPONENTS acq)", docs["sdk-cmake"])
+        self.assertLessEqual(len(docs["sdk-main"]), 25)
+        for platform in ("windows", "unix"):
+            self.assertTrue(docs["installer-" + platform][-1].endswith("mne_acq info synthetic://"))
+        docs["sdk-main"].extend([""] * 26)
+        with patch.object(extractor, "extract_docs", return_value=docs), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(extractor.main(["--check"]), 1)
+
+    def test_unclosed_fence_cannot_consume_the_rest_of_a_page(self) -> None:
+        with self.assertRaisesRegex(ValueError, "unterminated"):
+            extractor.extract("{/* onboarding: sdk-main */}\n```cpp\nint main() {}", "doc.mdx")
+
     def test_documented_builds_bound_their_jobs(self) -> None:
         # A bare --parallel ran out of memory on a 16 GB onboarding runner
         texts = [(_REPO_ROOT / path).read_text(encoding="utf-8")
@@ -105,6 +122,57 @@ assert _run_spec is not None and _run_spec.loader is not None
 runner = importlib.util.module_from_spec(_run_spec)
 sys.modules["run_setup_commands"] = runner
 _run_spec.loader.exec_module(runner)
+
+
+_first_spec = importlib.util.spec_from_file_location("time_first_data",
+                                                    _REPO_ROOT / "scripts" / "onboarding" / "time_first_data.py")
+assert _first_spec is not None and _first_spec.loader is not None
+first_data = importlib.util.module_from_spec(_first_spec)
+_first_spec.loader.exec_module(first_data)
+
+
+class FirstDataTest(unittest.TestCase):
+    def test_only_the_expected_final_program_can_satisfy_the_clock(self):
+        block = first_data.FirstBlock(2)
+        row = first_data.ROW + " 1e-5 -2e-6 3e-7 -4e-6 5e-6 -6e-7 7e-6 -8e-6"
+        block.observe(1, first_data.BLOCK, 1)
+        block.observe(1, row, 1)
+        block.observe(2, row, 2)
+        self.assertIsNone(block.elapsed)
+        block.observe(2, first_data.BLOCK, 3)
+        for invalid in ("1 -1", "nan 2 3 4 5 6 7 -8", "0 0 0 0 0 0 0 0", "1 2 3 4 5 6 7 bad"):
+            block.observe(2, first_data.ROW + " " + invalid, 4)
+        self.assertIsNone(block.elapsed)
+        block.observe(2, row, 5)
+        block.observe(2, row, 6)
+        self.assertEqual(block.elapsed, 5)
+        self.assertEqual(block.samples[1], -2e-6)
+
+    def test_installer_and_sdk_must_return_identical_samples(self):
+        samples = {name: dict(ok=True, samples_v=[1., -1.] * 4) for name in first_data.LIMITS}
+        self.assertTrue(first_data.compare(samples))
+        samples["sdk"]["samples_v"].reverse()
+        self.assertFalse(first_data.compare(samples))
+        self.assertFalse(samples["installer"]["ok"] or samples["sdk"]["ok"])
+
+    def test_missing_data_or_time_equal_to_limit_fails(self):
+        def simulate(*args, observe, **kwargs):
+            observe(0, first_data.BLOCK, 1)
+            if seconds is not None:
+                observe(0, first_data.ROW + " 1 -2 3 -4 5 -6 7 -8", seconds)
+            return dict(ok=True, steps=[])
+
+        def prepare(work, release, env):
+            runtime = work / "consumer/mne-local/tools/3.0.0-test/lib/libmne_acq.so"
+            runtime.parent.mkdir(parents=True)
+            runtime.touch()
+
+        docs = {"installer-unix": ["mne_acq info synthetic://"]}
+        for seconds, passed in ((None, False), (299.9999, True), (300., False)):
+            with self.subTest(seconds=seconds), patch.object(first_data, "prepare_launcher", side_effect=prepare), \
+                    patch.object(first_data, "run", side_effect=simulate):
+                result = first_data.measure("installer", "linux", docs, _REPO_ROOT, _REPO_ROOT, None)
+                self.assertEqual(result["ok"], passed)
 
 
 class RunSetupCommandsTest(unittest.TestCase):

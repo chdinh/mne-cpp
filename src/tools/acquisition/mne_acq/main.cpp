@@ -228,6 +228,34 @@ int info(const std::string& uri, const CommandLineParser& parser)
             std::print("  {:<16} {:<12} {}\n", channel.name, kindName(channel.kind), unitName(channel));
         }
     }
+    // The bare built-in simulator is the first-data exercise. Inspecting hardware, a recording or a
+    // configured simulator never starts it. Structured info remains a metadata query.
+    if (uri == "synthetic://") {
+        auto reader = device->stream().reader(StreamReader::ReadMode::Lossless);
+        if (!reader) {
+            return parser.fail("device", reader.error().text(), "Reopen the simulator.", kRunError);
+        }
+        if (const auto error = device->start(); !error.ok()) {
+            return parser.fail("device", error.text(), "Restart the simulator.", kRunError);
+        }
+        const auto channels = reader->channelCount();
+        std::vector<double> data(channels * 8);
+        const auto samples = StridedMatrixRef<double>::columnMajor(data.data(), channels, 8);
+        const auto block = reader->read(samples, 2s);
+        if (!block) {
+            return parser.fail("device", block.error().text(), "Retry the simulator when the system is less busy.", kRunError);
+        }
+        if (block->lost || block->firstSample != 0 || block->samples != 8) {
+            return parser.fail("device", "The first simulator block was incomplete.", "Retry the simulator.", kRunError);
+        }
+        const auto details = device->stream().info();
+        std::print("First block: {} channels x {} samples at {:g} Hz\n", channels, block->samples, details->sfreq);
+        std::print("{} [{}]:", details->channels.front().name, unitName(details->channels.front()));
+        for (std::size_t s = 0; s < block->samples; ++s) {
+            std::print(" {:.9g}", data[s * channels]);
+        }
+        std::print("\n");
+    }
     device->close();
     return 0;
 }

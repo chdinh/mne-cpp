@@ -388,6 +388,15 @@ def dashboard_rows(report: dict[str, Any]) -> list[tuple[str, str, str, str]]:
                      f"{'passed' if run['ok'] else 'failed at `' + str(run['failed_step']) + '`'} in "
                      f"{run['total_seconds'] / 60:.0f} min, checkout {run['checkout_bytes'] / 2**30:.1f} GiB; "
                      f"setup minutes over pinned runs: {trend}", status(run["ok"])))
+        if "first_data" in run:
+            for name, limit in (("installer", 300), ("sdk", 900)):
+                item = run["first_data"].get(name, {})
+                seconds = item.get("first_data_seconds")
+                timed = type(seconds) in (float, int) and 0 <= seconds < limit
+                elapsed = f"{seconds:.3f} s" if type(seconds) in (float, int) else "no verified block"
+                rows.append(("G12", f"First EEG block on {os_name} with the {name}",
+                             f"{elapsed}, under {limit} s required (local signed channel and SDK archive)",
+                             status(bool(item.get("ok")) and timed)))
     if "G13_less_qt" in g:
         rows += [("G13", criterion, current, status(ok))
                  for criterion, current, ok in audit_qt_usage.g13_rows(g["G13_less_qt"])]

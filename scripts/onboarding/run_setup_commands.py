@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -71,7 +72,8 @@ def dependency_pins() -> dict[str, str]:
     return pins
 
 
-def run(os_name: str, commands: list[str], cwd: Path = REPO_ROOT) -> dict:
+def run(os_name: str, commands: list[str], cwd: Path = REPO_ROOT, *, env: dict[str, str] | None = None,
+        observe: Callable[[int, str, float], None] | None = None) -> dict:
     """Run @p commands in one shell session in @p cwd and time each of them."""
     script, launcher = script_for(os_name, commands)
     suffix = ".bat" if os_name == "windows" else ".sh"
@@ -82,7 +84,7 @@ def run(os_name: str, commands: list[str], cwd: Path = REPO_ROOT) -> dict:
     started = time.monotonic()
     current, step_start = -1, started
     process = subprocess.Popen(launcher + [script_path], cwd=cwd, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True, errors="replace")
+                               stderr=subprocess.STDOUT, text=True, errors="replace", env=env)
     assert process.stdout is not None
     for line in process.stdout:
         if line.startswith(_MARK):
@@ -93,6 +95,8 @@ def run(os_name: str, commands: list[str], cwd: Path = REPO_ROOT) -> dict:
             print(f"::group::{commands[current]}" if os.environ.get("GITHUB_ACTIONS") else f"$ {commands[current]}",
                   flush=True)
             continue
+        if observe:
+            observe(current, line.rstrip(), time.monotonic() - started)
         print(line, end="", flush=True)
     code = process.wait()
     if os.environ.get("GITHUB_ACTIONS") and current >= 0:

@@ -79,6 +79,11 @@ def onboarding_summary(reports: list[Path]) -> dict:
         not_run = [step["command"] for step in result.get("steps", []) if not step["ok"]]
         if not_run:
             entry.update(ok=False, failed_step=entry["failed_step"] or not_run[0])
+        if "first_data" in result:
+            entry["first_data"] = {
+                name: {key: item[key] for key in ("first_data_seconds", "limit_seconds", "ok", "error") if key in item}
+                for name, item in result["first_data"].items()
+            }
         summary[result["os"]] = entry
     return summary
 

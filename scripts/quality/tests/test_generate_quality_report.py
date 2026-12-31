@@ -28,6 +28,28 @@ sys.modules["generate_quality_report"] = report
 _spec.loader.exec_module(report)
 
 
+class FirstDataRowsTest(unittest.TestCase):
+    def test_strict_time_limits_and_missing_sample_blocks(self):
+        dashboard = json.loads((report.RELEASE_DIR / "quality-baseline.json").read_text(encoding="utf-8"))
+        timings = {"installer": {"ok": True, "first_data_seconds": 300},
+                   "sdk": {"ok": True, "first_data_seconds": 899.99}}
+        dashboard["gates"]["G8_onboarding"] = {
+            "results": {"linux": {"ok": True, "total_seconds": 1000, "checkout_bytes": 100, "first_data": timings}},
+            "trend": {},
+        }
+
+        def states():
+            return [state for gate, _, _, state in report.dashboard_rows(dashboard) if gate == "G12"]
+
+        self.assertEqual(states(), ["**open**", "met"])
+        timings["installer"]["first_data_seconds"] = 2
+        timings["sdk"]["first_data_seconds"] = 900
+        self.assertEqual(states(), ["met", "**open**"])
+        timings["installer"]["ok"] = False
+        del timings["sdk"]
+        self.assertEqual(states(), ["**open**", "**open**"])
+
+
 class DashboardTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

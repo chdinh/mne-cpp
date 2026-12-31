@@ -2,22 +2,152 @@
 title: Get Started
 sidebar_label: Get Started
 sidebar_position: 2
-description: Build MNE-CPP, install it, and write a first C++ program that reads a MEG/EEG recording.
+description: Read your first EEG block with MNE Launcher or the C++ SDK, port from BrainFlow, or build MNE-CPP from source.
 ---
 
 # Get Started
 
-MNE-CPP can be used in three ways. Pick the one that matches what you want to do:
+Try EEG acquisition with the built-in simulator. You need no amplifier, recording or account.
+Choose the command-line tools to see eight samples, or the C++ SDK to read that same block
+in your own program. The time targets below start with the launcher or SDK archive on disk.
 
-| You want to… | Start here |
+| Goal | Start here |
 |---|---|
-| **Run the applications** — record, browse, analyze and visualize data | [Download](pathname:///download) an installer, or try MNE Anonymize [in the browser](manual/online.mdx) |
-| **Write C++ against the libraries** | This page: build, install and link MNE-CPP |
-| **Understand the methods** | The [processing workflow](manual/workflow.mdx), [forward modeling](manual/forward.mdx) and [inverse methods](manual/inverse.mdx) |
+| Inspect simulated EEG | [First data in five minutes](#first-data-in-five-minutes) |
+| Write a C++ acquisition program | [First data in fifteen minutes](#first-data-in-fifteen-minutes) |
+| Migrate an acquisition program | [Porting from BrainFlow](#porting-from-brainflow) |
+| Record, browse, analyze or visualize data | [Install applications](manual/launcher.mdx) or try [MNE Anonymize in the browser](manual/online.mdx) |
+| Build the whole project | [Build from source](#build-from-source) |
 
-The rest of this page builds MNE-CPP itself, installs it, and then builds a separate program that
-uses it as a library — the two things are distinct: you only build MNE-CPP once, and your own
-projects find it with CMake's `find_package`.
+## First data in five minutes
+
+[Download MNE-CPP](pathname:///download) for your system and put the directory containing
+[`mne_launcher`](manual/launcher.mdx#usage) on your terminal's search path. In an empty writable
+folder, install the **Command-line tools** and shared runtime into a new local folder.
+Choose the commands for your shell. The launcher checks the signed catalog and component hashes.
+
+{/* onboarding: installer-unix */}
+```bash title="Linux and macOS"
+mne_launcher install tools --yes --root "$PWD/mne-local"
+cd mne-local/tools/*/bin
+./mne_acq info synthetic://
+```
+
+{/* onboarding: installer-windows */}
+```bat title="Windows Command Prompt"
+mne_launcher install tools --yes --root "%CD%\mne-local"
+cd mne-local\tools
+cd 3.*
+cd bin
+.\mne_acq info synthetic://
+```
+
+Look for eight EEG channels in volts and one stimulus channel. The last two lines show
+`First block: 9 channels x 8 samples at 1000 Hz` and eight values for `EEG 001 [V]`.
+This block spans 8 ms. The amplitudes are in volts, so `1e-5` means 10 microvolts.
+
+If the launcher is missing, check its directory on your search path. If installation fails,
+check the [channel and network settings](manual/launcher.mdx#options) and available disk space.
+Keep the runtime with the tools. For a fresh attempt, use a new empty directory.
+See [recording a file](manual/tools-acq.mdx#verify-the-source-before-recording) for the next step.
+
+## First data in fifteen minutes
+
+[Download](pathname:///download) the **acquisition** [SDK archive](sdk.mdx) matching your
+platform and architecture. Use a fresh directory. Name the archive `sdk.tar.gz` on Linux
+or macOS and `sdk.zip` on Windows. The commands below unpack its `sdk` directory.
+You need CMake 3.21 or newer and a [C++23 compiler](development/buildguide-cmake.mdx).
+On Windows use a version of CMake that recognizes the installed x64 Visual Studio generator.
+For example, CMake 4.3.1 recognizes Visual Studio 2026. Save both files next to the archive.
+
+{/* onboarding: sdk-cmake */}
+```cmake title="CMakeLists.txt"
+cmake_minimum_required(VERSION 3.21)
+project(first_data LANGUAGES CXX)
+find_package(MNE-CPP 3.0 REQUIRED COMPONENTS acq)
+add_executable(first_data main.cpp)
+target_link_libraries(first_data PRIVATE MNE-CPP::acq)
+```
+
+{/* onboarding: sdk-main */}
+```cpp title="main.cpp"
+#include <mne/acq/acq.h>
+#include <chrono>
+#include <print>
+#include <vector>
+
+int main()
+{
+    auto source = mne::AcquisitionDevice::open("synthetic://");
+    if (!source) { std::println("{}", source.error().text()); return 1; }
+    auto reader = source->stream().reader(mne::StreamReader::ReadMode::Lossless);
+    if (!reader) { std::println("{}", reader.error().text()); return 1; }
+    const auto error = source->start();
+    if (!error.ok()) { std::println("{}", error.text()); return 1; }
+    const auto info = source->stream().info();
+    const auto channels = reader->channelCount();
+    std::vector<double> data(channels * 8);
+    auto samples = mne::StridedMatrixRef<double>::columnMajor(data.data(), channels, 8);
+    auto block = reader->read(samples, std::chrono::seconds(2));
+    if (!block) { std::println("{}", block.error().text()); return 1; }
+    if (block->lost || block->firstSample != 0 || block->samples != 8) { std::println("Incomplete block. Retry."); return 1; }
+    std::println("First block: {} channels x {} samples at {:g} Hz", channels, block->samples, info->sfreq);
+    std::print("{} [V]:", info->channels.front().name);
+    for (auto s = 0u; s < block->samples; ++s) std::print(" {:.9g}", data[s * channels]);
+    std::println("");
+}
+```
+
+{/* onboarding: sdk-unix */}
+```bash title="Linux and macOS"
+cmake -E tar xf sdk.tar.gz
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/sdk"
+cmake --build build --config Release
+./build/first_data
+```
+
+{/* onboarding: sdk-windows */}
+```bat title="Windows Command Prompt"
+cmake -E tar xf sdk.zip
+cmake -S . -B build -A x64 -DCMAKE_PREFIX_PATH="%CD%\sdk"
+cmake --build build --config Release
+set "PATH=%CD%\sdk\bin;%PATH%"
+build\Release\first_data.exe
+```
+
+Expect the same first block as the command-line tool. A column is one time point, so stepping
+by the channel count selects the first channel. The lossless reader attaches before streaming
+starts. It copies calibrated samples and reports dropped data. Closing the program stops the source.
+If CMake cannot find `MNE-CPP`, check that `sdk/lib/cmake/MNE-CPP` is directly beneath your
+current directory and that the archive includes `acq`. For missing DLLs on Windows, set the path
+and run the program in the same terminal.
+
+## Porting from BrainFlow
+
+Use [BrainFlow 5 with MNE-CPP](manual/scan-brainflow.mdx) to keep an existing board.
+MNE-CPP loads `BoardController` at runtime. Start with `brainflow://synthetic` to check the
+installation before connecting hardware. In C++ call `mne::register_device_schemes()` before
+opening a board URI. The native API uses a reader per consumer. The planned
+`mne::compat::BoardShim` facade is not available in this SDK.
+
+| BrainFlow operation | Native C++ equivalent |
+|---|---|
+| Board ID and connection parameters | Use a URI, for example `brainflow://cyton?serial_port=COM3` |
+| `prepare_session` | `mne::AcquisitionDevice::open(uri)` |
+| Sampling rate and row descriptors | Read `source->stream().info()` and check each channel's name, kind and unit |
+| `start_stream` | Attach a reader, then call `source->start()` |
+| Drain samples or see the newest block | Use a `Lossless` or `Latest` reader, respectively. A read advances that reader's position |
+| `stop_stream` and `release_session` | Stop and close the device, or let its owner go out of scope |
+
+Check scaling before reusing a BrainFlow computation. BrainFlow EEG values in microvolts become
+volts in the acquisition stream. Read the channel descriptors and events before assigning rows.
+For an existing sender or file, see [streaming and playback](manual/tools-acq.mdx).
+The native `streaming_board://` and `brainflow_file://` readers work without BrainFlow.
+
+## Build from source
+
+The remaining steps are for contributors and developers who want to install all the libraries
+from a checkout and read a FIFF recording.
 
 ## 1. Build MNE-CPP
 

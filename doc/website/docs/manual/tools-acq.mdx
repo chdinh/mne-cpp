@@ -8,6 +8,11 @@ sidebar_position: 11
 
 ## Verify the source before recording
 
+Run `mne_acq info synthetic://` to see the simulator's channels and the first eight samples
+of EEG 001 in volts. Only this bare simulator URI in text mode starts the source. Inspecting
+hardware, a replay file, a configured simulator or any URI with `--json` reads metadata only.
+See [Get Started](../get-started.mdx#first-data-in-five-minutes) for the installation steps.
+
 ```bash
 mne_acq info "synthetic://?eeg=2&sfreq=200" --json
 mne_acq record "synthetic://?eeg=2&sfreq=200" demo_raw.fif --duration 5 --json

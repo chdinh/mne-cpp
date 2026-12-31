@@ -428,6 +428,9 @@ jobs:
     - name: Run the documented setup
       run: python scripts/onboarding/run_setup_commands.py --os ${{ matrix.os }} --report onboarding-${{ matrix.os }}.json
 
+    - name: Time the documented Launcher and C++ SDK paths to first EEG samples
+      run: python scripts/onboarding/time_first_data.py --os ${{ matrix.os }} --report onboarding-${{ matrix.os }}.json
+
     - name: Upload onboarding report
       if: always()
       uses: actions/upload-artifact@v7

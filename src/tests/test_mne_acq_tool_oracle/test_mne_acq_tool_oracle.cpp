@@ -169,6 +169,7 @@ class TestMneAcqToolOracle
 {
 public:
     void initTestCase();
+    void firstSyntheticBlock();
     void infoDescribesFiffChannels();
     void recordKeepsFiffEvents();
     void viewShowsEveryChannelKind();
@@ -186,13 +187,28 @@ void TestMneAcqToolOracle::initTestCase()
 
 //=============================================================================================================
 
+void TestMneAcqToolOracle::firstSyntheticBlock()
+{
+    const auto demo = runTool({"info", "synthetic://"});
+    MNE_VERIFY2(demo.exitCode == 0, demo.err);
+    MNE_VERIFY2(demo.out.contains("First block: 9 channels x 8 samples at 1000 Hz"), demo.out);
+    MNE_VERIFY2(demo.out.contains("EEG 001 [V]:"), demo.out);
+    const auto custom = runTool({"info", "synthetic://?eeg=2"});
+    MNE_VERIFY2(custom.exitCode == 0 && !custom.out.contains("First block"), custom.err);
+    const auto structured = runTool({"--json", "info", "synthetic://"});
+    MNE_VERIFY2(structured.exitCode == 0 && !structured.out.contains("First block"), structured.err);
+    MNE_COMPARE(mne::JSONDocument::from_json(structured.out)["streams"][0]["channels"].to_array().size(), std::size_t{9});
+}
+
+//=============================================================================================================
+
 void TestMneAcqToolOracle::infoDescribesFiffChannels()
 {
     const mne::JSONObject oracle = fixtureOracle();
     MNE_VERIFY2(!oracle.empty(), "acq_fixtures.json is missing");
     const mne::JSONObject kinds = oracle.value(std::string("kinds")).to_object();
     const ToolResult info = runTool({std::string("info"), fixtureUri("acq_kinds_raw.fif")});
-    MNE_VERIFY2(info.exitCode == 0, (info.out + info.err));
+    MNE_VERIFY2(info.exitCode == 0 && !info.out.contains("First block"), (info.out + info.err));
     MNE_VERIFY2(info.out.contains(std::format("float64, {} Hz", kinds.value(std::string("sfreq")).to_double())), info.out);
     const mne::JSONArray channels = kinds.value(std::string("channels")).to_array();
     const auto structured = runTool({"--json", "info", fixtureUri("acq_kinds_raw.fif")});
@@ -300,4 +316,4 @@ void TestMneAcqToolOracle::viewShowsEveryChannelKind()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneAcqToolOracle, MNE_TEST(infoDescribesFiffChannels), MNE_TEST(recordKeepsFiffEvents), MNE_TEST(viewShowsEveryChannelKind))
+MNE_TEST_MAIN(TestMneAcqToolOracle, MNE_TEST(firstSyntheticBlock), MNE_TEST(infoDescribesFiffChannels), MNE_TEST(recordKeepsFiffEvents), MNE_TEST(viewShowsEveryChannelKind))
