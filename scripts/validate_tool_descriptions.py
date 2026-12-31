@@ -1225,6 +1225,8 @@ def main() -> int:
         problems = check_description(description, executable, args.version, meta)
         if problems:
             failures[executable] = problems
+        elif args.check_results and not description["json_result"]:
+            failures[executable] = ["every CLI must provide --json and a result_schema"]
         elif description.get("json_result"):
             structured[executable] = (path, description["result_schema"])
 

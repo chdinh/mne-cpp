@@ -103,7 +103,7 @@ A *query* only reports. Parameters are given by name; the defaults apply where o
 
 | Command | Menu | Kind | Parameters | Does |
 |---|---|---|---|---|
-| `scan.alpha.replay` | - | command | `channel` (string, required)<br/>`filter_delay_ns` (integer)<br/>`first_ns` (integer, required)<br/>`host_domain` (string, required)<br/>`max_age_ns` (integer, required)<br/>`period_ns` (integer, required)<br/>`slots` (array, required) | Simulate one armed interval from logged alpha summaries. No device or participant display. Supply host times in integer nanoseconds and optional external observations in their own clock domains. Only same-clock pairs contribute to timing percentiles. |
+| `scan.alpha.replay` | - | command | `channel` (string, required)<br/>`filter_delay_ns` (integer)<br/>`first_ns` (integer, required)<br/>`host_domain` (string, required)<br/>`lsl_markers` (array)<br/>`max_age_ns` (integer, required)<br/>`period_ns` (integer, required)<br/>`slots` (array, required) | Simulate one armed interval from logged alpha summaries. No device or participant display. Supply host times in integer nanoseconds and optional external observations in their own clock domains. Only same-clock pairs contribute to timing percentiles. |
 | `scan.alpha.replay_fif` | - | command | `baseline` (string, one of `frozen`, `sliding`)<br/>`channel` (string, required)<br/>`device` (string, required) | Recover each alpha power, frozen or sliding score and gauge level from one recorded EEG channel. Includes rejected windows and immediate blanks. No participant display. |
 
 ## `scan.imagery`

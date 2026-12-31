@@ -7,7 +7,7 @@ sidebar_label: Commands
 
 # MNE Analyze commands
 
-Every action of [MNE Analyze](analyze.mdx) is one of these 109 commands of its registry: the menus, the command palette (`Ctrl+K`), the panels and the picks run them, and so do scripts and agents through the control channel and the MCP gateway [`mne_mcp`](tools-mcp.mdx). The commands every application on the frame shares (`app.*`, `edit.*`, `view.*`, `ui.*`) are on [the application window](app-window.mdx#commands). `mne_analyze --registry-json` prints them all with the JSON Schemas of their parameters and results.
+Every action of [MNE Analyze](analyze.mdx) is one of these 110 commands of its registry: the menus, the command palette (`Ctrl+K`), the panels and the picks run them, and so do scripts and agents through the control channel and the MCP gateway [`mne_mcp`](tools-mcp.mdx). The commands every application on the frame shares (`app.*`, `edit.*`, `view.*`, `ui.*`) are on [the application window](app-window.mdx#commands). `mne_analyze --registry-json` prints them all with the JSON Schemas of their parameters and results.
 
 A *job* runs in the background with progress and can be cancelled (`app.jobs`, `app.job`, `app.cancel`); a *query* only reports. Parameters are given by name; the defaults apply where one is left out.
 
@@ -71,8 +71,9 @@ A *job* runs in the background with progress and can be cancelled (`app.jobs`, `
 
 | Command | Menu | Kind | Parameters | Does |
 |---|---|---|---|---|
+| `analyze.decode.image_reconstruction` | - | job, configures | `file` (string, required) | Predict low-frequency image coefficients from held-out EEG. Supply training pixels only. Returns every grayscale reconstruction, the training prior and shuffled pairs for evaluation. |
 | `analyze.decode.image_retrieval` | - | job, configures | `file` (string, required)<br/>`k` (integer, required) | Fit an EEG ridge decoder or rank supplied scores for held-out images. Higher scores win. Exact ties favour the smaller image ID. |
-| `analyze.decode.speech_envelope` | - | job, configures | `file` (string, required)<br/>`first_lag` (integer, required)<br/>`last_lag` (integer, required)<br/>`ridge` (number, required)<br/>`warmup` (integer) | Offline backward ridge model on separate training and held-out sensor blocks. Compare aligned envelopes or synthesize neural and training-only audio with speech-synthesis-1. Positive lags use future samples. |
+| `analyze.decode.speech_envelope` | - | job, configures | `file` (string, required)<br/>`first_lag` (integer, required)<br/>`last_lag` (integer, required)<br/>`ridge` (number, required)<br/>`warmup` (integer) | Offline backward ridge model on separate training and held-out sensor blocks. Compare aligned envelopes, correct measured clock drift with speech-pcm-1 or synthesize paired audio with speech-synthesis-1. Positive lags use future samples. |
 | `analyze.decode.ssvep` | - | job, configures | `file` (string, required)<br/>`filter_bank` (array)<br/>`frequencies` (array, required)<br/>`harmonics` (integer, default `1`)<br/>`threshold` (number, required) | Offline harmonic CCA on one EEG window or labelled trials at multiple durations. A filter_bank adds zero-phase scores and is required for trial comparisons. No presentation. |
 | `analyze.decode.visual_field` | - | job, configures | `file` (string, required) | Classify left and right visual responses in MNE sample FIFF from 48 gradiometers. Compare pre-stimulus and previous-label controls. |
 
