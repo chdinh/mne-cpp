@@ -31,12 +31,18 @@
       },
       "ci_not_executed": {
         "macos-26": [
+          "test_scan_imagery",
+          "test_scan_p300",
           "test_scan_ubm_stream"
         ],
         "ubuntu-24.04": [
+          "test_scan_imagery",
+          "test_scan_p300",
           "test_scan_ubm_stream"
         ],
         "windows-2025-vs2026": [
+          "test_scan_imagery",
+          "test_scan_p300",
           "test_scan_ubm_stream"
         ]
       },

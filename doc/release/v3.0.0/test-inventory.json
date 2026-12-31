@@ -37,6 +37,8 @@
         "failures": 0,
         "skipped": 19,
         "registered_not_executed": [
+          "test_scan_imagery",
+          "test_scan_p300",
           "test_scan_ubm_stream"
         ],
         "executed_not_in_inventory": [
@@ -118,6 +120,8 @@
         "failures": 0,
         "skipped": 20,
         "registered_not_executed": [
+          "test_scan_imagery",
+          "test_scan_p300",
           "test_scan_ubm_stream"
         ],
         "executed_not_in_inventory": [
@@ -199,6 +203,8 @@
         "failures": 0,
         "skipped": 20,
         "registered_not_executed": [
+          "test_scan_imagery",
+          "test_scan_p300",
           "test_scan_ubm_stream"
         ],
         "executed_not_in_inventory": [
@@ -11409,11 +11415,15 @@
       },
       "add_test_names": [
         "test_scan_frames",
-        "test_scan_frames_things_eeg"
+        "test_scan_frames_things_eeg",
+        "test_scan_p300",
+        "test_scan_imagery"
       ],
       "test_timeouts": {
         "test_scan_frames": 30,
-        "test_scan_frames_things_eeg": 60
+        "test_scan_frames_things_eeg": 60,
+        "test_scan_p300": 30,
+        "test_scan_imagery": 30
       },
       "labels": [
         "integration",
@@ -11426,9 +11436,9 @@
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
-        "macos-26": "run",
-        "ubuntu-24.04": "run",
-        "windows-2025-vs2026": "run"
+        "macos-26": "absent",
+        "ubuntu-24.04": "absent",
+        "windows-2025-vs2026": "absent"
       },
       "registry_classes": []
     },
@@ -12291,7 +12301,7 @@
         "test-data"
       ],
       "gui": false,
-      "qskip_sites": 223,
+      "qskip_sites": 224,
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {

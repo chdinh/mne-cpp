@@ -172,6 +172,7 @@
         "test_mri_deface",
         "test_resolution_matrix",
         "test_scan_digitize",
+        "test_scan_frames",
         "test_scan_replay",
         "test_sensor_field_mapper",
         "test_source_estimate_io",
@@ -3063,7 +3064,7 @@
       "equivalence": "equivalent",
       "test": "test_tool_data_pipeline",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-07 to 1e-06"
+      "tolerance": "1e-12 to 5.1e-05"
     },
     {
       "source": "parity",
