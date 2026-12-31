@@ -416,7 +416,10 @@ EngineExpected<RecordingStatus> RecordingOutput::stop(std::string final_annotati
         }
         StreamError closing;
         if (!final_annotation.empty()) {
-            const auto at = d.eventStream ? d.eventStream->stats().committed : d.writer->stream().stats().committed;
+            // committed is exclusive. A point at that boundary can round beyond
+            // the file when FIFF stores seconds as float32 and readers crop it.
+            const auto end = d.eventStream ? d.eventStream->stats().committed : d.writer->stream().stats().committed;
+            const auto at = end ? end - 1 : 0;
             closing = d.eventStream ? d.session.annotate(at, 0, std::move(final_annotation))
                                     : d.recorder.annotate(at, 0, std::move(final_annotation));
             if (closing.ok()) {

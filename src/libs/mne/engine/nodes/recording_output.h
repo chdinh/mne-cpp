@@ -238,7 +238,7 @@ public:
 
     //=========================================================================================================
     /**
-     * Adds the closing command at the current stream boundary and stops under the same control lock.
+     * Marks the last committed sample with the closing command and stops under the same control lock.
      * Always closes the recorder, even if the final annotation fails.
      *
      * @param[in] final_annotation   Closing command, or empty to stop without an annotation.

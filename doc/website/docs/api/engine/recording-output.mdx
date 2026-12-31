@@ -201,6 +201,23 @@ Writes everything recorded until now, the annotations, and closes the files; con
 
 ---
 
+### stop(final_annotation)
+
+Marks the last committed sample with the closing command and stops under the same control lock.
+
+Always closes the recorder, even if the final annotation fails.
+
+**Parameters:**
+
+- **final_annotation** : *std::string*
+  Closing command, or empty to stop without an annotation.
+
+**Returns:**
+
+- *EngineExpected&lt; [RecordingStatus](/docs/api/engine/recording-status) &gt;* — Final status, or an error if annotation or recording failed.
+
+---
+
 ### annotate(text, sample, duration)
 
 Adds a text annotation to the recording; control path, thread-safe.

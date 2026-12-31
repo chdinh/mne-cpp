@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10393 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10399 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -5013,6 +5013,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **method** `[var]` in [AverageTFR](/docs/api/dsp/average-tfr) — The estimator ("morlet", "multitaper", "stockwell").
 - **method** `[var]` in [CMNESettings](/docs/api/inv/cmne-settings) — 0=MNE, 1=dSPM (default), 2=sLORETA.
 - **method** `[fn]` in [ConnectivityNetwork](/docs/api/connectivity/connectivity-network)
+- **method** `[var]` in [ControlCaller](/docs/api/engine/control-caller) — Outermost command, retained when a handler invokes other commands.
 - **method** `[var]` in [ControlChange](/docs/api/engine/control-change) — The registry entry.
 - **method** `[var]` in [Covariance](/docs/api/core/covariance) — The estimator that made it, as cov["method"] of MNE-Python (e.g.
 - **method** `[var]` in [CovarianceEstimate](/docs/api/stats/covariance-estimate) — The method.
@@ -6089,6 +6090,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **Params** `[type]` in [BadChannelDetector](/docs/api/dsp/bad-channel-detector) — Convenience alias so callers can still write `BadChannelDetector::Params`.
 - **Params** `[type]` in [MaxwellFilter](/docs/api/dsp/maxwell-filter) — `MaxwellFilter::Params`.
 - **params** `[var]` in [CommandEntry](/docs/api/engine/command-entry) — JSON Schema of the parameters object; empty: no parameters.
+- **params** `[var]` in [ControlCaller](/docs/api/engine/control-caller) — Parameters of the outer change, empty for observation.
 - **params** `[var]` in [ControlChange](/docs/api/engine/control-change) — Its parameters, as validated.
 - **params** `[var]` in [CovarianceEstimation](/docs/api/stats/covariance-estimation) — Their parameters.
 - **params** `[var]` in [DeviceURI](/docs/api/acq/device-uri) — Query parameters.
@@ -6801,6 +6803,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **read_raw_segment_double** `[fn]` in [XDFReader](/docs/api/io/xdf-reader) — Read a segment of raw data in double precision, which [`RawReaderSource`](/docs/api/io/raw-reader-source) gives its callers.
 - **read_raw_segment_times** `[fn]` in [Raw](/docs/api/core/raw) — Read a specific raw data segment.
 - **read_recording** `[fn]` in [BIDSDataset](/docs/api/io/bids-dataset) — Reads what the sidecars of one data file say.
+- **read_samples** `[fn]` in [Raw](/docs/api/core/raw) — Read a calibrated sample window into a channels-by-samples matrix.
 - **read_segment** `[fn]` in [FIFFRawSource](/docs/api/io/fiff-raw-source) — Reads a segment from the data buffers of the file, calibrated, compensated and projected as the raw data prescribes.
 - **read_segment** `[fn]` in [RawReaderSource](/docs/api/io/raw-reader-source) — Reads a segment from the reader.
 - **read_segment** `[fn]` in [RawSource](/docs/api/core/raw-source) — Reads a segment of the recording, calibrated, compensated and projected as the raw data prescribes.
@@ -8983,6 +8986,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **stop** `[var]` in [LauncherBackgroundControl](/docs/api/engine/launcher-background-control) — Asks it to end; empty: `terminate_process()` (SIGTERM, a clean stop).
 - **stop** `[fn]` in [PeriodicTask](/docs/api/viz/periodic-task)
 - **stop** `[fn]` in [RecordingOutput](/docs/api/engine/recording-output) — Writes everything recorded until now, the annotations, and closes the files; control path.
+- **stop** `[fn]` in [RecordingOutput](/docs/api/engine/recording-output) — Adds the closing command at the current stream boundary and stops under the same control lock.
 - **stop** `[fn]` in [RecordingSession](/docs/api/acq/recording-session) — Stops the event stream's recorder, gives its events and annotations to every other modality on its own samples, and stops the others; every file and sidecar is complete on return.
 - **stop** `[fn]` in [StreamRecorder](/docs/api/acq/stream-recorder) — Records every sample committed until now, writes the annotations and closes the files (and writes the BIDS sidecars).
 - **stop** `[fn]` in [UpdateChecker](/docs/api/engine/update-checker) — Cancels a running check and waits for it; no check starts afterwards.
@@ -9612,6 +9616,8 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **tra** `[fn]` in [HPISensorSet](/docs/api/inv/hpi-sensor-set)
 - **tra** `[fn]` in [HPISensorSet](/docs/api/inv/hpi-sensor-set)
 - **trace_color** `[fn]` in [Theme](/docs/api/viz/theme)
+- **trace_id** `[var]` in [ControlCaller](/docs/api/engine/control-caller) — Server-local change identifier, zero for observation.
+- **trace_id** `[var]` in [ControlChange](/docs/api/engine/control-change) — Same identifier exposed to the handler by calling_client().
 - **trace_rect** `[fn]` in [TraceBrowserClient](/docs/api/viz/trace-browser-client)
 - **TraceBrowserClient** `[fn]` in [TraceBrowserClient](/docs/api/viz/trace-browser-client) — Creates the browser without data, with a 10 s window and the default style.
 - **TraceBrowserClient** `[fn]` in [TraceBrowserClient](/docs/api/viz/trace-browser-client)

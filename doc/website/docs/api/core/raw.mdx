@@ -103,6 +103,29 @@ Resets to empty raw data.
 
 ---
 
+### read_samples(samples, start, picks)
+
+Read a calibrated sample window into a channels-by-samples matrix.
+
+Like Raw.get_data in MNE-Python, start is relative to the beginning of the recording. The destination sets the sample count. The selected channels keep the requested order and the active projection and compensation apply. Out-of-range windows are rejected without clipping or changing the destination.
+
+**Parameters:**
+
+- **samples** : *MatrixView&lt; double &gt;*
+  Destination in SI units for physical channels and trigger codes for stimulus channels.
+
+- **start** : *std::size_t*
+  Zero-based offset, not the absolute sample number.
+
+- **picks** : *std::span&lt; const int &gt;*
+  Channel indices or an empty span for all channels.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — Success, or the reason the window could not be read.
+
+---
+
 ### empty()
 
 **Returns:**

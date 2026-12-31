@@ -698,6 +698,9 @@ void TestScanSession::recordsMarkersAndClientChanges()
     MNE_VERIFY(annotated(annotations, "recording paused"));
     const auto raw = read_raw_fif(file);
     MNE_VERIFY(raw);
+    const auto closing = std::ranges::find_if(annotations, [](const Annotation& note) { return note.description.contains("recording.stop"); });
+    MNE_VERIFY(closing != annotations.end());
+    MNE_VERIFY(std::llround(closing->onset * raw->info.sfreq) <= raw->last_samp);
     for (const auto& marker : session.events().since(0, 0, "marker")) {
         const std::string label = marker.text == "eyes closed" ? "eyes closed (3)" : "agent says [agent 'assistant': marker.add]";
         MNE_COMPARE(std::ranges::count(annotations, label, &Annotation::description), 1);

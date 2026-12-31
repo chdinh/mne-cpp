@@ -16,13 +16,19 @@ covariance
 
 Run from this directory with the pinned reference environment and the MNE sample data in
 resources/data/MNE-sample-data: python make_scan_monitor_oracle.py
+
+To check a completed mne-scan/setup-and-monitor session without updating the oracle, pass
+--recording <scenario output>/monitored_raw.fif. Only use the direct, unfiltered replay setup.
 """
 
+import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 import mne
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts" / "parity"))
 from reference import require_reference  # noqa: E402
@@ -36,12 +42,75 @@ def number(value) -> float:
     return float(f"{value:.12g}")
 
 
+def check_recording(source, recorded) -> None:
+    """Compare the saved sample axis, physical channels and client audit trail with the replay."""
+    if recorded.ch_names != source.ch_names or recorded.get_channel_types() != source.get_channel_types():
+        raise ValueError("recording changed channel names, order or types")
+    if recorded.info["sfreq"] != source.info["sfreq"]:
+        raise ValueError("recording changed the sample rate")
+    for before, after in zip(source.info["chs"], recorded.info["chs"], strict=True):
+        if any(before[k] != after[k] for k in ("kind", "unit", "unit_mul", "coord_frame", "coil_type")):
+            raise ValueError(f"{before['ch_name']}: changed units, coil type or coordinate frame")
+        np.testing.assert_allclose(before["loc"], after["loc"], atol=1e-7, rtol=0, equal_nan=True)
+    offset = recorded.first_samp - source.first_samp
+    if offset < 0 or recorded.last_samp > source.last_samp or recorded.n_times == 0:
+        raise ValueError("recording falls outside the replay sample range")
+    sfreq = recorded.info["sfreq"]
+    skip = np.zeros(recorded.n_times, dtype=bool)
+    commands = {}
+    markers = []
+    trace = re.compile(r"^(?:agent|operator) '.*?': (recording\.(?:start|pause|resume|stop)) .* \[client (\d+), trace (\d+)\]$")
+    for note in recorded.annotations:
+        sample = int(round((note["onset"] - recorded.first_time) * sfreq))
+        if not 0 <= sample <= recorded.n_times:
+            raise ValueError(f"annotation outside recording at sample {sample}")
+        text = note["description"]
+        if text == "BAD_ACQ_SKIP":
+            skip[sample:sample + round(note["duration"] * sfreq)] = True
+        if text.startswith("probe (5)"):
+            markers.append(sample)
+        match = trace.fullmatch(text)
+        if match:
+            name, client, identifier = match.groups()
+            if name in commands or not int(client) or not int(identifier):
+                raise ValueError(f"invalid or duplicate command annotation for {name}")
+            commands[name] = (sample, int(identifier))
+    names = ("recording.start", "recording.pause", "recording.resume", "recording.stop")
+    if set(commands) != set(names):
+        raise ValueError(f"missing recorded control changes: {sorted(set(names) - set(commands))}")
+    positions, identifiers = zip(*(commands[name] for name in names))
+    if positions[-1] >= recorded.n_times:
+        raise ValueError("closing command is outside the recorded samples")
+    if sorted(positions) != list(positions) or len(set(identifiers)) != len(names):
+        raise ValueError("out-of-order commands or duplicate trace IDs")
+    if len(markers) != 1 or not positions[2] <= markers[0] <= positions[3]:
+        raise ValueError("expected one probe marker between resume and stop")
+    if skip.all():
+        raise ValueError("no recorded samples to compare")
+    for start in range(0, recorded.n_times, 4096):
+        end = min(start + 4096, recorded.n_times)
+        expected = source.get_data(start=offset + start, stop=offset + end)
+        actual = recorded.get_data(start=start, stop=end)
+        missing = skip[start:end]
+        np.testing.assert_array_equal(actual[:, missing], 0)
+        np.testing.assert_allclose(actual[:, ~missing], expected[:, ~missing], rtol=4 * np.finfo(np.float32).eps, atol=0)
+    print(f"Matched {len(recorded.ch_names)} channels at {sfreq:g} Hz over samples "
+          f"{recorded.first_samp}..{recorded.last_samp}, {int(skip.sum())} marked skips, four changes and one marker.")
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--recording", type=Path, help="Verify a saved setup-and-monitor replay with MNE-Python.")
+    args = parser.parse_args()
     require_reference()
     if not RAW.exists():
         print(f"{RAW} is not there", file=sys.stderr)
         return 1
     mne.set_log_level("WARNING")
+    if args.recording is not None:
+        with mne.io.read_raw_fif(RAW) as source, mne.io.read_raw_fif(args.recording) as recorded:
+            check_recording(source, recorded)
+        return 0
     info = mne.io.read_info(RAW)
     first = info["chs"][0]
     oracle = {"mne_version": mne.__version__, "raw": "MNE-sample-data/MEG/sample/sample_audvis_raw.fif",

@@ -4,7 +4,7 @@
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
     "exported_classes": 637,
-    "exported_free_functions": 597,
+    "exported_free_functions": 598,
     "registered_classes": 954,
     "exported_not_registered": 0,
     "registered_function_modules": 13,
@@ -276,6 +276,11 @@
     },
     {
       "name": "register_polhemus_scheme",
+      "header": "acq/devices/device_schemes.h",
+      "library": "acq"
+    },
+    {
+      "name": "register_ftbuffer_scheme",
       "header": "acq/devices/device_schemes.h",
       "library": "acq"
     },

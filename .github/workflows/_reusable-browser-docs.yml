@@ -197,10 +197,12 @@ jobs:
         key: mne-sample-data-v4
         enableCrossOsArchive: true
 
+    - name: Install MNE-Python for sample data and recorded replay checks
+      run: python3 -m pip install --quiet mne==1.13.2
+
     - name: Download MNE sample data
       if: steps.cache-mne-data.outputs.cache-hit != 'true'
       run: |
-        pip install mne==1.13.2
         ln -sfn "$GITHUB_WORKSPACE/mne_data" "$HOME/mne_data"
         python -c "import mne; mne.datasets.sample.data_path()"
 
@@ -375,7 +377,10 @@ jobs:
         QT_QPA_PLATFORM: offscreen
         SDL_VIDEODRIVER: dummy
         MNE_CPP_UPDATE_CHECK: '0'
-      run: python3 scripts/workflows/run_scenarios.py --bin out/Release/bin --out "$RUNNER_TEMP/workflow-scenarios" --timeout 900
+      run: |
+        python3 scripts/workflows/run_scenarios.py --bin out/Release/bin --out "$RUNNER_TEMP/workflow-scenarios" --timeout 900
+        python3 src/tests/test_scan_replay/data/make_scan_monitor_oracle.py \
+          --recording "$RUNNER_TEMP/workflow-scenarios/mne-scan/setup-and-monitor/monitored_raw.fif"
 
     - name: Upload the scenario report and screenshots
       if: always()
