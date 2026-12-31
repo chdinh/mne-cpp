@@ -8,7 +8,7 @@ cmake_minimum_required(VERSION 3.14)
 project(test_mne_mcp LANGUAGES CXX)
 
 mne_add_test(${PROJECT_NAME}
-    LABELS integration
+    LABELS integration parity
     TIMEOUT 600
     REQUIRES_TARGETS mne_mcp)
 if(MNE_TEST_SKIPPED)
