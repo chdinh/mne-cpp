@@ -1,0 +1,308 @@
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) 2026 MNE-CPP Authors
+ *
+ * @file     test_analyze_decoding.cpp
+ * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
+ * @since    3.0.0
+ * @date     December 2026
+ * @brief    Offline Analyze decoding jobs with synthetic EEG and independent held-out controls.
+ */
+
+//=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#include "../common/mne_test.h"
+#include <analyze_commands.h>
+#include <analyze_session.h>
+#include <mne/base/json.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
+#include <mne/engine/command_registry.h>
+#include <mne/viz/app/application.h>
+#include <mne/viz/app/application_job.h>
+
+//=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <thread>
+
+namespace
+{
+using namespace mne;
+
+JSONObject read_fixture(const char* name)
+{
+    std::ifstream input(std::filesystem::path(DECODING_DIR) / name);
+    return JSONDocument::from_json(std::string(std::istreambuf_iterator<char>(input), {})).object();
+}
+
+class Decoder
+{
+public:
+    viz::JobStatus speech(const JSONObject& input)
+    {
+        return run(input, "analyze.decode.speech_envelope", JSONObject{{"first_lag", 1}, {"last_lag", 1}, {"warmup", 1}, {"ridge", 2e-12}});
+    }
+
+    viz::JobStatus images(const JSONObject& input)
+    {
+        return run(input, "analyze.decode.image_retrieval", JSONObject{{"k", 2}});
+    }
+
+private:
+    viz::JobStatus run(const JSONObject& input, const std::string& command, JSONObject params)
+    {
+        const auto file = m_dir.path() / "input.json";
+        std::ofstream(file) << JSONDocument(input).to_json();
+        params.insert("file", utf8_from_path(file));
+        const auto started = m_application.run(command, params);
+        if (!started) {
+            viz::JobStatus rejected;
+            rejected.error_message = started.error().message;
+            return rejected;
+        }
+        const auto id = (*started)["job"].to_std_string();
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        do {
+            m_application.process_posted();
+            if (const auto status = m_application.job(id); status && status->state != viz::JobState::Running) {
+                return *status;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        } while (std::chrono::steady_clock::now() < deadline);
+        viz::JobStatus timeout;
+        timeout.error_message = "Timed out waiting for " + command;
+        return timeout;
+    }
+
+    TemporaryDirectory m_dir{"test_analyze_decoding"};
+    AnalyzeSession m_session;
+    viz::Application m_application{analyze_application_description(), m_dir.path() / "settings"};
+    AnalyzeCommands m_commands{m_application, m_session};
+};
+
+class TestAnalyzeDecoding
+{
+public:
+    void eegImages()
+    {
+        Decoder decoder;
+        // Training EEG in microvolts is already standardized. Unit descriptors are e1 and e2.
+        // With X'X = 2 and penalty 2 the intercept is (1/2,1/2) and slopes (-1/4,1/4).
+        // The large final response must not be used to center or scale the calibration epochs.
+        auto input = JSONDocument::from_json(R"({
+            "schema":"mne-analyze/eeg-image-retrieval-1","participant":9,"unit":"V",
+            "sfreq":100,"channels":["Oz"],"first_lag":8,"split":"concept","ridge":2,
+            "images":[{"id":1,"concept":1,"features":[3,0]},{"id":2,"concept":2,"features":[0,2]},
+                      {"id":12,"concept":12,"features":[-1,-1]},{"id":10,"concept":10,"features":[1,0]},
+                      {"id":11,"concept":11,"features":[0,1]}],
+            "trials":[{"begin":80,"image":1,"held_out":false,"data":[[-1e-6]]},
+                      {"begin":90,"image":2,"held_out":false,"data":[[1e-6]]},
+                      {"begin":100,"image":10,"held_out":true,"data":[[-2e-6]]},
+                      {"begin":110,"image":11,"held_out":true,"data":[[2e-6]]},
+                      {"begin":120,"image":10,"held_out":true,"data":[[1e-6]]},
+                      {"begin":130,"image":10,"held_out":true,"data":[[5e-6]]}]
+        })")
+                         .object();
+        const auto job = decoder.images(input);
+        MNE_VERIFY2(job.state == viz::JobState::Done, job.error_message);
+        const auto& result = job.result;
+        MNE_VERIFY(result["candidate_ids"].to_array() == (JSONArray{12, 10, 11}));
+        MNE_VERIFY(result["test_ids"].to_array() == (JSONArray{10, 11, 10, 10}));
+        MNE_VERIFY(result["ranks"].to_array() == (JSONArray{1, 1, 2, 3}));
+        const auto& cosine = result["target_cosines"];
+        MNE_VERIFY(std::abs(cosine[0].to_double() - 1.0) < 1e-12);
+        MNE_VERIFY(std::abs(cosine[1].to_double() - 1.0) < 1e-12);
+        MNE_VERIFY(std::abs(cosine[2].to_double() - 1.0 / std::sqrt(10.0)) < 1e-12);
+        MNE_VERIFY(std::abs(cosine[3].to_double() + 3.0 / std::sqrt(58.0)) < 1e-12);
+        MNE_VERIFY(result["median_rank"].to_double() == 1.5 && result["top1"].to_double() == 0.5 && result["topK"].to_double() == 0.75);
+        MNE_VERIFY(std::abs(result["chance_topK"].to_double() - 2.0 / 3.0) < 1e-12);
+        // Image 10 averages to (1/6,5/6) before cosine normalization.
+        MNE_VERIFY(result["averaged"]["repetitions"].to_array() == (JSONArray{3, 1}));
+        MNE_VERIFY(result["averaged"]["ranks"].to_array() == (JSONArray{2, 1}));
+        MNE_VERIFY(result["averaged"]["topK"].to_double() == 1.0);
+
+        // A shared concept on an unqueried distractor still contaminates a concept-disjoint gallery.
+        auto images = input["images"].to_array();
+        auto distractor = images[2].to_object();
+        distractor.insert("concept", 1);
+        images.replace(2, distractor);
+        input.insert("images", images);
+        const auto leakage = decoder.images(input);
+        MNE_VERIFY(leakage.state == viz::JobState::Failed && leakage.error == "invalid_params" && leakage.error_message.contains("shares"));
+        input.insert("split", "image");
+        const auto allowed = decoder.images(input);
+        MNE_VERIFY(allowed.state == viz::JobState::Done && allowed.result["shared_concepts"].to_int() == 1);
+        MNE_VERIFY(allowed.result["ranks"] == result["ranks"]);
+
+        for (const auto& change : JSONArray{JSONObject{{"image", 1}}, JSONObject{{"begin", 120}}, JSONObject{{"image", 99}}}) {
+            auto trials = input["trials"].to_array();
+            auto last = trials[5].to_object();
+            for (const auto& item : change.to_object()) {
+                last.insert(item.key(), item.value());
+            }
+            trials.replace(5, last);
+            auto invalid = input;
+            invalid.insert("trials", trials);
+            const auto failed = decoder.images(invalid);
+            MNE_VERIFY(failed.state == viz::JobState::Failed && failed.error == "invalid_params");
+        }
+    }
+
+    void imageScores()
+    {
+        Decoder decoder;
+        auto input = read_fixture("image-retrieval.json");
+        const auto job = decoder.images(input);
+        MNE_VERIFY2(job.state == viz::JobState::Done, job.error_message);
+        // Rows 2–4 tie across all six candidates. Smaller IDs win regardless of gallery order.
+        MNE_VERIFY(job.result["ranks"].to_array() == (JSONArray{1, 2, 6, 1, 5, 3, 4, 2}));
+        MNE_VERIFY(job.result["median_rank"].to_double() == 2.5 && job.result["topK"].to_double() == 0.5);
+
+        auto candidates = input["candidate_ids"].to_array();
+        auto rows = input["scores"].to_array();
+        const auto swapEnds = [](JSONArray& values) {
+            const auto first = values[0];
+            values.replace(0, values[5]);
+            values.replace(5, first);
+        };
+        swapEnds(candidates);
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            auto row = rows[i].to_array();
+            swapEnds(row);
+            rows.replace(i, row);
+        }
+        input.insert("candidate_ids", candidates);
+        input.insert("scores", rows);
+        const auto permuted = decoder.images(input);
+        MNE_VERIFY(permuted.state == viz::JobState::Done && permuted.result["ranks"] == job.result["ranks"]);
+        // Duplicate image 1, training image 7 and a missing target 2 are three distinct errors.
+        for (int id : {1, 7, 9}) {
+            candidates.replace(0, id);
+            input.insert("candidate_ids", candidates);
+            const auto failed = decoder.images(input);
+            MNE_VERIFY(failed.state == viz::JobState::Failed && failed.error == "invalid_params");
+        }
+    }
+
+    void utterances()
+    {
+        Decoder decoder;
+        auto input = read_fixture("speech-retrieval.json");
+        const auto job = decoder.speech(input);
+        MNE_VERIFY2(job.state == viz::JobState::Done, job.error_message);
+        // Training has one future lag. X in microvolts is [1,-1,2,-2], so the ridge slope is 10/(10+2).
+        // One sample is lost at each edge of the held-out block and each six-sample query.
+        const auto& result = job.result;
+        MNE_VERIFY(result["begin"].to_integer() == 26001 && result["end"].to_integer() == 26023);
+        MNE_VERIFY(std::abs(result["lookahead_s"].to_double() - 0.1) < 1e-12);
+        MNE_VERIFY(std::abs(result["envelope"][0].to_double() - 5.0 / 6.0) < 1e-12);
+        MNE_VERIFY(std::abs(result["envelope"][2].to_double() + 5.0 / 6.0) < 1e-12);
+        // Crop the edges: the candidate vectors are A, B and -A, with A perpendicular to B.
+        const auto& scores = result["retrieval"];
+        MNE_VERIFY(scores["ranks"].to_array() == (JSONArray{1, 3, 2, 1}));
+        MNE_VERIFY(scores["retrieved_utterances"].to_array() == (JSONArray{20, 22, 20, 22}));
+        MNE_VERIFY(std::abs(scores["target_correlations"][1].to_double() + 1.0) < 1e-12);
+        MNE_VERIFY(std::abs(scores["target_correlations"][2].to_double(2.0)) < 1e-12);
+        MNE_VERIFY(scores["within_speaker"]["topK"].to_double() == 0.5 && scores["cross_speaker"]["topK"].to_double() == 1.0);
+        // One insertion in four within-speaker phonemes. The unseen speaker's [8,9] becomes [7].
+        const auto& errors = result["transcript_errors"];
+        MNE_VERIFY(errors["retrieved"]["within_speaker"]["per"].to_double() == 0.25);
+        MNE_VERIFY(errors["retrieved"]["cross_speaker"]["word_edits"].to_int() == 2);
+        MNE_VERIFY(errors["neural_only"]["cross_speaker"]["wer"].to_double() == 0.25);
+        MNE_VERIFY(errors["language_only"]["cross_speaker"]["per"].to_double() == 0.5);
+
+        const auto reject = [&](const JSONObject& invalid) {
+            const auto failed = decoder.speech(invalid);
+            MNE_VERIFY(failed.state == viz::JobState::Failed && failed.error == "invalid_params");
+        };
+        for (const auto& change : JSONObject{{"utterance", 10}, {"source_audio", 4}}) {
+            auto invalid = input;
+            auto split = input["retrieval"].to_object();
+            auto gallery = split["gallery"].to_array();
+            auto first = gallery[0].to_object();
+            first.insert(change.key(), change.value());
+            gallery.replace(0, first);
+            split.insert("gallery", gallery);
+            invalid.insert("retrieval", split);
+            reject(invalid);
+        }
+        for (const auto& change : JSONObject{{"begin", 26005}, {"utterance", 1000}}) {
+            auto invalid = input;
+            auto split = input["retrieval"].to_object();
+            auto queries = split["queries"].to_array();
+            auto second = queries[1].to_object();
+            second.insert(change.key(), change.value());
+            queries.replace(1, second);
+            split.insert("queries", queries);
+            invalid.insert("retrieval", split);
+            reject(invalid);
+        }
+
+        // Identical candidates abstain, scoring both references as deletions. A flat candidate
+        // invalidates the whole trial set instead of making retrieval easier by shrinking the gallery.
+        auto block = input["held_out"].to_object();
+        auto candidates = block["candidates"].to_array();
+        candidates.replace(1, candidates[0]);
+        block.insert("candidates", candidates);
+        input.insert("held_out", block);
+        const auto tied = decoder.speech(input);
+        MNE_VERIFY2(tied.state == viz::JobState::Done, tied.error_message);
+        MNE_VERIFY(tied.result["retrieval"]["retrieved_utterances"][0].is_null());
+        MNE_VERIFY(tied.result["retrieval"]["ranks"].to_array() == (JSONArray{2, 3, 2, 1}));
+        MNE_VERIFY(tied.result["transcript_errors"]["retrieved"]["cross_speaker"]["phoneme_edits"].to_int() == 3);
+        candidates.replace(1, JSONArray{0, 0, 0, 0, 0, 0});
+        block.insert("candidates", candidates);
+        input.insert("held_out", block);
+        reject(input);
+    }
+
+    void attentionClock()
+    {
+        Decoder decoder;
+        auto input = read_fixture("speech-attention.json");
+        const auto job = decoder.speech(input);
+        MNE_VERIFY2(job.state == viz::JobState::Done, job.error_message);
+        // The clock gains 290 microseconds over 2.9 seconds. Its largest discrepancy is 3 ms
+        // at the middle anchor, not at either endpoint. At 10 Hz that is 0.03 samples.
+        const auto& clock = job.result["audio_clock"]["held_out"];
+        MNE_VERIFY(std::abs(clock["drift_ppm"].to_double() - 100.0) < 1e-8);
+        MNE_VERIFY(std::abs(clock["max_error_samples"].to_double() - 0.03) < 1e-12);
+        const auto& shortWindows = job.result["attention"][0];
+        MNE_VERIFY(shortWindows["scored_samples"].to_int() == 3);
+        MNE_VERIFY(shortWindows["windows"].to_array() == (JSONArray{4, 2}));
+        MNE_VERIFY(shortWindows["abstained"].to_array() == (JSONArray{1, 0}));
+        MNE_VERIFY(shortWindows["paired_windows"].to_int() == 5);
+        // NumPy corrcoef per window, averaged over the same five finite triples.
+        // Shift the target by one complete window with wraparound for the shuffled control.
+        MNE_VERIFY(std::abs(shortWindows["attended_r"].to_double() - 0.9907641932953064) < 1e-12);
+        MNE_VERIFY(std::abs(shortWindows["ignored_r"].to_double() - 0.6058299278033783) < 1e-12);
+        MNE_VERIFY(std::abs(shortWindows["shuffled_r"].to_double() - 0.5712015976946492) < 1e-12);
+        // Average the two per-speaker recalls, keeping the flat interval in the denominator.
+        MNE_VERIFY(shortWindows["balanced_accuracy"].to_double() == 0.75);
+        MNE_VERIFY(job.result["attention"][1]["scored_samples"].to_int() == 8);
+        for (double seconds : {1.56, -0.002}) {
+            auto anchors = input["audio_clock"].to_object();
+            auto held = anchors["held_out"].to_array();
+            held.replace(1, JSONArray{26015, seconds});
+            anchors.insert("held_out", held);
+            auto invalid = input;
+            invalid.insert("audio_clock", anchors);
+            const auto refused = decoder.speech(invalid);
+            MNE_VERIFY(refused.state == viz::JobState::Failed && refused.error == "invalid_params");
+        }
+    }
+};
+} // namespace
+
+MNE_TEST_MAIN(TestAnalyzeDecoding, MNE_TEST(eegImages), MNE_TEST(imageScores), MNE_TEST(utterances), MNE_TEST(attentionClock))

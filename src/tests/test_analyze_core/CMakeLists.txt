@@ -8,6 +8,18 @@ cmake_minimum_required(VERSION 3.14)
 project(test_analyze_core LANGUAGES CXX)
 
 enable_testing()
+
+# Exercise the decoding jobs on compact synthetic EEG without requiring sample recordings or a display.
+mne_add_test(test_analyze_decoding LABELS integration parity TIMEOUT 60 REQUIRES_TARGETS mne_analyze_core)
+if(NOT MNE_TEST_SKIPPED)
+    add_executable(test_analyze_decoding test_analyze_decoding.cpp)
+    target_link_libraries(test_analyze_decoding PRIVATE mne_analyze_core)
+    target_compile_definitions(test_analyze_decoding PRIVATE DECODING_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../workflows/mne-analyze")
+    if(NOT BUILD_SHARED_LIBS)
+        target_compile_definitions(test_analyze_decoding PRIVATE STATICBUILD)
+    endif()
+endif()
+
 mne_add_test(${PROJECT_NAME}
     LABELS integration parity
     TIMEOUT 845
