@@ -71,6 +71,10 @@ endif()
 
 add_executable(${PROJECT_NAME} test_mcp_contract.cpp)
 target_link_libraries(${PROJECT_NAME} PRIVATE mne_engine mne_network mne_base)
+if(TARGET mne_scan)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE MNE_TEST_SCAN_RECORDINGS)
+    target_link_libraries(${PROJECT_NAME} PRIVATE mne_acq mne_acq_fiff)
+endif()
 # The sources of the applications, whose buttons, menus and keys run commands by id
 get_filename_component(MNE_CONTRACT_APPS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../apps" ABSOLUTE)
 target_compile_definitions(${PROJECT_NAME} PRIVATE MNE_CONTRACT_APPS_DIR="${MNE_CONTRACT_APPS_DIR}")

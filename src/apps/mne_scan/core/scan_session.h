@@ -575,7 +575,7 @@ private:
     [[nodiscard]] JSONObject latency_locked() const;
     [[nodiscard]] JSONObject buffers_locked() const;
     [[nodiscard]] JSONArray streams_locked() const;
-    [[nodiscard]] JSONArray devices_locked() const;
+    [[nodiscard]] JSONArray devices_locked(bool includeClock = false) const;
     [[nodiscard]] JSONObject recording_status_locked() const;
     EngineExpected<JSONObject> open_device_locked(const std::string& name, const std::string& uri, const std::string& preset);
     EngineExpected<JSONObject> load_setup_locked(EngineSetup setup);

@@ -1588,12 +1588,12 @@ EngineExpected<void> ScanSession::close_device(std::string_view name)
 JSONArray ScanSession::devices() const
 {
     const std::lock_guard lock(m_mutex);
-    return devices_locked();
+    return devices_locked(true);
 }
 
 //=============================================================================================================
 
-JSONArray ScanSession::devices_locked() const
+JSONArray ScanSession::devices_locked(bool includeClock) const
 {
     JSONArray list;
     for (const auto& [name, slot] : m_devices) {
@@ -1604,7 +1604,7 @@ JSONArray ScanSession::devices_locked() const
                                        {"channels", static_cast<std::int64_t>(info->channels.size())},
                                        {"sfreq", info->sfreq},
                                        {"direction", info->direction == StreamDirection::Input ? "input" : "output"}};
-                if (m_state.load() == kRunning && !m_runEnded.load() && info->direction == StreamDirection::Input) {
+                if (includeClock && m_state.load() == kRunning && !m_runEnded.load() && info->direction == StreamDirection::Input) {
                     const auto epoch = std::chrono::duration_cast<std::chrono::nanoseconds>(m_startedAt.time_since_epoch()).count();
                     const auto host = std::format("scan-{}-{}", current_process_id(), epoch);
                     if (auto clock = scan_input_clock(stream, host, name)) {
@@ -2359,6 +2359,7 @@ JSONObject ScanSession::status_locked() const
     json["state"] = kStateNames.at(static_cast<std::size_t>(m_state.load()));
     json["setup"] = m_loaded ? m_setup.name : std::string();
     json["project"] = m_projectFile.string();
+    // The configuration snapshot must remain stable while samples arrive. device.list carries live clock readings.
     json["devices"] = devices_locked();
     JSONArray readers;
     for (const auto& source : m_sourceEvents) {

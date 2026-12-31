@@ -22,6 +22,10 @@
 #include "../common/launcher_repository.h"
 #include "../common/mne_test.h"
 #include "../common/windows_children.h"
+#if defined(MNE_TEST_SCAN_RECORDINGS)
+#include "../common/scan_bci_recording.h"
+#include <mne/acq/device_registry.h>
+#endif
 #include <mne/base/json.h>
 #include <mne/base/process.h>
 #include <mne/base/string_utils.h>
@@ -1082,6 +1086,34 @@ private:
     void check_command(Gateway& gateway, const std::string& id, const JSONObject& entry)
     {
         ++m_run;
+#if defined(MNE_TEST_SCAN_RECORDINGS)
+        // The recorded examples require an open file and stopped acquisition. Write the same
+        // sampled signals as the inline examples and run the real reader through the gateway.
+        const bool p300 = id == "scan.p300.replay_fif";
+        const bool imagery = id == "scan.imagery.replay_fif";
+        std::string replayDevice;
+        if (p300 || imagery) {
+            const auto plan = m_registry.find(p300 ? "scan.p300.replay" : "scan.imagery.replay");
+            if (plan == m_registry.end() || plan->second["examples"].to_array(JSONArray()).empty()) {
+                fail(id + ": missing inline replay example");
+                return;
+            }
+            const auto source = plan->second["examples"][0].to_object();
+            replayDevice = entry["examples"][0]["device"].to_string();
+            const auto file = utf8_from_path(m_work.path() / (replayDevice + "_raw.fif"));
+            const bool written = p300 ? mne::test::write_p300_recording(file, source, false, false)
+                                      : mne::test::write_imagery_recording(file, source["trials"].to_array());
+            if (!written) {
+                fail(id + ": could not prepare the replay recording");
+                return;
+            }
+            const DeviceURI uri{"fiff", file, {{"events", "0"}, {"loop", "1"}}};
+            if (const Outcome opened = call(gateway, "device.open", {{"name", replayDevice}, {"uri", uri.toString()}}); !opened.ok) {
+                fail(id + ": " + opened.message);
+                return;
+            }
+        }
+#endif
         if (const auto prepared = m_contract.before.find(id); prepared != m_contract.before.end()) {
             for (const auto& [command, params] : prepared->second) {
                 if (const Outcome ran = call(gateway, command, params); !ran.ok) {
@@ -1118,6 +1150,13 @@ private:
             ++m_examples;
             run_example(gateway, id, entry, example);
         }
+#if defined(MNE_TEST_SCAN_RECORDINGS)
+        if (!replayDevice.empty()) {
+            if (const Outcome closed = call(gateway, "device.close", {{"name", replayDevice}}); !closed.ok) {
+                fail(id + ": " + closed.message);
+            }
+        }
+#endif
         // What makes the contract slow
         if (const auto took = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); took > 5.0) {
             std::fprintf(stdout, "  slow: %s took %.1f s\n", id.c_str(), took);
@@ -1586,7 +1625,7 @@ Contract scan_contract()
     // The simulated digitizer with points taken and saved; devices opened and closed while nothing runs; the auditory
     // setup loaded, saved, started and recorded; the rest while it runs, the window in its Record step; stopped at the end
     c.first = {"digitize.connect", "digitize.montage", "digitize.hpi_coils", "digitize.take", "digitize.save", "digitize.save_bids", "digitize.verify", "digitize.skip", "digitize.undo", "digitize.redo",
-               "device.open", "device.impedances", "device.list", "device.close", "setup.list", "setup.load", "setup.save", "scan.start", "recording.start",
+               "device.open", "device.impedances", "device.list", "device.close", "scan.p300.replay_fif", "scan.imagery.replay_fif", "setup.list", "setup.load", "setup.save", "scan.start", "recording.start",
                "marker.add", "recording.pause", "recording.resume", "observe.result"};
     c.before = {{"ui.commands", {{"ui.invoke", JSONObject{{"command", "step.record"}}}}}};
     c.last = {"digitize.remove", "digitize.clear", "digitize.disconnect", "recording.stop", "scan.stop"};
