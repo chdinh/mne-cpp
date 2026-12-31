@@ -71,6 +71,7 @@ struct BrowseRawExport
     int last_sample;
     int annotations;
     bool cropped;
+    bool comments_omitted;
 };
 
 //=============================================================================================================
@@ -241,6 +242,12 @@ struct BrowseView
 
 /** @return A recording-relative annotation including its provenance, for the registry and session document. @since 3.0.0 */
 [[nodiscard]] JSONObject browse_annotation_json(const Annotation& annotation);
+
+/** @return The complete ordered SSP vectors, channel mappings and states for a session. @since 3.0.0 */
+[[nodiscard]] JSONArray browse_projector_state(const std::vector<Projection>& projectors);
+
+/** @return The session SSP vectors, or the matching recording projectors for a legacy session. @since 3.0.0 */
+[[nodiscard]] Expected<std::vector<Projection>> browse_projectors_from_state(const JSONArray& entries, const Info& info);
 
 //=============================================================================================================
 /**

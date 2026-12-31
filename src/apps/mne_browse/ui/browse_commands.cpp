@@ -1160,7 +1160,7 @@ void BrowseCommands::add_recording_commands()
                                           {"tmin", number("From", "Only from this time on, in s from the first sample, as raw.crop(tmin, tmax); the span tool's Save as.", "s", 0.0)},
                                           {"tmax", number("To", "Only up to this time (included), in s from the first sample.", "s", 0.0)}},
                                          {"file"}),
-                     .result = result_of("{file, summary, filtered: the band or none, projectors: {applied, inactive, left_out}, first_sample, last_sample, cropped, annotations, bads}"),
+                     .result = result_of("{file, summary, filtered: the band or none, projectors: {applied, inactive, left_out}, first_sample, last_sample, cropped, comments_omitted, annotations, bads}"),
                      .ui_hints = file_filters({{"Raw FIFF", "fif"}}),
                      .enabled = open,
                      .effects = EffectWriteFile,
@@ -1213,6 +1213,9 @@ void BrowseCommands::add_recording_commands()
                          if (written->cropped) {
                              summary += std::format(", samples {} to {}. Any source edits remain pending.", written->first_sample, written->last_sample);
                          }
+                         if (written->comments_omitted) {
+                             summary += " Save annotations as JSON to keep free-form comments.";
+                         }
                          return JSONValue(JSONObject{{"summary", summary},
                                                      {"file", path},
                                                      {"filtered", filtered ? JSONValue(raw_filter_json(filter)) : JSONValue(nullptr)},
@@ -1220,6 +1223,7 @@ void BrowseCommands::add_recording_commands()
                                                      {"first_sample", written->first_sample},
                                                      {"last_sample", written->last_sample},
                                                      {"cropped", written->cropped},
+                                                     {"comments_omitted", written->comments_omitted},
                                                      {"annotations", written->annotations},
                                                      {"bads", static_cast<int>(m_session.bads().size())}});
                      }});
@@ -2059,9 +2063,9 @@ void BrowseCommands::add_annotation_commands()
     add(CommandEntry{.id = "browse.annotations.list",
                      .label = "List Annotations",
                      .group = "Annotations",
-                     .description = "The annotations: index, onset and duration in seconds from the first sample, description and any extras.",
+                     .description = "The annotations: index, onset and duration in seconds from the first sample, description, channel names, comments and any extras.",
                      .kind = CommandKind::Status,
-                     .result = result_of("{count, annotations: [{index, onset, duration, description, extras?}]}"),
+                     .result = result_of("{count, annotations: [{index, onset, duration, description, channel_names?, comment?, extras?}]}"),
                      .enabled = open,
                      .effects = EffectObserve,
                      .handler = [this](const JSONObject&) -> CommandOutcome {
@@ -2084,7 +2088,7 @@ void BrowseCommands::add_annotation_commands()
                                              "matched to the measurement date, annotations outside the recording are left out.",
                               .kind = CommandKind::Dialog,
                               .params = params_of({{"file", file("The annotation file.")}}, {"file"}),
-                              .ui_hints = file_filters({{"Annotations", "fif;txt;csv"}}),
+                              .ui_hints = file_filters({{"Annotations", "fif;txt;csv;json"}}),
                               .enabled = open,
                               .effects = EffectConfigure,
                               .examples = {JSONObject{{"file", "sample_audvis_raw-annot.fif"}}}},
@@ -2106,20 +2110,22 @@ void BrowseCommands::add_annotation_commands()
                      .group = "Annotations",
                      .menu_path = "File/Save Annotations\xE2\x80\xA6",
                      .description = "Writes the annotations as raw.annotations.save: -annot.fif (FIFF), .txt (MNE text) or .csv (MNE CSV, onsets as "
-                                    "dates); onsets from the measurement date, which mne.read_annotations and raw.set_annotations place where they are.",
+                                    "dates), or .json to keep free-form comments. MNE-Python places the dated onsets relative to the measurement date.",
                      .kind = CommandKind::Dialog,
                      .params = params_of({{"file", file("The annotation file to write, e.g. sample-annot.fif.")}}, {"file"}),
-                     .result = result_of("{file, annotations}"),
-                     .ui_hints = file_filters({{"Annotations", "fif;txt;csv"}}),
+                     .result = result_of("{file, annotations, comments_omitted}"),
+                     .ui_hints = file_filters({{"Annotations", "fif;txt;csv;json"}}),
                      .enabled = open,
                      .effects = EffectWriteFile,
                      .examples = {JSONObject{{"file", "sample_audvis_raw-annot.fif"}}},
                      .handler = [this](const JSONObject& params) -> CommandOutcome {
                          const std::string path = params["file"].to_std_string();
                          if (Expected<void> written = m_session.write_annotations(path_from_utf8(path)); !written) {
-                             return std::unexpected(failed(written.error(), "Save as -annot.fif, .txt or .csv."));
+                             return std::unexpected(failed(written.error(), "Save as -annot.fif, .txt, .csv or .json."));
                          }
-                         return JSONValue(JSONObject{{"file", path}, {"annotations", static_cast<int>(m_session.annotations().size())}});
+                         const bool omitted = !iequals(utf8_from_path(path_from_utf8(path).extension()), ".json") &&
+                             std::ranges::any_of(m_session.annotations(), [](const Annotation& a) { return !a.comment.empty(); });
+                         return JSONValue(JSONObject{{"file", path}, {"annotations", static_cast<int>(m_session.annotations().size())}, {"comments_omitted", omitted}});
                      }});
 }
 
@@ -2740,16 +2746,12 @@ void BrowseCommands::add_session_handlers()
             for (const std::string& bad : m_session.bads()) {
                 bads.append(bad);
             }
-            JSONArray on;
-            for (const Projection& proj : m_session.projectors()) {
-                on.append(JSONObject{{"description", proj.desc}, {"on", proj.active}});
-            }
             JSONArray annotations;
             for (const Annotation& annotation : m_session.annotations()) {
                 annotations.append(browse_annotation_json(annotation));
             }
             const BrowseView& view = m_session.view();
-            document.set_section("browse", JSONObject{{"file", utf8_from_path(m_session.file())}, {"bads", bads}, {"filter", raw_filter_json(m_session.filter())}, {"events", events_json(m_session.events())}, {"annotations", annotations}, {"projectors", on}, {"view", JSONObject{{"start", view.start}, {"duration", view.duration}, {"selection", view.selection}}}});
+            document.set_section("browse", JSONObject{{"file", utf8_from_path(m_session.file())}, {"bads", bads}, {"filter", raw_filter_json(m_session.filter())}, {"events", events_json(m_session.events())}, {"annotations", annotations}, {"projectors", browse_projector_state(m_session.projectors())}, {"view", JSONObject{{"start", view.start}, {"duration", view.duration}, {"selection", view.selection}}}});
         },
         [this](viz::ApplicationSession& document) {
             const JSONObject section = document.section("browse");
@@ -2770,6 +2772,8 @@ void BrowseCommands::add_session_handlers()
                 row.onset = annotation["onset"].to_double();
                 row.duration = annotation["duration"].to_double();
                 row.description = annotation["description"].to_std_string();
+                row.ch_names = annotation["channel_names"].to_array().to_string_list();
+                row.comment = annotation["comment"].to_std_string();
                 for (const auto& [key, value] : annotation["extras"].to_object()) {
                     if (value.is_integer()) {
                         row.extras[key] = value.to_integer();
@@ -2786,15 +2790,14 @@ void BrowseCommands::add_session_handlers()
                 annotations.push_back(std::move(row));
             }
             m_session.set_annotations(std::move(annotations));
-            std::vector<Projection> projs = m_session.projectors();
-            for (const JSONValue& entry : section["projectors"].to_array(JSONArray())) {
-                for (Projection& proj : projs) {
-                    if (proj.desc == entry["description"].to_std_string()) {
-                        proj.active = entry["on"].to_bool(proj.active);
-                    }
+            if (section.contains("projectors")) {
+                auto restoredProjs = browse_projectors_from_state(section["projectors"].to_array(), m_session.info());
+                if (!restoredProjs) {
+                    Log::warning("Cannot restore projectors: {}", restoredProjs.error().what());
+                    return;
                 }
+                m_session.set_projectors(std::move(*restoredProjs));
             }
-            m_session.set_projectors(std::move(projs));
             BrowseView view = m_session.view();
             view.start = section["view"]["start"].to_double(view.start);
             view.duration = section["view"]["duration"].to_double(view.duration);

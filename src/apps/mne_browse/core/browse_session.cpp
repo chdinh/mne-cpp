@@ -442,6 +442,12 @@ void BrowseSession::changed(Change change)
 JSONObject mne::browse_annotation_json(const Annotation& annotation)
 {
     JSONObject row{{"onset", annotation.onset}, {"duration", annotation.duration}, {"description", annotation.description}};
+    if (!annotation.ch_names.empty()) {
+        row.insert("channel_names", JSONArray::from_string_list(annotation.ch_names));
+    }
+    if (!annotation.comment.empty()) {
+        row.insert("comment", annotation.comment);
+    }
     if (!annotation.extras.empty()) {
         JSONObject extras;
         for (const auto& [key, value] : annotation.extras) {
@@ -457,6 +463,91 @@ JSONObject mne::browse_annotation_json(const Annotation& annotation)
         row.insert("extras", std::move(extras));
     }
     return row;
+}
+
+//=============================================================================================================
+
+JSONArray mne::browse_projector_state(const std::vector<Projection>& projectors)
+{
+    JSONArray entries;
+    for (const Projection& proj : projectors) {
+        const auto& data = proj.data;
+        JSONArray vectors;
+        for (Index row = 0; row < data.data.rows(); ++row) {
+            JSONArray coefficients;
+            coefficients.reserve(static_cast<std::size_t>(data.data.cols()));
+            for (Index column = 0; column < data.data.cols(); ++column) {
+                coefficients.append(data.data(row, column));
+            }
+            vectors.append(std::move(coefficients));
+        }
+        entries.append(JSONObject{{"description", proj.desc}, {"on", proj.active}, {"kind", proj.kind}, {"row_names", JSONArray::from_string_list(data.row_names)}, {"channel_names", JSONArray::from_string_list(data.col_names)}, {"vectors", vectors}});
+    }
+    return entries;
+}
+
+//=============================================================================================================
+
+Expected<std::vector<Projection>> mne::browse_projectors_from_state(const JSONArray& entries, const Info& info)
+{
+    std::vector<Projection> result;
+    std::vector<bool> used(info.projs.size());
+    for (const auto& entry : entries) {
+        if (!entry["description"].is_string() || !entry["on"].is_bool()) {
+            return fail(ErrorCode::Format, "the session has an invalid projector description or state");
+        }
+        const auto description = entry["description"].to_std_string();
+        const bool active = entry["on"].to_bool();
+        if (!entry.to_object().contains("vectors") && !entry.to_object().contains("kind")) {
+            // Old sessions stored only switches. Resolve each occurrence once, in recording order.
+            std::size_t i = 0;
+            while (i < info.projs.size() && (used[i] || info.projs[i].desc != description)) {
+                ++i;
+            }
+            if (i == info.projs.size()) {
+                return fail(ErrorCode::NotFound, "the legacy session has no vectors for projector '{}'. Load its original -proj.fif file", description);
+            }
+            used[i] = true;
+            result.push_back(info.projs[i]);
+            result.back().active = active;
+            continue;
+        }
+        const auto& vectors = entry["vectors"].to_array();
+        const auto columns = entry["channel_names"].to_array().to_string_list();
+        const auto rows = entry["row_names"].to_array().to_string_list();
+        const auto kind = entry["kind"].to_integer();
+        if (!entry["kind"].is_integer() || !std::in_range<int>(kind) || !entry["row_names"].is_array() || vectors.empty() || columns.empty() ||
+            !std::in_range<int>(vectors.size()) || !std::in_range<int>(columns.size()) || (!rows.empty() && rows.size() != vectors.size())) {
+            return fail(ErrorCode::Format, "projector '{}' has invalid dimensions or kind", description);
+        }
+        const std::set<std::string> unique(columns.begin(), columns.end());
+        if (unique.size() != columns.size() || unique.contains("") ||
+            std::ranges::none_of(info.ch_names, [&](const auto& name) { return unique.contains(name); })) {
+            return fail(ErrorCode::Format, "projector '{}' has empty, repeated or unrelated channel names", description);
+        }
+        // Check all dimensions before allocating the matrix, including ragged or malformed input.
+        for (const auto& row : vectors) {
+            if (!row.is_array() || row.to_array().size() != columns.size()) {
+                return fail(ErrorCode::Format, "projector '{}' has a different number of coefficients and channels", description);
+            }
+        }
+        const int nrow = static_cast<int>(vectors.size());
+        const int ncol = static_cast<int>(columns.size());
+        MatrixXd coefficients(nrow, ncol);
+        for (int r = 0; r < nrow; ++r) {
+            const auto& row = vectors[static_cast<std::size_t>(r)].to_array();
+            for (int c = 0; c < ncol; ++c) {
+                const auto& value = row[static_cast<std::size_t>(c)];
+                if (!value.is_number() || !std::isfinite(value.to_double())) {
+                    return fail(ErrorCode::Format, "projector '{}' has a non-numeric or non-finite coefficient", description);
+                }
+                coefficients(r, c) = value.to_double();
+            }
+        }
+        NamedMatrix data(nrow, ncol, rows, columns, coefficients);
+        result.emplace_back(static_cast<int>(kind), active, description, data);
+    }
+    return result;
 }
 
 //=============================================================================================================
@@ -479,9 +570,8 @@ std::string BrowseSession::saved_form(Change change) const
             }
             break;
         case Change::Projectors:
-            for (const Projection& proj : m_info.projs) {
-                form += std::format("{} {} {} {}x{} {}\n", proj.desc, proj.kind, proj.active, proj.data.nrow, proj.data.ncol, proj.data.data.sum());
-            }
+            // Equal sums do not imply equal spatial filters. Include each coefficient and its named channel.
+            form = JSONDocument(browse_projector_state(m_info.projs)).to_json(JSONDocument::Compact);
             break;
         default:
             break;
@@ -1210,7 +1300,8 @@ Expected<void> BrowseSession::write_annotations(const std::filesystem::path& pat
         return std::unexpected(ready.error());
     }
     Expected<void> written = mne::write_annotations(path, annotations_of_recording(m_annotations, m_info, first_sample()));
-    if (written) {
+    // Only the JSON sidecar carries free-form comments.
+    if (written && (iequals(utf8_from_path(path.extension()), ".json") || std::ranges::none_of(m_annotations, [](const Annotation& a) { return !a.comment.empty(); }))) {
         set_saved({Change::Annotations});
     }
     return written;
@@ -1881,12 +1972,14 @@ Expected<BrowseRawExport> BrowseSession::write_raw(const std::filesystem::path& 
         }
     }
     stream->finish_writing_raw(&annotations, info.meas_date);
+    const bool commentsOmitted = std::ranges::any_of(annotations, [](const Annotation& a) { return !a.comment.empty(); });
     if (!cropped) {
-        if (info.projs.size() == m_info.projs.size()) {
-            set_saved({Change::Bads, Change::Annotations, Change::Projectors});
+        const bool allProjectors = info.projs.size() == m_info.projs.size();
+        if (!commentsOmitted) {
+            set_saved(allProjectors ? std::initializer_list{Change::Bads, Change::Annotations, Change::Projectors} : std::initializer_list{Change::Bads, Change::Annotations});
         } else {
-            set_saved({Change::Bads, Change::Annotations});
+            set_saved(allProjectors ? std::initializer_list{Change::Bads, Change::Projectors} : std::initializer_list{Change::Bads});
         }
     }
-    return BrowseRawExport{first, range ? range->second : last_sample(), static_cast<int>(annotations.size()), cropped};
+    return BrowseRawExport{first, range ? range->second : last_sample(), static_cast<int>(annotations.size()), cropped, commentsOmitted};
 }

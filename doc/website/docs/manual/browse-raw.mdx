@@ -39,8 +39,9 @@ The welcome screen opens what you work on:
   `$MNE_DATA/MNE-sample-data` or in `resources/data/MNE-sample-data` of the installation.
 - **Open raw data** - a FIFF, EDF, BDF or BrainVision file, read into memory. Its events are read from the file
   `<name>-eve.fif` next to it, as `mne_browse_raw` does, or else found on the stimulus channel.
-- **Open a session** - the file and what was done with it: bad channels, filter, events, annotations and which
-  projectors are on.
+- **Open a session** restores the recording, bad channels, filter, events, annotations and SSP projectors.
+  Sessions keep the actual projector vectors, their channel order and which are enabled, even when two
+  projectors share a name. Older sessions that saved only the switches need the original projectors in the recording.
 
 ## The window
 
@@ -289,6 +290,10 @@ For a full export, leaving out disabled projectors keeps pending projector edits
 Choose a destination distinct from the open recording, including when saving a sidecar.
 If 32-bit samples would change an integer stimulus code, choose **double** precision to preserve the trigger.
 Browse checks the selected span before opening the destination.
+
+**Save Annotations** offers a JSON sidecar for free-form comments. FIFF, MNE text and CSV omit these comments,
+so edits with comments remain pending after those exports. The control response reports `comments_omitted`.
+Session files preserve each annotation’s channel names, comments and extra fields. An empty channel list means all channels.
 
 Every tool is a command: `tool.<id>` and `ui.tool.select` choose it, `ui.tool.options` sets its options,
 `ui.tool.readout` reads what the context bar shows and `ui.tool.apply` does what the pointer does, e.g.

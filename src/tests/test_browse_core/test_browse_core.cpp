@@ -278,6 +278,75 @@ void test_processing()
 // FIFF exports on a synthetic int32 recording
 //=============================================================================================================
 
+void test_session_recovery(const std::filesystem::path& dir, viz::Application& application, BrowseSession& session)
+{
+    // Same description and sum, different spatial filters. The channel order is deliberately reversed.
+    const auto projector = [](double a, double b, bool active) {
+        Eigen::MatrixXd vector(1, 2);
+        vector << a, b;
+        NamedMatrix data(1, 2, {"SSP"}, {"EEG 002", "EEG 001"}, vector);
+        return Projection(1, active, "Repeated name", data);
+    };
+    const auto first = projector(0.6, 0.8, true);
+    const auto second = projector(0.8, 0.6, false);
+    session.set_projectors({first, second});
+    session.set_saved({BrowseSession::Change::Projectors});
+    session.set_projectors({projector(0.8, 0.6, true), second});
+    CHECK(session.unsaved().size() == 1 && fails(application, "browse.close"));
+    session.set_projectors({first, second});
+    CHECK(session.unsaved().empty());
+
+    // A name change on a single-channel annotation also matters, even at the same onset and duration.
+    Annotations annotations = session.annotations();
+    annotations[0].ch_names = {"EEG 002"};
+    annotations[0].comment = "Manual review";
+    annotations[0].extras["reviewed"] = true;
+    session.set_annotations(annotations);
+    const auto sidecar = run(application, "browse.annotations.save", JSONObject{{"file", utf8_from_path(dir / "marked-annot.fif")}});
+    CHECK(sidecar["comments_omitted"].to_bool() && session.unsaved().size() == 1);
+    const auto raw = run(application, "browse.raw.save", JSONObject{{"file", utf8_from_path(dir / "marked_raw.fif")}, {"precision", "double"}});
+    CHECK(raw["comments_omitted"].to_bool() && session.unsaved().size() == 1);
+    const auto json = run(application, "browse.annotations.save", JSONObject{{"file", utf8_from_path(dir / "marked.json")}});
+    CHECK(!json["comments_omitted"].to_bool(true) && session.unsaved().empty());
+    annotations[0].ch_names = {"EEG 001"};
+    session.set_annotations(annotations);
+    CHECK(session.unsaved().size() == 1);
+    annotations[0].ch_names = {"EEG 002"};
+    session.set_annotations(annotations);
+    CHECK(session.unsaved().empty());
+
+    const auto document = utf8_from_path(dir / "recover.json");
+    run(application, "app.save", JSONObject{{"file", document}});
+    run(application, "browse.close");
+    run(application, "app.open", JSONObject{{"file", document}});
+    CHECK(session.is_open() && session.unsaved().empty() && session.projectors().size() == 2);
+    if (session.projectors().size() == 2) {
+        CHECK(session.projectors()[0].active && !session.projectors()[1].active);
+        CHECK(session.projectors()[0].data == first.data && session.projectors()[1].data == second.data);
+        // I - uu^T with u=(0.8,0.6,0) in recording order. An inactive duplicate must contribute nothing.
+        Eigen::MatrixXd expected(3, 3);
+        expected << 0.36, -0.48, 0.0, -0.48, 0.64, 0.0, 0.0, 0.0, 1.0;
+        CHECK((session.projector() - expected).norm() < 1e-14);
+    }
+    CHECK(session.annotations().size() == annotations.size() && session.annotations()[0] == annotations[0]);
+    const auto listed = run(application, "browse.annotations.list");
+    CHECK(listed["annotations"][0]["channel_names"][0].to_std_string() == "EEG 002" && listed["annotations"][0]["comment"].to_std_string() == "Manual review");
+
+    const JSONArray legacy{JSONObject{{"description", first.desc}, {"on", false}}, JSONObject{{"description", first.desc}, {"on", true}}};
+    const auto previous = browse_projectors_from_state(legacy, session.info());
+    CHECK(previous && previous->size() == 2 && !(*previous)[0].active && (*previous)[1].active && (*previous)[1].data == second.data);
+    auto malformed = browse_projector_state({first});
+    auto bad = malformed[0].to_object();
+    bad.insert("channel_names", JSONArray{"EEG 001", "EEG 001"});
+    CHECK(!browse_projectors_from_state(JSONArray{bad}, session.info()));
+    bad.insert("channel_names", JSONArray{"EEG 001"});
+    CHECK(!browse_projectors_from_state(JSONArray{bad}, session.info()));
+    bad.insert("channel_names", JSONArray{"XX1", "XX2"});
+    CHECK(!browse_projectors_from_state(JSONArray{bad}, session.info()));
+}
+
+//=============================================================================================================
+
 void test_raw_exports(const std::filesystem::path& dir)
 {
     // At 100 Hz, 0.025 and 0.125 seconds each fall halfway between samples. MNE-Python raw.crop
@@ -386,6 +455,7 @@ void test_raw_exports(const std::filesystem::path& dir)
     CHECK(dropped["projectors"]["left_out"].to_integer() == 1 && session.unsaved().size() == 1 && fails(application, "browse.close"));
     const auto full = run(application, "browse.raw.save", JSONObject{{"file", name}, {"precision", "double"}, {"tmin", 0.0}});
     CHECK(!full["cropped"].to_bool(true) && full["annotations"].to_integer() == 3 && session.unsaved().empty());
+    test_session_recovery(dir, application, session);
     run(application, "browse.close");
     CHECK(read_bytes(source) == original);
 }
