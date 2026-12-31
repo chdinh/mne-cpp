@@ -107,7 +107,7 @@
       "compiler_warnings": 0,
       "null_macro": 0,
       "typedef_struct": 0,
-      "c_style_cast": 1,
+      "c_style_cast": 0,
       "raw_new": 0,
       "raw_delete": 0,
       "console_io": 0,

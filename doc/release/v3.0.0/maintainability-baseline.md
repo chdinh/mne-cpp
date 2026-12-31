@@ -9,15 +9,9 @@ Scanned 1,696 files / 541,539 lines in `src/libs/mne`, `src/apps`, `src/tools`. 
 |---|---:|---:|---:|---:|---:|
 | `null_macro` | 0 | 0 | 0 | 0 | 0 |
 | `typedef_struct` | 0 | 0 | 0 | 0 | 0 |
-| `c_style_cast` | 1 | 1 | 0 | 0 | 1 |
+| `c_style_cast` | 0 | 0 | 0 | 0 | 0 |
 | `raw_new` | 0 | 0 | 0 | 0 | 0 |
 | `raw_delete` | 0 | 0 | 0 | 0 | 0 |
 | `console_io` | 0 | 0 | 0 | 0 | 0 |
 | `numeric_define` | 0 | 0 | 0 | 0 | 0 |
 | `qt_new_unparented` | 0 | 0 | 0 | 0 | 0 |
-
-## `c_style_cast` — top files
-
-| count | File |
-|---:|---|
-| 1 | `src/tools/visualization/mne_render/main.cpp` |
