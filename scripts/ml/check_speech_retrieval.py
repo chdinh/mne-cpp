@@ -36,6 +36,11 @@ def identifier(value):
 
 def from_recording(path, plan, folder, params):
     """Align a private single-listener recording with a fixed, independently measured clip gallery."""
+    return recording_inputs(path, plan, folder, params)[0]
+
+
+def recording_inputs(path, plan, folder, params):
+    """Also retain uncentered test samples for a model calibrated on another listener."""
     listener = identifier(plan["listener"])
     length = plan["window_samples"]
     training, test = plan["training"], plan["held_out"]
@@ -57,18 +62,22 @@ def from_recording(path, plan, folder, params):
     full_sources = {}
     selected = set()
     rows = []
+    audio, clocks = [], []
     envelopes = []
     for i, row in enumerate(items):
         source_id = identifier(row["source_audio"])
         meta = dict(source_audio=source_id, anchors=row["anchors"])
         source = load_source(meta, folder / row["wav"])
         begin, samples = (0, length) if i else (train["begin"], len(train["data"][0]))
-        rms, _ = align_source(source, begin, samples, rate, plan["max_drift_ppm"])
+        rms, clock = align_source(source, begin, samples, rate, plan["max_drift_ppm"])
+        clocks.append(clock)
         digest = hashlib.sha256(base64.b64decode(source["pcm16_le"], validate=True)).hexdigest()
         clip = selected_digest(source)
-        if full_sources.setdefault(digest, source_id) != source_id or clip in selected:
+        if (any(full_sources.setdefault(key, source_id) != source_id for key in (clip, digest))
+                or clip in selected):
             raise ValueError("Do not reuse selected PCM or assign one recording to different source IDs")
         selected.add(clip)
+        audio.append(dict(sfreq=source["sfreq"], pcm_sha256=digest, clip_sha256=clip))
         envelopes.append(rms)
         rows.append(dict(utterance=row["utterance"], source_audio=source_id, speaker=identifier(row["speaker"])))
     first, last, warm = (params[k] for k in ("first_lag", "last_lag", "warmup"))
@@ -78,7 +87,10 @@ def from_recording(path, plan, folder, params):
         raise ValueError("Each clip needs three valid frames after trimming warmup and lag context")
     # Use only the sensor samples and targets supporting complete calibration windows.
     offsets = np.mean(np.asarray(train["data"])[:, start+first:stop+last], axis=1, keepdims=True)
-    for block in (train, held):
+    retained = dict(audio=audio, clocks=clocks, offsets=offsets, raw_held=np.asarray(held["data"]))
+    for name, block in (("training", train), ("held_out", held)):
+        samples = np.asarray(block["data"], dtype="<f8")[np.argsort(block["channels"])]
+        retained[name + "_sha256"] = hashlib.sha256(samples).hexdigest()
         block["data"] = (np.asarray(block["data"]) - offsets).tolist()
     valid = envelopes[0][start:stop]
     if np.ptp(valid) == 0:
@@ -91,7 +103,7 @@ def from_recording(path, plan, folder, params):
                 held_out=held, retrieval=retrieval)
     if "transcripts" in plan:
         data["transcripts"] = plan["transcripts"]
-    return data
+    return data, retained
 
 
 def transcripts(data, targets, winners, groups):

@@ -1650,6 +1650,63 @@ Use `--prepare` with a new private directory instead of `--mcp` to save a file f
 Apply the same lags, warmup and penalty when decoding. For a different test listener use the
 aligned JSON form with distinct listener IDs.
 
+#### Compare retrieval within and across listeners
+
+Pair independent listeners before looking at scores. Each listener needs a private recording
+and the single-listener plan above, without transcripts. Both listeners must have heard the
+same calibration clip and gallery. Match channel names and order, physical units, sampling
+rate, calibration length, speaker and source IDs, PCM selections, drift limit, window size,
+candidate order, `k` and the number of presentations of each clip. Presentation order and
+original acquisition clocks can differ. Independently check electrode or sensor alignment,
+reference choice, stimulus provenance and measured playback anchors.
+
+Save `pairs.json` next to the files. Each listener can appear in only one pair.
+
+```json
+{
+  "params": {"first_lag": 1, "last_lag": 1, "warmup": 1, "ridge": 2e-12},
+  "pairs": [
+    [{"raw": "a_raw.fif", "plan": "a.json"}, {"raw": "b_raw.fif", "plan": "b.json"}]
+  ],
+  "transcripts": "reference.json"
+}
+```
+
+Omit `transcripts` for ranking alone. For an additional check of errors in the retrieved
+transcripts, use gallery-order token lists in a separate `reference.json` file.
+
+```json
+{
+  "utterances": [51, 52],
+  "gallery": [
+    {"phonemes": [1, 2], "words": [4]},
+    {"phonemes": [3], "words": [5, 6]}
+  ]
+}
+```
+
+```sh
+python scripts/ml/benchmark_speech_retrieval.py pairs.json --mcp /path/to/mne_mcp --out private-scores.json
+```
+
+Each listener is tested twice, once with their own calibration and once with the partner's.
+Only the training listener contributes sensor means, target mean and regression weights.
+A second run of each comparison circularly shifts all sensors together by half a clip inside
+each observation. This timing control can retain periodic structure. Interpret it alongside
+the random-ranking chance level.
+
+The native solver receives two separate arrays with disjoint block-relative coordinates.
+The report gives original sample boundaries for targets, sensors and both parts of any
+wrapped control, measured audio drift and future sensor support. Every reconstruction,
+correlation and rank is checked against NumPy before any reference transcript is opened.
+
+The report separates speakers seen in calibration from new speakers. It averages listeners
+equally and resamples whole pairs for 95% percentile intervals, leaving intervals empty for
+one pair. `within_minus_cross` subtracts the partner-trained score from the same-listener
+score. Higher top-k fractions and lower error rates are better. Intervals describe transfer
+across listener pairs for this gallery. Retrieving the correct transcript from a closed
+gallery does not establish open-vocabulary speech recognition.
+
 #### Score phoneme and word sequences
 
 The same fixture supplies an optional `transcripts` object. Its `gallery` contains one reference
