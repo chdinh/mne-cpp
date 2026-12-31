@@ -127,6 +127,11 @@ jobs:
           --command mne_inspect=analyze.file.open --command mne_anonymize_gui=anonymize.open
         python3 scripts/wasm/smoke_test.py out/wasm/examples --screenshots screenshots/examples --query arg=--browser
 
+    - name: Open the WebAssembly builds in a test MCP Apps host
+      run: |
+        python3 scripts/wasm/mcp_apps_test.py out/wasm/bin --screenshots screenshots/mcp-apps \
+          --open resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif
+
     - name: Preview a local BIDS folder in MNE Inspect
       run: |
         for suffix in html js wasm data webmanifest png; do
