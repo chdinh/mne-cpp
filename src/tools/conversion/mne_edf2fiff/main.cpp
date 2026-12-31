@@ -26,7 +26,8 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
-#include <print>
+#include <limits>
+#include <format>
 #include <string>
 
 //=============================================================================================================
@@ -52,53 +53,75 @@ int main(int argc, char* argv[])
                              "channels sampled below the highest rate are skipped.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"fileIn"}, "The input EDF or BDF file. Needs to be specified.", "in", {}});
-    parser.add_option({{"fileOut"}, "The output file. If not specified, the input file name with a .fif extension.", "out", {}});
+    parser.add_option({{"fileIn"}, "The input EDF or BDF file. Needs to be specified.", "in", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"fileOut"}, "The output file. If not specified, the input file name with a .fif extension.", "out", {}, CommandLineValueInfo::output_file()});
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"file", JSONObject{{"type", "string"}}},
+                                                  {"channels", JSONObject{{"type", "integer"}}},
+                                                  {"samples", JSONObject{{"type", "integer"}}},
+                                                  {"sfreq_hz", JSONObject{{"type", "number"}, {"x-unit", "Hz"}, {"exclusiveMinimum", 0}}},
+                                                  {"annotations", JSONObject{{"type", "integer"}}}}},
+                                      {"required", JSONArray{"file", "channels", "samples", "sfreq_hz", "annotations"}}});
+    parser.set_effects({"write_file"});
+
     parser.process(argc, argv, "mne_edf2fiff", PROGRAM_VERSION);
 
     const std::string sInputFile = parser.value("fileIn");
     std::string sOutputFile = parser.value("fileOut");
     if (sInputFile.empty()) {
-        Log::critical("--fileIn is required.");
-        std::print("{}", parser.help_text("mne_edf2fiff"));
-        return 1;
+        return parser.fail("usage", "--fileIn is required.");
     }
 
     const std::filesystem::path inputPath = mne::path_from_utf8(sInputFile);
     EDFReader reader;
     if (!reader.supports_extension(mne::utf8_from_path(inputPath.extension()))) {
-        Log::critical("Not an EDF or BDF file: {}", sInputFile);
-        return 1;
-    }
-    if (!reader.open(inputPath) || reader.sample_count() <= 0) {
-        Log::critical("Could not read {}", sInputFile);
-        return 1;
+        return parser.fail("format", std::format("Not an EDF or BDF file: {}", sInputFile));
     }
     if (sOutputFile.empty()) {
-        sOutputFile = sInputFile.substr(0, sInputFile.rfind('.')) + ".fif";
+        sOutputFile = utf8_from_path(path_from_utf8(sInputFile).replace_extension(".fif"));
     }
+    std::error_code fileError;
+    if (std::filesystem::equivalent(inputPath, path_from_utf8(sOutputFile), fileError))
+        return parser.fail("usage", "Choose an output path distinct from the recording.");
 
-    const Raw fiffRaw = reader.to_raw();
+    const auto input = read_raw(inputPath);
+    if (!input)
+        return parser.fail(input.error());
+    const Raw& fiffRaw = *input;
+    const auto sfreq = static_cast<double>(fiffRaw.info.sfreq);
+    if (fiffRaw.first_samp != 0 || fiffRaw.last_samp < 0 || fiffRaw.last_samp == std::numeric_limits<int>::max() ||
+        !std::isfinite(sfreq) || sfreq <= 0 || sfreq * 10 > std::numeric_limits<int>::max())
+        return parser.fail("format", "Invalid recording length or sampling frequency in EDF/BDF file.");
+
     RowVectorXd cals;
     auto outfid = FIFFStream::start_writing_raw(mne::path_from_utf8(sOutputFile), fiffRaw.info, cals);
     if (!outfid) {
-        Log::critical("Could not write {}", sOutputFile);
-        return 1;
+        return parser.fail("io", std::format("Could not write {}", sOutputFile));
     }
     fiff_int_t first = 0;
     outfid->write_int(FIFF_FIRST_SAMPLE, &first);
 
     // 10 s buffers
-    const int iBufferSamples = static_cast<int>(std::ceil(10.0f * fiffRaw.info.sfreq));
-    const int iSampleCount = static_cast<int>(reader.sample_count());
-    for (int iStart = 0; iStart < iSampleCount; iStart += iBufferSamples) {
-        const int iEnd = std::min(iStart + iBufferSamples, iSampleCount);
-        outfid->write_raw_buffer(reader.read_raw_segment(iStart, iEnd).cast<double>(), cals);
+    const int iBufferSamples = static_cast<int>(std::ceil(10 * sfreq));
+    const int iSampleCount = fiffRaw.last_samp + 1;
+    MatrixXd data, times;
+    for (int firstSample = 0; firstSample < iSampleCount;) {
+        const int count = std::min(iBufferSamples, iSampleCount - firstSample);
+        if (!fiffRaw.read_raw_segment(data, times, firstSample, firstSample + count - 1) || data.cols() != count ||
+            !data.allFinite() || data.cwiseAbs().maxCoeff() > std::numeric_limits<float>::max())
+            return parser.fail("format", std::format("Invalid samples at {} in {}.", firstSample, sInputFile));
+        if (!outfid->write_raw_buffer(data, cals))
+            return parser.fail("io", std::format("Cannot write {} at sample {}.", sOutputFile, firstSample));
+        firstSample += count;
     }
-    // The EDF+ annotations as raw.save writes them (the first sample is sample 0)
-    const Expected<Raw> edf = read_raw(inputPath);
-    outfid->finish_writing_raw(edf ? &edf->annotations : nullptr, fiffRaw.info.meas_date);
+    outfid->finish_writing_raw(&fiffRaw.annotations, fiffRaw.info.meas_date);
 
     Log::info("Wrote {}", sOutputFile);
+    parser.print_result(JSONObject{{"file", sOutputFile},
+                                   {"channels", fiffRaw.info.nchan},
+                                   {"samples", iSampleCount},
+                                   {"sfreq_hz", fiffRaw.info.sfreq},
+                                   {"annotations", static_cast<int>(fiffRaw.annotations.size())}});
     return 0;
 }

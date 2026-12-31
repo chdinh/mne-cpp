@@ -191,6 +191,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
     raw = str(forward / "fwd_meas.fif")
     preproc = tests / "test_tool_preproc_helpers/data"
     conversion = tests / "test_tool_conversion_extended/data"
+    (work / "noise.ncov").write_text("#!ascii\n0 3 42\n4e-12 1e-12 0\n1e-12 3e-12 0\n0 0 2e-12\n",
+                                      encoding="utf-8")
     (work / "epoch-events.txt").write_text("50 0 1\n110 0 1\n200 0 2\n", encoding="utf-8")
     evoked = str(preproc / "evoked_nobase-ave.fif")
     shutil.copyfile(preproc / "run1_raw.fif", work / "add-raw.fif")
@@ -234,6 +236,14 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
         "mne_evoked_data_summary": ["--meas", evoked],
         "mne_fit_sphere_to_surf": ["--surf", str(forward / "sphere_fit.surf"), "--out", "fit.txt"],
         "mne_convert_ctf_markers": ["--ds", str(conversion / "synth.ds"), "--out", "ctf-events.txt"],
+        "mne_convert_dig_data": ["--fif", str(conversion / "mnecpp_synth-dig.fif"),
+                                 "--fifout", "head-dig.fif", "--hptsout", "head.hpts"],
+        "mne_convert_ncov": ["--ncov", "noise.ncov", "--meas", str(conversion / "lspcov-meas-raw.fif"),
+                             "--eeg", "--cov", "noise-cov.fif"],
+        "mne_ctf_dig2fiff": ["--ctf", str(conversion / "synth_dig.txt"), "--fif", "ctf-dig.fif",
+                             "--hpts", "ctf.hpts"],
+        "mne_edf2fiff": ["--fileIn", str(tests / "test_io_raw_writer_python/data/mnecpp.edf"),
+                         "--fileOut", "edf-raw.fif"],
         "mne_convert_lspcov": ["--meas", str(conversion / "lspcov-meas-raw.fif"),
                                "--lspcov", str(conversion / "lspcov.lsp"),
                                "--out", "converted-cov.fif", "--outasc", "converted.txt"],
@@ -318,6 +328,11 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         "mne_dacq_annotator": {"file": "events.eve", "written": True},
         "mne_convert_ctf_markers": {"file": "ctf-events.txt", "sfreq_hz": 600, "samples_per_trial": 8,
                                     "pretrigger_samples": 2, "event_samples": [5, 8, 10], "event_ids": [1, 2, 1]},
+        "mne_convert_dig_data": {"files": ["head-dig.fif", "head.hpts"], "points": 5, "fiff_coord_frame": 4},
+        "mne_convert_ncov": {"file": "noise-cov.fif", "channels": 3, "meg_channels": 0, "eeg_channels": 3,
+                             "degrees_of_freedom": 42, "channel_names": ["EEG 001", "EEG 002", "EEG 003"]},
+        "mne_ctf_dig2fiff": {"files": ["ctf-dig.fif", "ctf.hpts"], "points": 5, "fiff_coord_frame": 4},
+        "mne_edf2fiff": {"file": "edf-raw.fif", "channels": 6, "samples": 4000, "sfreq_hz": 1000, "annotations": 4},
         "mne_convert_lspcov": {"files": ["converted.txt", "converted-cov.fif"], "channels": 3,
                                "channel_names": ["EEG 001", "EEG 002", "EEG 003"]},
         "mne_ctf2fiff": {"file": "ctf-raw.fif", "channels": 7, "samples": 16, "sfreq_hz": 600,
@@ -369,6 +384,19 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name in ("mne_convert_dig_data", "mne_ctf_dig2fiff"):
+        oracle_path = forward.parents[1] / "test_tool_conversion_extended/data/conversion_oracle.json"
+        oracle = json.loads(oracle_path.read_text(encoding="utf-8"))["ctf_dig"]
+        points = output.read_text(encoding="utf-8").splitlines()
+        if len(points) != len(oracle["head"]):
+            return "incorrect number of digitization points"
+        for row, kind, ident, xyz in zip(points, oracle["kinds"], oracle["idents"], oracle["head"]):
+            category, point_id, *coords = row.split()
+            if category != {1: "cardinal", 4: "extra"}[kind] or int(point_id) != ident:
+                return "digitization kind or point identifier differs from MNE-Python"
+            if len(coords) != 3 or any(not math.isclose(float(x), y * 1000, rel_tol=0, abs_tol=0.051)
+                                       for x, y in zip(coords, xyz)):
+                return "hpts coordinates differ from the Neuromag head frame in mm"
     if name in ("mne_raw2mat", "mne_epochs2mat"):
         matrices = mat5_doubles(output)
         first = result["first_sample"] if name == "mne_raw2mat" else result["first_offset"]

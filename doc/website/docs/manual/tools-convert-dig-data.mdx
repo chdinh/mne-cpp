@@ -26,6 +26,7 @@ mne_convert_dig_data [options]
 | `--hpts <name>` | Input hpts text file |
 | `--fifout <name>` | Output FIFF file |
 | `--hptsout <name>` | Output hpts text file |
+| `--json` | Report output paths, number of points and FIFF head frame identifier. |
 | `--help` | Print help |
 | `--version` | Print version |
 
@@ -33,7 +34,7 @@ An input must be specified with `--fif` or `--hpts`, and an output with `--fifou
 
 ## Description
 
-This utility converts digitization point data between FIFF binary format and hpts text format. It supports bidirectional conversion with proper coordinate system handling.
+Supply points in the head coordinate frame. FIFF uses metres. The converter rejects FIFF points labelled in another coordinate frame. It writes hpts coordinates to the nearest 0.1 mm.
 
 The hpts text format contains one point per line with format: `<kind> <ident> <x> <y> <z>` where coordinates are in millimeters.
 

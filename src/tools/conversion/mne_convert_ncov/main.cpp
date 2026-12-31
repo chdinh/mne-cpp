@@ -29,9 +29,10 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
+#include <format>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -62,11 +63,22 @@ int main(int argc, char* argv[])
         "Port of the MNE-C mne_convert_ncov utility.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"ncov"}, "Input ncov ASCII covariance file.", "file", {}});
-    parser.add_option({{"cov"}, "Output FIFF covariance file (default: <ncov-stem>.fif).", "file", {}});
-    parser.add_option({{"meas"}, "Measurement FIFF file (for channel names).", "file", {}});
+    parser.add_option({{"ncov"}, "Input ncov ASCII covariance file.", "file", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"cov"}, "Output FIFF covariance file (default: <ncov-stem>.fif).", "file", {}, CommandLineValueInfo::output_file()});
+    parser.add_option({{"meas"}, "Measurement FIFF file (for channel names).", "file", {}, CommandLineValueInfo::input_file(true)});
     parser.add_option({{"meg"}, "Include MEG channels.", {}, {}});
     parser.add_option({{"eeg"}, "Include EEG channels.", {}, {}});
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"file", JSONObject{{"type", "string"}}},
+                                                  {"channels", JSONObject{{"type", "integer"}}},
+                                                  {"channel_names", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}, {"minItems", 1}}},
+                                                  {"meg_channels", JSONObject{{"type", "integer"}}},
+                                                  {"eeg_channels", JSONObject{{"type", "integer"}}},
+                                                  {"degrees_of_freedom", JSONObject{{"type", "integer"}}}}},
+                                      {"required", JSONArray{"file", "channels", "channel_names", "meg_channels", "eeg_channels", "degrees_of_freedom"}}});
+    parser.set_effects({"write_file"});
+
     parser.process(argc, argv, "mne_convert_ncov", PROGRAM_VERSION);
 
     const std::string ncovFile = parser.value("ncov");
@@ -76,12 +88,10 @@ int main(int argc, char* argv[])
     bool includeEeg = parser.is_set("eeg");
 
     if (ncovFile.empty()) {
-        Log::critical("--ncov is required.");
-        return 1;
+        return parser.fail("usage", "--ncov is required.");
     }
     if (measFile.empty()) {
-        Log::critical("--meas is required.");
-        return 1;
+        return parser.fail("usage", "--meas is required.");
     }
 
     // Default: include both if neither specified
@@ -100,10 +110,13 @@ int main(int argc, char* argv[])
     //=========================================================================
     // Read measurement info for channel names and types
     //=========================================================================
+    std::error_code fileError;
+    if (std::filesystem::equivalent(path_from_utf8(covFile), path_from_utf8(ncovFile), fileError) ||
+        std::filesystem::equivalent(path_from_utf8(covFile), path_from_utf8(measFile), fileError))
+        return parser.fail("usage", "Choose a path distinct from the covariance and measurement inputs.");
     auto rawRead = read_raw_fif(mne::path_from_utf8(measFile));
     if (!rawRead || rawRead->info.empty()) {
-        Log::critical("Cannot read measurement info from: {}", measFile);
-        return 1;
+        return parser.fail("format", std::format("Cannot read measurement info from: {}", measFile));
     }
     const Info& info = rawRead->info;
 
@@ -125,8 +138,7 @@ int main(int argc, char* argv[])
     //=========================================================================
     std::ifstream in(mne::path_from_utf8(ncovFile));
     if (!in) {
-        Log::critical("Cannot open ncov file: {}", ncovFile);
-        return 1;
+        return parser.fail("io", std::format("Cannot open ncov file: {}", ncovFile));
     }
 
     // Check header
@@ -134,8 +146,7 @@ int main(int argc, char* argv[])
     std::getline(in, line);
     const std::string header(mne::trimmed(line));
     if (header != "#!ascii") {
-        Log::critical("Invalid ncov header: expected '#!ascii', got '{}'.", header);
-        return 1;
+        return parser.fail("format", std::format("Invalid ncov header: expected '#!ascii', got '{}'.", header));
     }
 
     // Read dimensions: nmeg neeg nfree
@@ -143,53 +154,26 @@ int main(int argc, char* argv[])
     std::getline(in, line);
     const std::string dimLine(mne::trimmed(line));
     const std::vector<std::string_view> dims = mne::split_whitespace(dimLine);
-    if (dims.size() < 3) {
-        Log::critical("Invalid dimension line: '{}'.", dimLine);
-        return 1;
+    if (dims.size() != 3) {
+        return parser.fail("format", std::format("Invalid dimension line: '{}'.", dimLine));
     }
 
-    int nMegFile = mne::to_int(dims[0]).value_or(0);
-    int nEegFile = mne::to_int(dims[1]).value_or(0);
-    int nFree = mne::to_int(dims[2]).value_or(0);
-    int nTotal = nMegFile + nEegFile;
-
-    Log::info("Ncov file: {} MEG + {} EEG = {} channels, nfree = {}", nMegFile, nEegFile, nTotal, nFree);
+    const int nMegFile = mne::to_int(dims[0]).value_or(-1);
+    const int nEegFile = mne::to_int(dims[1]).value_or(-1);
+    const int nFree = mne::to_int(dims[2]).value_or(-1);
+    if (nMegFile < 0 || nEegFile < 0 || nFree < 0)
+        return parser.fail("format", "Expected three nonnegative integers for MEG count, EEG count and degrees of freedom.");
 
     // Validate dimensions
     if (nMegFile != std::ssize(megIdx)) {
-        Log::critical("MEG channel count mismatch: file says {}, measurement has {}.", nMegFile, static_cast<long long>(megIdx.size()));
-        return 1;
+        return parser.fail("format", std::format("MEG channel count mismatch: file says {}, measurement has {}.", nMegFile, static_cast<long long>(megIdx.size())));
     }
     if (nEegFile != std::ssize(eegIdx)) {
-        Log::critical("EEG channel count mismatch: file says {}, measurement has {}.", nEegFile, static_cast<long long>(eegIdx.size()));
-        return 1;
+        return parser.fail("format", std::format("EEG channel count mismatch: file says {}, measurement has {}.", nEegFile, static_cast<long long>(eegIdx.size())));
     }
 
-    // Read full covariance matrix
-    const std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    in.close();
-    const auto isSpace = [](char c) {
-        return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';
-    };
-    std::size_t pos = 0;
-    MatrixXd fullCov(nTotal, nTotal);
-    for (int i = 0; i < nTotal; ++i) {
-        for (int j = 0; j < nTotal; ++j) {
-            if (pos >= body.size()) {
-                Log::critical("Unexpected end of file at element ({}, {}).", i, j);
-                return 1;
-            }
-            // Skip whitespace and read one number; a missing or malformed one reads as 0
-            while (pos < body.size() && isSpace(body[pos]))
-                ++pos;
-            const std::size_t start = pos;
-            while (pos < body.size() && !isSpace(body[pos]))
-                ++pos;
-            fullCov(i, j) = mne::to_double(std::string_view(body).substr(start, pos - start)).value_or(0.0);
-        }
-    }
-
-    Log::info("Read {}x{} covariance matrix", nTotal, nTotal);
+    const int nTotal = nMegFile + nEegFile;
+    Log::info("Ncov file: {} MEG + {} EEG = {} channels, nfree = {}", nMegFile, nEegFile, nTotal, nFree);
 
     //=========================================================================
     // Extract requested submatrix
@@ -211,24 +195,39 @@ int main(int argc, char* argv[])
     }
 
     const int nSel = static_cast<int>(selectedFileIdx.size());
+    if (nSel == 0)
+        return parser.fail("usage", "The selected channel types are absent from this measurement.");
     MatrixXd selCov(nSel, nSel);
-    for (int i = 0; i < nSel; ++i) {
-        for (int j = 0; j < nSel; ++j) {
-            selCov(i, j) = fullCov(selectedFileIdx[i], selectedFileIdx[j]);
+    // Validate the entire matrix, including channels outside the requested submatrix.
+    std::vector<int> dest(static_cast<std::size_t>(nTotal), -1);
+    for (int i = 0; i < nSel; ++i)
+        dest[selectedFileIdx[i]] = i;
+    std::string token;
+    for (int i = 0; i < nTotal; ++i) {
+        for (int j = 0; j < nTotal; ++j) {
+            if (!(in >> token))
+                return parser.fail("format", std::format("Missing covariance at row {}, column {}.", i + 1, j + 1));
+            const auto value = mne::to_double(token);
+            if (!value || !std::isfinite(*value))
+                return parser.fail("format", std::format("Invalid covariance at row {}, column {}.", i + 1, j + 1));
+            if (dest[i] >= 0 && dest[j] >= 0)
+                selCov(dest[i], dest[j]) = *value;
         }
     }
-
-    // Symmetrize
-    selCov = (selCov + selCov.transpose()) / 2.0;
+    if ((in >> token) || in.bad())
+        return parser.fail("format", "Unexpected data after the covariance matrix.");
+    selCov = (0.5 * selCov + 0.5 * selCov.transpose()).eval();
 
     Log::info("Selected {} channels ({}{})", nSel, includeMeg ? "MEG" : "", (includeMeg && includeEeg) ? "+EEG" : (includeEeg ? "EEG" : ""));
 
     //=========================================================================
     // Build and write FIFF covariance
     //=========================================================================
+    JSONArray names;
     StringList chNames;
     for (int i = 0; i < nSel; ++i) {
         chNames.push_back(info.chs[selectedMeasIdx[i]].ch_name);
+        names.append(chNames.back());
     }
 
     Covariance cov;
@@ -240,10 +239,15 @@ int main(int argc, char* argv[])
     cov.nfree = nFree;
 
     if (!write_cov(mne::path_from_utf8(covFile), cov)) {
-        Log::critical("Cannot write output file: {}", covFile);
-        return 1;
+        return parser.fail("io", std::format("Cannot write output file: {}", covFile));
     }
 
     Log::info("Written FIFF covariance ({} channels) to: {}", nSel, covFile);
+    parser.print_result(JSONObject{{"file", covFile},
+                                   {"channels", nSel},
+                                   {"channel_names", names},
+                                   {"meg_channels", includeMeg ? nMegFile : 0},
+                                   {"eeg_channels", includeEeg ? nEegFile : 0},
+                                   {"degrees_of_freedom", nFree}});
     return 0;
 }

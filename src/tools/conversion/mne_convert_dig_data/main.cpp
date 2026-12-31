@@ -20,25 +20,22 @@
 #include <mne/io/io.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
+#include <limits>
 #include <fstream>
 #include <optional>
 #include <ostream>
 #include <print>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -55,51 +52,13 @@ using namespace mne;
 
 //=============================================================================================================
 
-struct DigPt
+static DigPointSet readHpts(const std::string& filename)
 {
-    int kind;
-    int ident;
-    float r[3]; // meters
-};
-
-//=============================================================================================================
-
-static std::vector<DigPt> readFifDig(const std::string& filename)
-{
-    std::vector<DigPt> points;
-    FIFFStream stream(mne::path_from_utf8(filename));
-    if (!stream.open()) {
-        Log::critical("Cannot open FIFF file: {}", filename);
-        return points;
-    }
-
-    for (int k = 0; k < stream.nent(); k++) {
-        if (stream.dir()[k].kind == FIFF_DIG_POINT) {
-            std::optional<FIFFTag> tag;
-            tag = stream.read_tag(stream.dir()[k].pos);
-            DigPoint dp = tag->to_dig_point();
-            DigPt p;
-            p.kind = dp.kind;
-            p.ident = dp.ident;
-            p.r[0] = dp.r[0];
-            p.r[1] = dp.r[1];
-            p.r[2] = dp.r[2];
-            points.push_back(p);
-        }
-    }
-    stream.close();
-    return points;
-}
-
-//=============================================================================================================
-
-static std::vector<DigPt> readHpts(const std::string& filename)
-{
-    std::vector<DigPt> points;
+    DigPointSet points;
     std::ifstream in(mne::path_from_utf8(filename));
     if (!in) {
         Log::critical("Cannot open hpts file: {}", filename);
-        return points;
+        return {};
     }
 
     std::string rawLine;
@@ -110,9 +69,9 @@ static std::vector<DigPt> readHpts(const std::string& filename)
 
         const std::vector<std::string_view> parts = mne::split_whitespace(line);
         if (parts.size() < 5)
-            continue;
+            return {};
 
-        DigPt p;
+        DigPoint p;
         const std::string cat = mne::to_lower(parts[0]);
         if (cat == "cardinal" || cat == "fiducial")
             p.kind = FIFFV_POINT_CARDINAL;
@@ -123,47 +82,27 @@ static std::vector<DigPt> readHpts(const std::string& filename)
         else
             p.kind = FIFFV_POINT_EXTRA;
 
-        p.ident = mne::to_int(parts[1]).value_or(0);
-        // hpts coordinates are in mm
-        p.r[0] = static_cast<float>(mne::to_double(parts[2]).value_or(0.0)) / 1000.0f;
-        p.r[1] = static_cast<float>(mne::to_double(parts[3]).value_or(0.0)) / 1000.0f;
-        p.r[2] = static_cast<float>(mne::to_double(parts[4]).value_or(0.0)) / 1000.0f;
-
+        const auto id = mne::to_int(parts[1]);
+        if (!id)
+            return {};
+        p.ident = *id;
+        p.coord_frame = FIFFV_COORD_HEAD;
+        for (int i = 0; i < 3; ++i) {
+            const auto mm = mne::to_double(parts[2 + i]);
+            if (!mm || !std::isfinite(*mm) || std::abs(*mm * 1e-3) > std::numeric_limits<float>::max())
+                return {};
+            p.r[i] = static_cast<float>(*mm * 1e-3);
+        }
         points.push_back(p);
     }
+    if (in.bad())
+        return {};
     return points;
 }
 
 //=============================================================================================================
 
-static bool writeFifDig(const std::string& filename, const std::vector<DigPt>& points)
-{
-    auto outStream = FIFFStream::start_file(mne::path_from_utf8(filename));
-    if (!outStream) {
-        Log::critical("Cannot open output FIFF file: {}", filename);
-        return false;
-    }
-
-    outStream->start_block(FIFFB_ISOTRAK);
-    for (const DigPt& p : points) {
-        DigPoint dp;
-        dp.kind = p.kind;
-        dp.ident = p.ident;
-        dp.r[0] = p.r[0];
-        dp.r[1] = p.r[1];
-        dp.r[2] = p.r[2];
-        dp.coord_frame = FIFFV_COORD_HEAD;
-        outStream->write_dig_point(dp);
-    }
-    outStream->end_block(FIFFB_ISOTRAK);
-    outStream->end_file();
-
-    return true;
-}
-
-//=============================================================================================================
-
-static bool writeHpts(const std::string& filename, const std::vector<DigPt>& points)
+static bool writeHpts(const std::string& filename, const DigPointSet& points)
 {
     std::ofstream out(mne::path_from_utf8(filename));
     if (!out) {
@@ -171,7 +110,7 @@ static bool writeHpts(const std::string& filename, const std::vector<DigPt>& poi
         return false;
     }
 
-    for (const DigPt& p : points) {
+    for (const DigPoint& p : points) {
         std::string cat;
         if (p.kind == FIFFV_POINT_CARDINAL)
             cat = "cardinal";
@@ -189,7 +128,7 @@ static bool writeHpts(const std::string& filename, const std::vector<DigPt>& poi
     }
 
     out.close();
-    return true;
+    return static_cast<bool>(out);
 }
 
 //=============================================================================================================
@@ -199,10 +138,18 @@ int main(int argc, char* argv[])
     CommandLineParser parser("Convert Polhemus digitization data between FIFF and hpts formats.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"fif"}, "Input FIFF file with digitization data.", "name", {}});
-    parser.add_option({{"hpts"}, "Input hpts text file.", "name", {}});
-    parser.add_option({{"fifout"}, "Output FIFF file.", "name", {}});
-    parser.add_option({{"hptsout"}, "Output hpts file.", "name", {}});
+    parser.add_option({{"fif"}, "Input FIFF file with digitization data.", "name", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"hpts"}, "Input hpts text file.", "name", {}, CommandLineValueInfo::input_file()});
+    parser.add_option({{"fifout"}, "Output FIFF file.", "name", {}, CommandLineValueInfo::output_file()});
+    parser.add_option({{"hptsout"}, "Output hpts file.", "name", {}, CommandLineValueInfo::output_file()});
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"files", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}, {"minItems", 1}}},
+                                                  {"points", JSONObject{{"type", "integer"}}},
+                                                  {"fiff_coord_frame", JSONObject{{"type", "integer"}}}}},
+                                      {"required", JSONArray{"files", "points", "fiff_coord_frame"}}});
+    parser.set_effects({"write_file"});
+
     parser.process(argc, argv, "mne_convert_dig_data", PROGRAM_VERSION);
 
     const std::string fifIn = parser.value("fif");
@@ -210,21 +157,26 @@ int main(int argc, char* argv[])
     const std::string fifOut = parser.value("fifout");
     const std::string hptsOut = parser.value("hptsout");
 
-    if (fifIn.empty() && hptsIn.empty()) {
-        Log::critical("Specify input with --fif or --hpts.");
-        std::print("{}", parser.help_text("mne_convert_dig_data"));
-        return 1;
+    if (fifIn.empty() == hptsIn.empty()) {
+        return parser.fail("usage", "Specify exactly one input with --fif or --hpts.");
     }
     if (fifOut.empty() && hptsOut.empty()) {
-        Log::critical("Specify output with --fifout or --hptsout.");
-        std::print("{}", parser.help_text("mne_convert_dig_data"));
-        return 1;
+        return parser.fail("usage", "Specify output with --fifout or --hptsout.");
     }
 
     // Read input
-    std::vector<DigPt> points;
+    DigPointSet points;
     if (!fifIn.empty()) {
-        points = readFifDig(fifIn);
+        auto input = read_dig_fif(path_from_utf8(fifIn));
+        if (!input)
+            return parser.fail(input.error());
+        points = std::move(*input);
+        for (const DigPoint& p : points) {
+            if (p.coord_frame != FIFFV_COORD_HEAD)
+                return parser.fail("format", "Transform digitization points to the head frame before conversion.");
+            if (!std::isfinite(p.r[0]) || !std::isfinite(p.r[1]) || !std::isfinite(p.r[2]))
+                return parser.fail("format", "Digitization points must have finite coordinates.");
+        }
         Log::info("Read {} points from {}", static_cast<long long>(points.size()), fifIn);
     } else {
         points = readHpts(hptsIn);
@@ -232,23 +184,38 @@ int main(int argc, char* argv[])
     }
 
     if (points.empty()) {
-        Log::critical("No digitization points read.");
-        return 1;
+        return parser.fail("format", "No valid digitization points. Check the point types, integer IDs and coordinates in mm.");
     }
     const auto pointCount = static_cast<long long>(points.size());
 
+    const auto& inputFile = fifIn.empty() ? hptsIn : fifIn;
+    const auto aliases = [](const std::string& left, const std::string& right) {
+        std::error_code error;
+        return !left.empty() && !right.empty() && (path_from_utf8(left).lexically_normal() == path_from_utf8(right).lexically_normal() || std::filesystem::equivalent(path_from_utf8(left), path_from_utf8(right), error));
+    };
+    if (aliases(fifOut, hptsOut) || aliases(fifOut, inputFile) || aliases(hptsOut, inputFile))
+        return parser.fail("usage", "Choose distinct input, FIFF output and hpts output paths.");
+    JSONArray paths;
+    if (!fifOut.empty())
+        paths.append(fifOut);
+    if (!hptsOut.empty())
+        paths.append(hptsOut);
+
     // Write output(s)
     if (!fifOut.empty()) {
-        if (!writeFifDig(fifOut, points))
-            return 1;
+        if (auto written = write_dig(path_from_utf8(fifOut), points); !written)
+            return parser.fail(written.error());
         Log::info("Wrote {} points to {}", pointCount, fifOut);
     }
     if (!hptsOut.empty()) {
         if (!writeHpts(hptsOut, points))
-            return 1;
+            return parser.fail("io", std::format("Cannot write digitizer points to {}", hptsOut));
         Log::info("Wrote {} points to {}", pointCount, hptsOut);
     }
 
     Log::info("done.");
+    parser.print_result(JSONObject{{"files", paths},
+                                   {"points", static_cast<int>(points.size())},
+                                   {"fiff_coord_frame", FIFFV_COORD_HEAD}});
     return 0;
 }

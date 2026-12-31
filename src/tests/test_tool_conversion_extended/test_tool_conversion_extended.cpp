@@ -1167,6 +1167,11 @@ void TestToolConversionExtended::testCtfDig2FiffMatchesNeuromagHeadFrame()
 void TestToolConversionExtended::testCtfDig2FiffErrors()
 {
     MNE_VERIFY(writeText(outPath("two.txt"), "1 2 3\n4 5 6\n"));
+    for (const auto* invalid : {"0 0 0\n-8 0 0\n8 0 0\n", "0 9 0\n-8 0 0\n-8 0 0\n", "0 nan 0\n-8 0 0\n8 0 0\n0 0 10\n"}) {
+        MNE_VERIFY(writeText(outPath("invalid-fids.txt"), invalid));
+        MNE_COMPARE(runTool("mne_ctf_dig2fiff", {"--ctf", outPath("invalid-fids.txt"), "--fif", outPath("invalid-dig.fif")}), 1);
+        MNE_VERIFY(!std::filesystem::exists(m_tempDir.file_path("invalid-dig.fif")));
+    }
     MNE_COMPARE(runTool("mne_ctf_dig2fiff", {"--fif", outPath("x.fif")}), 1);
     MNE_COMPARE(runTool("mne_ctf_dig2fiff", {"--ctf", dataPath("synth_dig.txt")}), 1);
     MNE_COMPARE(runTool("mne_ctf_dig2fiff", {"--ctf", outPath("two.txt"), "--fif", outPath("x.fif")}), 1);

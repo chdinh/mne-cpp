@@ -13,6 +13,8 @@ The `ncov` format starts with a `#!ascii` magic line, followed by a `nmeg neeg n
 
 This is a C++ port of the original MNE-C `mne_convert_ncov` utility by Matti Hämäläinen.
 
+The matrix must contain exactly one finite number per entry. List MEG channels first, then EEG, using measurement order within each group. The converter validates the entire matrix before selecting sensor groups and averaging transposed entries.
+
 ## Usage
 
 ```bash
@@ -28,6 +30,7 @@ mne_convert_ncov [options]
 | `--meas <file>` | Measurement FIFF file used for channel names |
 | `--meg` | Include MEG channels |
 | `--eeg` | Include EEG channels |
+| `--json` | Report the output path, ordered channel names, MEG and EEG counts, and degrees of freedom. |
 | `--help` | Print help |
 | `--version` | Print version |
 

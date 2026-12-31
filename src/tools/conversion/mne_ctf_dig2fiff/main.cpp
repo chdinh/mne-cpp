@@ -34,6 +34,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <limits>
@@ -110,14 +111,22 @@ static std::vector<CtfDigPoint> readCtfDig(const std::string& filename, [[maybe_
             continue;
 
         const std::vector<std::string_view> parts = mne::split_whitespace(line);
-        if (parts.size() < 3)
+        if (parts.size() < 3) {
+            if (lineNo < 3)
+                return {};
             continue;
+        }
 
         const std::optional<float> x = ctfDigToFloat(parts[0]);
         const std::optional<float> y = ctfDigToFloat(parts[1]);
         const std::optional<float> z = ctfDigToFloat(parts[2]);
-        if (!x || !y || !z)
+        if (!x || !y || !z) {
+            if (lineNo < 3)
+                return {};
             continue;
+        }
+        if (!std::isfinite(*x) || !std::isfinite(*y) || !std::isfinite(*z))
+            return {};
 
         CtfDigPoint p;
         // Convert from cm to meters
@@ -160,10 +169,20 @@ static bool computeHeadTransform(const CtfDigPoint& nasion, const CtfDigPoint& l
     Vector3f l(lpa.r[0], lpa.r[1], lpa.r[2]);
     Vector3f r(rpa.r[0], rpa.r[1], rpa.r[2]);
 
+    if (!n.allFinite() || !l.allFinite() || !r.allFinite() || (r - l).squaredNorm() <= 0)
+        return false;
     Vector3f ex = (r - l).normalized();
     Vector3f origin = l + (n - l).dot(ex) * ex;
+    // A nasion on the auricular axis leaves the superior direction undefined.
+    const float scale = std::max((n - l).norm(), (r - l).norm());
+    if ((n - origin).norm() <= std::numeric_limits<float>::epsilon() * scale)
+        return false;
     Vector3f ey = (n - origin).normalized();
     Vector3f ez = ex.cross(ey);
+    if (!ez.allFinite() || std::abs(ez.squaredNorm() - 1.0f) > 1e-5f)
+        return false;
+    ey = ez.cross(ex).normalized();
+    ez = ex.cross(ey);
 
     trans = Matrix4f::Identity();
     trans(0, 0) = ex(0);
@@ -189,10 +208,18 @@ int main(int argc, char* argv[])
     CommandLineParser parser("Convert CTF Polhemus digitization data to FIFF and hpts formats.");
     parser.add_help_option();
     parser.add_version_option();
-    parser.add_option({{"ctf"}, "CTF digitization text file.", "name", {}});
-    parser.add_option({{"fif"}, "Output FIFF file.", "name", {}});
-    parser.add_option({{"hpts"}, "Output hpts file.", "name", {}});
+    parser.add_option({{"ctf"}, "CTF digitization text file.", "name", {}, CommandLineValueInfo::input_file(true)});
+    parser.add_option({{"fif"}, "Output FIFF file.", "name", {}, CommandLineValueInfo::output_file()});
+    parser.add_option({{"hpts"}, "Output hpts file.", "name", {}, CommandLineValueInfo::output_file()});
     parser.add_option({{"numfids"}, "Fiducials are numbered (1=nasion, 2=left, 3=right).", {}, {}});
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"files", JSONObject{{"type", "array"}, {"items", JSONObject{{"type", "string"}}}, {"minItems", 1}}},
+                                                  {"points", JSONObject{{"type", "integer"}}},
+                                                  {"fiff_coord_frame", JSONObject{{"type", "integer"}}}}},
+                                      {"required", JSONArray{"files", "points", "fiff_coord_frame"}}});
+    parser.set_effects({"write_file"});
+
     parser.process(argc, argv, "mne_ctf_dig2fiff", PROGRAM_VERSION);
 
     const std::string ctfName = parser.value("ctf");
@@ -201,28 +228,24 @@ int main(int argc, char* argv[])
     bool numFids = parser.is_set("numfids");
 
     if (ctfName.empty()) {
-        Log::critical("--ctf is required.");
-        std::print("{}", parser.help_text("mne_ctf_dig2fiff"));
-        return 1;
+        return parser.fail("usage", "--ctf is required.");
     }
     if (fifName.empty() && hptsName.empty()) {
-        Log::critical("At least one of --fif or --hpts must be specified.");
-        std::print("{}", parser.help_text("mne_ctf_dig2fiff"));
-        return 1;
+        return parser.fail("usage", "At least one of --fif or --hpts must be specified.");
     }
 
     std::vector<CtfDigPoint> points = readCtfDig(ctfName, numFids);
     const auto pointCount = static_cast<long long>(points.size());
     if (points.size() < 3) {
-        Log::critical("Need at least 3 fiducial points, got {}", pointCount);
-        return 1;
+        return parser.fail("format", std::format("Need at least 3 fiducial points, got {}", pointCount));
     }
 
     Log::info("Read {} digitization points from {}", pointCount, ctfName);
 
     // Compute head coordinate transform from fiducials
     Matrix4f headTrans;
-    computeHeadTransform(points[0], points[1], points[2], headTrans);
+    if (!computeHeadTransform(points[0], points[1], points[2], headTrans))
+        return parser.fail("format", "Nasion, LPA and RPA must be distinct, finite, noncollinear points in centimetres.");
 
     // Transform all points to head coordinates
     for (CtfDigPoint& p : points) {
@@ -233,12 +256,23 @@ int main(int argc, char* argv[])
         p.r[2] = rt(2);
     }
 
+    const auto aliases = [](const std::string& left, const std::string& right) {
+        std::error_code error;
+        return !left.empty() && !right.empty() && (path_from_utf8(left).lexically_normal() == path_from_utf8(right).lexically_normal() || std::filesystem::equivalent(path_from_utf8(left), path_from_utf8(right), error));
+    };
+    if (aliases(fifName, hptsName) || aliases(fifName, ctfName) || aliases(hptsName, ctfName))
+        return parser.fail("usage", "Choose distinct input, FIFF output and hpts output paths.");
+    JSONArray paths;
+    if (!fifName.empty())
+        paths.append(fifName);
+    if (!hptsName.empty())
+        paths.append(hptsName);
+
     // Write FIFF output
     if (!fifName.empty()) {
         auto outStream = FIFFStream::start_file(mne::path_from_utf8(fifName));
         if (!outStream) {
-            Log::critical("Cannot open output file: {}", fifName);
-            return 1;
+            return parser.fail("io", std::format("Cannot open output file: {}", fifName));
         }
 
         outStream->start_block(FIFFB_ISOTRAK);
@@ -261,8 +295,7 @@ int main(int argc, char* argv[])
     if (!hptsName.empty()) {
         std::ofstream out(mne::path_from_utf8(hptsName));
         if (!out) {
-            Log::critical("Cannot open hpts file: {}", hptsName);
-            return 1;
+            return parser.fail("io", std::format("Cannot open hpts file: {}", hptsName));
         }
         for (const CtfDigPoint& p : points) {
             std::string cat;
@@ -281,8 +314,13 @@ int main(int argc, char* argv[])
                        mne::format_number(static_cast<double>(1000.0f * p.r[2]), 'f', 1));
         }
         out.close();
+        if (!out)
+            return parser.fail("io", std::format("Cannot write hpts file: {}", hptsName));
         Log::info("Wrote {} points to {}", pointCount, hptsName);
     }
 
+    parser.print_result(JSONObject{{"files", paths},
+                                   {"points", static_cast<int>(points.size())},
+                                   {"fiff_coord_frame", FIFFV_COORD_HEAD}});
     return 0;
 }

@@ -442,7 +442,7 @@ void TestToolConversionFunctions::testReadWriteHptsRoundTrip()
         out.close();
     }
 
-    std::vector<DigPt> points = readHpts(inputPath);
+    mne::DigPointSet points = readHpts(inputPath);
     MNE_COMPARE(std::ssize(points), 6);
 
     // Write back
@@ -450,7 +450,7 @@ void TestToolConversionFunctions::testReadWriteHptsRoundTrip()
     MNE_VERIFY(writeHpts(outputPath, points));
 
     // Read again and verify
-    std::vector<DigPt> points2 = readHpts(outputPath);
+    mne::DigPointSet points2 = readHpts(outputPath);
     MNE_COMPARE(std::ssize(points2), 6);
 
     for (int i = 0; i < std::ssize(points); i++) {
@@ -477,7 +477,7 @@ void TestToolConversionFunctions::testReadHptsCategories()
         out.close();
     }
 
-    std::vector<DigPt> points = readHpts(path);
+    mne::DigPointSet points = readHpts(path);
     MNE_COMPARE(std::ssize(points), 6);
     MNE_COMPARE(points[0].kind, FIFFV_POINT_CARDINAL);
     MNE_COMPARE(points[1].kind, FIFFV_POINT_CARDINAL); // fiducial = cardinal
@@ -498,7 +498,7 @@ void TestToolConversionFunctions::testReadHptsCoordinateConversion()
         out.close();
     }
 
-    std::vector<DigPt> points = readHpts(path);
+    mne::DigPointSet points = readHpts(path);
     MNE_COMPARE(std::ssize(points), 1);
     MNE_VERIFY(std::abs(points[0].r[0] - 0.100f) < 1e-5f); // 100 mm → 0.1 m
     MNE_VERIFY(std::abs(points[0].r[1] - 0.200f) < 1e-5f);
@@ -507,8 +507,8 @@ void TestToolConversionFunctions::testReadHptsCoordinateConversion()
 
 void TestToolConversionFunctions::testWriteHptsFormat()
 {
-    std::vector<DigPt> points;
-    DigPt p;
+    mne::DigPointSet points;
+    mne::DigPoint p;
     p.kind = FIFFV_POINT_CARDINAL;
     p.ident = 1;
     p.r[0] = 0.1f;
@@ -534,9 +534,10 @@ void TestToolConversionFunctions::testWriteHptsFormat()
 void TestToolConversionFunctions::testReadWriteFifDigRoundTrip()
 {
     // Create digitization points
-    std::vector<DigPt> original;
+    mne::DigPointSet original;
     for (int i = 0; i < 5; i++) {
-        DigPt p;
+        mne::DigPoint p;
+        p.coord_frame = FIFFV_COORD_HEAD;
         p.kind = (i < 3) ? FIFFV_POINT_CARDINAL : FIFFV_POINT_EEG;
         p.ident = i + 1;
         p.r[0] = 0.01f * (i + 1);
@@ -547,12 +548,15 @@ void TestToolConversionFunctions::testReadWriteFifDigRoundTrip()
 
     // Write FIFF
     std::string fifPath = mne::utf8_from_path(m_tempDir.file_path("dig.fif"));
-    MNE_VERIFY(writeFifDig(fifPath, original));
+    MNE_VERIFY(mne::write_dig(mne::path_from_utf8(fifPath), original).has_value());
 
     // Read back
-    std::vector<DigPt> loaded = readFifDig(fifPath);
+    const auto result = mne::read_dig_fif(mne::path_from_utf8(fifPath));
+    MNE_VERIFY(result.has_value());
+    const auto& loaded = *result;
     MNE_COMPARE(std::ssize(loaded), std::ssize(original));
     for (int i = 0; i < std::ssize(original); i++) {
+        MNE_COMPARE(loaded[i].coord_frame, FIFFV_COORD_HEAD);
         MNE_COMPARE(loaded[i].kind, original[i].kind);
         MNE_COMPARE(loaded[i].ident, original[i].ident);
         for (int j = 0; j < 3; j++) {
@@ -572,7 +576,7 @@ void TestToolConversionFunctions::testReadHptsEmpty()
         out.close();
     }
 
-    std::vector<DigPt> points = readHpts(path);
+    mne::DigPointSet points = readHpts(path);
     MNE_COMPARE(std::ssize(points), 0);
 }
 
@@ -591,7 +595,7 @@ void TestToolConversionFunctions::testReadHptsComments()
         out.close();
     }
 
-    std::vector<DigPt> points = readHpts(path);
+    mne::DigPointSet points = readHpts(path);
     MNE_COMPARE(std::ssize(points), 3);
 }
 

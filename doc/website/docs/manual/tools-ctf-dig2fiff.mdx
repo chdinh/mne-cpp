@@ -12,6 +12,8 @@ sidebar_position: 42
 
 This is a C++ port of the original MNE-C tool by Matti Hämäläinen.
 
+Use centimetres and list the nasion, left auricular point and right auricular point first. The three fiducials must define a plane. The converter rejects missing or collinear fiducials. Coordinates in the output use the Neuromag head frame, with metres in FIFF and millimetres in hpts.
+
 ## Usage
 
 ```bash
@@ -26,6 +28,7 @@ mne_ctf_dig2fiff [options]
 | `--fif <name>` | Output FIFF file |
 | `--hpts <name>` | Output hpts text file |
 | `--numfids` | Fiducials are numbered (1=nasion, 2=left ear, 3=right ear) |
+| `--json` | Report the output paths, number of points and FIFF head frame identifier. |
 | `--help` | Print help |
 | `--version` | Print version |
 

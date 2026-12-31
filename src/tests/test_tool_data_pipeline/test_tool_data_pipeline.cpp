@@ -1347,7 +1347,7 @@ public:
             MNE_SKIP("EDF test data not available");
 
         std::string outPath = mne::utf8_from_path(m_tempDir.file_path("test_edf_out.fif"));
-        std::string output = runTool("mne_edf2fiff", {"--fileIn", edfFile, "--fileOut", outPath}, 120000);
+        MNE_COMPARE(runToolExitCode("mne_edf2fiff", {"--fileIn", edfFile, "--fileOut", outPath}, 120000), 0);
         MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(outPath)));
         MNE_VERIFY(mne::test::file_size(outPath) > 1000); // expect a reasonable-sized output
     }
@@ -2619,9 +2619,23 @@ public:
             MNE_SKIP("Raw data not available");
 
         std::string outPath = mne::utf8_from_path(m_tempDir.file_path("dig_out.hpts"));
-        std::string output = runTool("mne_convert_dig_data", {"--fif", rawFile, "--hptsout", outPath}, 60000);
-        // Check it ran (may or may not produce output depending on dig points)
-        MNE_VERIFY(!output.empty() || std::filesystem::exists(mne::path_from_utf8(outPath)));
+        MNE_COMPARE(runToolExitCode("mne_convert_dig_data", {"--fif", rawFile, "--hptsout", outPath}, 60000), 0);
+        const auto original = mne::read_dig_fif(mne::path_from_utf8(rawFile));
+        MNE_VERIFY(original && !original->empty());
+        const auto roundTrip = mne::utf8_from_path(m_tempDir.file_path("dig-roundtrip.fif"));
+        MNE_COMPARE(runToolExitCode("mne_convert_dig_data", {"--hpts", outPath, "--fifout", roundTrip}), 0);
+        const auto converted = mne::read_dig_fif(mne::path_from_utf8(roundTrip));
+        MNE_VERIFY(converted.has_value());
+        MNE_COMPARE(converted->size(), original->size());
+        for (std::size_t i = 0; i < original->size(); ++i) {
+            MNE_COMPARE((*converted)[i].ident, (*original)[i].ident);
+            MNE_COMPARE((*converted)[i].kind, (*original)[i].kind);
+            MNE_COMPARE((*converted)[i].coord_frame, FIFFV_COORD_HEAD);
+            for (int j = 0; j < 3; ++j)
+                MNE_VERIFY(std::abs((*converted)[i].r[j] - (*original)[i].r[j]) <= 0.051e-3);
+        }
+        MNE_VERIFY(mne::test::write_file(outPath, "cardinal 1 -80 0 0\nextra 2 NaN 40 30\n"));
+        MNE_COMPARE(runToolExitCode("mne_convert_dig_data", {"--hpts", outPath, "--fifout", roundTrip}), 1);
     }
 
     //=========================================================================================================
@@ -3202,6 +3216,12 @@ public:
         MNE_COMPARE(covariance.data.rows(), megCount * (megCount + 1) / 2);
         MNE_COMPARE(covariance.data.cols(), 1);
         MNE_COMPARE(covariance.data(0, 0), 1.0);
+        const auto badOutput = mne::utf8_from_path(m_tempDir.file_path("invalid-cov.fif"));
+        for (const auto* value : {"invalid", "nan", "    "}) {
+            MNE_VERIFY(mne::test::write_file(ncovPath, std::format("#!ascii\n{} {} 42\n{}\n", megCount, eegCount, value)));
+            MNE_COMPARE(runToolExitCode("mne_convert_ncov", {"--ncov", ncovPath, "--meas", rawFile, "--cov", badOutput}), 1);
+            MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(badOutput)));
+        }
     }
 
     //=========================================================================================================
