@@ -303,37 +303,37 @@
     },
     {
       "path": "doc/dev-notes/v3.0.0-requirements.md",
-      "line": 883,
+      "line": 893,
       "text": "parity, 308 partial, 447 missing, 242 out of scope; 17.3 %",
       "status": "unsupported"
     },
     {
       "path": "doc/dev-notes/v3.0.0-requirements.md",
-      "line": 883,
+      "line": 893,
       "text": "parity, 25.9 %",
       "status": "unsupported"
     },
     {
       "path": "doc/dev-notes/v3.0.0-requirements.md",
-      "line": 883,
+      "line": 893,
       "text": "parity, 28.8 %",
       "status": "unsupported"
     },
     {
       "path": "doc/dev-notes/v3.0.0-requirements.md",
-      "line": 883,
+      "line": 893,
       "text": "28.1 %), gap analysis 60.3 % (from 59.4 %); MNE-Python",
       "status": "unsupported"
     },
     {
       "path": "doc/dev-notes/v3.0.0-requirements.md",
-      "line": 886,
+      "line": 896,
       "text": "parity (57.9 %",
       "status": "unsupported"
     },
     {
       "path": "doc/dev-notes/v3.0.0-requirements.md",
-      "line": 947,
+      "line": 957,
       "text": "Parity 243 -> 264 APIs (28.1 %",
       "status": "unsupported"
     }
