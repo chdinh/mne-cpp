@@ -789,6 +789,13 @@ void TestEngineControlChannel::keepsTheRememberedGrantWithinItsLimits()
     auto operator2 = ControlClient::connect("127.0.0.1", (*refusing)->port(), (*refusing)->token(), "window", ControlClientKind::Operator);
     MNE_VERIFY(agent2 && operator2);
     MNE_VERIFY(!(*refusing)->agents_may_act());
+    const JSONObject topics{{"topics", JSONArray{"observe.status", "events.appended"}}};
+    for (const auto* method : {"control.registry", "control.clients", "control.subscribe"}) {
+        const auto params = std::string_view(method) == "control.subscribe" ? topics : JSONObject{};
+        const CommandOutcome refused = (*agent2)->call(method, params);
+        MNE_VERIFY(!refused && refused.error().code == "forbidden");
+        MNE_VERIFY((*operator2)->call(method, params));
+    }
     const CommandOutcome refusedSet = (*agent2)->call("test.set");
     MNE_VERIFY(!refusedSet && refusedSet.error().message.contains("policy or the consent switch"));
     MNE_COMPARE((*operator2)->call("control.grant").error().code, std::string("refused"));

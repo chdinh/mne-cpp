@@ -454,6 +454,13 @@ std::optional<JSONObject> ControlServer::Impl::handle(Connection& connection, st
 std::optional<JSONObject> ControlServer::Impl::dispatch(Connection& connection, const ControlClientInfo& client, const AgentGrant& access,
                                                         const JSONValue& id, bool notification, std::string_view method, const JSONObject& params)
 {
+    // Policy-refused agents may authenticate to learn the refusal, but D67 also excludes registry
+    // introspection, client names and subscriptions. These methods do not pass through invoke().
+    if (client.kind == ControlClientKind::Agent && access.refused) {
+        if (const auto refusal = agent_refusal(method, EffectObserve, access)) {
+            return notification ? std::nullopt : std::optional<JSONObject>(error_message(id, *refusal));
+        }
+    }
     JSONValue result;
     ControlTrace trace;
     if (method == "control.registry") {
