@@ -74,7 +74,7 @@ int main(int argc, char* argv[])
     // Read all tags from the source file
     FIFFStream addStream(path_from_utf8(addName));
     if (!addStream.open()) {
-        return parser.fail("io", std::format("Cannot open source file: {}", addName));
+        return parser.fail("io", std::format("Cannot read a tag of {}. Check file access and that the FIFF recording is complete.", addName));
     }
 
     // As MNE-C: every tag but the file header and the NOPs, blocks included, chained sequentially; the directory

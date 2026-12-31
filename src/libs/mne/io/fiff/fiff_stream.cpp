@@ -77,6 +77,7 @@
 #include <cmath>
 #include <functional>
 #include <system_error>
+#include <unordered_set>
 #include <utility>
 #include <cstdint>
 
@@ -3017,17 +3018,34 @@ std::vector<FIFFDirEntry> FIFFStream::make_dir(bool* ok)
     if (!seek(SEEK_SET)) {
         return dir;
     }
-    for (;;) {
+    const auto extent = m_bytes->size();
+    std::unordered_set<fiff_int_t> jumps;
+    while (m_bytes->pos() != extent) {
         const fiff_long_t pos = tell();
-        // A header read past the end of the data ends the scan.
+        // Only a sequential chain may end exactly at EOF. A short header or
+        // payload must never turn a valid prefix into a complete directory.
         const auto tag = read_tag_info();
-        if (!tag || tag->kind == FIFF_DIR) {
+        if (!tag || pos < 0 || pos > std::numeric_limits<fiff_int_t>::max()) {
+            return {};
+        }
+        if (tag->kind == FIFF_DIR) {
             break;
+        }
+        // Updates can link to earlier tags. Track absolute destinations only,
+        // so an ordinary sequential walk needs no additional allocations.
+        if (tag->next > 0 && (static_cast<std::uint64_t>(tag->next) >= extent || !jumps.insert(tag->next).second)) {
+            return {};
         }
         dir.push_back({tag->kind, tag->type, static_cast<fiff_int_t>(tag->size()), static_cast<fiff_int_t>(pos)});
-        if (tag->next < 0) {
+        if (tag->next == FIFFV_NEXT_NONE) {
             break;
         }
+        if (tag->next < 0) {
+            return {};
+        }
+    }
+    if (dir.size() < 2) {
+        return {};
     }
     dir.push_back(FIFFDirEntry{});
     if (ok) {
