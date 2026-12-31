@@ -178,6 +178,19 @@ CommandOutcome recording_outcome(const EngineExpected<JSONObject>& result)
     return outcome_of(result, !result && result.error().code != EngineErrorCode::Failed ? kRecordingHint : std::string_view());
 }
 
+/** A stable link from a file annotation to its change event, with the original acquisition parameters. */
+std::string change_label(const ControlClientInfo& client, std::string_view method, std::uint64_t trace, const JSONObject& params)
+{
+    return std::format("{} '{}': {} {} [client {}, trace {}]", to_string(client.kind), client.name, method, JSONDocument(params).to_json(JSONDocument::Compact), client.id, trace);
+}
+
+/** A control server reports a successful change after the handler returns. A stop has closed the file by then. */
+std::string closing_change()
+{
+    const auto caller = ControlServer::calling_client();
+    return caller && caller->trace_id ? change_label(caller->client, caller->method, caller->trace_id, caller->params) : std::string{};
+}
+
 /** @return The client a command runs for: its client of the control channel, or the operator of this process (the window of --window, a script, a test) outside a call of it. */
 JSONObject caller_json()
 {
@@ -1811,7 +1824,7 @@ void ScanSession::finish_run_locked(const std::string& why)
         log("session", "info", std::format("Trigger reader '{}' received {} events, lost {} and could not align {}.", source->source, source->stats.received, source->stats.reader.eventsLost, source->stats.unmapped), std::move(summary));
     }
     if (const std::shared_ptr<RecordingOutput> active = recorder(); active && active->status().state != RecordingOutputState::Idle) {
-        auto finished = active->stop();
+        auto finished = active->stop(closing_change());
         log("recording", finished ? "info" : "high",
             finished ? std::format("Recording stopped with the acquisition: {}", finished->file) : std::format("Recording failed: {}", finished.error().message),
             finished ? finished->to_json() : JSONObject());
@@ -2156,7 +2169,7 @@ EngineExpected<JSONObject> ScanSession::stop_recording()
     if (!active) {
         return engine_error(EngineErrorCode::NotReady, "the setup has no recording_output node");
     }
-    auto finished = active->stop();
+    auto finished = active->stop(closing_change());
     if (!finished) {
         return std::unexpected(finished.error());
     }
@@ -3245,9 +3258,8 @@ EngineExpected<ApplicationInstance> ScanSession::open_control_channel(std::uint1
         }
     });
     channel->set_change_listener([this](const ControlChange& change) {
-        const std::string params = JSONDocument(change.params).to_json(JSONDocument::Compact);
-        log("change", "info", std::format("{} '{}': {} {}", to_string(change.client.kind), change.client.name, change.method, params),
-            JSONObject{{"client", change.client.to_json()}, {"method", change.method}, {"params", change.params}});
+        log("change", "info", change_label(change.client, change.method, change.trace_id, change.params),
+            JSONObject{{"client", change.client.to_json()}, {"method", change.method}, {"params", change.params}, {"trace_id", static_cast<std::int64_t>(change.trace_id)}});
     });
     channel->set_client_listener([this](const ControlClientInfo& client, bool connected) {
         log("client", "info", std::format("{} '{}' {}", to_string(client.kind), client.name, connected ? "connected" : "disconnected"),

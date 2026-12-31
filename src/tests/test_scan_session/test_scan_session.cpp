@@ -683,6 +683,18 @@ void TestScanSession::recordsMarkersAndClientChanges()
     MNE_VERIFY(stream.read_annotations(stream.dirtree(), annotations, origin));
     MNE_COMPARE(std::ranges::count_if(annotations, [](const Annotation& note) { return note.description.find("marker.add") != std::string::npos; }), 1);
     MNE_VERIFY(annotated(annotations, "operator 'window': recording.pause"));
+    // The change listener runs after the stop handler. Its trace must already be in the closed recording.
+    for (const char* command : {"recording.start", "control.grant", "recording.pause", "recording.resume", "recording.stop"}) {
+        const auto change = std::ranges::find_if(changes, [command](const ScanEvent& event) {
+            return event.data["method"].to_string() == command;
+        });
+        MNE_VERIFY2(change != changes.end(), command);
+        const auto trace = change->data["trace_id"].to_integer();
+        MNE_VERIFY(trace > 0);
+        MNE_VERIFY(change->text.contains(std::format("trace {}]", trace)));
+        MNE_COMPARE(std::ranges::count(annotations, change->text, &Annotation::description), 1);
+    }
+    MNE_VERIFY(annotated(annotations, "markers_raw.fif"));
     MNE_VERIFY(annotated(annotations, "recording paused"));
     const auto raw = read_raw_fif(file);
     MNE_VERIFY(raw);

@@ -300,6 +300,7 @@ struct ControlServer::Impl
     mutable std::mutex mutex; /**< Connections, client infos, topics, listeners. */
     std::vector<std::shared_ptr<Connection>> connections;
     std::uint64_t nextClient = 1;
+    std::atomic<std::uint64_t> nextTrace{1};
     ChangeListener changeListener;
     ClientListener clientListener;
 
@@ -527,7 +528,7 @@ std::optional<JSONObject> ControlServer::Impl::invoke(Connection& /*connection*/
     const bool reads = entry->kind == CommandKind::Parameter && !params.contains("value");
     const std::uint32_t effects = reads ? std::uint32_t{EffectObserve} : entry->effects;
     const bool changes = (effects & ~std::uint32_t{EffectObserve}) != 0;
-    const ControlCaller caller{.client = client, .grant = current_grant()};
+    const ControlCaller caller{.client = client, .grant = current_grant(), .method = std::string(method), .params = changes ? params : JSONObject{}, .trace_id = changes ? nextTrace.fetch_add(1, std::memory_order_relaxed) : 0};
     // Refused by the policy or the consent switch, an agent does not even observe (D67)
     if ((changes || caller.grant.refused) && client.kind == ControlClientKind::Agent) {
         if (std::optional<CommandError> refused = agent_refusal(method, effects, caller.grant)) {
@@ -542,7 +543,7 @@ std::optional<JSONObject> ControlServer::Impl::invoke(Connection& /*connection*/
         return notification ? std::nullopt : std::optional<JSONObject>(error_message(id, outcome.error()));
     }
     if (changes) {
-        report(ControlChange{.client = client, .method = std::string(method), .params = params, .result = *outcome, .effects = effects});
+        report(ControlChange{.client = client, .method = std::string(method), .params = params, .result = *outcome, .effects = effects, .trace_id = caller.trace_id});
     }
     if (notification) {
         return std::nullopt;
@@ -602,7 +603,7 @@ std::optional<CommandError> ControlServer::Impl::set_access(bool act, bool alway
     JSONObject access = now.to_json();
     access.insert("by", by.to_json());
     publish("control.access", access);
-    report(ControlChange{.client = by, .method = act ? "control.grant" : "control.revoke", .params = JSONObject{{"always", always}}, .result = now.to_json(), .effects = EffectConfigure | EffectConsent});
+    report(ControlChange{.client = by, .method = act ? "control.grant" : "control.revoke", .params = JSONObject{{"always", always}}, .result = now.to_json(), .effects = EffectConfigure | EffectConsent, .trace_id = nextTrace.fetch_add(1, std::memory_order_relaxed)});
     return std::nullopt;
 }
 

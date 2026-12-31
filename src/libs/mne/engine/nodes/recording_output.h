@@ -238,6 +238,17 @@ public:
 
     //=========================================================================================================
     /**
+     * Adds the closing command at the current stream boundary and stops under the same control lock.
+     * Always closes the recorder, even if the final annotation fails.
+     *
+     * @param[in] final_annotation   Closing command, or empty to stop without an annotation.
+     * @return Final status, or an error if annotation or recording failed.
+     * @since 3.0.0
+     */
+    EngineExpected<RecordingStatus> stop(std::string final_annotation);
+
+    //=========================================================================================================
+    /**
      * Adds a text annotation to the recording; control path, thread-safe.
      *
      * @param[in] text       Its text, e.g. "marker 1" or "agent set pipeline/filter/h_freq = 30".

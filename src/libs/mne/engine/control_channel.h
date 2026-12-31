@@ -149,6 +149,9 @@ struct ControlCaller
 {
     ControlClientInfo client{}; /**< Who calls. */
     AgentGrant grant{};         /**< What agents may do now. */
+    std::string method{};       /**< Outermost command, retained when a handler invokes other commands. @since 3.0.0 */
+    JSONObject params{};        /**< Parameters of the outer change, empty for observation. @since 3.0.0 */
+    std::uint64_t trace_id = 0; /**< Server-local change identifier, zero for observation. @since 3.0.0 */
 };
 
 //=============================================================================================================
@@ -181,6 +184,7 @@ struct ControlChange
     JSONObject params{};        /**< Its parameters, as validated. */
     JSONValue result{};         /**< Its result. */
     std::uint32_t effects = 0;  /**< Bits of CommandEffect of the entry. */
+    std::uint64_t trace_id = 0; /**< Same identifier exposed to the handler by calling_client(). @since 3.0.0 */
 };
 
 //=============================================================================================================

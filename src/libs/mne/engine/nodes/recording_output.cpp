@@ -401,11 +401,27 @@ EngineExpected<void> RecordingOutput::resume()
 
 EngineExpected<RecordingStatus> RecordingOutput::stop()
 {
+    return stop({});
+}
+
+//=============================================================================================================
+
+EngineExpected<RecordingStatus> RecordingOutput::stop(std::string final_annotation)
+{
     {
         const std::lock_guard lock(m_impl->mutex);
         Impl& d = *m_impl;
         if (d.state.load() == RecordingOutputState::Idle) {
             return engine_error(EngineErrorCode::InvalidParameter, "the recording output does not record");
+        }
+        StreamError closing;
+        if (!final_annotation.empty()) {
+            const auto at = d.eventStream ? d.eventStream->stats().committed : d.writer->stream().stats().committed;
+            closing = d.eventStream ? d.session.annotate(at, 0, std::move(final_annotation))
+                                    : d.recorder.annotate(at, 0, std::move(final_annotation));
+            if (closing.ok()) {
+                ++d.annotations;
+            }
         }
         d.elapsedBefore = d.elapsed();
         d.state.store(RecordingOutputState::Idle, std::memory_order_release);
@@ -422,6 +438,10 @@ EngineExpected<RecordingStatus> RecordingOutput::stop()
         if (!stopped.ok()) {
             d.error = stopped.text();
             return engine_error(EngineErrorCode::Failed, std::format("the recording to {} failed: {}", d.file, d.error));
+        }
+        if (!closing.ok()) {
+            d.error = std::format("recording closed without its final annotation: {}", closing.text());
+            return engine_error(EngineErrorCode::Failed, d.error);
         }
     }
     return status();

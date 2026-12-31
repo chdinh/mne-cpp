@@ -364,6 +364,12 @@ void TestEngineControlChannel::keepsAgentsObservingUntilTheOperatorGrants()
     MNE_COMPARE(changes.size(), std::size_t{7});
     MNE_COMPARE(changes[0].method, std::string("control.grant"));
     MNE_COMPARE(changes[0].client.kind, ControlClientKind::Operator);
+    for (std::size_t i = 0; i < changes.size(); ++i) {
+        MNE_VERIFY(changes[i].trace_id > 0);
+        for (std::size_t j = 0; j < i; ++j) {
+            MNE_VERIFY(changes[i].trace_id != changes[j].trace_id);
+        }
+    }
     MNE_COMPARE(changes[1].method, std::string("test.set"));
     MNE_COMPARE(changes[1].client.name, std::string("assistant"));
     MNE_COMPARE(changes[1].client.kind, ControlClientKind::Agent);
