@@ -29,6 +29,7 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <optional>
 #include <print>
 #include <string>
@@ -47,13 +48,6 @@ using namespace mne;
 
 namespace
 {
-
-/** Says what went wrong and returns the exit code of a failure. */
-int failed(const std::string& message)
-{
-    Log::critical("{}", message);
-    return 1;
-}
 
 /** @return The description of a label the tool needs. */
 CommandLineValueInfo required_label()
@@ -82,8 +76,8 @@ std::expected<std::optional<double>, std::string> number_option(const CommandLin
         return std::optional<double>();
     }
     const std::optional<double> value = to_double(parser.value(name));
-    if (!value) {
-        return std::unexpected(std::format("--{} is no number: {}", name, parser.value(name)));
+    if (!value || !std::isfinite(*value) || *value < 0) {
+        return std::unexpected(std::format("--{} requires a nonnegative, finite number. Got {}.", name, parser.value(name)));
     }
     return value;
 }
@@ -113,56 +107,85 @@ int main(int argc, char* argv[])
     parser.add_option({{"line-freq"}, "The power line frequency, Hz, for the sidecar; the recording's if not given.", "Hz", {}, CommandLineValueInfo::number(0.0)});
     parser.add_option({{"bads"}, "Channels to mark bad in channels.tsv beside those of the recording, separated by commas.", "names", {}});
     parser.add_option({{"tmin"}, "Start of the part of a FIFF recording to write, s from its first sample.", "s", {}, CommandLineValueInfo::number(0.0)});
-    parser.add_option({{"tmax"}, "End of the part of a FIFF recording to write, s from its first sample; its end if not given.", "s", {}, CommandLineValueInfo::number(0.0)});
+    parser.add_option({{"tmax"}, "Exclusive end of the FIFF interval in seconds from its first sample. Defaults to the end of the recording.", "s", {}, CommandLineValueInfo::number(0.0)});
     parser.add_option({{"events"}, "A stimulus channel whose events go to events.tsv, as mne.find_events finds them, e.g. \"STI 014\".", "channel", {}});
     parser.add_option({{"dataset-name"}, "The Name of dataset_description.json when it is made.", "name", {}});
     parser.add_option({{"overwrite"}, "Replace the files of the recording if they exist.", {}, {}});
+    parser.add_json_option(JSONObject{{"type", "object"},
+                                      {"properties",
+                                       JSONObject{{"file", JSONObject{{"type", "string"}}},
+                                                  {"datatype", JSONObject{{"type", "string"}}},
+                                                  {"channels", JSONObject{{"type", "integer"}}},
+                                                  {"samples", JSONObject{{"type", "integer"}}},
+                                                  {"sfreq_hz", JSONObject{{"type", "number"}, {"x-unit", "Hz"}, {"exclusiveMinimum", 0}}},
+                                                  {"first_sample", JSONObject{{"type", "integer"}}},
+                                                  {"last_sample", JSONObject{{"type", "integer"}}},
+                                                  {"events", JSONObject{{"type", "integer"}}}}},
+                                      {"required", JSONArray{"file", "datatype", "channels", "samples", "sfreq_hz", "first_sample", "last_sample", "events"}}});
     parser.set_effects({"write_file"});
+
     parser.process(argc, argv, "mne_raw_to_bids", MNE_CPP_VERSION);
 
     for (const char* required : {"raw", "bids-root", "subject", "task"}) {
         if (parser.value(required).empty()) {
-            std::print("{}", parser.help_text("mne_raw_to_bids"));
-            return failed(std::format("--{} is required.", required));
+            return parser.fail("usage", std::format("--{} is required.", required));
         }
     }
+    for (const char* entity : {"subject", "session", "task", "acquisition"}) {
+        if (!BIDSPath::is_valid_entity_value(parser.value(entity)))
+            return parser.fail("usage", std::format("--{} accepts only ASCII letters and digits, without the BIDS prefix.", entity));
+    }
+    const auto run = parser.value("run");
+    if (parser.is_set("run") && (run.empty() || !std::ranges::all_of(run, [](char c) { return c >= '0' && c <= '9'; })))
+        return parser.fail("usage", "--run must contain digits only.");
+
     const std::filesystem::path source = path_from_utf8(parser.value("raw"));
     const std::string extension = to_lower(utf8_from_path(source.extension()));
     const bool fiff = extension == ".fif";
+    if (!fiff && extension != ".edf" && extension != ".bdf" && extension != ".vhdr")
+        return parser.fail("usage", "Use a FIFF, EDF, BDF or BrainVision header as the recording.");
     Expected<Raw> raw = fiff ? read_raw_fif(source, true) : read_raw(source);
     if (!raw) {
-        return failed(std::format("Cannot read {}: {}", utf8_from_path(source), raw.error().what()));
+        return parser.fail("format", std::format("Cannot read {}: {}", utf8_from_path(source), raw.error().what()));
     }
     const std::expected<std::optional<double>, std::string> tmin = number_option(parser, "tmin");
     const std::expected<std::optional<double>, std::string> tmax = number_option(parser, "tmax");
     const std::expected<std::optional<double>, std::string> lineFreq = number_option(parser, "line-freq");
     for (const auto* number : {&tmin, &tmax, &lineFreq}) {
         if (!*number) {
-            return failed(number->error());
+            return parser.fail("usage", number->error());
         }
     }
+
+    if (!std::isfinite(raw->info.sfreq) || raw->info.sfreq <= 0 || raw->last_samp < raw->first_samp)
+        return parser.fail("format", "The recording must contain samples with a valid sampling frequency.");
+    if (lineFreq->has_value() && (**lineFreq <= 0 || **lineFreq > std::numeric_limits<float>::max()))
+        return parser.fail("usage", "Supply a positive power line frequency in Hz.");
 
     // A part of a FIFF recording is written to a file of its own first, which the dataset then gets
     std::filesystem::path copied = source;
     const TemporaryDirectory work("mne_raw_to_bids");
     if (tmin->has_value() || tmax->has_value()) {
         if (!fiff) {
-            return failed("--tmin and --tmax crop FIFF recordings only");
+            return parser.fail("usage", "--tmin and --tmax crop FIFF recordings only");
         }
         const double sfreq = static_cast<double>(raw->info.sfreq);
-        const int from = raw->first_samp + static_cast<int>(std::lround(tmin->value_or(0.0) * sfreq));
-        const int to = tmax->has_value() ? std::min(raw->last_samp, raw->first_samp + static_cast<int>(std::lround(**tmax * sfreq)) - 1) : raw->last_samp;
-        if (from > to || from > raw->last_samp) {
-            return failed(std::format("--tmin {} and --tmax {} leave no sample of the {:.3f} s of {}", tmin->value_or(0.0), tmax->value_or(0.0),
-                                      static_cast<double>(raw->last_samp - raw->first_samp + 1) / sfreq, utf8_from_path(source.filename())));
-        }
+        const double count = static_cast<double>(raw->last_samp) - raw->first_samp + 1;
+        const double begin = std::nearbyint(tmin->value_or(0.0) * sfreq);
+        const double end = tmax->has_value() ? std::min(count, std::nearbyint(**tmax * sfreq)) : count;
+        if (!(begin < end))
+            return parser.fail("usage", std::format("--tmin and --tmax select no samples in the {:.3f} s of {}.", count / sfreq, utf8_from_path(source.filename())));
+        if (!work.is_valid())
+            return parser.fail("io", "Cannot create temporary storage for the FIFF crop.");
+        const int from = static_cast<int>(raw->first_samp + begin);
+        const int to = static_cast<int>(raw->first_samp + end - 1);
         copied = work.file_path("crop_raw.fif");
         if (!write_raw_fif(copied, *raw, Eigen::RowVectorXi(), 1, from, to)) {
-            return failed(std::format("Cannot write the part of {} to {}", utf8_from_path(source), utf8_from_path(copied)));
+            return parser.fail("io", std::format("Cannot write the part of {} to {}", utf8_from_path(source), utf8_from_path(copied)));
         }
         raw = read_raw_fif(copied, true);
         if (!raw) {
-            return failed(std::format("Cannot read the part of {}: {}", utf8_from_path(source), raw.error().what()));
+            return parser.fail("format", std::format("Cannot read the part of {}: {}", utf8_from_path(source), raw.error().what()));
         }
     }
 
@@ -171,7 +194,7 @@ int main(int argc, char* argv[])
     if (const std::string stim = parser.value("events"); !stim.empty()) {
         const Expected<Events> found = Events::find_events(data.raw, stim);
         if (!found) {
-            return failed(std::format("Cannot find the events of {}: {}", stim, found.error().what()));
+            return parser.fail("usage", std::format("Cannot find the events of {}: {}", stim, found.error().what()));
         }
         const double sfreq = static_cast<double>(data.raw.info.sfreq);
         for (Eigen::Index e = 0; e < found->events.rows(); ++e) {
@@ -185,6 +208,8 @@ int main(int argc, char* argv[])
     }
     for (const std::string& bad : split(parser.value("bads"), ',', true)) {
         if (const std::string name(trimmed(bad)); !name.empty() && std::ranges::find(data.raw.info.bads, name) == data.raw.info.bads.end()) {
+            if (std::ranges::find(data.raw.info.ch_names, name) == data.raw.info.ch_names.end())
+                return parser.fail("usage", std::format("Unknown bad channel '{}'. Use the exact channel name from the recording.", name));
             data.raw.info.bads.push_back(name);
         }
     }
@@ -193,15 +218,31 @@ int main(int argc, char* argv[])
     }
 
     const std::string datatype = parser.value("datatype").empty() ? std::string(has_meg(data.raw.info) ? "meg" : "eeg") : parser.value("datatype");
+    if (datatype != "meg" && datatype != "eeg" && datatype != "ieeg")
+        return parser.fail("usage", "Choose meg, eeg or ieeg for --datatype.");
     BIDSPath path(path_from_utf8(parser.value("bids-root")), parser.value("subject"), parser.value("session"), parser.value("task"), datatype, datatype, extension);
     path.set_run(parser.value("run"));
     path.set_acquisition(parser.value("acquisition"));
+    std::error_code fileError;
+    if (std::filesystem::equivalent(source, path.file_path(), fileError))
+        return parser.fail("usage", "Choose a dataset path distinct from the original recording.");
     BIDSRawData::WriteOptions options;
     options.overwrite = parser.is_set("overwrite");
     options.datasetName = parser.value("dataset-name");
+    if (options.overwrite && data.events.empty() && std::filesystem::exists(path.events_tsv_path().file_path(), fileError))
+        return parser.fail("usage", "This recording already has events.tsv. Supply --events with a stimulus channel or choose a new run to avoid stale event times.");
     if (data.write(path, copied, options) != path) {
-        return failed(std::format("Cannot write {} (it exists without --overwrite, or the folder cannot be written)", utf8_from_path(path.file_path())));
+        return parser.fail("io", std::format("Cannot write {} (it exists without --overwrite, or the folder cannot be written)", utf8_from_path(path.file_path())));
     }
-    std::println("{}", utf8_from_path(path.file_path()));
+    if (!parser.json_output())
+        std::println("{}", utf8_from_path(path.file_path()));
+    parser.print_result(JSONObject{{"file", utf8_from_path(path.file_path())},
+                                   {"datatype", datatype},
+                                   {"channels", data.raw.info.nchan},
+                                   {"samples", static_cast<double>(data.raw.last_samp) - data.raw.first_samp + 1},
+                                   {"sfreq_hz", data.raw.info.sfreq},
+                                   {"first_sample", data.raw.first_samp},
+                                   {"last_sample", data.raw.last_samp},
+                                   {"events", static_cast<int>(data.events.size())}});
     return 0;
 }

@@ -97,6 +97,7 @@ bool BIDSTSVFile::write_tsv(const std::filesystem::path& path,
         out << '\n';
     }
 
+    out.close();
     return static_cast<bool>(out);
 }
 

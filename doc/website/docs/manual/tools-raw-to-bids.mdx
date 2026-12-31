@@ -38,10 +38,11 @@ mne_raw_to_bids --raw <file> --bids-root <folder> --subject <label> --task <labe
 | `--datatype <type>` | `meg`, `eeg` or `ieeg`; `meg` for a recording with MEG channels, else `eeg`, if not given |
 | `--line-freq <Hz>` | The power line frequency of the sidecar; the recording's if not given |
 | `--bads <names>` | Channels to mark bad in `channels.tsv` beside those of the recording, separated by commas |
-| `--tmin <s>`, `--tmax <s>` | The part of a FIFF recording to write, seconds from its first sample |
+| `--tmin <s>`, `--tmax <s>` | FIFF interval in seconds from the first sample, including the start and excluding the end |
 | `--events <channel>` | A stimulus channel whose events go to `events.tsv`, e.g. `"STI 014"` |
 | `--dataset-name <name>` | The `Name` of `dataset_description.json` when it is made |
 | `--overwrite` | Replace the files of the recording if they exist |
+| `--json` | Report the data path, datatype, channel and sample counts, sampling frequency in Hz, inclusive FIFF sample bounds and number of exported events. |
 | `--describe-json` | Describe the tool as JSON for agents (`mne_mcp`) |
 
 The tool prints the data file it wrote and exits with 0, or says what went wrong and exits with 1: a missing required

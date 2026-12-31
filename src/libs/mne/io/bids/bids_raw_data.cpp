@@ -37,6 +37,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <format>
 #include <map>
 #include <memory>
@@ -699,7 +700,12 @@ bool writeParticipant(const BIDSPath& bidsPath)
     std::vector<std::string> headers;
     std::vector<BIDSTSVRow> rows;
     if (fileExists(path)) {
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(path, error))
+            return false;
         rows = BIDSTSVFile::read_tsv(path, headers);
+        if (!std::ranges::contains(headers, "participant_id"))
+            return false;
     }
     if (headers.empty()) {
         headers = {"participant_id", "age", "sex", "hand", "weight", "height"};
@@ -715,7 +721,7 @@ bool writeParticipant(const BIDSPath& bidsPath)
 /** @return The acquisition time of a measurement date as mne-bids writes it in scans.tsv, or "n/a". */
 std::string acquisitionTime(const Info& info)
 {
-    if (info.meas_date[0] == 0) {
+    if (info.meas_date[0] == 0 || (info.meas_date[0] == -1 && info.meas_date[1] == 0)) {
         return "n/a";
     }
     const std::chrono::sys_seconds seconds{std::chrono::seconds(info.meas_date[0])};
@@ -737,7 +743,12 @@ bool writeScan(const BIDSPath& bidsPath, const Info& info)
     std::vector<std::string> headers;
     std::vector<BIDSTSVRow> rows;
     if (fileExists(path)) {
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(path, error))
+            return false;
         rows = BIDSTSVFile::read_tsv(path, headers);
+        if (!std::ranges::contains(headers, "filename"))
+            return false;
     }
     if (headers.empty()) {
         headers = {"filename", "acq_time"};
@@ -995,6 +1006,14 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
     //=========================================================================================================
     // Step 2 — Create directory structure
     //=========================================================================================================
+    for (const auto* label : {&bidsPath.subject(), &bidsPath.session(), &bidsPath.task(), &bidsPath.run(), &bidsPath.acquisition(), &bidsPath.suffix(), &bidsPath.datatype(), &bidsPath.processing(), &bidsPath.space(), &bidsPath.recording(), &bidsPath.description(), &bidsPath.split()}) {
+        if (!BIDSPath::is_valid_entity_value(*label)) {
+            mne::Log::warning("[BIDSRawData::write] Invalid BIDS entity value: {}", *label);
+            return result;
+        }
+    }
+    if (bidsPath.extension().find_first_of("/\\") != std::string::npos)
+        return result;
     if (!bidsPath.mkdirs()) {
         mne::Log::warning("[BIDSRawData::write] Failed to create directory: {}", mne::utf8_from_path(bidsPath.directory()));
         return result;
@@ -1003,6 +1022,23 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
     //=========================================================================================================
     // Step 3 — Copy raw data file
     //=========================================================================================================
+    // Avoid copying data before discovering that a recording sidecar cannot be written.
+    for (const auto& target : {bidsPath.channels_tsv_path().file_path(), bidsPath.sidecar_json_path().file_path(),
+                               bidsPath.events_tsv_path().file_path()}) {
+        std::error_code error;
+        if (fileExists(target) && (!options.overwrite || !std::filesystem::is_regular_file(target, error))) {
+            mne::Log::warning("[BIDSRawData::write] Cannot replace recording sidecar: {}", utf8_from_path(target));
+            return result;
+        }
+    }
+    for (const auto& shared : {bidsPath.root() / "participants.tsv", bidsPath.root() / "dataset_description.json",
+                               bidsPath.coordsystem_json_path().file_path(), bidsPath.electrodes_tsv_path().file_path()}) {
+        std::error_code error;
+        if (fileExists(shared) && !std::filesystem::is_regular_file(shared, error)) {
+            mne::Log::warning("[BIDSRawData::write] Expected a file at {}", utf8_from_path(shared));
+            return result;
+        }
+    }
     if (options.copyData && !sourcePath.empty()) {
         if (!copyRawDataFile(sourcePath, bidsPath, options.overwrite)) {
             mne::Log::warning("[BIDSRawData::write] Failed to copy raw data file");
@@ -1038,8 +1074,10 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
         if (!electrodeRecords.empty()) {
             const std::filesystem::path electrodesPath = bidsPath.electrodes_tsv_path().file_path();
             if (options.overwrite || !fileExists(electrodesPath)) {
-                if (!BIDSElectrode::write_tsv(electrodesPath, electrodeRecords))
+                if (!BIDSElectrode::write_tsv(electrodesPath, electrodeRecords)) {
                     mne::Log::warning("[BIDSRawData::write] Failed to write electrodes.tsv");
+                    return result;
+                }
             }
         }
 
@@ -1068,6 +1106,7 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
                 const std::vector<std::string> headers{"name", "type", "x", "y", "z"};
                 if ((options.overwrite || !fileExists(optodesPath.file_path())) && !BIDSTSVFile::write_tsv(optodesPath.file_path(), headers, rows)) {
                     mne::Log::warning("[BIDSRawData::write] Failed to write optodes.tsv");
+                    return result;
                 }
                 BIDSCoordinateSystem cs = coordinateSystem;
                 if (cs.system.empty()) {
@@ -1078,6 +1117,7 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
                 const std::filesystem::path coordsysPath = bidsPath.coordsystem_json_path().file_path();
                 if ((options.overwrite || !fileExists(coordsysPath)) && !BIDSCoordinateSystem::write_json(coordsysPath, cs, "NIRS")) {
                     mne::Log::warning("[BIDSRawData::write] Failed to write coordsystem.json");
+                    return result;
                 }
             }
         }
@@ -1114,8 +1154,10 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
 
             const std::string_view modality = isMeg ? "MEG" : datatype == "eeg" ? "EEG"
                                                                                 : "iEEG";
-            if (!BIDSCoordinateSystem::write_json(coordsysPath, cs, modality))
+            if (!BIDSCoordinateSystem::write_json(coordsysPath, cs, modality)) {
                 mne::Log::warning("[BIDSRawData::write] Failed to write coordsystem.json");
+                return result;
+            }
         }
     }
 
@@ -1142,8 +1184,10 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
             }
         }
 
-        if (!BIDSEvent::write_tsv(eventsPath, eventsToWrite))
+        if (!BIDSEvent::write_tsv(eventsPath, eventsToWrite)) {
             mne::Log::warning("[BIDSRawData::write] Failed to write events.tsv");
+            return result;
+        }
     }
 
     //=========================================================================================================
@@ -1167,9 +1211,11 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
     //=========================================================================================================
     if (!writeParticipant(bidsPath)) {
         mne::Log::warning("[BIDSRawData::write] Failed to write participants.tsv");
+        return result;
     }
     if (!writeScan(bidsPath, raw.info)) {
         mne::Log::warning("[BIDSRawData::write] Failed to write scans.tsv");
+        return result;
     }
 
     //=========================================================================================================
@@ -1178,14 +1224,19 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
     {
         const std::filesystem::path descPath = bidsPath.root() / "dataset_description.json";
 
+        std::error_code error;
+        if (fileExists(descPath) && !std::filesystem::is_regular_file(descPath, error))
+            return result;
         if (!fileExists(descPath)) {
             BIDSDatasetDescription desc;
             desc.name = options.datasetName.empty() ? std::string("[Unspecified]") : options.datasetName;
             desc.bidsVersion = "1.9.0";
             desc.datasetType = "raw";
 
-            if (!BIDSDatasetDescription::write(descPath, desc))
+            if (!BIDSDatasetDescription::write(descPath, desc)) {
                 mne::Log::warning("[BIDSRawData::write] Failed to write dataset_description.json");
+                return result;
+            }
         }
     }
 

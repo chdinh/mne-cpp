@@ -42,6 +42,7 @@ Exit codes
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import math
 import os
@@ -256,6 +257,9 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                          "--hpi", str(conversion / "synth.hpi"), "--stim", "161", "--out", "kit-raw.fif"],
         "mne_tufts2fiff": ["--raw", str(conversion / "synth.tufts"), "--cal", str(conversion / "synth.cal"),
                            "--elp", str(conversion / "synth.elp"), "--out", "tufts-raw.fif"],
+        "mne_raw_to_bids": ["--raw", str(tests / "test_io_raw_writer_python/data/mnecpp.edf"),
+                            "--bids-root", "dataset", "--subject", "01", "--task", "oddball",
+                            "--line-freq", "50", "--events", "STI 014", "--bads", "Fp1"],
         "mne_raw2mat": ["--raw", str(preproc / "run1_raw.fif"), "--from", "108", "--to", "112", "--out", "raw.mat"],
         "mne_fix_mag_coil_types": ["coil-raw.fif"],
         "mne_fix_stim14": ["fix-raw.fif"],
@@ -351,6 +355,8 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                          "stim_channels": [161], "device_to_head_available": True},
         "mne_tufts2fiff": {"file": "tufts-raw.fif", "channels": 4, "samples": 250, "sfreq_hz": 10,
                            "sfreq_source": "header", "calibrated_channels": 4, "digitization_points": 4, "fiducials": 3},
+        "mne_raw_to_bids": {"datatype": "eeg", "channels": 6, "samples": 4000, "sfreq_hz": 1000,
+                            "first_sample": 0, "last_sample": 3999, "events": 4},
         "mne_raw2mat": {"file": "raw.mat", "channels": 5, "samples": 5, "sfreq_hz": 200,
                         "first_sample": 108, "last_sample": 112},
         "mne_fix_mag_coil_types": {"files": [{"file": "coil-raw.fif", "magnetometers": 0, "magnes": 0, "cleared": 0}]},
@@ -405,6 +411,27 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
             if len(coords) != 3 or any(not math.isclose(float(x), y * 1000, rel_tol=0, abs_tol=0.051)
                                        for x, y in zip(coords, xyz)):
                 return "hpts coordinates differ from the Neuromag head frame in mm"
+    if name == "mne_raw_to_bids":
+        base = "sub-01_task-oddball"
+        dataset = work / "dataset"
+        folder = dataset / "sub-01/eeg"
+        source = forward.parents[1] / "test_io_raw_writer_python/data/mnecpp.edf"
+        if output != folder / f"{base}_eeg.edf" or output.read_bytes() != source.read_bytes():
+            return "incorrect BIDS path or modified EDF data"
+        sidecar = json.loads((folder / f"{base}_eeg.json").read_text(encoding="utf-8"))
+        if sidecar["PowerLineFrequency"] != 50 or sidecar["SamplingFrequency"] != 1000:
+            return "BIDS sampling or line frequency differs from the recording or override"
+        with (folder / f"{base}_events.tsv").open(encoding="utf-8-sig") as file:
+            events = [(int(e["sample"]), float(e["onset"]), int(e["value"])) for e in csv.DictReader(file, delimiter="\t")]
+        if events != [(250, .25, 1), (1250, 1.25, 2), (2250, 2.25, 1), (3250, 3.25, 2)]:
+            return "BIDS trigger positions, onsets or codes differ from MNE-Python"
+        with (folder / f"{base}_channels.tsv").open(encoding="utf-8-sig") as file:
+            bads = [row["name"] for row in csv.DictReader(file, delimiter="\t") if row["status"] == "bad"]
+        if bads != ["Fp1"]:
+            return "incorrect BIDS bad-channel list"
+        for path in ("dataset_description.json", "participants.tsv", "sub-01/sub-01_scans.tsv"):
+            if not (dataset / path).is_file():
+                return f"missing BIDS metadata: {path}"
     if name in ("mne_raw2mat", "mne_epochs2mat"):
         matrices = mat5_doubles(output)
         first = result["first_sample"] if name == "mne_raw2mat" else result["first_offset"]

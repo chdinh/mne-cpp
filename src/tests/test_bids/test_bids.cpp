@@ -793,6 +793,20 @@ void TestBids::testWriteRoundTrip()
     MNE_VERIFY(original.write(BIDSPath(refusedDir.path(), "01", "01", "rest", {}, "ieeg", ".vhdr"), {}, opts) == BIDSPath());
     MNE_VERIFY(std::filesystem::is_empty(refusedDir.path()));
 
+    // Sidecars and dataset metadata must not be silently skipped. A known conflict must precede the copy.
+    for (int conflict = 0; conflict < 3; ++conflict) {
+        mne::TemporaryDirectory blocked;
+        MNE_VERIFY(blocked.is_valid());
+        const BIDSPath target(blocked.path(), "01", "01", "rest", "ieeg", "ieeg", ".vhdr");
+        const auto sidecar = conflict == 0 ? target.events_tsv_path().file_path()
+            : conflict == 1                ? blocked.file_path("participants.tsv")
+                                           : blocked.file_path("dataset_description.json");
+        MNE_VERIFY(std::filesystem::create_directories(sidecar));
+        MNE_VERIFY(original.write(target, srcPath.file_path(), opts) == BIDSPath());
+        MNE_VERIFY(!std::filesystem::exists(target.file_path()));
+    }
+    MNE_VERIFY(original.write(BIDSPath(refusedDir.path(), "wrong/subject", "01", "rest", "ieeg", "ieeg", ".vhdr"), {}, opts) == BIDSPath());
+
     // EDF: copied as a single file; events without a trial type get theirs from the event id map
     BIDSPath edfSrc(bidsRoot(), "02", "01", "rest", "eeg", "eeg", ".edf");
     BIDSRawData edf = BIDSRawData::read(edfSrc);
