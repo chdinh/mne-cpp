@@ -671,6 +671,14 @@ void TestMneSurf2Bem::testTriOracle()
         MNE_SKIP("mne_surf2bem executable not found");
     }
 
+    // MNE-Python _ico_downsample keeps 42 of the 162 anatomical vertices and supplies ico-1 connectivity.
+    const std::string reduced = mne::utf8_from_path(m_tempDir.file_path("reduced-bem.fif"));
+    MNE_COMPARE(run({"--surf", dataFile("head.surf"), "--id", "4", "--ico", "1", "--sigma", "0.3", "--check", "--fif", reduced}), 0);
+    compareBem(reduced, dataFile("head-ico1-bem.fif"));
+    MNE_VERIFY(run({"--tri", dataFile("head_numbered.tri"), "--ico", "1", "--fif", reduced}) != 0);
+    MNE_VERIFY(m_sLastOutput.contains("another order"));
+    compareBem(reduced, dataFile("head-ico1-bem.fif"));
+
     // The numbered, clockwise layout of mri_make_bem_surfaces with --swap, and plain counterclockwise lines
     const std::string numbered = mne::utf8_from_path(m_tempDir.file_path("tri_numbered-bem.fif"));
     MNE_COMPARE(run({"--tri", dataFile("head_numbered.tri"), "--swap", "--id", "4", "--check", "--fif", numbered}), 0);
@@ -725,7 +733,10 @@ void TestMneSurf2Bem::testArgumentErrors()
         {{"--surf", surf, "--ico", "x"}, "Illegal number: x"},
         {{"--ico", "3"}, "Specify surface before --ico."},
         {{"--surf", surf, "--ico", "9"}, "--ico value should be between 0 and 6."},
-        {{"--surf", surf, "--ico", "3"}, "--ico is not supported"},
+        {{"--surf", surf, "--ico", "3"}, "cannot be made ico-3"},
+        {{"--surf", surf, "--sigma", "0"}, "finite positive conductivity"},
+        {{"--surf", surf, "--sigma", "-1"}, "finite positive conductivity"},
+        {{"--surf", surf, "--coordf", "4", "--tri", dataFile("head_plain.tri")}, "share a coordinate frame"},
         {{"--surf", surf, "--sigma"}, "--sigma: argument required."},
         {{"--surf", surf, "--sigma", "x"}, "Illegal number: x"},
         {{"--sigma", "0.3"}, "Specify surface before its conductivity."},
@@ -765,6 +776,8 @@ void TestMneSurf2Bem::testInputErrors()
         {write("short.tri", "3\n0 0 0\n1 0 0\n"), "Error reading vertex 2"},
         {write("vertex.tri", "3\n0 0 0\n1 x 0\n0 1 0\n1\n1 2 3\n"), "Error reading vertex 1"},
         {write("ntri.tri", "3\n0 0 0\n1 0 0\n0 1 0\n0\n"), "Invalid triangle count"},
+        {write("duplicate.tri", "3\n1 0 0 0\n1 1 0 0\n3 0 1 0\n1\n1 1 2 3\n"), "Error reading vertex 1"},
+        {write("degenerate.tri", "3\n0 0 0\n1 0 0\n0 1 0\n1\n1 1 3\n"), "Error reading triangle 0"},
         {write("index.tri", "3\n0 0 0\n1 0 0\n0 1 0\n1\n1 2 4\n"), "Error reading triangle 0"},
     };
     for (const auto& [file, message] : cases) {

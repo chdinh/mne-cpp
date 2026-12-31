@@ -30,10 +30,11 @@ mne_surf2bem [options]
 | `--meters` | Coordinates are in meters (default: millimeters) |
 | `--coordf <no>` | Coordinate frame for ASCII vertices |
 | `--shift <val>` | Shift vertices along normals by specified amount (mm) |
-| `--ico <number>` | Downsample to icosahedron subdivision level (0–6); not supported yet, the run stops with an error |
+| `--ico <number>` | Reduce a canonical MNE icosahedron to subdivision level 0–6 before shifting vertices |
 | `--sigma <val>` | Compartment conductivity (S/m) |
 | `--force` | Load the surface despite topological defects |
 | `--check` | Perform topology and solid angle checks |
+| `--json` | Report the files, layers in output order, FIFF frames, bounds in metres, conductivity in S/m and checks performed. |
 | `--checkmore` | Also check skull/skin thicknesses |
 
 ## Description
@@ -49,6 +50,8 @@ mne_surf2bem [options]
 | 4 | Head (scalp) |
 
 ### Topology Checks
+
+For ico reduction, the input must have the canonical triangle order and winding of an MNE icosahedron at the requested grade or finer. The tool preserves the anatomical positions of matching vertices and recomputes normals on the reduced mesh. For ASCII triangles with clockwise winding, use `--swap` first. Every layer must be in the same coordinate frame.
 
 When `--check` is specified, the following checks are performed:
 

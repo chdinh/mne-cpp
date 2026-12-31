@@ -111,7 +111,7 @@ Expected<Mesh> ico_downsample(const Mesh& surface, int grade, int id)
                     "first and make the model without an ico grade",
                     surface_name(id), grade, ntri);
     };
-    if (ntri % 20 != 0) {
+    if (grade < 0 || grade > 6 || ntri <= 0 || ntri % 20 != 0) {
         return bad();
     }
     const Eigen::Index quarter = ntri / 20;
@@ -127,6 +127,8 @@ Expected<Mesh> ico_downsample(const Mesh& surface, int grade, int id)
     if (!source || !dest) {
         return std::unexpected(!source ? source.error() : dest.error());
     }
+    if (surface.rr.rows() != source->rr.rows() || !surface.rr.allFinite())
+        return fail(ErrorCode::Format, "the {} surface requires {} finite ico-{} vertices", surface_name(id), source->rr.rows(), found);
     if (source->tris != surface.tris) {
         return fail(ErrorCode::Format, "the {} surface has the triangles of ico-{} in another order", surface_name(id), found);
     }
@@ -134,6 +136,11 @@ Expected<Mesh> ico_downsample(const Mesh& surface, int grade, int id)
     result.tris = dest->tris;
     result.rr.resize(dest->rr.rows(), 3);
     for (Eigen::Index k = 0; k < dest->rr.rows(); ++k) {
+        // Many canonical grades share an identical prefix, but some (notably 5 to 4) reorder it.
+        if (k < source->rr.rows() && source->rr.row(k) == dest->rr.row(k)) {
+            result.rr.row(k) = surface.rr.row(k);
+            continue;
+        }
         Eigen::Index nearest = 0;
         const double d = (source->rr.rowwise() - dest->rr.row(k)).rowwise().squaredNorm().minCoeff(&nearest);
         if (std::sqrt(d) > 5e-3) {
@@ -211,6 +218,30 @@ Expected<void> check_inside(const Mesh& inner, int innerId, const Mesh& outer, i
 
 //=============================================================================================================
 // DEFINE GLOBAL METHODS
+//=============================================================================================================
+
+Expected<BEMSurface> mne::downsample_bem_surface(const BEMSurface& surface, int grade)
+{
+    if (surface.np != surface.rr.rows() || surface.ntri != surface.itris.rows() || surface.rr.cols() != 3 || surface.itris.cols() != 3)
+        return fail(ErrorCode::Format, "inconsistent BEM vertex or triangle dimensions");
+    auto mesh = ico_downsample(Mesh{surface.rr.cast<double>() * 1000.0, surface.itris}, grade, surface.id);
+    if (!mesh)
+        return std::unexpected(mesh.error());
+    BEMSurface reduced;
+    reduced.id = surface.id;
+    reduced.sigma = surface.sigma;
+    reduced.coord_frame = surface.coord_frame;
+    reduced.np = static_cast<int>(mesh->rr.rows());
+    reduced.ntri = static_cast<int>(mesh->tris.rows());
+    reduced.rr = (mesh->rr / 1000.0).cast<float>();
+    reduced.itris = mesh->tris;
+    reduced.add_geometry_info();
+    reduced.nn = surface_vertex_normals(mesh->rr, mesh->tris).cast<float>();
+    if (!reduced.nn.allFinite() || reduced.nn.rowwise().squaredNorm().minCoeff() == 0)
+        return fail(ErrorCode::Format, "the reduced BEM mesh contains undefined normals");
+    return reduced;
+}
+
 //=============================================================================================================
 
 Expected<BEMModel> mne::make_bem_model(const std::filesystem::path& subjects_dir, const std::string& subject, const BEMModelSetup& setup)

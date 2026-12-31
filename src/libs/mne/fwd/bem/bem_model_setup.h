@@ -127,6 +127,19 @@ FWDSHARED_EXPORT Expected<BEMSurface> make_head_surface(const std::filesystem::p
  */
 FWDSHARED_EXPORT std::string bem_model_file_name(const std::string& subject, const BEMSurfaceSet& model);
 
+//=============================================================================================================
+/**
+ * Reduces a BEM surface with canonical MNE icosahedral connectivity. Matches vertices on the unit
+ * icosahedron, retains the corresponding anatomical coordinates and recomputes vertex normals.
+ *
+ * @param[in] surface  Input mesh in metres with the MNE vertex numbering and triangle winding.
+ * @param[in] grade    Target subdivision, 0 to 6, at most the input grade.
+ * @return The reduced mesh in the original coordinate frame with unchanged id and conductivity,
+ *         or an error for inconsistent geometry or missing canonical surfaces.
+ * @since 3.0.0
+ */
+FWDSHARED_EXPORT Expected<BEMSurface> downsample_bem_surface(const BEMSurface& surface, int grade);
+
 } // namespace mne
 
 #endif // FWD_BEM_MODEL_SETUP_H

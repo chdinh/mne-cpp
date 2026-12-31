@@ -27,6 +27,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cmath>
 #include <optional>
 #include <string>
 #include <vector>
@@ -58,6 +59,8 @@ MNESurf2BemSettings::MNESurf2BemSettings(int* argc, char** argv)
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string& arg = args[i];
 
+        if (arg == "--json")
+            continue;
         if (arg == "--help" || arg == "-h") {
             mne::Log::info("Usage: {} [options]", args[0]);
             mne::Log::info("Convert FreeSurfer surfaces into BEM FIFF files.\n");
@@ -75,11 +78,12 @@ MNESurf2BemSettings::MNESurf2BemSettings(int* argc, char** argv)
             mne::Log::info("  --meters          Coordinates in meters (ASCII files only, default: mm).");
             mne::Log::info("  --coordf no       Coordinate frame for ASCII file vertices.");
             mne::Log::info("  --shift val       Shift vertices by val [mm] along normals.");
-            mne::Log::info("  --ico number      Downsample to icosahedron subdivision (0-6); not supported yet.");
+            mne::Log::info("  --ico number      Reduce a canonical ico mesh to subdivision 0-6.");
             mne::Log::info("  --sigma val       Compartment conductivity [S/m].");
             mne::Log::info("  --force           Load surface despite topological defects.");
             mne::Log::info("  --check           Perform topology and solid angle checks.");
             mne::Log::info("  --checkmore       Also check skull/skin thicknesses.");
+            mne::Log::info("  --json            Write mesh geometry and check status as JSON.");
             mne::Log::info("  --help            Print this help.");
             mne::Log::info("  --version         Print version info.\n");
             mne::Log::info("Note: --id, --swap, --meters, --shift, --ico, --sigma apply to the");
@@ -215,6 +219,12 @@ MNESurf2BemSettings::MNESurf2BemSettings(int* argc, char** argv)
                 m_iExitCode = 1;
                 return;
             }
+            if (!std::isfinite(val) || val <= 0.0f) {
+                mne::Log::critical("Expected a finite positive conductivity in S/m.");
+                m_bShouldExit = true;
+                m_iExitCode = 1;
+                return;
+            }
             m_surfaces.back().sigma = val;
         } else if (arg == "--shift") {
             if (i + 1 >= args.size()) {
@@ -238,6 +248,12 @@ MNESurf2BemSettings::MNESurf2BemSettings(int* argc, char** argv)
                 return;
             }
             // Convert mm to meters (matching original C code)
+            if (!std::isfinite(val)) {
+                mne::Log::critical("Expected a finite shift in mm.");
+                m_bShouldExit = true;
+                m_iExitCode = 1;
+                return;
+            }
             m_surfaces.back().shift = val / 1000.0f;
         } else if (arg == "--force") {
             m_bForce = true;

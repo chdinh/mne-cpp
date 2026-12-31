@@ -315,6 +315,8 @@ def result_cases(work: Path) -> Dict[str, List[str]]:
                                   "--oct", "2", "--src", "tiny-oct-2-src.fif"],
         "mne_make_scalp_surfaces": ["--bem", str(forward / "sphere_fit-bem.fif"), "--out", "scalp",
                                     "--grades", "320,642"],
+        "mne_surf2bem": ["--surf", str(tests / "test_mne_surf2bem/data/head.surf"), "--id", "4", "--ico", "1",
+                         "--sigma", "0.3", "--check", "--fif", "head-reduced-bem.fif"],
         "mne_make_movie": ["--stcin", "activity", "--label", "lh.lateral.label", "--label", "lh.both.label",
                            "--labelout", "courses.txt", "--tstep", "0.004"],
         "mne_compute_mne": ["--inv", str(point / "point-inv.fif"), "--meas", str(point / "point-ave.fif"),
@@ -455,6 +457,7 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
                                   "selection": "oct-2", "fiff_coord_frame": 5, "left_sources": 18, "right_sources": 18,
                                   "left_triangles": 32, "right_triangles": 32},
         "mne_make_scalp_surfaces": {"input_vertices": 642, "fiff_coord_frame": 5, "surface_id": 4},
+        "mne_surf2bem": {"files": ["head-reduced-bem.fif"], "topology_checked": True, "thickness_checked": False},
         "mne_make_movie": {"files": ["courses.txt"], "frames": 0, "hemispheres": [], "first_sample": 0,
                            "last_sample": 1, "step_samples": 1, "labels": ["lh.lateral.label", "lh.both.label"],
                            "matched_vertices": [1, 2]},
@@ -515,6 +518,14 @@ def check_scientific_result(name: str, result: Dict[str, Any], work: Path) -> Op
         output = work / (item["file"] if isinstance(item, dict) else item)
         if not output.is_file() or not output.stat().st_size:
             return f"missing or empty output: {output.name}"
+    if name == "mne_surf2bem":
+        # MNE-Python _ico_downsample on the offset anatomical ellipsoid. MRI surface RAS in metres.
+        layer = result["layers"][0]
+        if (len(result["layers"]) != 1 or layer["id"] != 4 or layer["fiff_coord_frame"] != 5
+                or layer["vertices"] != 42 or layer["triangles"] != 80 or abs(layer["conductivity_S_per_m"] - 0.3) > 1e-7
+                or any(abs(c - d) > 1e-7 for c, d in zip(layer["min_m"], (-0.0778924, -0.1051, -0.0448)))
+                or any(abs(c - d) > 1e-7 for c, d in zip(layer["max_m"], (0.0818924, 0.0881, 0.1148)))):
+            return "ico-1 vertex counts, placement, conductivity or coordinate frame differ from MNE-Python"
     if name == "mne_make_movie":
         rows = [list(map(float, row.split())) for row in output.read_text().splitlines()]
         expected_rows = [[-0.1, 0, 0.5], [-0.096, -2, -1]]

@@ -31,6 +31,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include <mne/base/base.h>
 #include <mne/fwd/fwd.h>
 
 //=============================================================================================================
@@ -83,9 +84,10 @@ public:
     /**
      * Runs the surface-to-BEM conversion process.
      *
+     * @param[in] parser   Reports surface geometry for --json.
      * @return 0 on success, 1 on failure.
      */
-    int run();
+    int run(const mne::CommandLineParser& parser);
 
 private:
     //=========================================================================================================

@@ -34,6 +34,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
+#include <utility>
 #include <format>
 #include <fstream>
 #include <sstream>
@@ -59,7 +61,7 @@ Surf2Bem::Surf2Bem(const MNESurf2BemSettings& settings)
 
 //=============================================================================================================
 
-int Surf2Bem::run()
+int Surf2Bem::run(const CommandLineParser& parser)
 {
     const std::vector<SurfaceInput>& inputs = m_settings.surfaces();
 
@@ -73,15 +75,12 @@ int Surf2Bem::run()
     // Downsampling to an icosahedron subdivision is not implemented; ignoring --ico would write a BEM of a
     // different density than requested
     for (const SurfaceInput& input : inputs) {
-        if (input.ico >= 0) {
-            Log::critical("--ico is not supported: decimate {} to the requested icosahedron grade beforehand.", input.fileName);
+        std::error_code ec;
+        if (!m_settings.outputFile().empty() && std::filesystem::equivalent(path_from_utf8(input.fileName), path_from_utf8(m_settings.outputFile()), ec)) {
+            Log::critical("Choose a --fif path distinct from the input {}.", input.fileName);
             return 1;
         }
     }
-
-    //
-    // Report input summary
-    //
     Log::info("{}", "");
     for (std::size_t k = 0; k < inputs.size(); ++k) {
         std::string line = std::format("input  file # {:3d} : {}", k + 1, inputs[k].fileName);
@@ -122,6 +121,18 @@ int Surf2Bem::run()
         if (inputs[k].sigma > 0.0f) {
             surfs[k].sigma = inputs[k].sigma;
         }
+        if (surfs[k].np <= 0 || surfs[k].ntri <= 0 || !surfs[k].rr.allFinite() || !surfs[k].nn.allFinite()) {
+            Log::critical("Expected finite non-empty surface geometry in {}.", inputs[k].fileName);
+            return 1;
+        }
+        if (inputs[k].ico >= 0) {
+            auto reduced = downsample_bem_surface(surfs[k], inputs[k].ico);
+            if (!reduced) {
+                Log::critical("{}: {}", inputs[k].fileName, reduced.error().what());
+                return 1;
+            }
+            surfs[k] = std::move(*reduced);
+        }
         Log::info("{} read. id = {}\n", inputs[k].fileName, inputs[k].id);
         fflush(stderr);
     }
@@ -140,12 +151,19 @@ int Surf2Bem::run()
     //
     // Step 3: Order surfaces for topology checks (head > skull > brain)
     //
+    for (const auto& surface : surfs) {
+        if (surface.coord_frame != surfs.front().coord_frame || !surface.rr.allFinite() || !surface.nn.allFinite()) {
+            Log::critical("All BEM layers must have finite geometry and share a coordinate frame.");
+            return 1;
+        }
+    }
     orderSurfaces(surfs);
 
     //
     // Step 4: Topology checks
     //
-    if (m_settings.check() && (surfs.size() == 3 || surfs.size() == 1)) {
+    const bool checked = m_settings.check() && (surfs.size() == 3 || surfs.size() == 1);
+    if (checked) {
         if (!SurfaceChecks::checkSurfaces(surfs)) {
             return 1;
         }
@@ -188,6 +206,23 @@ int Surf2Bem::run()
         Log::info("No output requested.");
     }
 
+    if (parser.json_output()) {
+        JSONArray files, layers;
+        if (!m_settings.outputFile().empty())
+            files += m_settings.outputFile();
+        for (const auto& surf : surfs) {
+            JSONArray lo, hi;
+            for (int axis = 0; axis < 3; ++axis) {
+                lo += surf.rr.col(axis).minCoeff();
+                hi += surf.rr.col(axis).maxCoeff();
+            }
+            JSONObject layer{{"id", surf.id}, {"fiff_coord_frame", surf.coord_frame}, {"vertices", surf.np}, {"triangles", surf.ntri}, {"min_m", lo}, {"max_m", hi}};
+            if (surf.sigma > 0.0f)
+                layer["conductivity_S_per_m"] = surf.sigma;
+            layers += layer;
+        }
+        parser.print_result(JSONObject{{"files", files}, {"layers", layers}, {"topology_checked", checked}, {"thickness_checked", checked && m_settings.checkMore() && surfs.size() == 3}});
+    }
     return 0;
 }
 
@@ -279,7 +314,7 @@ bool Surf2Bem::readAsciiTriSurface(const SurfaceInput& input, BEMSurface& bemSur
         // Read as double and round to float, as QTextStream did
         double x = 0.0, y = 0.0, z = 0.0;
         vertex >> x >> y >> z;
-        if (!vertex) {
+        if (!vertex || (numbered && number != k + 1)) {
             Log::critical("Error reading vertex {} from {}", k, input.fileName);
             return false;
         }
@@ -303,7 +338,7 @@ bool Surf2Bem::readAsciiTriSurface(const SurfaceInput& input, BEMSurface& bemSur
         if (numbered)
             in >> number;
         in >> v1 >> v2 >> v3;
-        if (!in || std::min({v1, v2, v3}) < 1 || std::max({v1, v2, v3}) > nvert) {
+        if (!in || (numbered && number != k + 1) || v1 == v2 || v1 == v3 || v2 == v3 || std::min({v1, v2, v3}) < 1 || std::max({v1, v2, v3}) > nvert) {
             Log::critical("Error reading triangle {} from {}", k, input.fileName);
             return false;
         }

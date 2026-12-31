@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 import mne
-from mne.bem import _surfaces_to_bem
+from mne.bem import _ico_downsample, _surfaces_to_bem
 from mne.io.constants import FIFF
 from mne.surface import _get_ico_surface, complete_surface_info
 
@@ -77,6 +77,11 @@ for name, radius, id_, sigma in LAYERS:
 
 mne.write_bem_surfaces(HERE / "three_layer_reference.fif",
                        with_normals(_surfaces_to_bem(surfs, ids, sigmas)), overwrite=True)
+
+head_mesh = mne.read_surface(HERE / "head.surf", return_dict=True)[-1]
+reduced = complete_surface_info(_ico_downsample(head_mesh, 1), copy=True, verbose=False)
+reduced.update(rr=reduced["rr"] / 1000, id=FIFF.FIFFV_BEM_SURF_ID_HEAD, sigma=0.3, coord_frame=FIFF.FIFFV_COORD_MRI)
+mne.write_bem_surfaces(HERE / "head-ico1-bem.fif", [reduced], overwrite=True)
 
 nodes, tris = mne.read_tri(HERE / "head_numbered.tri", swap=True, verbose=False)
 head = with_normals(_surfaces_to_bem([dict(rr=nodes, tris=tris)], [FIFF.FIFFV_BEM_SURF_ID_HEAD], [0.3]))
