@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -173,6 +174,15 @@ public:
      * @since 3.0.0
      */
     std::expected<void, CommandError> read(const std::filesystem::path& file);
+
+    /**
+     * Checks the candidate before replacing this document or updating recent files.
+     * @param[in] file   A session file.
+     * @param[in] check  Validates the application sections, or empty for a schema check alone.
+     * @return Nothing on success, or the read or validation error with the current document intact.
+     * @since 3.0.0
+     */
+    std::expected<void, CommandError> read_checked(const std::filesystem::path& file, const std::function<std::expected<void, CommandError>(const ApplicationSession&)>& check);
 
     //=========================================================================================================
     /**

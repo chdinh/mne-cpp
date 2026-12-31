@@ -286,7 +286,6 @@ public:
     BrowseSession(const BrowseSession&) = delete;
     BrowseSession& operator=(const BrowseSession&) = delete;
     BrowseSession(BrowseSession&&) = delete;
-    BrowseSession& operator=(BrowseSession&&) = delete;
 
     //=========================================================================================================
     /**
@@ -301,6 +300,12 @@ public:
      * @since 3.0.0
      */
     Expected<void> open(const std::filesystem::path& path);
+
+    /** Installs a fully validated session while preserving live listeners and invalidating stale jobs. @since 3.0.0 */
+    void adopt(BrowseSession&& prepared);
+
+    /** @return An error when saving to the given path could overwrite the open recording. @since 3.0.0 */
+    [[nodiscard]] Expected<void> check_export_destination(const std::filesystem::path& path) const;
 
     /** Closes the recording and forgets everything done with it. @since 3.0.0 */
     void close();
@@ -942,7 +947,7 @@ private:
     void notify(Change change);
     void changed(Change change);
     [[nodiscard]] std::string saved_form(Change change) const;
-    [[nodiscard]] Expected<void> check_export_destination(const std::filesystem::path& path) const;
+    BrowseSession& operator=(BrowseSession&&) = default;
     [[nodiscard]] bool is_unsaved(Change change) const;
     void load_selections();
     void load_layout();

@@ -359,6 +359,24 @@ Expected<void> BrowseSession::open(const std::filesystem::path& path)
 
 //=============================================================================================================
 
+void BrowseSession::adopt(BrowseSession&& prepared)
+{
+    if (&prepared == this) {
+        return;
+    }
+    // Observers and generation counters belong to the live window, not the incoming recording.
+    prepared.m_listeners = std::move(m_listeners);
+    prepared.m_nextListener = m_nextListener;
+    prepared.m_savedListener = std::move(m_savedListener);
+    prepared.m_epochListener = std::move(m_epochListener);
+    prepared.m_analysisRevision = m_analysisRevision;
+    prepared.m_traceRevision = m_traceRevision;
+    *this = std::move(prepared);
+    notify(Change::Recording);
+}
+
+//=============================================================================================================
+
 void BrowseSession::close()
 {
     const bool wasOpen = is_open();

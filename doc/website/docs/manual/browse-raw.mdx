@@ -42,6 +42,9 @@ The welcome screen opens what you work on:
 - **Open a session** restores the recording, bad channels, filter, events, annotations and SSP projectors.
   Sessions keep the actual projector vectors, their channel order and which are enabled, even when two
   projectors share a name. Older sessions that saved only the switches need the original projectors in the recording.
+  Browse checks the first and last sample, sampling rate, acquisition date and ordered channels in new sessions.
+  If the recording is missing or those values changed, restore the original recording and reopen the session.
+  A failed restore leaves the current recording, undo history and recent-file list intact.
 
 ## The window
 
@@ -334,6 +337,10 @@ is listed by `browse.info` (`unsaved`) and in the **Save** step. Closing the rec
 ask first, naming that work, with **Save…** (the Save step), **Discard changes** and **Cancel**; over the control
 channel `browse.close` and `browse.open` refuse it unless `"discard": true` is given. A file that cannot be opened leaves
 the open recording as it is.
+
+**Save Session** keeps bad channels, annotations, events and projectors in the JSON file. Averages and covariance
+still need separate exports. If **Open Session** reports pending work, save it first or explicitly discard it
+when closing the recording. A failed save keeps the pending edits and the previous session filename.
 
 Every action of the window is a command of the registry: the `browse.*` commands below, and those of the frame
 (`app.open`, `app.save`, `edit.undo`, `edit.redo`, `view.theme`, `ui.screenshot`, `ui.inspect`). Edits - bad channels,

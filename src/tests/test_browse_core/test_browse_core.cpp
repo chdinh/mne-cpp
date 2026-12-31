@@ -343,6 +343,58 @@ void test_session_recovery(const std::filesystem::path& dir, viz::Application& a
     CHECK(!browse_projectors_from_state(JSONArray{bad}, session.info()));
     bad.insert("channel_names", JSONArray{"XX1", "XX2"});
     CHECK(!browse_projectors_from_state(JSONArray{bad}, session.info()));
+
+    // A failed save must leave both the file and dirty tracking alone. Opening a session must not discard edits.
+    const auto source = session.file();
+    const auto bytes = read_bytes(source);
+    run(application, "browse.bads.set", JSONObject{{"channel", "EEG 001"}, {"bad", true}});
+    CHECK(fails(application, "app.save", JSONObject{{"file", utf8_from_path(source)}}));
+    CHECK(fails(application, "app.save", JSONObject{{"file", utf8_from_path(dir / "missing" / "session.json")}}));
+    CHECK(read_bytes(source) == bytes && session.unsaved().size() == 1);
+    const auto refused = application.run("app.open", JSONObject{{"file", document}});
+    CHECK(!refused && refused.error().code == "unsaved" && application.history().can_undo());
+    run(application, "edit.undo");
+    CHECK(session.unsaved().empty() && session.bads().empty());
+
+    // Each malformed candidate must leave sample data, history, observers and the session path untouched.
+    const auto revision = session.analysis_revision();
+    const auto* samples = session.data().data();
+    const auto recent = application.session().recent_files();
+    int notifications = 0;
+    const auto listener = session.add_listener([&](BrowseSession::Change change) {
+        if (change == BrowseSession::Change::Recording) {
+            ++notifications;
+        }
+    });
+    const auto reject = [&](const std::string& field, const JSONValue& replacement, const std::string& code) {
+        auto candidate = read_json(path_from_utf8(document)).object();
+        auto sections = candidate["sections"].to_object();
+        auto browse = sections["browse"].to_object();
+        browse.insert(field, replacement);
+        sections.insert("browse", browse);
+        candidate.insert("sections", sections);
+        const auto invalid = dir / "damaged.json";
+        std::ofstream(invalid) << JSONDocument(candidate).to_json();
+        const auto result = application.run("app.open", JSONObject{{"file", utf8_from_path(invalid)}});
+        CHECK(!result && result.error().code == code);
+        CHECK(notifications == 0 && session.analysis_revision() == revision && session.data().data() == samples);
+        CHECK(application.session().file() == path_from_utf8(document) && application.session().recent_files() == recent);
+        CHECK(application.history().can_redo());
+    };
+    reject("file", utf8_from_path(dir / "missing_raw.fif"), "not_found");
+    reject("source", JSONObject{{"first_sample", 1201}}, "invalid_document");
+    reject("projectors", JSONArray{bad}, "invalid_document");
+    reject("events", JSONArray{JSONArray{1205, 0, 1.5}}, "invalid_document");
+    reject("annotations", JSONArray{JSONObject{{"onset", 0.1}, {"duration", 0.01}, {"description", "BAD"}, {"channel_names", JSONArray{"unknown"}}}}, "invalid_document");
+
+    run(application, "edit.redo");
+    CHECK(!session.unsaved().empty());
+    run(application, "app.save");
+    CHECK(session.unsaved().empty());
+    run(application, "app.open", JSONObject{{"file", document}});
+    CHECK(session.bads().size() == 1 && session.bads().front() == "EEG 001");
+    CHECK(notifications == 1 && session.analysis_revision() > revision && !application.history().can_undo());
+    session.remove_listener(listener);
 }
 
 //=============================================================================================================

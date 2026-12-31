@@ -31,6 +31,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <set>
@@ -612,6 +613,114 @@ Eigen::MatrixXi events_of(const JSONValue& json)
         }
     }
     return events;
+}
+
+/** The sample clock, acquisition date and ordered channels that give meaning to the saved edits. */
+JSONObject recording_identity(const BrowseSession& session)
+{
+    const auto& info = session.info();
+    return JSONObject{{"first_sample", session.first_sample()}, {"last_sample", session.last_sample()}, {"sfreq", session.sfreq()}, {"channel_names", JSONArray::from_string_list(info.ch_names)}, {"meas_date", JSONArray{info.meas_date[0], info.meas_date[1]}}};
+}
+
+/** The document stores edits, but averages and covariances still need their own output files. */
+void mark_session_saved(BrowseSession& session)
+{
+    session.set_saved({BrowseSession::Change::Bads, BrowseSession::Change::Annotations, BrowseSession::Change::Events, BrowseSession::Change::Projectors});
+}
+
+/** Apply the document to a separate recording. No observers of the live session see a partial restore. */
+Expected<void> restore_session(BrowseSession& session, const JSONObject& section)
+{
+    if (section.contains("source") && section["source"].to_object() != recording_identity(session)) {
+        return fail(ErrorCode::Format, "the recording's sample clock, measurement date or ordered channels have changed");
+    }
+    for (const char* name : {"bads", "events", "annotations", "projectors"}) {
+        if (section.contains(name) && !section[name].is_array()) {
+            return fail(ErrorCode::Format, "session field '{}' must be a list", name);
+        }
+    }
+    if (section.contains("bads")) {
+        if (auto set = session.set_bads(strings_of(section["bads"])); !set) {
+            return set;
+        }
+    }
+    if (section.contains("filter")) {
+        const auto restored = raw_filter_from_json(section["filter"]);
+        if (!restored) {
+            return std::unexpected(restored.error());
+        }
+        if (auto set = session.set_filter(*restored); !set) {
+            return set;
+        }
+    }
+    if (section.contains("events")) {
+        for (const auto& event : section["events"].to_array()) {
+            if (event.to_array().size() != 3 || !std::ranges::all_of(event.to_array(), [](const JSONValue& value) {
+                    return value.is_integer() && std::in_range<int>(value.to_integer());
+                })) {
+                return fail(ErrorCode::Format, "a session event must contain three integer sample and trigger values");
+            }
+        }
+        session.set_events(events_of(section["events"]));
+    }
+    if (section.contains("annotations")) {
+        Annotations annotations;
+        for (const auto& annotation : section["annotations"].to_array()) {
+            const auto& object = annotation.to_object();
+            if (!annotation["onset"].is_number() || !std::isfinite(annotation["onset"].to_double()) ||
+                !annotation["duration"].is_number() || !std::isfinite(annotation["duration"].to_double()) || annotation["duration"].to_double() < 0 ||
+                !annotation["description"].is_string() || (object.contains("channel_names") && !annotation["channel_names"].is_array()) ||
+                (object.contains("comment") && !annotation["comment"].is_string()) || (object.contains("extras") && !annotation["extras"].is_object())) {
+                return fail(ErrorCode::Format, "a session annotation has invalid timing or metadata");
+            }
+            Annotation row;
+            row.onset = annotation["onset"].to_double();
+            row.duration = annotation["duration"].to_double();
+            row.description = annotation["description"].to_std_string();
+            row.ch_names = annotation["channel_names"].to_array().to_string_list();
+            row.comment = annotation["comment"].to_std_string();
+            for (const auto& name : row.ch_names) {
+                if (std::ranges::find(session.info().ch_names, name) == session.info().ch_names.end()) {
+                    return fail(ErrorCode::Format, "annotation '{}' refers to an unknown channel '{}'", row.description, name);
+                }
+            }
+            for (const auto& [key, value] : annotation["extras"].to_object()) {
+                if (value.is_integer()) {
+                    row.extras[key] = value.to_integer();
+                } else if (value.is_number()) {
+                    row.extras[key] = value.to_double();
+                } else if (value.is_string()) {
+                    row.extras[key] = value.to_std_string();
+                } else if (value.is_bool()) {
+                    row.extras[key] = value.to_bool();
+                } else if (value.is_null()) {
+                    row.extras[key] = std::monostate{};
+                } else {
+                    return fail(ErrorCode::Format, "annotation '{}' has an invalid extra field '{}'", row.description, key);
+                }
+            }
+            annotations.push_back(std::move(row));
+        }
+        session.set_annotations(std::move(annotations));
+    }
+    if (section.contains("projectors")) {
+        auto projectors = browse_projectors_from_state(section["projectors"].to_array(), session.info());
+        if (!projectors) {
+            return std::unexpected(projectors.error());
+        }
+        session.set_projectors(std::move(*projectors));
+    }
+    BrowseView view = session.view();
+    view.start = section["view"]["start"].to_double(view.start);
+    view.duration = section["view"]["duration"].to_double(view.duration);
+    if (const auto selection = section["view"]["selection"].to_std_string(); !selection.empty()) {
+        view.selection = selection;
+    }
+    if (auto set = session.set_view(view); !set) {
+        return set;
+    }
+    mark_session_saved(session);
+    return {};
 }
 
 } // namespace
@@ -2735,76 +2844,48 @@ void BrowseCommands::add_covariance_commands()
 
 void BrowseCommands::add_session_handlers()
 {
-    // The session document keeps the file and what was done with it; app.open opens the file again and restores it
-    m_application.set_session_handlers(
-        [this](viz::ApplicationSession& document) {
+    using Handler = viz::Application::SessionHandler;
+    m_application.set_checked_session_handlers(
+        [this](viz::ApplicationSession& document, const std::filesystem::path& destination) -> std::expected<Handler, CommandError> {
             if (!m_session.is_open()) {
                 document.set_section("browse", JSONObject{});
-                return;
+                return {};
             }
-            JSONArray bads;
-            for (const std::string& bad : m_session.bads()) {
-                bads.append(bad);
+            if (!destination.empty()) {
+                if (const auto ready = m_session.check_export_destination(destination); !ready) {
+                    return std::unexpected(failed(ready.error(), "Save the session in a separate JSON file."));
+                }
             }
             JSONArray annotations;
             for (const Annotation& annotation : m_session.annotations()) {
                 annotations.append(browse_annotation_json(annotation));
             }
             const BrowseView& view = m_session.view();
-            document.set_section("browse", JSONObject{{"file", utf8_from_path(m_session.file())}, {"bads", bads}, {"filter", raw_filter_json(m_session.filter())}, {"events", events_json(m_session.events())}, {"annotations", annotations}, {"projectors", browse_projector_state(m_session.projectors())}, {"view", JSONObject{{"start", view.start}, {"duration", view.duration}, {"selection", view.selection}}}});
+            std::error_code error;
+            const auto recording = std::filesystem::absolute(m_session.file(), error);
+            if (error) {
+                return std::unexpected(invalid("Cannot resolve the recording path.", "Reopen the recording from its original folder."));
+            }
+            document.set_section("browse", JSONObject{{"file", utf8_from_path(recording)}, {"source", recording_identity(m_session)}, {"bads", JSONArray::from_string_list(m_session.bads())}, {"filter", raw_filter_json(m_session.filter())}, {"events", events_json(m_session.events())}, {"annotations", annotations}, {"projectors", browse_projector_state(m_session.projectors())}, {"view", JSONObject{{"start", view.start}, {"duration", view.duration}, {"selection", view.selection}}}});
+            return Handler([this](viz::ApplicationSession&) { mark_session_saved(m_session); });
         },
-        [this](viz::ApplicationSession& document) {
+        [this](const viz::ApplicationSession& document) -> std::expected<Handler, CommandError> {
+            if (auto unsaved = unsaved_error({})) {
+                unsaved->hint = "Save your edits first. To discard them, close the recording with browse.close and discard: true before opening the session.";
+                return std::unexpected(*unsaved);
+            }
             const JSONObject section = document.section("browse");
+            if (section.empty()) {
+                return Handler([this](viz::ApplicationSession&) { m_session.close(); });
+            }
             const std::string file = section["file"].to_std_string();
-            if (file.empty() || !m_session.open(path_from_utf8(file))) {
-                return;
+            auto candidate = std::make_shared<BrowseSession>();
+            if (auto opened = candidate->open(path_from_utf8(file)); !opened) {
+                return std::unexpected(read_failed(opened.error(), file, "Restore the recording referenced by this session, then retry."));
             }
-            std::ignore = m_session.set_bads(strings_of(section["bads"]));
-            // A filter stored before 3.0.0 holds no design: MNE-Python's FIR defaults, what it meant
-            const Expected<RawFilter> restored = raw_filter_from_json(section["filter"]);
-            if (restored) {
-                std::ignore = m_session.set_filter(*restored);
+            if (auto restored = restore_session(*candidate, section); !restored) {
+                return std::unexpected(CommandError{"invalid_document", restored.error().what(), "Choose a session saved with this recording or restore its original data."});
             }
-            m_session.set_events(events_of(section["events"]));
-            Annotations annotations;
-            for (const JSONValue& annotation : section["annotations"].to_array(JSONArray())) {
-                Annotation row;
-                row.onset = annotation["onset"].to_double();
-                row.duration = annotation["duration"].to_double();
-                row.description = annotation["description"].to_std_string();
-                row.ch_names = annotation["channel_names"].to_array().to_string_list();
-                row.comment = annotation["comment"].to_std_string();
-                for (const auto& [key, value] : annotation["extras"].to_object()) {
-                    if (value.is_integer()) {
-                        row.extras[key] = value.to_integer();
-                    } else if (value.is_number()) {
-                        row.extras[key] = value.to_double();
-                    } else if (value.is_string()) {
-                        row.extras[key] = value.to_std_string();
-                    } else if (value.is_bool()) {
-                        row.extras[key] = value.to_bool();
-                    } else if (value.is_null()) {
-                        row.extras[key] = std::monostate{};
-                    }
-                }
-                annotations.push_back(std::move(row));
-            }
-            m_session.set_annotations(std::move(annotations));
-            if (section.contains("projectors")) {
-                auto restoredProjs = browse_projectors_from_state(section["projectors"].to_array(), m_session.info());
-                if (!restoredProjs) {
-                    Log::warning("Cannot restore projectors: {}", restoredProjs.error().what());
-                    return;
-                }
-                m_session.set_projectors(std::move(*restoredProjs));
-            }
-            BrowseView view = m_session.view();
-            view.start = section["view"]["start"].to_double(view.start);
-            view.duration = section["view"]["duration"].to_double(view.duration);
-            view.selection = section["view"]["selection"].to_std_string().empty() ? view.selection : section["view"]["selection"].to_std_string();
-            std::ignore = m_session.set_view(view);
-            // What the session file holds is saved
-            m_session.set_saved({BrowseSession::Change::Bads, BrowseSession::Change::Annotations, BrowseSession::Change::Events, BrowseSession::Change::Projectors});
-            m_application.history().clear();
+            return Handler([this, candidate](viz::ApplicationSession&) { m_session.adopt(std::move(*candidate)); });
         });
 }

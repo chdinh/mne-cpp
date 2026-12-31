@@ -759,6 +759,64 @@ void test_session(const std::filesystem::path& dir)
 
 //=============================================================================================================
 
+void test_checked_sessions(const std::filesystem::path& dir)
+{
+    CounterApplication counter(dir / "checked");
+    auto& application = counter.application;
+    const auto file = dir / "checked.json";
+    const auto other = dir / "candidate.json";
+    bool allowSave = true;
+    bool allowOpen = false;
+    int installed = 0;
+    int saved = 0;
+    application.set_checked_session_handlers(
+        [&](ApplicationSession& document, const std::filesystem::path& destination) -> std::expected<Application::SessionHandler, CommandError> {
+            CHECK(destination == file || destination == dir / "missing" / "session.json");
+            document.set_section("example", JSONObject{{"count", counter.count}});
+            if (!allowSave) {
+                return std::unexpected(CommandError{"invalid_params", "reserved destination", {}});
+            }
+            return Application::SessionHandler([&](ApplicationSession&) { ++saved; });
+        },
+        [&](const ApplicationSession& document) -> std::expected<Application::SessionHandler, CommandError> {
+            CHECK(document.file() == other);
+            if (!allowOpen) {
+                return std::unexpected(CommandError{"invalid_document", "missing input", {}});
+            }
+            const auto value = document.section("example")["count"].to_int();
+            return Application::SessionHandler([&, value](ApplicationSession& committed) {
+                CHECK(committed.file() == other);
+                counter.count = value;
+                ++installed;
+            });
+        });
+    CHECK(application.run("app.save", JSONObject{{"file", utf8_from_path(file)}}));
+    std::filesystem::copy_file(file, other);
+    CHECK(application.run("example.add", JSONObject{{"by", 2}}));
+    const auto original = application.session().to_json();
+    const auto recent = application.session().recent_files();
+    CHECK(saved == 1);
+    CHECK(!application.run("app.save", JSONObject{{"file", utf8_from_path(dir / "missing" / "session.json")}}));
+    CHECK(saved == 1 && application.session().to_json() == original && application.session().dirty());
+    allowSave = false;
+    const auto rejected = application.run("app.save");
+    CHECK(!rejected && rejected.error().message == "reserved destination" && saved == 1);
+    CHECK(application.session().to_json() == original && application.session().dirty());
+
+    const auto params = JSONObject{{"file", utf8_from_path(other)}};
+    const auto failed = application.run("app.open", params);
+    CHECK(!failed && failed.error().message == "missing input");
+    CHECK(application.session().to_json() == original && application.session().dirty());
+    CHECK(application.session().recent_files() == recent && application.session().file() == file);
+    CHECK(application.history().can_undo() && counter.count == 2 && installed == 0);
+    allowOpen = true;
+    CHECK(application.run("app.open", params));
+    CHECK(installed == 1 && counter.count == 0 && !application.history().can_undo());
+    CHECK(!application.session().dirty() && application.session().file() == other);
+}
+
+//=============================================================================================================
+
 void test_application(const std::filesystem::path& dir)
 {
     CounterApplication counter(dir / "settings");
@@ -2782,6 +2840,7 @@ int main()
     test_command_model();
     test_command_history();
     test_session(dir.path());
+    test_checked_sessions(dir.path());
     test_application(dir.path());
     test_frame(dir.path());
     test_window_layout(dir.path());

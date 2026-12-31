@@ -886,6 +886,20 @@ CommandOutcome Application::run(std::string_view id, const JSONObject& params)
 
 void Application::set_session_handlers(SessionHandler save, SessionHandler open)
 {
+    set_checked_session_handlers(
+        [save = std::move(save)](ApplicationSession& document, const std::filesystem::path&) -> std::expected<SessionHandler, CommandError> {
+            if (save) {
+                save(document);
+            }
+            return {};
+        },
+        [open = std::move(open)](const ApplicationSession&) -> std::expected<SessionHandler, CommandError> { return open; });
+}
+
+//=============================================================================================================
+
+void Application::set_checked_session_handlers(SessionWriter save, SessionReader open)
+{
     m_saveHandler = std::move(save);
     m_openHandler = std::move(open);
 }
@@ -1015,27 +1029,41 @@ bool Application::quit_requested() const noexcept
 
 //=============================================================================================================
 
-void Application::save_session_state()
+std::expected<void, CommandError> Application::save_session_state(const std::filesystem::path& path)
 {
+    ApplicationSession document = m_session;
     if (m_frame != nullptr) {
-        m_session.set_theme(m_frame->theme().is_dark ? "dark" : "light");
-        m_session.set_workspace(JSONObject{{"layout", m_frame->layout_json()}});
+        document.set_theme(m_frame->theme().is_dark ? "dark" : "light");
+        document.set_workspace(JSONObject{{"layout", m_frame->layout_json()}});
     }
+    SessionHandler saved;
     if (m_saveHandler) {
-        m_saveHandler(m_session);
+        auto prepared = m_saveHandler(document, path.empty() ? document.file() : path);
+        if (!prepared) {
+            return std::unexpected(prepared.error());
+        }
+        saved = std::move(*prepared);
     }
+    if (auto written = document.write(path); !written) {
+        return written;
+    }
+    m_session = std::move(document);
+    if (saved) {
+        saved(m_session);
+    }
+    return {};
 }
 
 //=============================================================================================================
 
-void Application::apply_session_state()
+void Application::apply_session_state(const SessionHandler& install)
 {
     if (m_frame != nullptr) {
         m_frame->set_dark(m_session.theme() == "dark");
         m_frame->apply_layout(m_session.workspace()["layout"].to_object(JSONObject()));
     }
-    if (m_openHandler) {
-        m_openHandler(m_session);
+    if (install) {
+        install(m_session);
     }
     m_session.set_dirty(false);
 }
@@ -1143,10 +1171,21 @@ void Application::register_common_commands()
         .examples = {JSONObject{{"file", "session.json"}}},
         .handler = [this](const JSONObject& params) -> CommandOutcome {
             const std::string file = params["file"].to_std_string();
-            if (auto read = m_session.read(path_from_utf8(file)); !read) {
+            SessionHandler install;
+            const auto prepare = [this, &install](const ApplicationSession& document) -> std::expected<void, CommandError> {
+                if (m_openHandler) {
+                    auto prepared = m_openHandler(document);
+                    if (!prepared) {
+                        return std::unexpected(prepared.error());
+                    }
+                    install = std::move(*prepared);
+                }
+                return {};
+            };
+            if (auto read = m_session.read_checked(path_from_utf8(file), prepare); !read) {
                 return std::unexpected(read.error());
             }
-            apply_session_state();
+            apply_session_state(install);
             m_history.clear();
             return JSONValue(JSONObject{{"file", file}});
         },
@@ -1164,8 +1203,7 @@ void Application::register_common_commands()
         .effects = EffectWriteFile,
         .examples = {JSONObject{{"file", "session.json"}}, JSONObject{}},
         .handler = [this](const JSONObject& params) -> CommandOutcome {
-            save_session_state();
-            if (auto written = m_session.write(path_from_utf8(params["file"].to_std_string())); !written) {
+            if (auto written = save_session_state(path_from_utf8(params["file"].to_std_string())); !written) {
                 return std::unexpected(written.error());
             }
             return JSONValue(JSONObject{{"file", utf8_from_path(m_session.file())}});

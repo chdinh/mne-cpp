@@ -129,6 +129,13 @@ std::expected<void, CommandError> ApplicationSession::from_json(const JSONObject
 
 std::expected<void, CommandError> ApplicationSession::read(const std::filesystem::path& file)
 {
+    return read_checked(file, {});
+}
+
+//=============================================================================================================
+
+std::expected<void, CommandError> ApplicationSession::read_checked(const std::filesystem::path& file, const std::function<std::expected<void, CommandError>(const ApplicationSession&)>& check)
+{
     const Expected<std::string> text = read_text_file(file);
     if (!text) {
         return std::unexpected(CommandError{"not_found", std::format("cannot read {}", utf8_from_path(file)), "Choose an existing session file."});
@@ -138,10 +145,17 @@ std::expected<void, CommandError> ApplicationSession::read(const std::filesystem
     if (error.error != JSONParseError::NoError || !document.is_object()) {
         return std::unexpected(CommandError{"invalid_document", std::format("{} is not JSON: {} at byte {}", utf8_from_path(file), error.error_string(), error.offset), {}});
     }
-    if (auto taken = from_json(document.object()); !taken) {
+    ApplicationSession incoming(m_application, m_settings);
+    if (auto taken = incoming.from_json(document.object()); !taken) {
         return taken;
     }
-    m_file = file;
+    incoming.m_file = file;
+    if (check) {
+        if (auto valid = check(incoming); !valid) {
+            return valid;
+        }
+    }
+    *this = std::move(incoming);
     note_recent(file);
     return {};
 }

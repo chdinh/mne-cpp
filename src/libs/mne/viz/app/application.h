@@ -139,6 +139,12 @@ public:
     /** Writes the application's state into the session before it is saved, or reads it after it was opened. @since 3.0.0 */
     using SessionHandler = std::function<void(ApplicationSession& session)>;
 
+    /** Fills a candidate document and returns a callback for a successful save, or refuses the save. @since 3.0.0 */
+    using SessionWriter = std::function<std::expected<SessionHandler, CommandError>(ApplicationSession&, const std::filesystem::path&)>;
+
+    /** Stages the candidate's application data and returns a callback to install it after validation. @since 3.0.0 */
+    using SessionReader = std::function<std::expected<SessionHandler, CommandError>(const ApplicationSession&)>;
+
     /** Plans a job on the application's thread, or says why it cannot start. @since 3.0.0 */
     using JobHandler = std::function<std::expected<JobPlan, CommandError>(const JSONObject& params)>;
 
@@ -377,6 +383,15 @@ public:
      */
     void set_session_handlers(SessionHandler save, SessionHandler open);
 
+    /**
+     * Lets an application reject a save or restore before the active session, workspace or history changes.
+     * @param[in] save  Validates the destination and populates the candidate document. The returned callback runs only after a successful write.
+     * @param[in] open  Validates the candidate without changing live data. Its returned callback installs the
+     *                  prepared data once the workspace is ready and must not fail.
+     * @since 3.0.0
+     */
+    void set_checked_session_handlers(SessionWriter save, SessionReader open);
+
     //=========================================================================================================
     /**
      * Runs a task on the application's thread at the next update of its frame; any thread may call it.
@@ -522,16 +537,16 @@ private:
     void end_job(const std::shared_ptr<Job>& job, std::expected<JSONValue, CommandError> outcome);
     void notify_job(const std::shared_ptr<Job>& job);
     void attach_frame(ApplicationFrame* frame);
-    void save_session_state();
-    void apply_session_state();
+    std::expected<void, CommandError> save_session_state(const std::filesystem::path& path);
+    void apply_session_state(const SessionHandler& install);
     [[nodiscard]] CommandEntry on_thread(CommandEntry entry);
 
     ApplicationDescription m_description;
     std::unique_ptr<CommandRegistry> m_registry;
     CommandHistory m_history;
     ApplicationSession m_session;
-    SessionHandler m_saveHandler;
-    SessionHandler m_openHandler;
+    SessionWriter m_saveHandler;
+    SessionReader m_openHandler;
     ApplicationFrame* m_frame = nullptr;
     std::thread::id m_thread;
     std::mutex m_postMutex;
