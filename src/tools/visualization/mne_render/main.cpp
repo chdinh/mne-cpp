@@ -321,10 +321,16 @@ int render_brain(const CommandLineParser& parser, const std::string& outFile, in
     }
     const std::string surfFile = parser.value("surf");
     FreeSurferSurface surface;
-    if (!FreeSurferSurface::read(path_from_utf8(surfFile), surface, true) || surface.rr().rows() == 0) {
+    const auto surfacePath = path_from_utf8(surfFile);
+    const auto curvaturePath = surfacePath.parent_path() / (utf8_from_path(surfacePath.filename()).starts_with("lh.") ? "lh.curv" : "rh.curv");
+    std::error_code fileError;
+    const bool loadCurvature = std::filesystem::exists(curvaturePath, fileError);
+    if (!FreeSurferSurface::read(surfacePath, surface, loadCurvature) || surface.rr().rows() == 0) {
         return parser.fail("format", std::format("Cannot read the surface {}", surfFile));
     }
     const Eigen::Index vertexCount = surface.rr().rows();
+    if (fileError || (loadCurvature && (surface.curv().size() != vertexCount || !surface.curv().allFinite())))
+        return parser.fail("format", std::format("Cannot match curvature values to {}.", surfFile));
     if (!surface.rr().allFinite() || !surface.nn().allFinite() || surface.tris().rows() == 0 || surface.tris().minCoeff() < 0 || surface.tris().maxCoeff() >= vertexCount)
         return parser.fail("format", "Surface requires finite coordinates, normals and triangles.");
     JSONObject result{{"file", outFile}, {"mode", "surface"}, {"width_px", static_cast<int>(std::lround(width * scale))}, {"height_px", static_cast<int>(std::lround(height * scale))}, {"vertices", static_cast<int>(vertexCount)}, {"hemisphere", surface.hemi() == 0 ? "lh" : "rh"}, {"fiff_coord_frame", FIFFV_COORD_MRI}};
