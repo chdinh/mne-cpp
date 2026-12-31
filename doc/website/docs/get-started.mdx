@@ -127,8 +127,16 @@ and run the program in the same terminal.
 Use [BrainFlow 5 with MNE-CPP](manual/scan-brainflow.mdx) to keep an existing board.
 MNE-CPP loads `BoardController` at runtime. Start with `brainflow://synthetic` to check the
 installation before connecting hardware. In C++ call `mne::register_device_schemes()` before
-opening a board URI. The native API uses a reader per consumer. The planned
-`mne::compat::BoardShim` facade is not available in this SDK.
+opening a board URI. The native API uses a reader per consumer. For a gradual port, include
+`<mne/acq/acq.h>` and use `mne::compat::BoardShim` for the default preset. Try
+`ex_acq_devices --board-shim native` first. It reads a four-channel synthetic source, checks
+marker 42 and prints the first EEG value in volts. With BrainFlow 5 installed,
+`ex_acq_devices --board-shim brainflow` runs the same check on its synthetic board.
+
+The compatibility API returns **EEG in microvolts**. Multiply by `1e-6` when moving those
+values into a native SI pipeline. `get_current_board_data(n)` leaves samples in the buffer.
+`get_board_data()` consumes the unread samples. Stop streaming before the final read and
+release the session afterwards. See the [complete call sequence](examples/acq/ex_acq_devices.mdx).
 
 | BrainFlow operation | Native C++ equivalent |
 |---|---|

@@ -46,7 +46,12 @@ enum class BrainFlowPresets : int
     DEFAULT_PRESET = 0
 };
 
-/** Input parameters forwarded through the runtime-loaded BrainFlow board backend. @since 3.0.0 */
+/**
+ * Input parameters forwarded through the runtime-loaded BrainFlow board backend.
+ *
+ * @snippet ex_acq_devices/main.cpp board_shim_usage
+ * @since 3.0.0
+ */
 struct BrainFlowInputParams
 {
     std::string serial_port;
@@ -69,19 +74,42 @@ struct BrainFlowInputParams
 
 ACQ_STD_MEMBERS_BEGIN
 
-/** Owned, row-major snapshot of the device rows and samples in BrainFlow order. @since 3.0.0 */
+/**
+ * Owned, row-major snapshot of the device rows and samples in BrainFlow order.
+ *
+ * @snippet ex_acq_devices/main.cpp board_shim_usage
+ * @since 3.0.0
+ */
 class ACQSHARED_EXPORT BoardData
 {
 public:
-    /** @return Channel count (dimension 0) or sample count (dimension 1). @since 3.0.0 */
+    /**
+     * @return Channel count (dimension 0) or sample count (dimension 1).
+     * @param[in] dimension Axis to query, 0 for rows and 1 for samples.
+     * @since 3.0.0
+     */
     [[nodiscard]] int get_size(int dimension) const;
-    /** @return Contiguous memory starting at the requested channel and sample. @since 3.0.0 */
+    /**
+     * @return Contiguous memory starting at the requested channel and sample.
+     * @param[in] channel Zero-based row index.
+     * @param[in] sample Zero-based sample within the row.
+     * @since 3.0.0
+     */
     [[nodiscard]] double* get_address(int channel = 0, int sample = 0);
-    /** @copydoc get_address(int,int) */
+    /**
+     * @copydoc get_address(int,int)
+     */
     [[nodiscard]] const double* get_address(int channel = 0, int sample = 0) const;
-    /** @return A bounds-checked value. @since 3.0.0 */
+    /**
+     * @return A bounds-checked value.
+     * @param[in] channel Zero-based row index.
+     * @param[in] sample Zero-based sample within the row.
+     * @since 3.0.0
+     */
     [[nodiscard]] double& at(int channel, int sample);
-    /** @copydoc at(int,int) */
+    /**
+     * @copydoc at(int,int)
+     */
     [[nodiscard]] const double& at(int channel, int sample) const;
 
 private:
@@ -104,14 +132,24 @@ requires(Dimensions == 2 && std::is_same_v<T, double>) using BrainFlowArray = Bo
  * and marker rows. Calls throw standard exceptions on invalid arguments, session errors and data loss.
  * Serialize control calls. The returned data own their samples and outlive the session.
  *
+ * @snippet ex_acq_devices/main.cpp board_shim_usage
  * @since 3.0.0
  */
 class ACQSHARED_EXPORT BoardShim
 {
 public:
-    /** Open the requested BrainFlow board when prepare_session() is called. @since 3.0.0 */
+    /**
+     * Open the requested BrainFlow board when prepare_session() is called.
+     * @param[in] board_id BrainFlow board ID, for example -1 for the synthetic board.
+     * @param[in] params Connection settings for the requested board.
+     * @since 3.0.0
+     */
     explicit BoardShim(int board_id, const BrainFlowInputParams& params = {});
-    /** Use a registered MNE-CPP input URI such as synthetic://?eeg=4. @since 3.0.0 */
+    /**
+     * Use a registered MNE-CPP input URI such as synthetic://?eeg=4.
+     * @param[in] uri Registered MNE-CPP input URI.
+     * @since 3.0.0
+     */
     explicit BoardShim(std::string uri);
     ~BoardShim();
     BoardShim(const BoardShim&) = delete;
@@ -133,15 +171,38 @@ public:
     void stop_stream();
     /** Stop and close the session. @since 3.0.0 */
     void release_session();
-    /** Queue a nonzero marker at the board or in the URI session's local marker row. @since 3.0.0 */
+    /**
+     * Queue a nonzero marker at the board or in the URI session's local marker row.
+     * @param[in] value Finite nonzero marker value.
+     * @param[in] preset BrainFlow preset. Only the default (0) is supported.
+     * @since 3.0.0
+     */
     void insert_marker(double value, int preset = 0);
-    /** @return Number of unread frames retained in the buffer. @since 3.0.0 */
+    /**
+     * @return Number of unread frames retained in the buffer.
+     * @param[in] preset BrainFlow preset. Only the default (0) is supported.
+     * @since 3.0.0
+     */
     [[nodiscard]] int get_board_data_count(int preset = 0) const;
-    /** @return The newest unread frames, leaving them in the buffer. @since 3.0.0 */
+    /**
+     * @return The newest unread frames, leaving them in the buffer.
+     * @param[in] num_samples Maximum number of recent samples per row to copy without consuming them.
+     * @param[in] preset BrainFlow preset. Only the default (0) is supported.
+     * @since 3.0.0
+     */
     [[nodiscard]] BoardData get_current_board_data(int num_samples, int preset = 0) const;
-    /** @return All unread frames, removing them from the buffer. @since 3.0.0 */
+    /**
+     * @return All unread frames, removing them from the buffer.
+     * @param[in] preset BrainFlow preset. Only the default (0) is supported.
+     * @since 3.0.0
+     */
     [[nodiscard]] BoardData get_board_data(int preset = 0);
-    /** @return Up to num_datapoints of the oldest unread frames and remove them. @since 3.0.0 */
+    /**
+     * @return Up to num_datapoints of the oldest unread frames and remove them.
+     * @param[in] num_datapoints Maximum number of oldest unread samples per row to consume.
+     * @param[in] preset BrainFlow preset. Only the default (0) is supported.
+     * @since 3.0.0
+     */
     [[nodiscard]] BoardData get_board_data(int num_datapoints, int preset);
 
     /** @return The numeric ID for a BrainFlow session. URI devices have no ID. @since 3.0.0 */
@@ -157,15 +218,40 @@ public:
     /** @return Marker row index for this session. @since 3.0.0 */
     [[nodiscard]] int get_marker_channel() const;
 
-    /** @return Nominal Hz for the BrainFlow board. @since 3.0.0 */
+    /**
+     * @return Nominal Hz for the BrainFlow board.
+     * @param[in] board_id BrainFlow board ID, for example -1 for the synthetic board.
+     * @param[in] preset BrainFlow preset. Only the default (0) is supported.
+     * @since 3.0.0
+     */
     [[nodiscard]] static int get_sampling_rate(int board_id, int preset = 0);
-    /** @return Row count for the BrainFlow board. @since 3.0.0 */
+    /**
+     * @return Row count for the BrainFlow board.
+     * @param[in] board_id BrainFlow board ID, for example -1 for the synthetic board.
+     * @param[in] preset BrainFlow preset. Only the default (0) is supported.
+     * @since 3.0.0
+     */
     [[nodiscard]] static int get_num_rows(int board_id, int preset = 0);
-    /** @return EEG row indices for the BrainFlow board. @since 3.0.0 */
+    /**
+     * @return EEG row indices for the BrainFlow board.
+     * @param[in] board_id BrainFlow board ID, for example -1 for the synthetic board.
+     * @param[in] preset BrainFlow preset. Only the default (0) is supported.
+     * @since 3.0.0
+     */
     [[nodiscard]] static std::vector<int> get_eeg_channels(int board_id, int preset = 0);
-    /** @return Timestamp row index for the BrainFlow board. @since 3.0.0 */
+    /**
+     * @return Timestamp row index for the BrainFlow board.
+     * @param[in] board_id BrainFlow board ID, for example -1 for the synthetic board.
+     * @param[in] preset BrainFlow preset. Only the default (0) is supported.
+     * @since 3.0.0
+     */
     [[nodiscard]] static int get_timestamp_channel(int board_id, int preset = 0);
-    /** @return Marker row index for the BrainFlow board. @since 3.0.0 */
+    /**
+     * @return Marker row index for the BrainFlow board.
+     * @param[in] board_id BrainFlow board ID, for example -1 for the synthetic board.
+     * @param[in] preset BrainFlow preset. Only the default (0) is supported.
+     * @since 3.0.0
+     */
     [[nodiscard]] static int get_marker_channel(int board_id, int preset = 0);
 
 private:

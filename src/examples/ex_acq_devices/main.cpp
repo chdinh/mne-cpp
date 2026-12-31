@@ -51,11 +51,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -940,6 +943,52 @@ int stream_brainflow()
 
 } // namespace
 
+static int show_board_shim(bool vendor)
+{
+    try {
+        //! [board_shim_usage]
+        using namespace mne::compat;
+        BrainFlowInputParams params;
+        auto board = vendor ? BoardShim(static_cast<int>(BoardIds::SYNTHETIC_BOARD), params)
+                            : BoardShim("synthetic://?sfreq=1000&eeg=4&stim=0&seed=7&block=10");
+        board.prepare_session();
+        const auto eeg = board.get_eeg_channels();
+        const int markers = board.get_marker_channel();
+        const double rate = board.get_sampling_rate();
+        board.start_stream(8192);
+        board.insert_marker(42);
+        const auto deadline = std::chrono::steady_clock::now() + 5s;
+        while (board.get_board_data_count() < 100 && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(5ms);
+        }
+        board.stop_stream();
+        const BoardData data = board.get_board_data();
+        board.release_session();
+        const int samples = data.get_size(1);
+        if (samples < 100 || eeg.empty()) {
+            std::fprintf(stderr, "Expected at least 100 EEG samples in five seconds. Check the source and retry.\n");
+            return 1;
+        }
+        // BoardShim returns EEG in microvolts. Native acquisition readers use volts.
+        const double firstVolts = data.at(eeg.front(), 0) * 1e-6;
+        //! [board_shim_usage]
+        const auto events = std::span(data.get_address(markers), static_cast<std::size_t>(samples));
+        if (std::ranges::count(events, 42.0) != 1 || !std::isfinite(firstVolts)) {
+            std::fprintf(stderr, "Expected one marker 42 and a finite first EEG sample.\n");
+            return 1;
+        }
+        std::printf("%zu EEG channels at %.6g Hz, %d samples, first EEG sample %.12g V, marker 42 at sample %td (zero-based).\n",
+                    eeg.size(), rate, samples, firstVolts, std::ranges::find(events, 42.0) - events.begin());
+        return 0;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "BoardShim: %s\n", e.what());
+        if (vendor) {
+            std::fprintf(stderr, "Check the BrainFlow 5 BoardController library or try --board-shim native without it.\n");
+        }
+        return 1;
+    }
+}
+
 //=============================================================================================================
 // MAIN
 //=============================================================================================================
@@ -953,6 +1002,7 @@ int main(int argc, char* argv[])
     parser.add_option({{"screenshot"}, "Prefix of the PNGs of the recording and the playback.", "prefix", {}});
     parser.add_option({{"folder"}, "Folder of the recordings (default: a temporary folder).", "dir", {}});
     parser.add_option({{"modalities"}, "Print the streams of simulated fNIRS, functional ultrasound and MRI, then quit.", {}, {}});
+    parser.add_option({{"board-shim"}, "Read a synthetic board through the compatibility API: native or brainflow.", "mode", {}});
     parser.add_option({{"brainflow"}, "Send synthetic:// in BrainFlow's streaming format, read it back through streaming_board://, then quit.", {}, {}});
     parser.add_option({{"backend"}, "Window of the example: qt or sdl.", "name", "qt"});
     parser.process(argc, argv, "ex_acq_devices", MNE_CPP_VERSION);
@@ -960,6 +1010,14 @@ int main(int argc, char* argv[])
     register_fiff_scheme();
     register_lsl_scheme();
     static_cast<void>(register_device_schemes());
+    if (parser.is_set("board-shim")) {
+        const auto mode = parser.value("board-shim");
+        if ((mode != "native" && mode != "brainflow") || parser.is_set("source") || parser.is_set("modalities") || parser.is_set("brainflow")) {
+            std::fprintf(stderr, "Use --board-shim native or --board-shim brainflow on its own. Both use a synthetic source.\n");
+            return 2;
+        }
+        return show_board_shim(mode == "brainflow");
+    }
     if (parser.is_set("modalities")) {
         return show_modalities();
     }
