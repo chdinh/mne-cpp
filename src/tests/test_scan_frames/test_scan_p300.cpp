@@ -193,6 +193,12 @@ public:
         MNE_VERIFY(open("oddball"));
         auto params = command->examples.front();
         const auto initial = session.devices();
+        const auto imagery = registry.find("scan.imagery.replay_fif");
+        MNE_VERIFY(imagery && imagery->effects == EffectObserve && !imagery->examples.empty());
+        auto other = imagery->examples.front();
+        other["device"] = "oddball";
+        MNE_VERIFY(!registry.invoke(imagery->id, other)); // No C3/C4 in this recording.
+        MNE_VERIFY(session.devices() == initial);
         auto groups = params["selections"].to_array();
         for (int i = 0; i < 4; ++i) {
             auto group = groups[i].to_object();

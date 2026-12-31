@@ -201,6 +201,40 @@ how drift affects a cursor. It does not estimate accuracy on people.
    model unchanged. Compare balanced accuracy before and after the gain change.
    `update_ns` times the offline model update. The command displays no participant stimuli.
 
+#### Use a recorded C3/C4 run
+
+With acquisition stopped, open a contiguous FIFF recording using `device.open`
+and check the device name in `device.list`. Call `scan.imagery.replay_fif` with
+that name. For example, for 100 Hz EEG with left and right cues 769 and 770,
+use the following input.
+
+```json
+{
+  "device": "imagery",
+  "c3": "C3",
+  "c4": "C4",
+  "stim": "STI 014",
+  "left_code": 769,
+  "right_code": 770,
+  "trial_samples": 150,
+  "calibration_trials": 2
+}
+```
+
+Check the code mapping against the task log. The stimulus channel must start at zero,
+return to zero between cues and contain only those two codes and zero. Each rising
+edge starts one trial, including the filter warm-up. Use 4–128 non-overlapping
+trials of 120–4096 samples. The same sampling rate, duration and signal-quality
+limits apply as above. Scan reads the original file once through a private replay
+stream and leaves the open device position unchanged. Use a single run of at most
+262144 samples with no acquisition gaps or BAD/EDGE annotations.
+
+For supervised updates, include `adaptation_step` and supply `confirmed_samples` in
+cue order, including calibration trials. Enter the absolute FIFF sample of each
+independent confirmation, or `null` when absent. A cue code alone never authorizes
+an adaptive update. Compare `first_sample` in each decision with the cue sample
+in the task log. The top-level `first_sample` is the recording origin.
+
 ### Replay P300 selections
 
 Try the four-symbol oddball example from a terminal. These commands start no acquisition

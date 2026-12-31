@@ -16,6 +16,11 @@
 
 #include "../common/mne_test.h"
 #include "scan_imagery_replay.h"
+#include <mne/acq/fiff/fiff_recorder.h>
+#include <mne/acq/fiff/fiff_replay_backend.h>
+#include <mne/acq/sample_stream.h>
+#include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/engine/command_registry.h>
 #include <mne/engine/command_schema.h>
 
@@ -26,13 +31,68 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <limits>
+#include <string>
+#include <string_view>
 
 //=============================================================================================================
 // USED NAMESPACES
 //=============================================================================================================
 
 using namespace mne;
+
+namespace
+{
+// Deliberately reverse C3 and C4 in the file and give them different scale factors.
+// The trigger pulse and EEG cross both the 83-sample file buffers and replay commits.
+bool write_imagery(const std::string& path, const JSONArray& trials)
+{
+    StreamInfo info;
+    info.name = "imagery";
+    info.sfreq = 100;
+    info.format = SampleFormat::Float64;
+    info.replayFirstSample = 990;
+    info.channels = {{.name = "C4", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt, .scale = 0.125},
+                     {.name = "STI 014", .kind = StreamChannelKind::Stim, .unit = StreamUnit::None},
+                     {.name = "C3", .kind = StreamChannelKind::Eeg, .unit = StreamUnit::Volt, .scale = 0.5}};
+    auto writer = StreamWriter::create(info);
+    if (!writer) {
+        return false;
+    }
+    auto recorder = FIFFRecorder::start(writer->stream(), path, {.bufferSamples = 83, .directIo = false});
+    const auto length = 10 + trials.size() * 160;
+    auto view = writer->beginWrite(length);
+    if (!recorder || !view) {
+        return false;
+    }
+    std::size_t sample = 0;
+    for (std::size_t part = 0; part < view->partCount(); ++part) {
+        const auto& block = view->part(part);
+        for (std::size_t i = 0; i < block.samples; ++i, ++sample) {
+            // Large artifacts in the inter-trial gaps must never enter a trial.
+            double c3 = 0.001, c4 = 0.001, pulse = 0;
+            if (sample >= 10) {
+                const auto n = (sample - 10) / 160;
+                const auto j = (sample - 10) % 160;
+                if (j < 150) {
+                    c3 = trials[n]["c3_v"][j].to_double() * 2;
+                    c4 = trials[n]["c4_v"][j].to_double() * 8;
+                }
+                if (j < 80) {
+                    pulse = n % 2 == 0 ? 769 : 770;
+                }
+            }
+            std::memcpy(block.at(0, i), &c4, sizeof(double));
+            std::memcpy(block.at(1, i), &pulse, sizeof(double));
+            std::memcpy(block.at(2, i), &c3, sizeof(double));
+        }
+    }
+    writer->commit(length);
+    writer->finish();
+    return recorder->stop().ok() && recorder->stats().samples == length && recorder->stats().lost == 0;
+}
+} // namespace
 
 class TestScanImagery
 {
@@ -85,6 +145,67 @@ public:
         MNE_COMPARE(report["frozen"]["after_drift"]["balanced_accuracy"].to_double(), 0.5);
         MNE_COMPARE(report["adaptive"]["after_drift"]["balanced_accuracy"].to_double(), 0.75);
         MNE_COMPARE(report["adaptive"]["held_out"]["confusion"][1][0].to_int(), 1);
+    }
+
+    void recorded()
+    {
+        TemporaryDirectory directory;
+        MNE_VERIFY(directory.is_valid());
+        MNE_VERIFY(register_fiff_scheme().ok());
+        const auto raw = scan_imagery_replay_command();
+        const auto& example = raw.examples.front();
+        const auto path = utf8_from_path(directory.file_path("imagery 100%_raw.fif"));
+        MNE_VERIFY(write_imagery(path, example["trials"].to_array()));
+        const auto command = scan_imagery_fif_command([&](std::string_view name) {
+            return name == "imagery" ? path : std::string{};
+        });
+        CommandRegistry registry;
+        MNE_VERIFY(command.effects == EffectObserve && registry.add(command));
+        auto params = command.examples.front();
+        params["left_code"] = 769;
+        params["right_code"] = 770;
+        params["drift_trial"] = 4;
+        params["adaptation_step"] = 0.75;
+        const auto unconfirmed = registry.invoke(command.id, params);
+        MNE_VERIFY2(unconfirmed, unconfirmed.error().message);
+        for (const auto& decision : (*unconfirmed)["decisions"].to_array()) {
+            MNE_VERIFY(decision["adaptive"] == decision["frozen"]);
+            MNE_COMPARE(decision["model_version"].to_int(), 1);
+            MNE_COMPARE(decision["update_reason"].to_string(), "unconfirmed");
+        }
+        JSONArray confirmations{nullptr, nullptr};
+        for (int i = 2; i < 8; ++i) {
+            confirmations.append(1152 + 160 * i);
+        }
+        params["confirmed_samples"] = confirmations;
+        const auto result = registry.invoke(command.id, params);
+        MNE_VERIFY2(result, result.error().message);
+        MNE_VERIFY(check_json_schema(*result, command.result).empty());
+        MNE_COMPARE((*result)["first_sample"].to_integer(), 990);
+        MNE_COMPARE((*result)["calibration_end"].to_integer(), 1309);
+        MNE_COMPARE((*result)["left_code"].to_integer(), 769);
+        const auto expected = raw.handler(example);
+        MNE_VERIFY(expected && (*result)["frozen"] == (*expected)["frozen"] && (*result)["adaptive"] == (*expected)["adaptive"]);
+        // Bit-for-bit equality to the same trials checked against SciPy in reference().
+        for (int i = 0; i < 6; ++i) {
+            auto row = (*result)["decisions"][i].to_object();
+            auto reference = (*expected)["decisions"][i].to_object();
+            row.remove("update_ns");
+            reference.remove("update_ns");
+            MNE_VERIFY(row == reference);
+        }
+        for (const auto& change : {JSONObject{{"device", path}}, JSONObject{{"c4", "C3"}}, JSONObject{{"c4", "STI 014"}},
+                                   JSONObject{{"left_code", 770}}, JSONObject{{"right_code", 2}}, JSONObject{{"trial_samples", 151}},
+                                   JSONObject{{"confirmed_samples", JSONArray{nullptr, nullptr, nullptr, nullptr}}}}) {
+            auto bad = params;
+            for (const auto& key : change.keys()) {
+                bad[key] = change[key];
+            }
+            MNE_VERIFY(!registry.invoke(command.id, bad));
+        }
+        confirmations[7] = 2280; // one sample past the recording
+        params["confirmed_samples"] = confirmations;
+        MNE_VERIFY(!registry.invoke(command.id, params));
     }
 
     void noLeakage()
@@ -152,4 +273,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestScanImagery, MNE_TEST(reference), MNE_TEST(noLeakage), MNE_TEST(invalidTrials))
+MNE_TEST_MAIN(TestScanImagery, MNE_TEST(reference), MNE_TEST(recorded), MNE_TEST(noLeakage), MNE_TEST(invalidTrials))

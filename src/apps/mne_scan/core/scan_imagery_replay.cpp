@@ -63,7 +63,7 @@ struct Trial
     Matrix<double> covariance{2, 2};
 };
 
-std::expected<Trial, CommandError> extract(const JSONValue& input, std::size_t index, std::int64_t previous, double rate, std::size_t settle, IIRStreamFilter& filter)
+std::expected<Trial, CommandError> extract(const JSONValue& input, std::size_t index, std::int64_t previous, double rate, std::size_t settle, IIRStreamFilter& filter, const ScanImageryRecording* recording)
 {
     const auto& c3 = input["c3_v"].to_array();
     const auto& c4 = input["c4_v"].to_array();
@@ -72,8 +72,8 @@ std::expected<Trial, CommandError> extract(const JSONValue& input, std::size_t i
     if (!input["first_sample"].is_integer() || first <= previous || (target != "left" && target != "right")) {
         return invalid(std::format("Check the first sample and target of trial {}. Start after all earlier trials and confirmations.", index));
     }
-    const auto n = c3.size();
-    if (n != c4.size() || n < settle + static_cast<std::size_t>(std::ceil(rate)) ||
+    const auto n = recording ? recording->trialSamples : c3.size();
+    if ((!recording && n != c4.size()) || n < settle + static_cast<std::size_t>(std::ceil(rate)) ||
         first > std::numeric_limits<std::int64_t>::max() - static_cast<std::int64_t>(n - 1)) {
         return invalid(std::format("Trial {} needs equal sample counts and at least one full second after {} filter warm-up samples.", index, settle));
     }
@@ -85,10 +85,19 @@ std::expected<Trial, CommandError> extract(const JSONValue& input, std::size_t i
         }
         trial.confirmation = confirmation.to_integer();
     }
+    std::size_t offset = 0;
+    if (recording) {
+        const auto last = recording->firstSample + static_cast<std::int64_t>(recording->c3.size() - 1);
+        if (first < recording->firstSample || trial.confirmation.value_or(trial.last) > last) {
+            return invalid(std::format("Trial {} or its confirmation falls outside the recording.", index));
+        }
+        offset = static_cast<std::size_t>(first - recording->firstSample);
+    }
     Matrix<double> data(2, n);
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t row = 0; row < 2; ++row) {
-            const double value = (row == 0 ? c3 : c4)[i].to_double(std::numeric_limits<double>::quiet_NaN());
+            const double value = recording ? (row == 0 ? recording->c3 : recording->c4)[offset + i]
+                                           : (row == 0 ? c3 : c4)[i].to_double(std::numeric_limits<double>::quiet_NaN());
             if (!std::isfinite(value) || std::abs(value) > 100e-6) {
                 return invalid(std::format("Trial {} C{} at sample {} is missing or exceeds 100 microvolts.", index, row + 3, first + static_cast<std::int64_t>(i)));
             }
@@ -167,7 +176,7 @@ struct Evaluation
     }
 };
 
-CommandOutcome replay(const JSONObject& params)
+CommandOutcome replay(const JSONObject& params, const ScanImageryRecording* recording)
 {
     const auto& trials = params["trials"].to_array();
     const auto train = static_cast<std::size_t>(params["calibration_trials"].to_integer());
@@ -188,7 +197,7 @@ CommandOutcome replay(const JSONObject& params)
     std::int64_t previous = -1;
     std::array<int, 3> observed{};
     for (std::size_t i = 0; i < trials.size(); ++i) {
-        auto trial = extract(trials[i], i, previous, rate, settle, filter);
+        auto trial = extract(trials[i], i, previous, rate, settle, filter, recording);
         if (!trial) {
             return std::unexpected(trial.error());
         }
@@ -242,6 +251,17 @@ CommandOutcome replay(const JSONObject& params)
     return result;
 }
 
+CommandOutcome evaluate(const JSONObject& params, const ScanImageryRecording* recording)
+{
+    try {
+        return replay(params, recording);
+    } catch (const std::invalid_argument& error) {
+        return invalid(std::format("Check the two EEG channels for flat or dependent signals. {}", error.what()));
+    } catch (const std::runtime_error& error) {
+        return invalid(std::format("Cannot resolve trial covariances. {}", error.what()));
+    }
+}
+
 JSONObject example()
 {
     JSONArray trials;
@@ -259,6 +279,19 @@ JSONObject example()
     return {{"sfreq", 100}, {"calibration_trials", 2}, {"drift_trial", 4}, {"adaptation_step", 0.75}, {"trials", trials}};
 }
 } // namespace
+
+CommandOutcome mne::scan_evaluate_imagery(const JSONObject& params, const ScanImageryRecording& recording)
+{
+    const auto n = recording.c3.size();
+    if (n == 0 || recording.c4.size() != n || recording.firstSample < 0 ||
+        recording.trialSamples < 120 || recording.trialSamples > 4096 ||
+        recording.firstSample > std::numeric_limits<std::int64_t>::max() - static_cast<std::int64_t>(n - 1)) {
+        return invalid("Check the C3/C4 sample counts, recording origin and trial length.");
+    }
+    return evaluate(params, &recording);
+}
+
+//=============================================================================================================
 
 CommandEntry mne::scan_imagery_replay_command()
 {
@@ -299,14 +332,8 @@ CommandEntry mne::scan_imagery_replay_command()
     report.insert("adaptive", scores);
     entry.result = object(report, required);
     entry.examples = {example()};
-    entry.handler = [](const JSONObject& params) -> CommandOutcome {
-        try {
-            return replay(params);
-        } catch (const std::invalid_argument& error) {
-            return invalid(std::format("Check the two EEG channels for flat or dependent signals. {}", error.what()));
-        } catch (const std::runtime_error& error) {
-            return invalid(std::format("Cannot resolve trial covariances. {}", error.what()));
-        }
+    entry.handler = [](const JSONObject& params) {
+        return evaluate(params, nullptr);
     };
     return entry;
 }

@@ -12,12 +12,12 @@ set(SOURCES
     scan_agent_safety.cpp
     scan_alpha.cpp
     scan_alpha_replay.cpp
+    scan_bci_fif.cpp
     scan_client.cpp
     scan_event_log.cpp
     scan_frame_correlation.cpp
     scan_frame_schedule.cpp
     scan_imagery_replay.cpp
-    scan_p300_fif.cpp
     scan_p300_replay.cpp
     scan_preset.cpp
     scan_result_summary.cpp
