@@ -3215,6 +3215,26 @@ void TestAcqDevices::testBrainFlowReadsTheBoard()
     MNE_COMPARE(clock.source, ClockSource::Device);
     const double utc = static_cast<double>(clock.physicalNs(50) + clock.utcOffsetNs) * 1e-9;
     MNE_VERIFY2(std::abs(utc - (1.7e9 + 50.0 / 250.0)) < 1e-5, std::format("{}", utc).c_str());
+    // Each restart must reset the interrupted poll wait. The board starts
+    // counting from zero again, while the ring's sample numbers continue.
+    *reader = StreamReader();
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        const auto first = device->stream().stats().committed;
+        auto restarted = device->stream().reader(StreamReader::ReadMode::Lossless, gating);
+        MNE_VERIFY(restarted && device->start().ok());
+        auto block = restarted->acquire(31, 5s, 31);
+        MNE_VERIFY(block);
+        MNE_COMPARE(block->firstSample(), first);
+        MNE_COMPARE(block->events().size(), std::size_t(1));
+        MNE_COMPARE(block->events()[0].sample, first + 30);
+        MNE_COMPARE(block->events()[0].code, 7);
+        double stamp = 0.0;
+        std::memcpy(&stamp, block->part(0).at(10, 0), sizeof(stamp));
+        MNE_COMPARE(stamp, 1.7e9);
+        MNE_VERIFY(restarted->release(*block).ok());
+        MNE_VERIFY(device->stop().ok());
+        MNE_COMPARE(restarted->stats().lost, std::uint64_t{0});
+    }
     device->close();
 
     // Consume a single frame, then require a full ring. The next 32-frame packet has to split

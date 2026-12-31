@@ -48,15 +48,7 @@
 #include "../detail/synthetic_backend.h"
 #include "../detail/device_uri_params.h"
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#endif
+#include "../detail/windows_block_timer.h"
 
 //=============================================================================================================
 // STL INCLUDES
@@ -85,58 +77,6 @@ namespace
 {
 
 using Clock = std::chrono::steady_clock;
-
-#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
-/** Pace short synthetic blocks without changing the system timer resolution or spinning between blocks. */
-class WindowsBlockTimer
-{
-public:
-    void start()
-    {
-        m_stop.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
-        m_timer.reset(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_MODIFY_STATE | SYNCHRONIZE));
-    }
-
-    void stop() const
-    {
-        if (m_stop) {
-            SetEvent(m_stop.get());
-        }
-    }
-
-    /** @return True on deadline or stop. On failure the caller waits on its condition variable. */
-    bool wait_until(Clock::time_point deadline) const
-    {
-        if (!m_timer || !m_stop) {
-            return false;
-        }
-        const HANDLE handles[]{m_stop.get(), m_timer.get()};
-        using Tick = std::chrono::duration<LONGLONG, std::ratio<1, 10000000>>;
-        const auto remaining = std::chrono::ceil<Tick>(deadline - Clock::now());
-        if (remaining <= Tick::zero()) {
-            return true;
-        }
-        LARGE_INTEGER due{};
-        due.QuadPart = -remaining.count(); // negative for a relative interval in 100 ns units
-        if (!SetWaitableTimer(m_timer.get(), &due, 0, nullptr, nullptr, FALSE)) {
-            return false;
-        }
-        const DWORD result = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
-        return result == WAIT_OBJECT_0 || result == WAIT_OBJECT_0 + 1;
-    }
-
-private:
-    struct Close
-    {
-        void operator()(HANDLE handle) const noexcept
-        {
-            CloseHandle(handle);
-        }
-    };
-    std::unique_ptr<void, Close> m_timer;
-    std::unique_ptr<void, Close> m_stop;
-};
-#endif
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kEegUnit = 1e-6;   // V per model unit
@@ -1844,7 +1784,7 @@ private:
     void wait_for_block(Clock::time_point deadline)
     {
 #if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
-        if (m_blockTimer.wait_until(deadline)) {
+        if (m_blockTimer.waitUntil(deadline)) {
             return;
         }
 #endif

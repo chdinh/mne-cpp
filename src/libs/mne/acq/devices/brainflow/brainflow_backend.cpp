@@ -28,11 +28,9 @@
 #include "../../detail/shared_library.h"
 #include "../../detail/device_uri_params.h"
 
+#include "../../detail/windows_block_timer.h"
+
 #if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
 #include <timeapi.h>
 #endif
 
@@ -290,6 +288,9 @@ public:
             return brainflow_error(code, "start_stream");
         }
         m_stop.store(false, std::memory_order_relaxed);
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+        m_pollTimer.start();
+#endif
         m_writer.restart();
         auto thread = start_thread(m_config.thread, [this] { run(); });
         if (!thread) {
@@ -303,6 +304,9 @@ public:
     void stop() override
     {
         m_stop.store(true, std::memory_order_release);
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+        m_pollTimer.stop();
+#endif
         if (m_thread.joinable()) {
             m_thread.join();
             m_library->stop_stream(m_board, m_config.params.c_str());
@@ -337,6 +341,13 @@ private:
                 return;
             }
             if (available <= 0) {
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+                // A plain 2 ms sleep can take an entire system clock tick and
+                // release several board samples together instead of polling on time.
+                if (m_pollTimer.waitUntil(std::chrono::steady_clock::now() + kPoll)) {
+                    continue;
+                }
+#endif
                 std::this_thread::sleep_for(kPoll);
                 continue;
             }
@@ -368,6 +379,9 @@ private:
     std::size_t m_max_block = 0; // samples of a read
     std::vector<double> m_data;  // BrainFlow's rows of the last read, reused
     BrainFlowRowWriter m_writer;
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+    WindowsBlockTimer m_pollTimer;
+#endif
     std::thread m_thread;
     std::atomic<bool> m_stop{false};
 };

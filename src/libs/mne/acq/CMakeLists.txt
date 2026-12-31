@@ -98,6 +98,7 @@ set(PRIVATE_HEADERS
   detail/control_queue.h
   detail/device_uri_params.h
   detail/synthetic_backend.h
+  detail/windows_block_timer.h
   detail/shared_library.h
   detail/fiff_codes.h
   devices/trigger_word.h
