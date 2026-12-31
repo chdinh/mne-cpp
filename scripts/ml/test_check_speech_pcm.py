@@ -69,6 +69,37 @@ class SpeechAudioTest(unittest.TestCase):
             with self.subTest(case=name), self.assertRaises(ValueError):
                 reference(broken, self.params)
 
+    def test_preflight_invalid_intervals_and_clocks(self):
+        for invalid in (dict(window_samples=[100, 50]), dict(window_samples=[50, 50]), dict(window_samples=[0]),
+                        dict(window_samples=[1.0, 100]), dict(window_samples=[])):
+            with self.assertRaises(ValueError):
+                reference(dict(self.data, attention={**self.data["attention"], **invalid}), self.params)
+        first, second = self.data["attention"]["intervals"]
+        for invalid in (dict(begin=1899), dict(end=2101), dict(attended="AB"), dict(begin=1900.0)):
+            intervals = [first, dict(second, **invalid)]
+            with self.assertRaises(ValueError):
+                reference(dict(self.data, attention=dict(self.data["attention"], intervals=intervals)), self.params)
+        for settings in (dict(last_lag=300), dict(first_lag=4), dict(warmup=500), dict(ridge=0)):
+            with self.assertRaises(ValueError):
+                reference(self.data, dict(self.params, **settings))
+        for bound in (10001, -1, np.nan, True):
+            with self.assertRaises(ValueError):
+                reference(dict(self.data, max_drift_ppm=bound), self.params)
+
+    def test_padded_repeats_and_unselected_padding(self):
+        for name, broken in forbidden(self.data):
+            if name.startswith("padded_duplicate"):
+                with self.assertRaisesRegex(ValueError, "identical"):
+                    reference(broken, self.params)
+        original = reference(self.data, self.params)
+        for source in self.data["held_out"]["candidates"]:
+            pcm = base64.b64decode(source["pcm16_le"])
+            source["pcm16_le"] = base64.b64encode(bytes([255, 127]) * 10000 + pcm).decode("ascii")
+            for pair in source["anchors"]:
+                pair[1] += 10000
+        shifted = reference(self.data, self.params)
+        self.assertEqual(original["attention"], shifted["attention"])
+
     def test_gaps_channels_and_wav_format(self):
         raw = mne.io.read_raw_fif(self.args[0], preload=True, verbose=False)
         path = self.root / "annotated_raw.fif"

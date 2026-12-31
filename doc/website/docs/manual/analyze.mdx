@@ -1297,7 +1297,9 @@ WAV payloads in base64. Keep it under 16 MiB. Choose up to 128 good EEG channels
 magnetometers in tesla or gradiometers in tesla per metre, all of one type. Avoid BAD spans
 and EDGE boundaries. Each block contains 2–16,384 original samples. Use disjoint recordings
 of the source material with distinct unsigned IDs. Crops of the same recording must share
-an ID to prevent leakage.
+an ID to prevent leakage. The native job and independent check reject identical source streams
+and identical PCM samples inside the measured boundaries, even with different leading or trailing
+padding. Check provenance separately for overlapping clips, gain changes or resampled copies.
 
 Each anchor pairs an **absolute sensor sample** with a **zero-based PCM frame boundary**.
 Supply both the first sample and the **exclusive end** of each block, plus intermediate anchors

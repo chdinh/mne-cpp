@@ -7,6 +7,7 @@
 import argparse
 import base64
 import copy
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -54,11 +55,17 @@ def from_recording(path, plan, training, a, b):
 
 def align(source, block, rate, bound):
     """Compute an independent piecewise integral of squared amplitude on PCM frame edges."""
+    if (type(source["sfreq"]) is not int or not 1000 <= source["sfreq"] <= 384000
+            or not 0 < rate <= source["sfreq"] or type(bound) not in (int, float) or not 0 <= bound <= 10000):
+        raise ValueError("Check sensor rate, 1000–384000 Hz audio rate and 0–10000 ppm drift bound")
     pcm = np.frombuffer(base64.b64decode(source["pcm16_le"], validate=True), dtype="<i2")
     n = len(block["data"][0])
-    anchors = np.asarray(source["anchors"])
-    if anchors.ndim != 2 or anchors.shape[1] != 2 or anchors.dtype.kind not in "iu":
-        raise ValueError("Use integer boundary pairs")
+    pairs = source["anchors"]
+    if (not isinstance(pairs, list) or not 2 <= len(pairs) <= n+1 or not 0 < len(pcm) <= 2**23
+            or not all(isinstance(pair, list) and len(pair) == 2 and
+                       all(type(i) is int and 0 <= i < 2**63 for i in pair) for pair in pairs)):
+        raise ValueError("Use integer boundary pairs for each nonempty audio source")
+    anchors = np.asarray(pairs, dtype=np.int64)
     x, y = anchors.T
     if (x[0] != block["begin"] or x[-1] != block["begin"] + n or y[0] < 0 or y[-1] > len(pcm)
             or np.any(np.diff(x) <= 0) or np.any(np.diff(y) <= 0)):
@@ -69,8 +76,9 @@ def align(source, block, rate, bound):
     ppm = ((np.diff(y) * rate - nominal) / nominal) * 1e6
     if np.max(np.abs(ppm)) > bound:
         raise ValueError("Audio clock exceeds its drift bound")
-    frames = np.interp(np.arange(n+1), x - x[0], y)
-    energy = np.r_[0, np.cumsum((pcm.astype(np.float64) / 32768)**2)]
+    # Integrate only the selected clip. Unused padding must not affect precision or source identity.
+    frames = np.interp(np.arange(n+1), x - x[0], y - y[0])
+    energy = np.r_[0, np.cumsum((pcm[y[0]:y[-1]].astype(np.float64) / 32768)**2)]
     cumulative = np.interp(frames, np.arange(len(energy)), energy)
     rms = np.sqrt(np.diff(cumulative) / np.diff(frames))
     clock = dict(source_audio=source["source_audio"], sfreq=source["sfreq"], anchors=source["anchors"],
@@ -116,17 +124,55 @@ def score(y, streams, start, trim, block, labels, size, rate):
                 attended_r=means[0], ignored_r=means[1], shuffled_r=means[2])
 
 
+def selected_digest(source):
+    """Fingerprint exactly the PCM frames inside the validated calibration or candidate boundaries."""
+    start, stop = source["anchors"][0][1], source["anchors"][-1][1]
+    audio = base64.b64decode(source["pcm16_le"], validate=True)
+    return hashlib.sha256(memoryview(audio)[2*start:2*stop]).hexdigest()
+
+
+def validate_intervals(att, held):
+    """Require disjoint ordered labels on the native held-out sensor axis."""
+    begin = held["begin"]
+    end = begin + len(held["data"][0])
+    sizes = att["window_samples"]
+    if (set(att) != {"intervals", "window_samples"} or not isinstance(sizes, list) or not 1 <= len(sizes) <= 32
+            or not all(type(v) is int and 0 < v <= end-begin for v in sizes) or sorted(set(sizes)) != sizes):
+        raise ValueError("Choose 1–32 increasing window sizes in held-out samples")
+    previous = begin
+    for row in att["intervals"]:
+        if (set(row) != {"attended", "begin", "end"} or row["attended"] not in ("A", "B")
+                or type(row["begin"]) is not int or type(row["end"]) is not int
+                or not previous <= row["begin"] < row["end"] <= end):
+            raise ValueError("Use ordered, disjoint A or B intervals within the held-out sensor block")
+        previous = row["end"]
+
+
 def reference(data, params):
     train, held, rate = data["training"], data["held_out"], data["sfreq"]
     sources = [train["audio"], *held["candidates"]]
-    if len({s["source_audio"] for s in sources}) != 3 or len({s["pcm16_le"] for s in sources}) != 3:
+    if (len(sources) != 3 or any(type(v) is not int or not 0 <= v < 2**32
+                                for v in [data["listener"], *(s["source_audio"] for s in sources)])
+            or len({s["source_audio"] for s in sources}) != 3 or len({s["pcm16_le"] for s in sources}) != 3):
         raise ValueError("Separate the training and held-out audio")
     aligned = [align(s, held if i else train, rate, data["max_drift_ppm"]) for i, s in enumerate(sources)]
+    if len({selected_digest(source) for source in sources}) != 3:
+        raise ValueError("Selected PCM samples are identical across sources")
+    validate_intervals(data["attention"], held)
     target = aligned[0][0]
     first, last, warm = params["first_lag"], params["last_lag"], params["warmup"]
+    if (not -16383 <= first <= last <= 16383 or not 0 <= warm <= 16383
+            or not np.isfinite(params["ridge"]) or params["ridge"] <= 0
+            or not 1 <= (last - first + 1) * len(train["channels"]) <= 256):
+        raise ValueError("Check lag range, warmup and positive ridge. Use up to 256 channel-lag pairs")
     start = warm + max(0, -first)
     future = max(0, last)
+    if (held["begin"] < train["begin"] + len(target) or train["channels"] != held["channels"]
+            or min(len(target), len(held["data"][0])) < start + future + 3):
+        raise ValueError("Use matching channels and separate chronological blocks with at least three valid frames")
     y = target[start:len(target)-future]
+    if np.ptp(y) == 0:
+        raise ValueError("Constant training RMS over complete lag windows")
     x = np.asarray(train["data"])
     offsets = x[:, warm+max(0, first):x.shape[1]+min(0, last)].mean(axis=1)
 
@@ -147,7 +193,7 @@ def reference(data, params):
     return dict(listener=data["listener"], channels=train["channels"], unit=data["unit"], sfreq=rate, begin=begin,
                 end=begin+len(decoded), training_end=train["begin"]+len(target), training_rms_mean=float(y.mean()),
                 training_sensor_means=offsets.tolist(), envelope=decoded.tolist(), audio_sources=[a[1] for a in aligned],
-                lookahead_s=max(0, last)/rate, attention=scores, **params)
+                lookahead_s=max(0, last)/rate, attention=scores, max_drift_ppm=data["max_drift_ppm"], **params)
 
 
 def verify(result, expected, path=""):
@@ -206,6 +252,15 @@ def forbidden(data):
     broken = copy.deepcopy(data)
     broken["held_out"]["candidates"][1]["source_audio"] = broken["training"]["audio"]["source_audio"]
     yield "repeated", broken
+    for index, source in enumerate((data["training"]["audio"], data["held_out"]["candidates"][0])):
+        broken = copy.deepcopy(data)
+        candidate = broken["held_out"]["candidates"][index]
+        pcm = base64.b64decode(source["pcm16_le"])
+        # Shift the entire clip and its audio clock by one frame, without changing selected samples.
+        candidate["pcm16_le"] = base64.b64encode(bytes(2) + pcm).decode("ascii")
+        for pair in candidate["anchors"]:
+            pair[1] += 1
+        yield f"padded_duplicate_{index}", broken
     broken = copy.deepcopy(data)
     broken["held_out"]["candidates"][0]["anchors"][-1][0] -= 1
     yield "missing_end", broken
@@ -225,15 +280,18 @@ if __name__ == "__main__":
     mode.add_argument("--mcp", type=Path, help="Local mne_mcp beside mne_analyze")
     mode.add_argument("--result", type=Path, help="Saved app.job result")
     args = parser.parse_args()
-    if args.raw and args.plan and args.wav:
-        data = from_recording(args.raw, json.loads(args.plan.read_text(encoding="utf-8")), *args.wav)
-    elif args.raw or args.plan or args.wav:
-        parser.error("Provide --raw, --plan and --wav together")
-    else:
-        with tempfile.TemporaryDirectory() as root:
-            data = from_recording(*synthetic(Path(root)))
-    params = dict(first_lag=args.first_lag, last_lag=args.last_lag, warmup=args.warmup, ridge=args.ridge)
-    expected = reference(data, params)
+    try:
+        if args.raw and args.plan and args.wav:
+            data = from_recording(args.raw, json.loads(args.plan.read_text(encoding="utf-8")), *args.wav)
+        elif args.raw or args.plan or args.wav:
+            parser.error("Provide --raw, --plan and --wav together")
+        else:
+            with tempfile.TemporaryDirectory() as root:
+                data = from_recording(*synthetic(Path(root)))
+        params = dict(first_lag=args.first_lag, last_lag=args.last_lag, warmup=args.warmup, ridge=args.ridge)
+        expected = reference(data, params)
+    except (OSError, KeyError, IndexError, TypeError, ValueError, OverflowError) as error:
+        parser.error(str(error))
     if args.prepare:
         payload = json.dumps(data, allow_nan=False).encode("utf-8")
         if len(payload) > 16 * 1024**2:

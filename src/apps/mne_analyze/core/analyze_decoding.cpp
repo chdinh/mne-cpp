@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <format>
@@ -944,6 +945,7 @@ CommandOutcome decode_mixture(const JSONObject& input, const JSONObject& params,
     std::array<detail::AlignedAudio, 3> aligned;
     std::set<std::int64_t> ids;
     std::set<std::string_view> streams;
+    std::array<std::vector<std::byte>, 2> selections;
     JSONArray clocks;
     for (std::size_t i = 0; i < sources.size(); ++i) {
         if (job.cancelled()) {
@@ -974,6 +976,17 @@ CommandOutcome decode_mixture(const JSONObject& input, const JSONObject& params,
         auto values = detail::align_speech_audio(*pcm, anchors, block.begin, block.data.extent(1), rate, audioRate, drift);
         if (!values) {
             return invalid_data(std::format("Source {}: {}", id, values.error().what()));
+        }
+        // Different leading or trailing padding must not disguise a repeated stimulus.
+        // Alignment above checked that all frame boundaries are strictly increasing and in range.
+        const auto selected = std::span(*pcm).subspan(2 * anchors.front().frame, 2 * (anchors.back().frame - anchors.front().frame));
+        for (std::size_t old = 0; old < i; ++old) {
+            if (std::ranges::equal(selections[old], selected)) {
+                return invalid_data("Selected PCM samples are identical across sources. Use distinct calibration and held-out recordings.");
+            }
+        }
+        if (i < selections.size()) {
+            selections[i].assign(selected.begin(), selected.end());
         }
         clocks.append(JSONObject{{"source_audio", id}, {"sfreq", audioRate}, {"anchors", source["anchors"]}, {"drift_ppm", values->driftPpm}, {"max_abs_drift_ppm", values->peakAbsoluteDriftPpm}});
         aligned[i] = std::move(*values);
