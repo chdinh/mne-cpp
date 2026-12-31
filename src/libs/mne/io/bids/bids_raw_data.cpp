@@ -15,11 +15,13 @@
 //=============================================================================================================
 
 #include "bids_raw_data.h"
+#include "bids_metadata_p.h"
 #include <mne/base/byte_stream.h>
 #include <mne/base/json.h>
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 #include "bids_channel.h"
+#include "bids_dataset.h"
 #include "bids_dataset_description.h"
 #include "bids_const.h"
 #include "bids_tsv_file.h"
@@ -39,6 +41,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -135,21 +138,19 @@ void applyChannelsTsv(Info& info, const std::vector<BIDSChannel>& channels)
 }
 
 //=========================================================================================================
-void applyElectrodePositions(Info& info,
-                             const std::vector<BIDSElectrode>& electrodes,
-                             std::string_view coordSystemName,
-                             std::string_view coordUnits)
+Expected<void> apply_electrode_positions(Info& info,
+                                         const std::vector<BIDSElectrode>& electrodes,
+                                         std::string_view coordSystemName,
+                                         std::string_view coordUnits)
 {
     if (electrodes.empty())
-        return;
+        return {};
 
     const int coordFrame = bids_lookup(BIDS_COORD_TO_FIFF_FRAME, coordSystemName).value_or(FIFFV_COORD_UNKNOWN);
 
-    float scaleFactor = 1.0f;
-    if (mne::iequals(coordUnits, "mm"))
-        scaleFactor = 0.001f;
-    else if (mne::iequals(coordUnits, "cm"))
-        scaleFactor = 0.01f;
+    const double scale = iequals(coordUnits, "mm") ? 0.001 : iequals(coordUnits, "cm") ? 0.01
+        : iequals(coordUnits, "m")                                                     ? 1.0
+                                                                                       : 0.0;
 
     // Ident = 1-based ordinal among electrode channels, the order buildElectrodeRecords() reads them back in
     std::map<std::string, int, std::less<>> chOrdinal;
@@ -164,33 +165,31 @@ void applyElectrodePositions(Info& info,
         if (elec.x == "n/a" || elec.y == "n/a" || elec.z == "n/a")
             continue;
 
+        if (scale == 0.0 || coordSystemName.empty()) {
+            return fail(ErrorCode::Format, "electrode '{}' requires a coordinate system and units (m, cm or mm) in coordsystem.json", elec.name);
+        }
         DigPoint dp;
         const auto ordinal = chOrdinal.find(elec.name);
         dp.kind = ordinal != chOrdinal.end() ? FIFFV_POINT_EEG : FIFFV_POINT_EXTRA;
         dp.ident = ordinal != chOrdinal.end() ? ordinal->second : extraIdent++;
-        dp.r[0] = static_cast<float>(mne::to_double(elec.x).value_or(0.0)) * scaleFactor;
-        dp.r[1] = static_cast<float>(mne::to_double(elec.y).value_or(0.0)) * scaleFactor;
-        dp.r[2] = static_cast<float>(mne::to_double(elec.z).value_or(0.0)) * scaleFactor;
+        int axis = 0;
+        for (const std::string_view text : {std::string_view(elec.x), std::string_view(elec.y), std::string_view(elec.z)}) {
+            const auto value = to_double(text);
+            if (!value || !std::isfinite(*value) || std::abs(*value * scale) > std::numeric_limits<float>::max()) {
+                return fail(ErrorCode::Format, "invalid {} coordinate '{}' for electrode '{}'", "xyz"[axis], text, elec.name);
+            }
+            dp.r[axis++] = static_cast<float>(*value * scale);
+        }
         dp.coord_frame = coordFrame;
 
         info.dig.push_back(dp);
     }
+    return {};
 }
 
 //=========================================================================================================
-mne::JSONDocument readJsonFile(const std::filesystem::path& path)
+void apply_recording_json(const mne::JSONObject& json, Info& info, BIDSRawData& data)
 {
-    const mne::Expected<std::string> text = mne::read_text_file(path);
-    return text ? mne::JSONDocument::from_json(*text) : mne::JSONDocument();
-}
-
-//=========================================================================================================
-void readSidecarJson(const std::filesystem::path& path,
-                     Info& info,
-                     BIDSRawData& data)
-{
-    const mne::JSONDocument doc = readJsonFile(path);
-    const mne::JSONObject& json = doc.object();
     if (json.empty())
         return;
 
@@ -899,6 +898,16 @@ BIDSRawData BIDSRawData::read(const BIDSPath& bidsPath)
     //=========================================================================================================
     // Step 3 — Create and open the format reader
     //=========================================================================================================
+    const auto files = BIDSDataset::sidecars(bidsPath.root(), rawFilePath);
+    if (!files) {
+        Log::warning("[BIDSRawData::read] {}", files.error().what());
+        return result;
+    }
+    const auto metadata = detail::read_bids_metadata(files->recording_json);
+    if (!metadata) {
+        Log::warning("[BIDSRawData::read] {}", metadata.error().what());
+        return result;
+    }
     result.reader = create_reader(bidsPath.extension());
     if (!result.reader) {
         mne::Log::warning("[BIDSRawData::read] Unsupported file extension: {}", bidsPath.extension());
@@ -918,36 +927,44 @@ BIDSRawData BIDSRawData::read(const BIDSPath& bidsPath)
     //=========================================================================================================
     // Step 5 — Read and apply *_channels.tsv
     //=========================================================================================================
-    if (const std::filesystem::path channelsPath = bidsPath.channels_tsv_path().file_path(); fileExists(channelsPath))
+    if (const auto& channelsPath = files->channels; !channelsPath.empty())
         applyChannelsTsv(result.raw.info, BIDSChannel::read_tsv(channelsPath));
 
     //=========================================================================================================
     // Step 6 — Read *_coordsystem.json (before electrodes, for scale/frame info)
     //=========================================================================================================
-    if (const std::filesystem::path coordsysPath = bidsPath.coordsystem_json_path().file_path(); fileExists(coordsysPath))
-        result.coordinateSystem = BIDSCoordinateSystem::read_json(coordsysPath);
+    if (!files->coordsystem_json.empty()) {
+        const auto coordinates = detail::read_bids_metadata(files->coordsystem_json);
+        if (!coordinates) {
+            Log::warning("[BIDSRawData::read] {}", coordinates.error().what());
+            return {};
+        }
+        result.coordinateSystem = detail::bids_coordinate_system(*coordinates);
+    }
 
     //=========================================================================================================
     // Step 7 — Read and apply *_electrodes.tsv
     //=========================================================================================================
-    if (const std::filesystem::path electrodesPath = bidsPath.electrodes_tsv_path().file_path(); fileExists(electrodesPath)) {
+    if (const auto& electrodesPath = files->electrodes; !electrodesPath.empty()) {
         result.electrodes = BIDSElectrode::read_tsv(electrodesPath);
-        applyElectrodePositions(result.raw.info, result.electrodes,
-                                result.coordinateSystem.system, result.coordinateSystem.units);
+        if (const auto applied = apply_electrode_positions(result.raw.info, result.electrodes,
+                                                           result.coordinateSystem.system, result.coordinateSystem.units);
+            !applied) {
+            Log::warning("[BIDSRawData::read] {}: {}", utf8_from_path(electrodesPath), applied.error().what());
+            return {};
+        }
     }
 
     //=========================================================================================================
     // Step 8 — Read *_events.tsv
     //=========================================================================================================
-    if (const std::filesystem::path eventsPath = bidsPath.events_tsv_path().file_path(); fileExists(eventsPath)) {
-        result.events = BIDSEvent::read_tsv(eventsPath);
-
-        // Compute sample from onset*sfreq if sample column was absent
-        const float sfreq = result.raw.info.sfreq;
-        for (BIDSEvent& ev : result.events) {
-            if (ev.sample == 0 && ev.onset > 0.0f && sfreq > 0)
-                ev.sample = static_cast<int>(ev.onset * sfreq);
+    if (const auto& eventsPath = files->events; !eventsPath.empty()) {
+        auto events = detail::read_bids_events(eventsPath, result.raw.info.sfreq);
+        if (!events) {
+            Log::warning("[BIDSRawData::read] {}", events.error().what());
+            return {};
         }
+        result.events = std::move(*events);
 
         // Build eventIdMap from trial_type → value
         for (const BIDSEvent& ev : result.events) {
@@ -959,8 +976,7 @@ BIDSRawData BIDSRawData::read(const BIDSPath& bidsPath)
     //=========================================================================================================
     // Step 9 — Read sidecar *_{datatype}.json
     //=========================================================================================================
-    if (const std::filesystem::path sidecarPath = bidsPath.sidecar_json_path().file_path(); fileExists(sidecarPath))
-        readSidecarJson(sidecarPath, result.raw.info, result);
+    apply_recording_json(*metadata, result.raw.info, result);
 
     //=========================================================================================================
     // Done

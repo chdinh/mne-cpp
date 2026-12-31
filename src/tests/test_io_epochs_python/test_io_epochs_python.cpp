@@ -32,6 +32,7 @@
 #include <mne/core/info.h>
 #include <mne/io/bids/bids_epochs.h>
 #include <mne/io/bids/bids_path.h>
+#include <mne/io/bids/bids_raw_data.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/io/fiff/fiff_dir_entry.h>
 #include <mne/io/fiff/fiff_epochs_io.h>
@@ -439,6 +440,86 @@ public:
         }
     }
 
+    void inheritsMetadataOnBothRecordingClocks()
+    {
+        const TemporaryDirectory dir;
+        const auto root = dir.path() / "bids";
+        const auto subject = root / "sub-01";
+        const auto eeg = subject / "eeg";
+        std::filesystem::copy(kData / "bids", root, std::filesystem::copy_options::recursive);
+        BIDSPath path = bids_path("eeg/tiles.edf");
+        path.set_root(root);
+
+        // Move the existing MNE-BIDS oracle's metadata to three different levels. The
+        // recording's line frequency wins, while EpochLength and the bad channel now
+        // come from the parent folders. A nonmatching task must not be used.
+        std::ofstream(root / "task-tiles_eeg.json") << R"({"EpochLength":0.5,"PowerLineFrequency":60,"Manufacturer":"Amplifier"})";
+        std::ofstream(root / "task-rest_eeg.json") << R"({"EpochLength":1.0})";
+        std::ofstream(eeg / "sub-01_task-tiles_eeg.json") << R"({"PowerLineFrequency":50,"RecordingType":"epoched"})";
+        std::filesystem::rename(eeg / "sub-01_task-tiles_channels.tsv", root / "task-tiles_channels.tsv");
+        const auto events = subject / "sub-01_task-tiles_events.tsv";
+        std::filesystem::rename(eeg / "sub-01_task-tiles_events.tsv", events);
+        auto epochs = read_epochs_bids(path);
+        MNE_VERIFY(epochs.has_value());
+        const auto diff = check(*epochs, oracle()["bids"].to_object()["eeg/tiles.edf"].to_object(), false);
+        MNE_VERIFY2(diff.empty(), diff.c_str());
+
+        std::ofstream(subject / "sub-01_coordsystem.json") << R"({"EEGCoordinateSystem":"CapTrak","EEGCoordinateUnits":"mm"})";
+        std::ofstream(eeg / "sub-01_coordsystem.json") << R"({"EEGCoordinateSystemDescription":"digitized"})";
+        std::ofstream(subject / "sub-01_electrodes.tsv") << "name\tx\ty\tz\nFz\t-1\t22\t92\n";
+        std::ofstream(events) << "onset\tduration\ttrial_type\tvalue\tsample\n"
+                                 "0.01\t0\tgo\t1\t0\n0.0625\t0\tgo\t1\tn/a\n"
+                                 "0.1875\t0\tgo\t1\tn/a\n0.334\t0\tgo\t1\tn/a\n"
+                                 "0.61\t0\tgo\t1\t121\n";
+        // Zero must remain zero even when the seconds column disagrees. At 200 Hz,
+        // np.round([12.5, 37.5, 66.8]) == [12, 38, 67]. A supplied 121 beats 122.
+        const std::array expected{0, 12, 38, 67, 121};
+        auto raw = BIDSRawData::read(path);
+        MNE_VERIFY(raw.is_valid());
+        MNE_COMPARE(raw.manufacturer, std::string("Amplifier"));
+        MNE_COMPARE(raw.coordinateSystem.description, std::string("digitized"));
+        MNE_COMPARE(raw.raw.info.sfreq, 200.0F);
+        MNE_COMPARE(raw.raw.info.linefreq, 50.0F);
+        MNE_COMPARE(raw.raw.info.bads, StringList({"Cz"}));
+        MNE_COMPARE(raw.raw.info.chs[0].unit, FIFF_UNIT_V);
+        MNE_COMPARE(raw.raw.info.chs[0].unit_mul, FIFF_UNITM_MU);
+        MNE_COMPARE(raw.raw.info.dig.size(), std::size_t{1});
+        const auto& point = raw.raw.info.dig.front();
+        MNE_COMPARE(point.coord_frame, FIFFV_COORD_HEAD);
+        MNE_VERIFY(std::abs(point.r[0] + 0.001F) < 1e-8F && std::abs(point.r[1] - 0.022F) < 1e-8F && std::abs(point.r[2] - 0.092F) < 1e-8F);
+        MNE_COMPARE(raw.events.size(), expected.size());
+        auto trials = read_epochs_bids(path);
+        MNE_VERIFY(trials.has_value());
+        MNE_COMPARE(trials->epochs.size(), expected.size());
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            MNE_COMPARE(raw.events[i].sample, expected[i]);
+            MNE_COMPARE((trials->events[i, 0]), expected[i]);
+            MNE_COMPARE(trials->epochs[i]->eventSample, expected[i]);
+        }
+
+        std::ofstream(eeg / "sub-01_coordsystem.json") << R"({"EEGCoordinateUnits":"inch"})";
+        MNE_VERIFY(!BIDSRawData::read(path).is_valid());
+        std::ofstream(eeg / "sub-01_coordsystem.json") << R"({"EEGCoordinateUnits":"cm"})";
+        auto centimetres = BIDSRawData::read(path);
+        MNE_VERIFY(centimetres.is_valid());
+        MNE_VERIFY(std::abs(centimetres.raw.info.dig.front().r[2] - 0.92F) < 1e-7F);
+        std::ofstream(subject / "sub-01_electrodes.tsv") << "name\tx\ty\tz\nFz\tbogus\t22\t92\n";
+        MNE_VERIFY(!BIDSRawData::read(path).is_valid());
+        std::ofstream(subject / "sub-01_electrodes.tsv") << "name\tx\ty\tz\nFz\t-0.1\t2.2\t9.2\n";
+
+        // A one-based begSample takes precedence over onset in continuous epoch slicing.
+        std::ofstream(events) << "onset\tduration\ttrial_type\tbegSample\n0.1\t0\tgo\t51\n";
+        const auto fieldTrip = read_epochs_bids(path);
+        MNE_VERIFY(fieldTrip.has_value());
+        MNE_COMPARE((fieldTrip->events[0, 0]), 50);
+        std::ofstream(events) << "onset\tduration\ttrial_type\tsample\n0.1\t0\tgo\t3.9\n";
+        MNE_VERIFY(!BIDSRawData::read(path).is_valid());
+        MNE_COMPARE(read_epochs_bids(path).error().code, ErrorCode::Format);
+        std::ofstream(subject / "sub-01_events.tsv") << "onset\tduration\n0\t1\n";
+        MNE_VERIFY(!BIDSRawData::read(path).is_valid());
+        MNE_COMPARE(read_epochs_bids(path).error().code, ErrorCode::Format);
+    }
+
     void readsBidsVariantsLikeMneBids()
     {
         // Copies of bids/ with other events.tsv, scans.tsv and channels.tsv, read as mne-bids reads them (or refused)
@@ -693,4 +774,4 @@ public:
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestIoEpochsPython, MNE_TEST(readsEpochsLikeMnePython), MNE_TEST(readsBidsEpochsLikeMneBids), MNE_TEST(readsBidsVariantsLikeMneBids), MNE_TEST(readsAndRefusesChangedFiffFiles), MNE_TEST(refusesOtherFiles))
+MNE_TEST_MAIN(TestIoEpochsPython, MNE_TEST(readsEpochsLikeMnePython), MNE_TEST(readsBidsEpochsLikeMneBids), MNE_TEST(inheritsMetadataOnBothRecordingClocks), MNE_TEST(readsBidsVariantsLikeMneBids), MNE_TEST(readsAndRefusesChangedFiffFiles), MNE_TEST(refusesOtherFiles))

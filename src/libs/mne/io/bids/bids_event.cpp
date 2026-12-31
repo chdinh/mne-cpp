@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "bids_event.h"
+#include "bids_metadata_p.h"
 
 #include "bids_tsv_file.h"
 #include <mne/base/string_utils.h>
@@ -24,7 +25,9 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <cmath>
 #include <format>
+#include <limits>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -37,6 +40,14 @@ using namespace mne;
 //=============================================================================================================
 
 std::vector<BIDSEvent> BIDSEvent::read_tsv(const std::filesystem::path& path)
+{
+    // A standalone table has no sampling rate with which to infer omitted samples.
+    return detail::read_bids_events(path, 0.0).value_or(std::vector<BIDSEvent>{});
+}
+
+//=============================================================================================================
+
+Expected<std::vector<BIDSEvent>> mne::detail::read_bids_events(const std::filesystem::path& path, double sfreq)
 {
     std::vector<std::string> headers;
     const std::vector<BIDSTSVRow> rawRows = BIDSTSVFile::read_tsv(path, headers);
@@ -53,15 +64,27 @@ std::vector<BIDSEvent> BIDSEvent::read_tsv(const std::filesystem::path& path)
     for (const BIDSTSVRow& row : rawRows) {
         BIDSEvent ev;
 
-        // "n/a" and other non-numbers read as 0
-        if (hasOnset)
-            ev.onset = static_cast<float>(mne::to_double(BIDSTSVFile::value(row, "onset", "0")).value_or(0.0));
+        const auto onset = hasOnset ? mne::to_double(BIDSTSVFile::value(row, "onset")) : std::nullopt;
+        ev.onset = static_cast<float>(onset.value_or(0.0));
 
         if (hasDuration)
             ev.duration = static_cast<float>(mne::to_double(BIDSTSVFile::value(row, "duration", "0")).value_or(0.0));
 
-        if (hasSample)
-            ev.sample = mne::to_int(BIDSTSVFile::value(row, "sample", "0")).value_or(0);
+        const auto sample = hasSample ? BIDSTSVFile::value(row, "sample") : std::string_view{};
+        if (!sample.empty() && sample != "n/a") {
+            const auto index = mne::to_int(sample);
+            if (!index && sfreq > 0) {
+                return fail(ErrorCode::Format, "invalid sample '{}' in {} at event {}", sample, utf8_from_path(path), events.size() + 1);
+            }
+            ev.sample = index.value_or(0);
+        } else if (onset && sfreq > 0) {
+            // Keep the parsed double until the nearest sample, as np.round in MNE-Python.
+            const double index = std::nearbyint(*onset * sfreq);
+            if (!std::isfinite(index) || index < std::numeric_limits<int>::min() || index > std::numeric_limits<int>::max()) {
+                return fail(ErrorCode::Format, "event {} onset outside the sample range in {}", events.size() + 1, utf8_from_path(path));
+            }
+            ev.sample = static_cast<int>(index);
+        }
 
         if (hasValue)
             ev.value = mne::to_int(BIDSTSVFile::value(row, "value", "0")).value_or(0);

@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "bids_coordinate_system.h"
+#include "bids_metadata_p.h"
 #include <mne/base/byte_stream.h>
 #include <mne/base/json.h>
 #include <mne/base/log.h>
@@ -58,7 +59,14 @@ BIDSCoordinateSystem BIDSCoordinateSystem::read_json(const std::filesystem::path
         return cs;
     }
 
-    const mne::JSONObject& json = doc.object();
+    return detail::bids_coordinate_system(doc.object());
+}
+
+//=============================================================================================================
+
+BIDSCoordinateSystem mne::detail::bids_coordinate_system(const JSONObject& json)
+{
+    BIDSCoordinateSystem cs;
 
     // iEEG fields first, then EEG, then MEG
     const auto field = [&json](std::string_view name) {

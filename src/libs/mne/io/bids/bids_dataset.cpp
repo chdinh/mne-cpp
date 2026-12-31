@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "bids_dataset.h"
+#include "bids_metadata_p.h"
 #include "bids_channel.h"
 #include "bids_const.h"
 #include "bids_electrode.h"
@@ -197,7 +198,7 @@ Expected<BIDSSidecars> resolve_sidecars(const fs::path& root, const fs::path& fi
             } else if (type == "events.tsv") {
                 result.events = path;
             } else if (type == "coordsystem.json") {
-                result.coordsystem = path;
+                result.coordsystem_json.push_back(path);
             } else {
                 result.electrodes = path;
             }
@@ -276,20 +277,11 @@ Expected<void> read_sidecars(BIDSRecording& recording, FolderIndex& cache)
     }
     if (!files->recording_json.empty()) {
         recording.sidecar = files->recording_json.back();
-        JSONObject json;
-        for (const auto& file : files->recording_json) {
-            const auto text = read_text_file(file);
-            if (!text) {
-                return std::unexpected(text.error());
-            }
-            const auto doc = JSONDocument::from_json(*text);
-            if (!doc.is_object()) {
-                return fail(ErrorCode::Format, "expected a JSON object in BIDS sidecar {}", utf8_from_path(file));
-            }
-            for (const auto& [key, value] : doc.object()) {
-                json.insert(key, value);
-            }
+        const auto metadata = detail::read_bids_metadata(files->recording_json);
+        if (!metadata) {
+            return std::unexpected(metadata.error());
         }
+        const auto& json = *metadata;
         recording.sfreq = number_of(json, "SamplingFrequency");
         recording.line_freq = number_of(json, "PowerLineFrequency");
         recording.duration = number_of(json, "RecordingDuration");
@@ -312,7 +304,9 @@ Expected<void> read_sidecars(BIDSRecording& recording, FolderIndex& cache)
         std::vector<std::string> headers;
         recording.events = static_cast<int>(BIDSTSVFile::read_tsv(recording.events_file, headers).size());
     }
-    recording.coordsystem = files->coordsystem;
+    if (!files->coordsystem_json.empty()) {
+        recording.coordsystem = files->coordsystem_json.back();
+    }
     recording.electrodes = files->electrodes;
     if (data.datatype() != BIDS_DATATYPE_MEG) {
         const std::vector<BIDSElectrode> electrodes = recording.electrodes.empty() ? std::vector<BIDSElectrode>() : BIDSElectrode::read_tsv(recording.electrodes);
@@ -332,6 +326,27 @@ bool is_data_file(const BIDSPath& path)
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
+//=============================================================================================================
+
+Expected<JSONObject> mne::detail::read_bids_metadata(std::span<const std::filesystem::path> paths)
+{
+    JSONObject json;
+    for (const auto& file : paths) {
+        const auto text = read_text_file(file);
+        if (!text) {
+            return std::unexpected(text.error());
+        }
+        const auto doc = JSONDocument::from_json(*text);
+        if (!doc.is_object()) {
+            return fail(ErrorCode::Format, "expected a JSON object in BIDS sidecar {}", utf8_from_path(file));
+        }
+        for (const auto& [key, value] : doc.object()) {
+            json.insert(key, value);
+        }
+    }
+    return json;
+}
+
 //=============================================================================================================
 
 int BIDSRecording::channel_count() const

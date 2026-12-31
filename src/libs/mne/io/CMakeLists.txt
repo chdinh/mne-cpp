@@ -62,6 +62,7 @@ set(SOURCES
     bci2000/bci2000_reader.cpp
     brainvision/brainvision_reader.cpp
     brainvision/brainvision_writer.cpp
+    bids/bids_metadata_p.h
     bids/bids_path.cpp
     bids/bids_tsv_file.cpp
     bids/bids_channel.cpp

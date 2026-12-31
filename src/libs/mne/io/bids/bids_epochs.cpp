@@ -17,6 +17,8 @@
 //=============================================================================================================
 
 #include "bids_epochs.h"
+#include "bids_metadata_p.h"
+#include "bids_dataset.h"
 #include "bids_tsv_file.h"
 #include <mne/io/channel_kinds_p.h>
 
@@ -438,10 +440,9 @@ TrialEvents trial_events(const Columns& tsv)
 }
 
 /** A continuous recording cut into trials of EpochLength, as mne-bids' _read_epochs_from_continuous. */
-Expected<EpochsFile> read_continuous(const BIDSPath& bidsPath)
+Expected<EpochsFile> read_continuous(const BIDSPath& bidsPath, const JSONObject& metadata, const std::filesystem::path& eventsPath)
 {
-    const JSONDocument sidecar = JSONDocument::from_json(read_text_file(bidsPath.sidecar_json_path().file_path()).value_or(std::string()));
-    const JSONValue& length = sidecar.object().value("EpochLength");
+    const JSONValue& length = metadata.value("EpochLength");
     if (!length.is_number()) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("{} sidecar is missing 'EpochLength'; required to slice an 'epoched' continuous file", utf8_from_path(bidsPath.file_path().filename()))));
     }
@@ -452,33 +453,38 @@ Expected<EpochsFile> read_continuous(const BIDSPath& bidsPath)
     }
     const double sfreq = static_cast<double>(raw->info.sfreq);
     const long nTimes = raw->last_samp - raw->first_samp + 1;
-    const auto perTrial = static_cast<long>(std::lround(duration * sfreq));
+    const double nSamples = std::nearbyint(duration * sfreq);
+    if (!std::isfinite(nSamples) || nSamples < 0 || nSamples > nTimes) {
+        return fail(ErrorCode::InvalidArgument, "EpochLength {} s outside the recording in {}", duration, utf8_from_path(bidsPath.file_path()));
+    }
+    const auto perTrial = static_cast<long>(nSamples);
     if (perTrial < 1) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("EpochLength {} s is shorter than a sample", duration)));
     }
     EpochsFile out;
     std::vector<long> onsets;
     std::vector<int> ids;
-    const std::filesystem::path eventsPath = bidsPath.events_tsv_path().file_path();
-    std::error_code ec;
-    if (std::filesystem::is_regular_file(eventsPath, ec)) {
+    if (!eventsPath.empty()) {
         const Columns tsv = read_columns(eventsPath);
         const TrialEvents events = trial_events(tsv);
-        const bool bySample = tsv.has("sample") && !events.samples.empty() && std::ranges::none_of(events.samples, [](const std::string& s) { return s == "n/a"; });
-        const bool byBegSample = !bySample && tsv.has("begSample") && !events.begSamples.empty();
         for (std::size_t i = 0; i < events.descriptions.size(); ++i) {
-            long onset = 0;
-            if (bySample) {
-                onset = static_cast<long>(to_double(events.samples[i]).value_or(0.0));
-            } else if (byBegSample) {
-                onset = static_cast<long>(to_double(events.begSamples[i]).value_or(1.0)) - 1;
-            } else {
-                onset = std::lround(events.onsets[i] * sfreq);
+            // BIDS sample is zero based. FieldTrip begSample is one based. Never replace an
+            // explicit zero or discard the other rows' sample numbers because one row has n/a.
+            const bool bySample = events.samples[i] != "n/a" && !events.samples[i].empty();
+            const bool byBegSample = !bySample && events.begSamples[i] != "n/a" && !events.begSamples[i].empty();
+            double sample = std::nearbyint(events.onsets[i] * sfreq);
+            if (bySample || byBegSample) {
+                const auto index = to_int(bySample ? events.samples[i] : events.begSamples[i]);
+                if (!index) {
+                    return fail(ErrorCode::Format, "invalid {} for event {} in {}", bySample ? "sample" : "begSample", i + 1, utf8_from_path(eventsPath));
+                }
+                sample = static_cast<double>(*index) - (byBegSample ? 1.0 : 0.0);
             }
-            const auto id = std::ranges::find_if(events.eventId, [&](const auto& e) { return e.first == events.descriptions[i]; });
-            if (onset < 0 || onset + perTrial > nTimes) {
+            if (!std::isfinite(sample) || sample < 0.0 || sample > static_cast<double>(nTimes - perTrial)) {
                 continue;
             }
+            const auto onset = static_cast<long>(sample);
+            const auto id = std::ranges::find_if(events.eventId, [&](const auto& e) { return e.first == events.descriptions[i]; });
             onsets.push_back(onset);
             ids.push_back(id == events.eventId.end() ? 1 : id->second);
         }
@@ -558,6 +564,14 @@ Expected<EpochsFile> mne::read_epochs_bids(const BIDSPath& bidsPath)
     if (!std::filesystem::is_regular_file(path, ec)) {
         return std::unexpected(Error(ErrorCode::NotFound, std::format("{} does not exist", utf8_from_path(path))));
     }
+    const auto files = BIDSDataset::sidecars(bidsPath.root(), path);
+    if (!files) {
+        return std::unexpected(files.error());
+    }
+    const auto metadata = detail::read_bids_metadata(files->recording_json);
+    if (!metadata) {
+        return std::unexpected(metadata.error());
+    }
     const std::string extension = to_lower(bidsPath.extension());
     Expected<EpochsFile> read = std::unexpected(Error(ErrorCode::InvalidArgument, std::format("read_epochs_bids does not support '{}' epoched files; supported: .bdf, .edf, .fif, .set, .vhdr", bidsPath.extension())));
     if (extension == ".fif") {
@@ -565,26 +579,22 @@ Expected<EpochsFile> mne::read_epochs_bids(const BIDSPath& bidsPath)
     } else if (extension == ".set") {
         read = read_eeglab(path);
     } else if (extension == ".edf" || extension == ".bdf" || extension == ".vhdr") {
-        read = read_continuous(bidsPath);
+        read = read_continuous(bidsPath, *metadata, files->events);
     }
     if (!read) {
         return read;
     }
     // The sidecars, as mne-bids' _attach_sidecars
-    if (const std::filesystem::path channels = bidsPath.channels_tsv_path().file_path(); std::filesystem::is_regular_file(channels, ec)) {
+    if (const auto& channels = files->channels; !channels.empty()) {
         if (auto applied = apply_channels(*read, channels); !applied) {
             return std::unexpected(applied.error());
         }
     }
-    if (const std::filesystem::path sidecar = bidsPath.sidecar_json_path().file_path(); std::filesystem::is_regular_file(sidecar, ec)) {
-        const JSONDocument json = JSONDocument::from_json(read_text_file(sidecar).value_or(std::string()));
-        const JSONValue& lineFreq = json.object().value("PowerLineFrequency");
-        if (lineFreq.is_number()) {
-            if (read->info.linefreq > 0.0F && read->info.linefreq != static_cast<float>(lineFreq.to_double())) {
-                Log::warning("Line frequency in sidecar JSON ({}) does not match the data ({}); using the sidecar's", lineFreq.to_double(), read->info.linefreq);
-            }
-            read->info.linefreq = static_cast<float>(lineFreq.to_double());
+    if (const auto& lineFreq = metadata->value("PowerLineFrequency"); lineFreq.is_number()) {
+        if (read->info.linefreq > 0.0F && read->info.linefreq != static_cast<float>(lineFreq.to_double())) {
+            Log::warning("Line frequency in sidecar JSON ({}) does not match the data ({}); using the sidecar's", lineFreq.to_double(), read->info.linefreq);
         }
+        read->info.linefreq = static_cast<float>(lineFreq.to_double());
     }
     if (!read->annotations.empty()) {
         apply_scans(*read, bidsPath);

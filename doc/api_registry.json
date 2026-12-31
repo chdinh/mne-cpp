@@ -3451,6 +3451,30 @@
       ]
     },
     {
+      "name": "BIDSSidecars",
+      "module": "io",
+      "header": "io/bids/bids_dataset.h",
+      "origin": "mne-bids",
+      "mne_c_tool": null,
+      "mne_python": "mne_bids.BIDSPath.find_matching_sidecar",
+      "sklearn": null,
+      "test": "test_bids",
+      "example": "ex_bids",
+      "example_snippet": [
+        "ex_bids/main.cpp#bids_dataset_read"
+      ],
+      "example_mode": "run",
+      "status": "documented",
+      "documented": true,
+      "sidebar_position": 98,
+      "guide": null,
+      "python_equiv": "mne_bids.BIDSPath.find_matching_sidecar",
+      "python_url": null,
+      "required_data": [
+        "mne-cpp-test-data"
+      ]
+    },
+    {
       "name": "Report",
       "module": "viz",
       "header": "viz/report/report.h",

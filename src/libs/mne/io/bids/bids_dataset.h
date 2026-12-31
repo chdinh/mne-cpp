@@ -45,15 +45,17 @@ namespace mne
 /**
  * @brief Metadata files inherited by one BIDS recording, without opening their contents.
  *
+ * @snippet ex_bids/main.cpp bids_dataset_read
+ *
  * @since 3.0.0
  */
-struct BIDSSidecars
+struct IOSHARED_EXPORT BIDSSidecars
 {
-    std::vector<std::filesystem::path> recording_json; /**< Recording metadata from root to leaf, later keys override earlier keys. */
-    std::filesystem::path channels;                    /**< Closest channels.tsv, empty if absent. */
-    std::filesystem::path events;                      /**< Closest events.tsv, empty if absent. */
-    std::filesystem::path coordsystem;                 /**< Closest coordsystem.json, empty if absent. */
-    std::filesystem::path electrodes;                  /**< Closest electrodes.tsv, empty if absent. */
+    std::vector<std::filesystem::path> recording_json;   /**< Recording metadata from root to leaf, later keys override earlier keys. */
+    std::filesystem::path channels;                      /**< Closest channels.tsv, empty if absent. */
+    std::filesystem::path events;                        /**< Closest events.tsv, empty if absent. */
+    std::vector<std::filesystem::path> coordsystem_json; /**< Coordinate metadata from root to leaf, later keys override earlier keys. */
+    std::filesystem::path electrodes;                    /**< Closest electrodes.tsv, empty if absent. */
 };
 
 //=============================================================================================================

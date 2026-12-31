@@ -260,7 +260,12 @@ int main(int argc, char* argv[])
     // The written dataset as a whole, from its sidecars alone: its subjects and each recording's metadata
     const Expected<BIDSDataset> dataset = BIDSDataset::read(out.path());
     const std::vector<std::string> subjects = BIDSDataset::entity_values(out.path(), "subject");
+    // Resolve metadata paths without opening the signals. Later JSON files override earlier keys.
+    const Expected<BIDSSidecars> sidecars = BIDSDataset::sidecars(out.path(), edfWritten.file_path());
     //! [bids_dataset_read]
+    ok &= expect(sidecars && !sidecars->recording_json.empty() && sidecars->recording_json.back() == edfWritten.sidecar_json_path().file_path() &&
+                     sidecars->channels == edfWritten.channels_tsv_path().file_path(),
+                 "the EDF recording resolves its JSON metadata and channel table");
     const bool listed = dataset && dataset->recordings().size() == 2 && subjects == std::vector<std::string>{"01", "02"} &&
         dataset->participant("02") != nullptr && dataset->recordings().front().sfreq.has_value();
     ok &= expect(listed, std::format("the written dataset lists {} recordings of the subjects {}", dataset ? dataset->recordings().size() : 0, mne::join(subjects, ", ")));
