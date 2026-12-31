@@ -1204,6 +1204,32 @@ public:
         MNE_COMPARE(map().sample, -1);
         const auto unmapped = scan_trigger_data(triggerEvent, map(), "run-2", "task", input, reference);
         MNE_COMPARE(unmapped["trigger"]["domain"].to_string(), "run-2/samples/task");
+        MNE_COMPARE(unmapped["mapping_error"].to_string(), "no_reference_sample");
+        MNE_VERIFY(!unmapped["recovery"].to_string().empty());
+
+        // The source delivers events in order. A reference anchor jumps from
+        // 10 to 16 ms. At 500 Hz the next event at 24 ms now maps to sample 4
+        // instead of 7, behind sample 5. Keep the stream evidence and withhold
+        // its recording position until the reference catches up.
+        ScanTriggerStats stats;
+        MNE_COMPARE(stats.receive(mapping).sample, 5);
+        MNE_COMPARE(stats.receive(mapping).sample, 5);
+        auto changed = reference;
+        changed.anchorHostNs = 16'000'000;
+        auto measured = input;
+        measured.source = ClockSource::Device;
+        const StreamEvent later{triggerEvent.sample + 5, 1, 8};
+        const auto regressed = stats.receive(scan_trigger_timing(later, false, {}, {}, measured, changed));
+        MNE_COMPARE(regressed.sample, -1);
+        const auto withheld = scan_trigger_data(later, regressed, "run-2", "task", measured, changed);
+        MNE_COMPARE(withheld["mapping_error"].to_string(), "clock_discontinuity");
+        MNE_VERIFY(!withheld["recovery"].to_string().empty());
+        MNE_COMPARE(withheld["sample_mapping"].to_string(), "unmapped");
+        MNE_VERIFY(withheld["duration_samples"].is_null() && !withheld.contains("reference_clock"));
+        MNE_COMPARE(withheld["trigger"]["stream_sample"].to_integer(), static_cast<std::int64_t>(later.sample));
+        MNE_COMPARE(stats.receive(scan_trigger_timing({later.sample + 5, 1, 9}, false, {}, {}, measured, changed)).sample, 6);
+        MNE_COMPARE(stats.unmapped, std::uint64_t{1});
+        MNE_COMPARE(stats.received, std::uint64_t{4});
         MNE_VERIFY(!unmapped.contains("source_clock") && unmapped["duration_samples"].is_null());
         MNE_COMPARE(scan_trigger_timing(triggerEvent, true, {}, {}, input, reference).sample, static_cast<std::int64_t>(triggerEvent.sample));
         const auto large = scan_trigger_data({std::numeric_limits<std::uint64_t>::max(), 0, 7}, {}, "run-2", "task", input, reference);

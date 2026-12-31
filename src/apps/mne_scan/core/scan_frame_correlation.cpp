@@ -107,10 +107,21 @@ ScanTriggerTiming mne::scan_trigger_timing(const StreamEvent& event, bool same_s
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
-void ScanTriggerStats::receive(const ScanTriggerTiming& timing) noexcept
+ScanTriggerTiming ScanTriggerStats::receive(ScanTriggerTiming timing) noexcept
 {
     ++received;
-    unmapped += timing.sample < 0;
+    // The stream delivers events in onset order. Clock changes may make a
+    // later event appear earlier. Never clamp it to a plausible-looking time.
+    // Equal samples are valid for simultaneous codes and slower references.
+    if (timing.sample >= 0 && timing.sample < m_lastMappedSample) {
+        timing = ScanTriggerTiming{.discontinuity = true};
+    }
+    if (timing.sample < 0) {
+        ++unmapped;
+    } else {
+        m_lastMappedSample = timing.sample;
+    }
+    return timing;
 }
 
 //=============================================================================================================

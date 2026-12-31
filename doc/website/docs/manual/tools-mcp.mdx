@@ -247,6 +247,13 @@ that overlap cannot share a single sample. The channel stays zero during
 the overlap and for codes that FIFF single precision would round. Check
 the annotations for those events. Native stimulus channels are preserved.
 
+For triggers from another stream, Scan checks the reference sample before
+annotating. If the clock mapping fails or moves backwards, the log keeps
+the source sample and duration. Look for `sample_mapping: "unmapped"`,
+`mapping_error` and `recovery` on the event. Check clock synchronization
+before using these events for timing analysis. Equal sample positions are
+valid for simultaneous triggers.
+
 ### Follow Scan with MCP Events
 
 Clients using MCP 2026-07-28 can discover the

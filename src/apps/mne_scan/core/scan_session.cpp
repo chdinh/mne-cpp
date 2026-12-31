@@ -631,8 +631,7 @@ void ScanSession::read_source_events_locked()
                 const std::string label = event.code >= 0 && static_cast<std::size_t>(event.code) < source->labels.size() && !source->labels[static_cast<std::size_t>(event.code)].empty()
                     ? source->labels[static_cast<std::size_t>(event.code)]
                     : std::format("event {}", event.code);
-                const auto timing = scan_trigger_timing(event, source->isReference, timebase, referenceTimebase, clock, referenceClock);
-                source->stats.receive(timing);
+                const auto timing = source->stats.receive(scan_trigger_timing(event, source->isReference, timebase, referenceTimebase, clock, referenceClock));
                 const double seconds = static_cast<double>(event.duration) / source->sfreq;
                 std::string text = label;
                 text.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(text.front())));
@@ -643,7 +642,10 @@ void ScanSession::read_source_events_locked()
                 data.insert("stream", source->stream);
                 data.insert("label", label);
                 data.insert("duration", seconds);
-                log("trigger", "info", std::move(text), std::move(data), timing.sample);
+                if (timing.sample < 0) {
+                    text += std::format(" (no reference sample). {}", data["recovery"].to_string());
+                }
+                log("trigger", timing.sample < 0 ? "medium" : "info", std::move(text), std::move(data), timing.sample);
             }
         }
         if (source->stats.update(source->reader.stats())) {

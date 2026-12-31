@@ -182,6 +182,10 @@ JSONObject mne::scan_trigger_data(const StreamEvent& event, const ScanTriggerTim
     if (event.sample <= limit && !host_domain.empty() && !source.empty()) {
         data.insert("trigger", JSONObject{{"domain", host_domain + "/samples/" + source}, {"code", code}, {"stream_sample", event.sample}, {"stream_duration_samples", event.duration}});
     }
+    if (timing.sample < 0) {
+        data.insert("mapping_error", timing.discontinuity ? "clock_discontinuity" : "no_reference_sample");
+        data.insert("recovery", timing.discontinuity ? "The reference sample moved backwards. Check clock synchronization before correlating this event." : "Check the clock anchors and that the event falls within the reference stream.");
+    }
     if (std::string_view(timing.mapping) == "clock_estimate") {
         if (input.anchorSample <= limit && valid_input_clock(input)) {
             data.insert("source_clock", clock_fields(input));

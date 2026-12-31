@@ -42,6 +42,7 @@ struct ScanTriggerTiming
     std::int64_t sample = -1;
     std::int64_t duration = 0;
     const char* mapping = "unmapped";
+    bool discontinuity = false; /**< A newer source event mapped before an earlier event. */
 };
 
 /**
@@ -65,14 +66,17 @@ struct ScanTriggerStats
     std::uint64_t received = 0;
     std::uint64_t unmapped = 0;
 
-    /** Count a validated event once after releasing the input view. @since 3.0.0 */
-    void receive(const ScanTriggerTiming& timing) noexcept;
+    /** Count a validated event after release and withhold a regressing reference sample. @since 3.0.0 */
+    ScanTriggerTiming receive(ScanTriggerTiming timing) noexcept;
 
     /** Snapshot the reader after a polling pass. Return true only on fresh losses. @since 3.0.0 */
     [[nodiscard]] bool update(const StreamReaderStats& current) noexcept;
 
     /** Cumulative per-source reader statistics, independent of graph or recording losses. @since 3.0.0 */
     [[nodiscard]] JSONObject report(const std::string& source, const std::string& stream) const;
+
+private:
+    std::int64_t m_lastMappedSample = -1; /**< Last trustworthy position within this acquisition. */
 };
 
 //=============================================================================================================
