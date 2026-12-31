@@ -473,6 +473,20 @@ Runs a command through the registry, as menus, the palette and the control chann
 
 ---
 
+### set_checked_session_handlers(save, open)
+
+Lets an application reject a save or restore before the active session, workspace or history changes.
+
+**Parameters:**
+
+- **save** : *SessionWriter*
+  Validates the destination and populates the candidate document. The returned callback runs only after a successful write.
+
+- **open** : *SessionReader*
+  Validates the candidate without changing live data. Its returned callback installs the prepared data once the workspace is ready and must not fail.
+
+---
+
 ### post(task)
 
 Runs a task on the application's thread at the next update of its frame; any thread may call it.

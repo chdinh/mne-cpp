@@ -214,7 +214,7 @@ Refused by the policy or the consent switch, nothing is remembered.
 
 Opens the channel.
 
-MNE_CPP_CONTROL_TRANSPORT=local selects a local filesystem socket for the default address and port. The same token and grants apply to both transports.
+MNE_CPP_CONTROL_TRANSPORT=local selects a local filesystem socket for the default address and port. The same token and grants apply to both transports. With the TCP loopback default, MNE_CPP_CONTROL_BROWSER_ORIGIN or `Options::browser_origin` also enables a WebSocket observer. This requires the token and never grants action rights.
 
 **Parameters:**
 

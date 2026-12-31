@@ -295,6 +295,24 @@ Reads a document and notes it as a recent file.
 
 ---
 
+### read_checked(file, check)
+
+Checks the candidate before replacing this document or updating recent files.
+
+**Parameters:**
+
+- **file** : *const std::filesystem::path &*
+  A session file.
+
+- **check** : *const std::function&lt; std::expected&lt; void, [CommandError](/docs/api/engine/command-error) &gt;(const [ApplicationSession](/docs/api/viz/application-session) &)&gt; &*
+  Validates the application sections, or empty for a schema check alone.
+
+**Returns:**
+
+- *std::expected&lt; void, [CommandError](/docs/api/engine/command-error) &gt;* — Nothing on success, or the read or validation error with the current document intact.
+
+---
+
 ### write(file)
 
 Writes the document and notes it as a recent file.
