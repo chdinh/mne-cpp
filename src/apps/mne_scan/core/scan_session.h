@@ -317,6 +317,9 @@ public:
      */
     [[nodiscard]] std::optional<ScanUBMStream::Report> ubm_report() const;
 
+    /** Final diagnostic for the finished run only. Never use as a live decision. @since 3.0.0 */
+    [[nodiscard]] std::optional<ScanUBMStream::Report> final_ubm_report() const;
+
     /** @return Stops a recording, the graph and the devices; the status, or InvalidParameter (not running). */
     EngineExpected<JSONObject> stop();
 
@@ -674,7 +677,8 @@ private:
         std::int64_t client;
         std::int64_t trace;
     };
-    std::vector<PendingChange> m_pendingChanges; /**< Guarded by m_listenerMutex. */
+    std::vector<PendingChange> m_pendingChanges;     /**< Guarded by m_listenerMutex. */
+    std::optional<ScanUBMStream::Report> m_ubmFinal; /**< Cleared at setup replacement or the next run. */
 };
 
 } // namespace mne

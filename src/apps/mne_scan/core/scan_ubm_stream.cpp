@@ -15,9 +15,13 @@
 //=============================================================================================================
 
 #include "scan_ubm_stream.h"
+#include "../../common/ubm_event_p.h"
 #include "../../common/ubm_geometry_p.h"
 #include "../../common/ubm_pool_p.h"
 #include <mne/ml/ml.h>
+#ifdef MNE_SCAN_HAS_ONNX
+#include <mne/ml/backends/onnx/ml_onnx.h>
+#endif
 
 //=============================================================================================================
 // STL INCLUDES
@@ -318,6 +322,71 @@ std::string ScanUBMStream::recipe(std::span<const Channel> channels)
     }
     return "mne-cpp.ubm-native-si-200-event-mean/1:" + to_hex(SHA256::hash(JSONDocument(calibration).to_json(JSONDocument::Compact)));
 }
+
+Expected<ScanUBMStream::Encoder> ScanUBMStream::loadEncoder(const std::string& model)
+{
+#ifdef MNE_SCAN_HAS_ONNX
+    register_onnx_backend();
+#endif
+    auto encoder = mne::detail::load_ubm_event_encoder(model);
+    if (!encoder)
+        return std::unexpected(encoder.error());
+    return bind(std::move(*encoder));
+}
+
+//=============================================================================================================
+
+JSONObject ScanUBMStream::Calibration::toJson() const
+{
+    JSONArray ordered;
+    for (const auto& channel : channels) {
+        JSONArray features;
+        for (const auto value : channel.position)
+            features.append(value);
+        ordered.append(JSONObject{{"name", channel.name}, {"median_si", channel.median}, {"iqr_si", channel.iqr}, {"mni305_features", features}, {"training_end", channel.trainingEnd}});
+    }
+    return JSONObject{{"schema", "mne-cpp.scan-ubm-calibration/1"}, {"sfreq_hz", Window::modelRate}, {"channels", ordered}, {"probe", JSONDocument::from_json(probeJson).object()}};
+}
+
+//=============================================================================================================
+
+Expected<ScanUBMStream::Calibration> ScanUBMStream::Calibration::fromJson(const JSONObject& package)
+{
+    const auto probe = package["probe"].to_object();
+    const auto identity = probe["features"].to_object();
+    const auto device = identity["mne_cpp.device"].to_string();
+    const bool eeg = device == "eeg";
+    const auto ordered = package["channels"].to_array();
+    const auto boundary = probe["training_end"].to_integer(-1);
+    if (package["schema"].to_string() != "mne-cpp.scan-ubm-calibration/1" ||
+        package["sfreq_hz"].to_double() != Window::modelRate || (!eeg && device != "meg") ||
+        boundary < 0 || ordered.empty() || ordered.size() > (eeg ? 129 : 306)) {
+        return fail(ErrorCode::Format, "Expected a native 200 Hz Scan calibration with a frozen EEG or MEG probe.");
+    }
+    Calibration result;
+    for (const auto& item : ordered) {
+        const auto row = item.to_object();
+        Channel channel{row["name"].to_std_string(), row["median_si"].to_double(std::numeric_limits<double>::quiet_NaN()), row["iqr_si"].to_double(), {}, row["training_end"].to_integer(-1)};
+        const auto values = row["mni305_features"].to_array();
+        if (channel.name.empty() || !std::isfinite(channel.median) || !std::isfinite(channel.iqr) ||
+            channel.iqr <= 0 || channel.trainingEnd != boundary || values.size() != (eeg ? 3 : 8)) {
+            return fail(ErrorCode::Format, "Invalid native calibration row {}. Check SI statistics, MNI305 features and training_end.", result.channels.size() + 1);
+        }
+        for (const auto& feature : values) {
+            const auto value = feature.to_double(std::numeric_limits<double>::quiet_NaN());
+            if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max())
+                return fail(ErrorCode::Format, "Expected finite MNI305 features for {}.", channel.name);
+            channel.position.push_back(static_cast<float>(value));
+        }
+        result.channels.push_back(std::move(channel));
+    }
+    if (recipe(result.channels) != identity["feature_id"].to_string())
+        return fail(ErrorCode::Format, "The probe does not match these channel names, positions or SI statistics.");
+    result.probeJson = JSONDocument(probe).to_json(JSONDocument::Compact);
+    return result;
+}
+
+//=============================================================================================================
 
 ScanUBMStream::Encoder::Encoder(Probe::Features features, Function run, std::int64_t channels)
 : identity(std::move(features))

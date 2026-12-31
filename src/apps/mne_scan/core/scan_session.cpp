@@ -1372,6 +1372,7 @@ EngineExpected<JSONObject> ScanSession::load_setup_locked(EngineSetup setup)
         m_pendingChanges.clear();
     }
     m_executor.reset();
+    m_ubmFinal.reset();
     m_compiled = std::move(*result);
     m_executor = std::make_shared<BlockExecutor>(m_compiled->graph);
     m_setup = std::move(setup);
@@ -1716,6 +1717,14 @@ std::optional<ScanUBMStream::Report> ScanSession::ubm_report() const
 
 //=============================================================================================================
 
+std::optional<ScanUBMStream::Report> ScanSession::final_ubm_report() const
+{
+    const std::lock_guard lock(m_mutex);
+    return m_ubmFinal;
+}
+
+//=============================================================================================================
+
 std::optional<ScanUBMStream::Report> ScanSession::ubm_report_locked() const
 {
     if (!m_ubm || m_runEnded.load()) {
@@ -1786,6 +1795,7 @@ EngineExpected<JSONObject> ScanSession::run_locked(std::unique_ptr<ScanUBMStream
     for (const std::unique_ptr<ScanSimulatedExport>& exported : m_exports) {
         exported->resume();
     }
+    m_ubmFinal.reset();
     m_ubm = std::move(observer);
     m_runEnded.store(false);
     m_finished.store(false);
@@ -1858,7 +1868,18 @@ void ScanSession::finish_run_locked(const std::string& why)
             slot.started = false;
         }
     }
-    m_ubm.reset();
+    if (m_ubm) {
+        // Producers have stopped. Consume the final partial block, then wait
+        // for accepted jobs before clearing the live observer.
+        while (true) {
+            const auto part = m_ubm->poll();
+            if (!part || *part == 0)
+                break;
+        }
+        m_ubm->drain();
+        m_ubmFinal = m_ubm->report();
+        m_ubm.reset();
+    }
     if (!m_options.output_dir.empty()) {
         if (auto written = write_results_locked(); !written) {
             const std::lock_guard runLock(m_runMutex);
@@ -2997,10 +3018,7 @@ void ScanSession::poll()
             read_source_events_locked();
             if (m_ubm && !m_runEnded.load()) {
                 // One bounded read per control tick. Other read errors already invalidate the context.
-                const auto read = m_ubm->poll();
-                if (!read && read.error().code() == StreamErrorCode::EndOfStream) {
-                    m_ubm.reset();
-                }
+                std::ignore = m_ubm->poll();
             }
         }
         const RunStats stats = m_executor->stats();

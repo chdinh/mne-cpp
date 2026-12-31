@@ -199,6 +199,24 @@ void TestScanUBMStream::fitsNativeProbe()
     const auto frozen = JSONDocument::from_json(fit->probeJson).object();
     MNE_COMPARE(frozen["training_end"].to_integer(), 32200);
     MNE_VERIFY(frozen["features"].to_object()["feature_id"].to_string() == Stream::recipe(fit->channels));
+    const auto json = JSONDocument(fit->toJson()).to_json(JSONDocument::Compact);
+    const auto restored = Stream::Calibration::fromJson(JSONDocument::from_json(json).object());
+    MNE_VERIFY(restored);
+    MNE_COMPARE(restored->probeJson, fit->probeJson);
+    MNE_COMPARE(Stream::recipe(restored->channels), Stream::recipe(fit->channels));
+    auto altered = *fit;
+    altered.channels[0].trainingEnd -= 1;
+    MNE_VERIFY(!Stream::Calibration::fromJson(altered.toJson()));
+    altered = *fit;
+    altered.channels[0].iqr *= 1e6;
+    MNE_VERIFY(!Stream::Calibration::fromJson(altered.toJson()));
+    altered = *fit;
+    std::swap(altered.channels[0], altered.channels[1]);
+    MNE_VERIFY(!Stream::Calibration::fromJson(altered.toJson()));
+    altered = *fit;
+    altered.channels[1].position[0] += .01f;
+    MNE_VERIFY(!Stream::Calibration::fromJson(altered.toJson()));
+    MNE_VERIFY(!Stream::Calibration::fromJson(frozen));
     // The first held-out column may be missing, an outlier or valid data. None can influence fitting.
     auto held = std::span(data).last(3200);
     std::ranges::fill(held, 1000 * unit);
@@ -211,7 +229,7 @@ void TestScanUBMStream::fitsNativeProbe()
     MNE_VERIFY(!Stream::fitProbe(info, features, data, ids, events, model));
     events.back() = {31000, 99};
     MNE_VERIFY(!Stream::fitProbe(info, features, data, ids, events, model));
-    auto sink = Stream::prepare(info, fit->channels, 800, fit->probeJson, std::move(model));
+    auto sink = Stream::prepare(info, restored->channels, 800, restored->probeJson, std::move(model));
     MNE_VERIFY(sink);
     MNE_VERIFY((*sink)->push({6400, 1600}, held));
     (*sink)->drain();
@@ -586,7 +604,11 @@ void TestScanUBMStream::observesSyntheticSession()
     MNE_VERIFY(status() == waiting);
     MNE_TRY_VERIFY_WITH_TIMEOUT(observed(), 10000);
     MNE_VERIFY(session.stop());
+    const auto completed = session.final_ubm_report();
+    MNE_VERIFY(completed && completed->latest && !completed->failed);
+    MNE_VERIFY(!session.ubm_report());
     MNE_VERIFY(session.start());
+    MNE_VERIFY(!session.final_ubm_report());
     MNE_TRY_VERIFY(session.status()["run"].to_object()["blocks"].to_integer() > 0);
     MNE_VERIFY(!session.ubm_report() && status() == inactive);
     MNE_VERIFY(session.stop());
@@ -599,6 +621,8 @@ void TestScanUBMStream::observesSyntheticSession()
     MNE_VERIFY(finite.status()["ubm"].to_object() == inactive);
     finite.poll();
     MNE_VERIFY(finite.finished() && finite.run_error().empty() && !finite.ubm_report());
+    const auto tooShort = finite.final_ubm_report();
+    MNE_VERIFY(tooShort && !tooShort->latest);
 }
 
 void TestScanUBMStream::rejectsIncompatibleCalibration()

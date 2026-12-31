@@ -196,6 +196,19 @@ void TestScanHeadless::reportsUsageErrors()
         MNE_COMPARE(rejected.exit_code, 2);
         MNE_COMPARE(JSONDocument::from_json(rejected.std_out)["code"].to_std_string(), std::string("usage"));
     }
+    // A bad calibration must be diagnosed before attempting to open a project or a device.
+    const auto malformed = m_dir.file_path("probe.json");
+    MNE_VERIFY(write_text_file(malformed, "{}"));
+    const std::vector<std::string> native{"--headless", "--json", "--ubm-stream", "source", "--ubm-calibration", utf8_from_path(malformed),
+                                          "--ubm-model", "encoder.onnx", "missing.mna"};
+    const auto invalidProbe = run(native);
+    MNE_COMPARE(invalidProbe.exit_code, 1);
+    MNE_COMPARE(JSONDocument::from_json(invalidProbe.std_out)["code"].to_std_string(), std::string("calibration"));
+    for (const auto* invalid : {"--control", "--ubm-stride-samples=1600", "--ubm-stream=second", "--ubm-replay=offline.json", "--record=run.fif"}) {
+        auto args = native;
+        args.insert(args.begin() + 2, invalid);
+        MNE_COMPARE(run(args).exit_code, 2);
+    }
     const auto unwritable = run({"--headless", "--json", "--registry-json", utf8_from_path(m_dir.path())});
     MNE_COMPARE(unwritable.exit_code, 1);
     MNE_COMPARE(JSONDocument::from_json(unwritable.std_out)["code"].to_std_string(), std::string("io"));

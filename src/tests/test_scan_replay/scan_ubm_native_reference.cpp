@@ -183,7 +183,9 @@ void replay(const char* model, std::istream& fixture, std::string_view mode)
     auto encoder = require_value(Stream::bind(require_value(UniversalBrainEncoder::load(std::span(&variant, 1), {}, InferencePlacement{.threads = 2, .spinning = false}))));
     constexpr std::array ids{1, 2, 3, 4};
     auto calibration = require_value(Stream::fitProbe(info, features, samples, ids, std::span(events).first(12), encoder));
-    if (!mode.empty()) {
+    if (mode == "--export") {
+        std::cout << "calibration " << mne::JSONDocument(calibration.toJson()).to_json(mne::JSONDocument::Compact) << '\n';
+    } else if (!mode.empty()) {
         continuous_replay(info, samples, static_cast<std::size_t>(events[11].sample + 1200), std::move(calibration), std::move(encoder), mode == "--paced");
         return;
     }
@@ -214,7 +216,7 @@ void replay(const char* model, std::istream& fixture, std::string_view mode)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3 && !(argc == 4 && (std::string_view(argv[3]) == "--continuous" || std::string_view(argv[3]) == "--paced"))) {
+    if (argc != 3 && !(argc == 4 && (std::string_view(argv[3]) == "--continuous" || std::string_view(argv[3]) == "--paced" || std::string_view(argv[3]) == "--export"))) {
         std::cerr << "Use scripts/ml/check_ubm_native.py to prepare the local sample fixture.\n";
         return 2;
     }

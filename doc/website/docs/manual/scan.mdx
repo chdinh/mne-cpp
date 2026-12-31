@@ -516,6 +516,34 @@ for the current run, including after recovery.
   `from_ready` spans entry to the completing `push()` through scoring, including preparation and queue wait.
   These timings exclude acquisition and earlier reader work; they do not measure end-to-end latency.
 
+### Run a native probe from the command line
+
+Use a build with ONNX Runtime. Prepare a 200 Hz input with the **original sample numbers**,
+the same preprocessing and the same sensor locations, order and SI units used for training.
+Use `Calibration::toJson()` on the fitted native calibration and store the resulting JSON object
+privately. It includes the fitted probe, channel names, MNI305 features and training statistics.
+A matching channel name alone cannot tell Scan whether a sensor has moved. Recheck the montage
+and transforms before reusing a calibration.
+
+```sh
+mne_scan --headless --json --ubm-stream source \
+  --ubm-calibration native.json --ubm-model encoder.onnx \
+  --uri "fiff:///data/held_raw.fif?realtime=1" resources/mne_scan/setups/scan_default.mna
+```
+
+Replace `source` with the stream node ID in your project. The observer skips training samples.
+It needs 1,600 held-out samples for the first decision and then advances by 200 samples
+(one second) by default. Set `--ubm-stride-samples` to an integer from 1 to 1,599 to change it.
+Smaller strides require more inferences per second. The observer sends no feedback to participants.
+Run it separately from recording, remote control and offline replay.
+
+Read the last `result` line and check the exit code and `interrupted` flag. At shutdown the live
+status becomes inactive. The separate `ubm_final` report includes the last completed decision
+after pending work finishes. A normal run fails on missing decisions, lost samples, invalidated
+contexts, dropped windows or inference errors. Check the sample clock, input length and counters
+before interpreting results. A successful short run can still have a backlog. Inspect the host
+timings before attempting longer runs.
+
 ## Choose what to record
 
 In **Settings → Recording → Recording format**, choose before pressing `Ctrl+R`:

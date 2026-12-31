@@ -164,7 +164,16 @@ public:
     {
         std::vector<Channel> channels;
         std::string probeJson;
+
+        /** Package frozen SI statistics and ordered MNI305 features with the probe. @since 3.0.0 */
+        [[nodiscard]] JSONObject toJson() const;
+
+        /** Verify a native package before binding it to a stream and encoder. @since 3.0.0 */
+        [[nodiscard]] static Expected<Calibration> fromJson(const JSONObject& package);
     };
+
+    /** Bind a local ONNX export for observation without participant output. @since 3.0.0 */
+    [[nodiscard]] static Expected<Encoder> loadEncoder(const std::string& model);
 
     /**
      * Fit a native 200 Hz probe on chronological, non-overlapping eight-second contexts.

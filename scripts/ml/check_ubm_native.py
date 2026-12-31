@@ -4,7 +4,7 @@
 """Compare native 200 Hz Scan training and held-out event decisions with NumPy and ONNX Runtime.
 
 This tests the seeded encoder on local MNE sample data. It does not measure pretrained accuracy.
-The causal rate conversion creates a test stream only. No subject data is downloaded or retained.
+The causal rate conversion creates a test stream only. No data is downloaded. Only --save-calibration retains fitted parameters.
 """
 import argparse
 import hashlib
@@ -174,6 +174,43 @@ def check_windows(args, command, model, x, positions, events, device):
                            "Numerical agreement alone does not qualify paced replay.")
 
 
+def check_scan(scan, model, package, x, names, types, start, expected):
+    """Run the real headless project across two held-out windows, including its final read."""
+    anchor = start + 600
+    with tempfile.TemporaryDirectory() as tmp:
+        bundle = Path(tmp) / "probe.json"
+        bundle.write_text(package, encoding="utf-8")
+        raw_path = Path(tmp) / "held_raw.fif"
+        raw = mne.io.RawArray(x[:, start:start + 1800], mne.create_info(names, 200, types),
+                              first_samp=start, verbose=False)
+        raw.save(raw_path, fmt="double", verbose=False)
+        command = [scan.resolve(), "--headless", "--json", "--ubm-stream", "source",
+                   "--ubm-calibration", bundle, "--ubm-model", model.resolve(),
+                   "--uri", f"fiff://{raw_path.as_posix()}?realtime=1",
+                   ROOT / "resources/mne_scan/setups/scan_default.mna"]
+        run = subprocess.run(command, capture_output=True, encoding="utf-8", timeout=180)
+        rows = [json.loads(line) for line in run.stdout.splitlines() if line.strip()]
+        errors = [row["message"] for row in rows if row["type"] == "error"]
+        if run.returncode or errors:
+            raise RuntimeError(f"Headless Scan failed ({run.returncode}): {errors} {run.stderr[-512:]}")
+    result, = [row for row in rows if row["type"] == "result"]
+    final = result["ubm_final"]
+    if (result["interrupted"] or result["files"] or result["status"]["run"]["samples"] != 1800
+            or result["status"]["ubm"]["state"] != "inactive" or not final["replay"]
+            or final["state"] != "available" or final["condition_ids"] != [1, 2, 3, 4]
+            or final["host"]["compute"]["count"] != 2 or final["sfreq_hz"] != 200
+            or any(final[k] for k in ("discontinuities", "dropped", "failed", "reported_lost_samples"))):
+        raise ValueError(f"Incomplete headless UBM observation: {final}")
+    last = final["latest"]
+    np.testing.assert_array_equal([last[k] for k in ("begin_sample", "anchor_sample", "end_sample",
+                                                     "block_end_sample", "block_delay_samples", "predicted")],
+                                  [start + 200, anchor, start + 1800, start + 1800, 0,
+                                   1 + expected[-1].argmax()])
+    np.testing.assert_allclose(last["scores"], expected[-1], atol=.01, rtol=5e-4)
+    print(f"Scan drained both windows, final condition {last['predicted']} at {anchor}, "
+          f"max score difference {np.max(abs(last['scores'] - expected[-1])):.6g}")
+
+
 def verify(args, device):
     model = args.models / f"universal-brain-{args.size}-{device}-fp32-seed33.onnx"
     oracle_dir = TESTS / "test_ml_ubm_encoder_python/data"
@@ -184,7 +221,11 @@ def verify(args, device):
             raise ValueError(f"{model} does not match either pinned seed-33 export.")
     with mne.io.read_raw_fif(args.raw, verbose=False) as raw:
         x, names, positions, events = prepare(raw, device)
-    scores = reference(model, x, positions, events)
+        types = raw.get_channel_types(picks=names)
+    start = events[11][0] + 1200
+    extra = [(start + 400, None), (start + 600, None)] if args.scan else []
+    scores = reference(model, x, positions, events + extra)
+    scores, scan_scores = scores[:4], scores[4:]
     with tempfile.TemporaryDirectory() as tmp:
         fixture = Path(tmp) / "stream"
         with fixture.open("wb") as file:
@@ -195,7 +236,8 @@ def verify(args, device):
                 file.write(f"{sample} {label}\n".encode())
             x.T.astype("=f8").tofile(file)
         command = [args.runner.resolve(), model.resolve(), fixture]
-        lines = subprocess.check_output(command, text=True, timeout=180)
+        export = ["--export"] if args.save_calibration or args.scan else []
+        lines = subprocess.check_output([*command, *export], text=True, timeout=180)
         if args.continuous or args.paced:
             check_windows(args, command, model, x, positions, events, device)
     results = np.array([list(map(float, s.split()[1:])) for s in lines.splitlines() if s.startswith("decision ")])
@@ -206,6 +248,16 @@ def verify(args, device):
     np.testing.assert_allclose(results[:, 2:], scores, atol=.01, rtol=5e-4)
     print(f"{device} {args.size} seed 33, 12 training and 4 held-out contexts, "
           f"all sample anchors and predictions agree, max score difference {np.max(abs(results[:, 2:] - scores)):.6g}")
+
+    if args.save_calibration or args.scan:
+        packages = [row.removeprefix("calibration ") for row in lines.splitlines() if row.startswith("calibration ")]
+        if len(packages) != 1 or json.loads(packages[0])["schema"] != "mne-cpp.scan-ubm-calibration/1":
+            raise ValueError("The reference executable did not export a native Scan calibration.")
+        if args.scan:
+            check_scan(args.scan, model, packages[0], x, names, types, start, scan_scores)
+    if args.save_calibration:
+        with args.save_calibration.open("x", encoding="utf-8") as file:
+            file.write(packages[0] + "\n")
 
 
 def main():
@@ -218,7 +270,11 @@ def main():
     parser.add_argument("--models", type=Path, required=True, help="Local seed-33 UBM parity cache")
     parser.add_argument("--raw", type=Path, required=True, help="Full sample_audvis_raw.fif")
     parser.add_argument("--size", choices=("xtiny", "tiny", "small", "base"), default="xtiny")
+    parser.add_argument("--scan", type=Path, help="Also check two native windows with the mne_scan executable")
+    parser.add_argument("--save-calibration", type=Path, help="Write a new native Scan package after parity checks (requires --device)")
     args = parser.parse_args()
+    if args.save_calibration and (not args.device or args.save_calibration.exists()):
+        parser.error("--save-calibration requires --device and a new output file")
     for device in ([args.device] if args.device else ("eeg", "meg")):
         verify(args, device)
 

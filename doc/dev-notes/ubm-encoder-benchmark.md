@@ -279,6 +279,26 @@ difference over 16 relative scores per modality was 5.514e-12 for EEG and 5.543e
 (rounded up). These numbers measure agreement with the independent discriminant, not accuracy
 against trial labels.
 
+## Headless Scan with a frozen native calibration
+
+Add `--scan out/Release/bin/mne_scan` to the native check above. The driver exports the
+training-only probe and ordered SI statistics to a private temporary directory. MNE-Python
+writes two overlapping held-out contexts as a 1,800-sample double-precision FIFF stream
+beginning at the exclusive training boundary. The checker opens the default project, replays
+the stream at 200 Hz and compares the final decision after shutdown with NumPy. It requires
+both jobs, an inactive live observer, no loss, no interruption, no output files, the correct
+condition order, exact original sample indices and the event check's unchanged score tolerances.
+Use `--device eeg --save-calibration native.json` only if you intend to retain the fitted
+parameters locally. Existing files are refused. Keep calibration packages out of version control.
+
+On 31 December 2026 the Windows x64 Release build (ONNX Runtime 1.32.0 CPU) drained both
+windows in each modality using the local seed-33 xtiny models. The final window spanned
+[21,640, 23,240) at 200 Hz, anchored at 22,040. The final EEG prediction was condition 4
+and the MEG prediction was condition 1. Maximum absolute differences from the corresponding
+NumPy scores were 1.88e-12 and 3.73e-12, respectively. Neither observation lost samples or
+dropped jobs. The deliberately short replay tests shutdown and sample alignment. It cannot
+establish sustained throughput, pretrained decoding accuracy or a closed-loop latency budget.
+
 ## Continuous and paced native replay
 
 Append `--continuous` to the native command above to check every one-second stride, or `--paced`

@@ -124,7 +124,7 @@ std::expected<JSONObject, CommandError> read_replay_object(const CommandLinePars
     const auto path = path_from_utf8(parser.value(option));
     std::error_code error;
     const auto size = std::filesystem::file_size(path, error);
-    if (error || !std::filesystem::is_regular_file(path, error) || size > limit * 1024U * 1024U) {
+    if (error || !std::filesystem::is_regular_file(path, error) || size > static_cast<std::uintmax_t>(limit) * 1024U * 1024U) {
         return std::unexpected(CommandError{"io_error", std::format("--{} needs a regular JSON file up to {} MiB", option, limit), {}});
     }
     std::ifstream input(path, std::ios::binary);
@@ -343,11 +343,13 @@ int mne::run_headless(int argc, char* argv[])
     parser.add_option({{"p300-example"}, "Print a synthetic EEG recording and flash plan as JSON for --p300-replay.", "", ""});
     parser.add_option({{"p300-replay"}, "Score P300 selections offline from a JSON plan with inline EEG or --p300-raw. Print one JSON result.", "plan.json", ""});
     parser.add_option({{"p300-raw"}, "Read calibrated EEG and trigger pulses from this FIFF recording, using symbol order from --p300-replay.", "file.fif", ""});
+    parser.add_option({{"ubm-stream"}, "Observe this stream_source in a 200 Hz project with --ubm-calibration and --ubm-model. No participant outputs.", "node", ""});
+    parser.add_option({{"ubm-calibration"}, "Frozen native Scan probe, SI statistics and ordered MNI305 features for --ubm-stream.", "calibration.json", ""});
     parser.add_option({{"ubm-replay"}, "Score an analyze.ubm.decode result offline with --probe and print JSON. No acquisition.", "report.json", ""});
     parser.add_option({{"probe"}, "Frozen probe exported with the --ubm-replay report.", "probe.json", ""});
     parser.add_option({{"ubm-raw"}, "With --ubm-model, re-encode held-out events from the original local recording, ignoring saved embeddings.", "raw", ""});
-    parser.add_option({{"ubm-model"}, "Local ONNX encoder used by Analyze for --ubm-raw (offline replay only).", "model.onnx", ""});
-    parser.add_option({{"ubm-stride-samples"}, "With --ubm-raw and --ubm-model, slide offline by 1–1599 samples at 200 Hz. Up to 512 windows including events.", "N", ""});
+    parser.add_option({{"ubm-model"}, "Local ONNX encoder matching --ubm-raw or --ubm-stream.", "model.onnx", ""});
+    parser.add_option({{"ubm-stride-samples"}, "Slide by 1–1599 samples at 200 Hz. Default 200 for --ubm-stream. Offline --ubm-raw allows 512 windows including events.", "N", ""});
     parser.add_option({{"control"}, "Open the control channel and write the instance file; without a setup, serve until scan.quit.", "", ""});
     parser.add_option({{"grant-agents"}, "With --control: the operator's grant for this session: agents may act from the start (the policy and the consent switch still refuse them; stimulation needs a protocol the operator confirms).", "", ""});
     parser.add_option({{"window"}, "With --control: run the window without showing it, attached to this service, which then serves its ui.* commands (ui.inspect, ui.screenshot); with --registry-json: list them.", "", ""});
@@ -383,10 +385,20 @@ int mne::run_headless(int argc, char* argv[])
     if ((parser.is_set("json") || parser.is_set("ubm-replay") || replay) && Log::level() < Log::Level::Warning) {
         Log::set_level(Log::Level::Warning);
     }
+    const bool native = parser.is_set("ubm-stream") || parser.is_set("ubm-calibration");
+    if (native) {
+        for (const char* option : {"ubm-stream", "ubm-calibration", "ubm-model", "ubm-stride-samples"}) {
+            if (parser.values(option).size() > 1)
+                return reporter.error("usage", std::format("Give --{} only once.", option), ScanExitUsage);
+        }
+    }
+    if (native && (replay || parser.is_set("ubm-replay") || parser.is_set("probe") || parser.is_set("ubm-raw") || parser.is_set("control") || parser.is_set("registry-json") || parser.is_set("record") || parser.positional_arguments().size() != 1 || parser.value("ubm-stream").empty() || parser.value("ubm-calibration").empty() || parser.value("ubm-model").empty())) {
+        return reporter.error("usage", "Give one project, --ubm-stream NODE, --ubm-calibration FILE and --ubm-model MODEL.onnx without replay, recording or control options.", ScanExitUsage);
+    }
     if (replay) {
         return replay_bci(parser, reporter, *replay);
     }
-    if (parser.is_set("ubm-replay") || parser.is_set("probe") || parser.is_set("ubm-raw") || parser.is_set("ubm-model") || parser.is_set("ubm-stride-samples")) {
+    if (!native && (parser.is_set("ubm-replay") || parser.is_set("probe") || parser.is_set("ubm-raw") || parser.is_set("ubm-model") || parser.is_set("ubm-stride-samples"))) {
         return replay_ubm(parser, reporter);
     }
     if (parser.positional_arguments().size() > 1) {
@@ -413,6 +425,33 @@ int mne::run_headless(int argc, char* argv[])
     }
     if (window && !control && registryFile.empty()) {
         return reporter.error("usage", "--window serves the window's commands on the control channel; add --control", ScanExitUsage);
+    }
+
+    // Check the observation inputs before a project can open a physical device.
+    std::optional<ScanUBMStream::Calibration> calibration;
+    std::optional<ScanUBMStream::Encoder> encoder;
+    int stride = 200;
+    if (native) {
+        if (parser.is_set("ubm-stride-samples"))
+            stride = to_int(parser.value("ubm-stride-samples")).value_or(0);
+        if (stride <= 0 || stride >= ScanUBMWindow::length)
+            return reporter.error("usage", "Use --ubm-stride-samples with an integer from 1 to 1599.", ScanExitUsage);
+        const auto bundle = read_replay_object(parser, "ubm-calibration", 16);
+        if (!bundle)
+            return reporter.error(bundle.error().code, bundle.error().message, ScanExitFailure);
+        auto loaded = ScanUBMStream::Calibration::fromJson(*bundle);
+        if (!loaded)
+            return reporter.error("calibration", loaded.error().what(), ScanExitFailure);
+        calibration.emplace(std::move(*loaded));
+        const auto model = parser.value("ubm-model");
+        const auto path = path_from_utf8(model);
+        std::error_code ec;
+        if (path.extension() != ".onnx" || !std::filesystem::is_regular_file(path, ec))
+            return reporter.error("model", "Use --ubm-model with a local .onnx file.", ScanExitFailure);
+        auto bound = ScanUBMStream::loadEncoder(model);
+        if (!bound)
+            return reporter.error("model", bound.error().what(), ScanExitFailure);
+        encoder.emplace(std::move(*bound));
     }
 
     ScanSession::Options options;
@@ -470,7 +509,12 @@ int mne::run_headless(int argc, char* argv[])
     }
     if (!project.empty()) {
         const std::string record = parser.value("record");
-        const auto started = record.empty() ? session.start() : session.start_recording(record);
+        const auto start = [&]() -> EngineExpected<JSONObject> {
+            if (!native)
+                return record.empty() ? session.start() : session.start_recording(record);
+            return session.start_with_ubm(parser.value("ubm-stream"), std::move(calibration->channels), stride, calibration->probeJson, std::move(*encoder));
+        };
+        const auto started = start();
         if (!started) {
             report_events(session, reporter, cursor);
             return reporter.error(record.empty() ? "start" : "record", started.error().message, ScanExitFailure);
@@ -497,7 +541,10 @@ int mne::run_headless(int argc, char* argv[])
             lastStatus = now;
             if (state == "running") {
                 const JSONObject status = session.status();
-                reporter.line("status", JSONObject{{"run", status["run"]}, {"recording", status["recording"]["state"]}}, {});
+                JSONObject progress{{"run", status["run"]}, {"recording", status["recording"]["state"]}};
+                if (native)
+                    progress["ubm"] = status["ubm"];
+                reporter.line("status", progress, {});
             }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -517,9 +564,27 @@ int mne::run_headless(int argc, char* argv[])
     if (!runError.empty() && exitCode == ScanExitSuccess) {
         exitCode = reporter.error("run", runError, ScanExitFailure);
     }
+    if (native && exitCode == ScanExitSuccess && !g_interrupted.load()) {
+        const auto observation = session.final_ubm_report();
+        if (!observation || !observation->latest || observation->stale || observation->failed || observation->dropped ||
+            observation->discontinuities || observation->reportedLostSamples) {
+            exitCode = reporter.error("ubm", "Incomplete UBM observation. Check the original sample clock, allow eight seconds after training and inspect the UBM loss counters.", ScanExitFailure);
+        }
+    }
     session.close_control_channel();
-    reporter.line("result", JSONObject{{"files", files}, {"status", status}, {"interrupted", g_interrupted.load()}},
-                  std::format("mne_scan: done, {} samples in {} blocks; {} result file(s)", status["run"]["samples"].to_integer(0),
-                              status["run"]["blocks"].to_integer(0), files.size()));
+    JSONObject result{{"files", files}, {"status", status}, {"interrupted", g_interrupted.load()}};
+    std::string prediction;
+    if (native) {
+        if (const auto final = session.final_ubm_report()) {
+            result["ubm_final"] = scan_ubm_status_json(*final);
+            if (exitCode == ScanExitSuccess && !g_interrupted.load() && final->latest) {
+                const auto& decision = *final->latest;
+                prediction = std::format(", final UBM condition {} at sample {} (200 Hz)", decision.predicted, decision.window.sample);
+            }
+        }
+    }
+    reporter.line("result", result,
+                  std::format("mne_scan: done, {} samples in {} blocks; {} result file(s){}", status["run"]["samples"].to_integer(0),
+                              status["run"]["blocks"].to_integer(0), files.size(), prediction));
     return exitCode;
 }
