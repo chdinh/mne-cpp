@@ -64,6 +64,26 @@ Must be called before reading data.
 
 ---
 
+### open_checked(path, resolve)
+
+Open a BrainVision recording with a resolver for every input file.
+
+A gateway can enforce the same access policy on the .vhdr and the files named inside it before the reader opens any of them.
+
+**Parameters:**
+
+- **path** : *const std::filesystem::path &*
+  Header path.
+
+- **resolve** : *const std::function&lt; std::filesystem::path(const std::filesystem::path &)&gt; &*
+  Return a permitted absolute path or an empty path to refuse a file.
+
+**Returns:**
+
+- *bool* — Whether all requested paths are permitted and the recording can be read.
+
+---
+
 ### info()
 
 **Returns:**

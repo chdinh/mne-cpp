@@ -28,9 +28,7 @@ A reference wins if its absolute correlation reaches its threshold and is at lea
 The two scoring primitives — `maxAbsCorrelation` and `muscleScore` — are exposed publicly so an interactive viewer can display the per-component evidence behind each decision and let the user override the label without having to recompute the [`ICA`](/docs/api/dsp/ica) itself.
 
 ```cpp title="src/examples/ex_decoding/main.cpp"
-const ICALabel labels = ICALabel::classify(MatrixView<const double>(icaSources.data(), 4, n),
-                                           MatrixView<const double>(eog.data(), 1, n),
-                                           MatrixView<const double>(ecg.data(), 1, n), kSFreq);
+const ICALabel labels = ICALabel::classify(icaSources, eog, ecg, kSFreq);
 const std::vector<int> reject = labels.artifactComponents(); // indices to drop before back-projection
 for (std::size_t k = 0; k < labels.size(); ++k) {
     std::println("component {} {} confidence {:g}", k, ICALabel::labelToString(labels.labels()[k]), labels.confidences()[k]);
@@ -174,10 +172,8 @@ This measures roughness relative to white noise, not power in a fixed band.
 
 K-means clustering, spatial decoding and ICA labelling on synthetic signals.
 
-````cpp title="src/examples/ex_decoding/main.cpp, line 409"
-const ICALabel labels = ICALabel::classify(MatrixView<const double>(icaSources.data(), 4, n),
-                                           MatrixView<const double>(eog.data(), 1, n),
-                                           MatrixView<const double>(ecg.data(), 1, n), kSFreq);
+````cpp title="src/examples/ex_decoding/main.cpp, line 471"
+const ICALabel labels = ICALabel::classify(icaSources, eog, ecg, kSFreq);
 const std::vector<int> reject = labels.artifactComponents(); // indices to drop before back-projection
 for (std::size_t k = 0; k < labels.size(); ++k) {
     std::println("component {} {} confidence {:g}", k, ICALabel::labelToString(labels.labels()[k]), labels.confidences()[k]);

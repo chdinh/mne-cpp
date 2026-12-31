@@ -201,7 +201,7 @@ int run_average_layout(Host& host, const TextMetrics& metrics)
 
 K-means clustering, spatial decoding and ICA labelling on synthetic signals.
 
-````cpp title="src/examples/ex_decoding/main.cpp, line 160"
+````cpp title="src/examples/ex_decoding/main.cpp, line 192"
 //=============================================================================================================
 /** Grouped bars, one group per channel, with a value axis, a zero line and a legend. */
 viz::DisplayList bar_panel(const std::string& title, const std::vector<BarSeries>& series, double width, double height,
@@ -212,7 +212,7 @@ viz::DisplayList bar_panel(const std::string& title, const std::vector<BarSeries
     const double top = 3.0 * line + 22.0;
     const double plotWidth = width - left - 12.0;
     const double plotHeight = height - top - 2.0 * line - 20.0;
-    const auto groups = static_cast<Index>(series.front().values.size());
+    const auto groups = static_cast<std::size_t>(series.front().values.size());
     double lo = 0.0;
     double hi = 0.0;
     for (const BarSeries& s : series) {

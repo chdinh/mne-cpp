@@ -28,7 +28,7 @@ covariances.reserve(cspEpochs.size());
 trials.reserve(cspEpochs.size());
 for (const auto& epoch : cspEpochs) {
     const auto X = centered_epoch(epoch);
-    const double n = static_cast<double>(epoch.cols());
+    const double n = static_cast<double>(epoch.extent(1));
     covariances.push_back(X * X.T() / (n - 1));
     trials.push_back(covariances.back().view());
 }
@@ -39,9 +39,9 @@ for (int trial = 38; trial < 40; ++trial) {
     const auto covariance = trials[static_cast<std::size_t>(trial)];
     const int frozenLabel = baseline.predict(covariance);
     const int adaptiveLabel = adaptive.predict(covariance);
-    ok &= expect(frozenLabel == classes(trial) && adaptiveLabel == classes(trial),
+    ok &= expect(frozenLabel == classes[trial] && adaptiveLabel == classes[trial],
                  std::format("Riemannian MDM identifies held-out trial {}", trial));
-    adaptive.updateSupervised(covariance, classes(trial), 0.1);
+    adaptive.updateSupervised(covariance, classes[trial], 0.1);
 }
 ```
 
@@ -135,7 +135,7 @@ Move only the labelled mean along its affine-invariant geodesic towards the tria
 
 K-means clustering, spatial decoding and ICA labelling on synthetic signals.
 
-````cpp title="src/examples/ex_decoding/main.cpp, line 323"
+````cpp title="src/examples/ex_decoding/main.cpp, line 366"
 RiemannianMDM baseline;
 baseline.fit(std::span(trials).first(38), {classes.data(), 38});
 RiemannianMDM adaptive = baseline;
@@ -143,9 +143,9 @@ for (int trial = 38; trial < 40; ++trial) {
     const auto covariance = trials[static_cast<std::size_t>(trial)];
     const int frozenLabel = baseline.predict(covariance);
     const int adaptiveLabel = adaptive.predict(covariance);
-    ok &= expect(frozenLabel == classes(trial) && adaptiveLabel == classes(trial),
+    ok &= expect(frozenLabel == classes[trial] && adaptiveLabel == classes[trial],
                  std::format("Riemannian MDM identifies held-out trial {}", trial));
-    adaptive.updateSupervised(covariance, classes(trial), 0.1);
+    adaptive.updateSupervised(covariance, classes[trial], 0.1);
 }
 ````
 

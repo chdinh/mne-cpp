@@ -7,7 +7,7 @@ sidebar_position: 6
 
 # Namespace Members
 
-Index of 860 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
+Index of 862 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
 
 - **acq_build_date_time** `[fn]` in [mne](/docs/api/core/)
 - **acq_build_hash** `[fn]` in [mne](/docs/api/core/)
@@ -679,6 +679,7 @@ cross_talk, st_duration, st_correlation, ...): SSS, or tSSS with st_duration, at
 - **register_device_schemes** `[fn]` in [mne](/docs/api/core/) — Registers every scheme of this library, as the functions above do one by one; for programs that offer all sources, such as mne_acq.
 - **register_eego_scheme** `[fn]` in [mne](/docs/api/core/) — Registers the eego:// scheme (ANT Neuro eego) with `DeviceRegistry::instance()`, as `register_brainamp_scheme()` does for brainamp://.
 - **register_fiff_scheme** `[fn]` in [mne](/docs/api/core/) — Registers the fiff:// scheme with `DeviceRegistry::instance()`.
+- **register_fiff_scheme** `[fn]` in [mne](/docs/api/core/) — Registers fiff:// with optional replay discovery.
 - **register_ftbuffer_scheme** `[fn]` in [mne](/docs/api/core/) — Registers the ftbuffer:// scheme (a FieldTrip buffer server, e.g.
 - **register_ftbuffer_scheme** `[fn]` in [mne](/docs/api/core/) — Register the FieldTrip backend with a custom localhost discovery port.
 - **register_gusbamp_scheme** `[fn]` in [mne](/docs/api/core/) — Registers the gusbamp:// scheme (g.tec g.USBamp, up to four synchronised) with `DeviceRegistry::instance()`, as `register_brainamp_scheme()` does for brainamp://.
@@ -691,6 +692,7 @@ cross_talk, st_duration, st_correlation, ...): SSS, or tSSS with st_duration, at
 - **register_simulated_audio_scheme** `[fn]` in [mne](/docs/api/core/) — Registers the simulated-audio:// scheme (a clocked audio output simulated in software, optionally played into a file) with `DeviceRegistry::instance()`, as `register_brainamp_scheme()` does for brainamp://.
 - **register_streaming_board_scheme** `[fn]` in [mne](/docs/api/core/) — Registers the streaming_board:// scheme (what a BrainFlow session streams with add_streamer, received without BrainFlow) with `DeviceRegistry::instance()`, as `register_brainamp_scheme()` does for brainamp://.
 - **register_tmsi_scheme** `[fn]` in [mne](/docs/api/core/) — Registers the tmsi:// scheme (TMSi Refa and Porti) with `DeviceRegistry::instance()`, as `register_brainamp_scheme()` does for brainamp://.
+- **register_unicorn_scheme** `[fn]` in [mne](/docs/api/core/) — Registers unicorn:// for the g.tec Unicorn Hybrid Black.
 - **remez** `[fn]` in [mne](/docs/api/core/) — The equiripple (minimax) linear-phase FIR filter of the Parks-McClellan algorithm, as scipy.signal.remez(taps, bands, desired, weight, fs=fs, maxiter=maxiter, grid_density=grid_density) with type "bandpass": the Remez exchange on a dense grid of (taps + 1) / 2 * grid_density points; a port of scipy's C code (after McClellan, Parks and Rabiner 1973).
 - **remove_fmri_gradient_artifact** `[fn]` in [mne](/docs/api/core/) — Removes the fMRI gradient artifact from data channels in place, as mne.preprocessing.remove_fmri_gradient_artifact(raw, tr_events, window, tr_tol, picks, method="AAS"): the picked rows are replaced by `GradientRemover::correct()` of them.
 - **remove_instance_file** `[fn]` in [mne](/docs/api/core/)

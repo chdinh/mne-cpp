@@ -31,7 +31,7 @@ The implementation operates on the raw broadband signal; no rereferencing or fil
 
 ```cpp title="src/examples/ex_dsp_artifacts/main.cpp"
 BridgedElectrodeParams bridging; // electrical distance below 0.3 flags a pair
-const std::vector<std::pair<int, int>> bridged = compute_bridged_electrodes(data, info, bridging);
+const std::vector<std::pair<int, int>> bridged = compute_bridged_electrodes(MatrixView<const double>(data.data(), data.rows(), data.cols()), info, bridging);
 ```
 
 ---
@@ -41,16 +41,16 @@ const std::vector<std::pair<int, int>> bridged = compute_bridged_electrodes(data
 ### compute_electrical_distance(data, info)
 
 ```cpp
-Eigen::MatrixXd compute_electrical_distance(const Eigen::MatrixXd & data, const [Info](/docs/api/core/info) & info);
+[Matrix](/docs/api/math/matrix)< double > compute_electrical_distance(MatrixView< const double > data, const [Info](/docs/api/core/info) & info);
 ```
 
 Compute electrical distance matrix between EEG channels.
 
-Electrical distance is defined as the standard deviation of the difference signal between two channels, normalised by the geometric mean of their individual standard deviations. Bridged electrodes will have near-zero electrical distance.
+Electrical distance is defined as the standard deviation of the difference signal between two channels, normalised by the geometric mean of their individual standard deviations. Bridged electrodes will have near-zero electrical distance. This normalized statistic is dimensionless. MNE-Python's per-epoch difference variance in square microvolts uses a different scale. The diagonal is zero. A pair with a flat or non-finite signal, or fewer than two samples, has undefined distance (NaN). Such pairs are never classified as bridges. A mismatch between data and channel count returns an empty matrix.
 
 **Parameters:**
 
-- **data** : *const Eigen::MatrixXd &*
+- **data** : *MatrixView&lt; const double &gt;*
   Data matrix (n_channels x n_times).
 
 - **info** : *const [Info](/docs/api/core/info) &*
@@ -58,23 +58,21 @@ Electrical distance is defined as the standard deviation of the difference signa
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Electrical distance matrix (n_eeg x n_eeg), with EEG channel indices stored in the order they appear in info.
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — Electrical distance matrix (n_eeg x n_eeg), with EEG channel indices stored in the order they appear in info.
 
 ---
 
 ### compute_bridged_electrodes(data, info, params)
 
 ```cpp
-std::vector< std::pair< int, int > > compute_bridged_electrodes(const Eigen::MatrixXd & data, const [Info](/docs/api/core/info) & info, const [BridgedElectrodeParams](/docs/api/dsp/bridged-electrode-params) & params);
+std::vector< std::pair< int, int > > compute_bridged_electrodes(MatrixView< const double > data, const [Info](/docs/api/core/info) & info, const [BridgedElectrodeParams](/docs/api/dsp/bridged-electrode-params) & params);
 ```
 
 Detect bridged EEG electrodes.
 
-Finds pairs of EEG channels whose electrical distance falls below the threshold, indicating a physical or gel bridge.
-
 **Parameters:**
 
-- **data** : *const Eigen::MatrixXd &*
+- **data** : *MatrixView&lt; const double &gt;*
   Data matrix (n_channels x n_times).
 
 - **info** : *const [Info](/docs/api/core/info) &*

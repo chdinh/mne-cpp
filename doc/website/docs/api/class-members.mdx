@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10399 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10400 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -2990,7 +2990,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **fit** `[fn]` in [RiemannianMDM](/docs/api/ml/riemannian-mdm) — Replace the model with each class's equally weighted Fréchet mean (minimum sum of squared distances).
 - **fit** `[fn]` in [RobustScaler](/docs/api/ml/robust-scaler) — Fits the centre and scale of every row of `data`.
 - **fit** `[fn]` in [SPoC](/docs/api/ml/s-po-c) — Fit [`SPoC`](/docs/api/ml/s-po-c) from epoch data and a continuous target variable.
-- **fit** `[fn]` in [SSD](/docs/api/ml/ssd) — Fit [`SSD`](/docs/api/ml/ssd) from continuous data.
+- **fit** `[fn]` in [SSD](/docs/api/ml/ssd) — Fit [`SSD`](/docs/api/ml/ssd) from finite continuous channel-by-time samples.
 - **fit** `[fn]` in [Xdawn](/docs/api/dsp/xdawn) — Fit xDAWN spatial filters for a target event code.
 - **fit_camera** `[fn]` in [BrainSnapshot](/docs/api/viz/brain-snapshot) — Returns to the default camera, which fits the bounding box of the shown surfaces.
 - **fit_dipoles** `[fn]` in [DipoleFit](/docs/api/inv/dipole-fit) — Fit a single dipole to each time point of averaged data.
@@ -5568,6 +5568,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **open** `[fn]` in [VolumeFolderSource](/docs/api/engine/volume-folder-source) — Starts watching the folder and waits for its first volume, whose shape, voxel size, affine and TR the signal takes; later volumes of another shape are skipped and counted as lost.
 - **open** `[fn]` in [WindowEndpoint](/docs/api/viz/window-endpoint) — Opens the control channel and writes the instance file.
 - **open** `[fn]` in [XDFReader](/docs/api/io/xdf-reader) — Open and parse the file header.
+- **open_checked** `[fn]` in [BrainVisionReader](/docs/api/io/brain-vision-reader) — Open a BrainVision recording with a resolver for every input file.
 - **open_control** `[fn]` in [Application](/docs/api/viz/application) — Opens the control channel of the frame ([`WindowEndpoint`](/docs/api/viz/window-endpoint)) over the whole registry and writes the instance file "&lt;program&gt;-&lt;pid&gt;.json".
 - **open_menu** `[fn]` in [WorkbenchRoot](/docs/api/viz/workbench-root) — Opens a menu of the drawn menu bar below its title.
 - **open_palette** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Opens the command palette.
@@ -8986,7 +8987,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **stop** `[var]` in [LauncherBackgroundControl](/docs/api/engine/launcher-background-control) — Asks it to end; empty: `terminate_process()` (SIGTERM, a clean stop).
 - **stop** `[fn]` in [PeriodicTask](/docs/api/viz/periodic-task)
 - **stop** `[fn]` in [RecordingOutput](/docs/api/engine/recording-output) — Writes everything recorded until now, the annotations, and closes the files; control path.
-- **stop** `[fn]` in [RecordingOutput](/docs/api/engine/recording-output) — Adds the closing command at the current stream boundary and stops under the same control lock.
+- **stop** `[fn]` in [RecordingOutput](/docs/api/engine/recording-output) — Marks the last committed sample with the closing command and stops under the same control lock.
 - **stop** `[fn]` in [RecordingSession](/docs/api/acq/recording-session) — Stops the event stream's recorder, gives its events and annotations to every other modality on its own samples, and stops the others; every file and sidecar is complete on return.
 - **stop** `[fn]` in [StreamRecorder](/docs/api/acq/stream-recorder) — Records every sample committed until now, writes the annotations and closes the files (and writes the BIDS sidecars).
 - **stop** `[fn]` in [UpdateChecker](/docs/api/engine/update-checker) — Cancels a running check and waits for it; no check starts afterwards.

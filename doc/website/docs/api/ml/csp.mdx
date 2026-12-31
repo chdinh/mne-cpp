@@ -31,7 +31,7 @@ The implementation expects exactly two unique class labels in `y` and epochs alr
 ```cpp title="src/examples/ex_decoding/main.cpp"
 CSP csp(2); // one filter per class
 csp.fit(cspEpochs, classes);
-const MatrixXd cspFeatures = csp.transform(cspEpochs); // epochs x components, log band power
+const Matrix<double> cspFeatures = csp.transform(cspEpochs); // epochs x components, log band power
 ```
 
 ---
@@ -61,10 +61,10 @@ Fit [`CSP`](/docs/api/ml/csp) from labelled epoch data (binary classification).
 
 **Parameters:**
 
-- **epochs** : *const std::vector&lt; Eigen::MatrixXd &gt; &*
+- **epochs** : *std::span&lt; const [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt;*
   [`Vector`](/docs/api/math/vector) of epoch matrices, each (n_channels × n_times).
 
-- **y** : *const Eigen::VectorXi &*
+- **y** : *VectorView&lt; const int &gt;*
   Class label for each epoch (must contain exactly 2 unique values).
 
 ---
@@ -79,12 +79,12 @@ When transformInto == CspSpace, returns a matrix where each n_components rows co
 
 **Parameters:**
 
-- **epochs** : *const std::vector&lt; Eigen::MatrixXd &gt; &*
+- **epochs** : *std::span&lt; const [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt;*
   [`Vector`](/docs/api/math/vector) of epoch matrices, each (n_channels × n_times).
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Feature matrix.
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — Feature matrix.
 
 ---
 
@@ -94,15 +94,15 @@ Fit and transform in one step.
 
 **Parameters:**
 
-- **epochs** : *const std::vector&lt; Eigen::MatrixXd &gt; &*
+- **epochs** : *std::span&lt; const [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt;*
   Epoch data.
 
-- **y** : *const Eigen::VectorXi &*
+- **y** : *VectorView&lt; const int &gt;*
   Class labels.
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Feature matrix (same as transform output).
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — Feature matrix (same as transform output).
 
 ---
 
@@ -114,12 +114,12 @@ Only valid when transformInto == AveragePower.
 
 **Parameters:**
 
-- **X** : *const Eigen::MatrixXd &*
+- **X** : *MatrixView&lt; const double &gt;*
   Feature matrix (n_epochs × n_components).
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Sensor-space projection (n_epochs × n_channels × n_components). Stored as (n_epochs, n_channels * n_components) flattened.
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — Sensor-space projection (n_epochs × n_channels × n_components). Stored as (n_epochs, n_channels * n_components) flattened.
 
 ---
 
@@ -127,7 +127,7 @@ Only valid when transformInto == AveragePower.
 
 **Returns:**
 
-- *const Eigen::MatrixXd &* — Spatial filters (n_components × n_channels).
+- *const [Matrix](/docs/api/math/matrix)&lt; double &gt; &* — Spatial filters (n_components × n_channels).
 
 ---
 
@@ -135,7 +135,7 @@ Only valid when transformInto == AveragePower.
 
 **Returns:**
 
-- *const Eigen::MatrixXd &* — Spatial patterns (n_channels × n_components).
+- *const [Matrix](/docs/api/math/matrix)&lt; double &gt; &* — Spatial patterns (n_channels × n_components).
 
 ---
 
@@ -143,7 +143,7 @@ Only valid when transformInto == AveragePower.
 
 **Returns:**
 
-- *const Eigen::VectorXd &* — Mean band power per component (computed during fit).
+- *const [Vector](/docs/api/math/vector)&lt; double &gt; &* — Mean band power per component (computed during fit).
 
 ---
 
@@ -151,7 +151,7 @@ Only valid when transformInto == AveragePower.
 
 **Returns:**
 
-- *const Eigen::VectorXd &* — Standard deviation of band power per component (computed during fit).
+- *const [Vector](/docs/api/math/vector)&lt; double &gt; &* — Standard deviation of band power per component (computed during fit).
 
 ---
 
@@ -167,7 +167,7 @@ Only valid when transformInto == AveragePower.
 
 **Returns:**
 
-- *const Eigen::MatrixXd &* — All filters, one per row (MNE-Python's filters_).
+- *const [Matrix](/docs/api/math/matrix)&lt; double &gt; &* — All filters, one per row (MNE-Python's filters_).
 
 ---
 
@@ -175,7 +175,7 @@ Only valid when transformInto == AveragePower.
 
 **Returns:**
 
-- *const Eigen::MatrixXd &* — All patterns, one per row (MNE-Python's patterns_).
+- *const [Matrix](/docs/api/math/matrix)&lt; double &gt; &* — All patterns, one per row (MNE-Python's patterns_).
 
 ---
 
@@ -205,16 +205,16 @@ by MNE-Python (mne.decoding.CSP, read by `read_csp()`): its transform is then MN
 
 **Parameters:**
 
-- **filters** : *Eigen::MatrixXd*
+- **filters** : *[Matrix](/docs/api/math/matrix)&lt; double &gt;*
   All spatial filters, one per row, in MNE-Python's order (filters_); the first `nComponents` transform.
 
-- **patterns** : *Eigen::MatrixXd*
+- **patterns** : *[Matrix](/docs/api/math/matrix)&lt; double &gt;*
   All spatial patterns, one per row (patterns_).
 
-- **mean** : *Eigen::VectorXd*
+- **mean** : *[Vector](/docs/api/math/vector)&lt; double &gt;*
   Mean band power per component (mean_; empty for CspSpace).
 
-- **stddev** : *Eigen::VectorXd*
+- **stddev** : *[Vector](/docs/api/math/vector)&lt; double &gt;*
   Power standard deviation (std_) in squared signal units. Every positive value is used; a zero deviation leaves the feature centered only.
 
 - **nComponents** : *int*
@@ -244,17 +244,17 @@ by MNE-Python (mne.decoding.CSP, read by `read_csp()`): its transform is then MN
 
 K-means clustering, spatial decoding and ICA labelling on synthetic signals.
 
-````cpp title="src/examples/ex_decoding/main.cpp, line 298"
+````cpp title="src/examples/ex_decoding/main.cpp, line 341"
 CSP csp(2); // one filter per class
 csp.fit(cspEpochs, classes);
-const MatrixXd cspFeatures = csp.transform(cspEpochs); // epochs x components, log band power
+const Matrix<double> cspFeatures = csp.transform(cspEpochs); // epochs x components, log band power
 // Which component favours which class depends on the eigenvector order; score both assignments
 int agree = 0;
 for (int e = 0; e < 40; ++e) {
-    agree += (cspFeatures(e, 0) > cspFeatures(e, 1)) == (classes(e) == 1);
+    agree += (cspFeatures[e, 0] > cspFeatures[e, 1]) == (classes[e] == 1);
 }
 const int cspCorrect = std::max(agree, 40 - agree);
-ok &= expect(csp.isFitted() && cspFeatures.rows() == 40 && cspFeatures.cols() == 2 && cspCorrect == 40,
+ok &= expect(csp.isFitted() && cspFeatures.extent(0) == 40 && cspFeatures.extent(1) == 2 && cspCorrect == 40,
              std::format("CSP log-power features separate {} of 40 epochs", cspCorrect));
 ````
 

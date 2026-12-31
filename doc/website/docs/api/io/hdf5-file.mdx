@@ -113,7 +113,7 @@ if (filters) {
 
 K-means clustering, spatial decoding and ICA labelling on synthetic signals.
 
-````cpp title="src/examples/ex_decoding/main.cpp, line 383"
+````cpp title="src/examples/ex_decoding/main.cpp, line 435"
 // The file is plain HDF5: h5io stores the CSP's attributes as members "key_<name>" of the group "mnepython"
 const Expected<HDF5File> file = HDF5File::open(cspFile);
 const Expected<HDF5Dataset> stored = file ? file->root().dataset("mnepython/key_filters_") : Expected<HDF5Dataset>(std::unexpected(file.error()));
@@ -121,8 +121,11 @@ const Expected<HDF5Value> filters = stored ? stored->read() : Expected<HDF5Value
 if (filters) {
     std::println("filters_ in {}: {} of shape {} x {}", utf8_from_path(cspFile.filename()), filters->datatype().description(), filters->shape()[0], filters->shape()[1]);
 }
-const Expected<MatrixXd> storedFilters = filters ? filters->toMatrix() : Expected<MatrixXd>(std::unexpected(filters.error()));
-ok &= expect(storedFilters && *storedFilters == csp.allFilters(), "the HDF5 dataset holds the CSP's filters bit for bit");
+const auto& fitted = csp.allFilters();
+bool identical = filters && filters->shape() == std::vector<std::uint64_t>{fitted.extent(0), fitted.extent(1)};
+if (identical) {
+    const auto values = filters->toDoubles();
+    identical = values && values->size() == fitted.size();
 ````
 
 ## Authors of this file

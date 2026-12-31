@@ -79,7 +79,7 @@ classDiagram
 
 K-means clustering, spatial decoding and ICA labelling on synthetic signals.
 
-````cpp title="src/examples/ex_decoding/main.cpp, line 371"
+````cpp title="src/examples/ex_decoding/main.cpp, line 423"
 const TemporaryDirectory dir("ex_decoding");
 const std::filesystem::path cspFile = dir.file_path("csp.h5");
 const Expected<void> cspSaved = write_csp(cspFile, csp); // mne.decoding.read_csp() loads it
@@ -87,8 +87,8 @@ const Expected<CSP> cspLoaded = read_csp(cspFile);       // and read_csp() loads
 const std::filesystem::path ssdFile = dir.file_path("ssd.h5");
 const Expected<void> ssdSaved = write_ssd(ssdFile, ssd);
 const Expected<SSD> ssdLoaded = read_ssd(ssdFile);
-ok &= expect(cspSaved && cspLoaded && cspLoaded->transform(cspEpochs).isApprox(cspFeatures, 1e-12), "CSP read back from its HDF5 file transforms as before");
-ok &= expect(ssdSaved && ssdLoaded && ssdLoaded->transform(continuous).isApprox(rhythm, 1e-12), "SSD read back from its HDF5 file transforms as before");
+ok &= expect(cspSaved && cspLoaded && (cspLoaded->transform(cspEpochs) - cspFeatures).norm() <= 1e-12 * cspFeatures.norm(), "CSP read back from its HDF5 file transforms as before");
+ok &= expect(ssdSaved && ssdLoaded && (ssdLoaded->transform(continuous) - rhythm).norm() <= 1e-12 * rhythm.norm(), "SSD read back from its HDF5 file transforms as before");
 ````
 
 ### [ex_dsp_maxwell](../../examples/dsp/ex_dsp_maxwell.mdx)

@@ -23,14 +23,14 @@ class mne::SSD
 
 Spatio-spectral decomposition for narrowband signal enhancement on continuous M/EEG.
 
-Computes the spatial filters that jointly maximise variance in the caller-specified signal band and minimise it in the surrounding noise band, returning the `n_components` leading components ranked by signal-to-noise eigenvalue. The fit takes raw continuous data (channels × samples), bandpasses it twice internally with a zero- phase windowed-sinc FIR, builds the two covariance matrices, shrinks the noise covariance towards a scaled identity by `regParam` to keep the generalised eigenproblem well-conditioned, and stores the resulting filters, patterns and eigenvalues. The eigenvalues are directly interpretable as the per-component signal-band power gain over the noise band and are the standard diagnostic for choosing the effective rank of the decomposition.
+Computes the spatial filters that jointly maximise variance in the caller-specified signal band and minimise it in the surrounding reference band, returning the `n_components` leading components ranked by signal-to-noise eigenvalue. The fit takes raw continuous data (channels × samples), bandpasses it twice internally with a zero- phase windowed-sinc FIR, builds the two covariance matrices, shrinks the noise covariance towards a scaled identity by `regParam` to keep the generalised eigenproblem well-conditioned, and stores the resulting filters, patterns and eigenvalues. The eigenvalues are directly interpretable as the per-component signal-band power gain over the noise band and are the standard diagnostic for choosing the effective rank of the decomposition.
 
-`transform` returns the components themselves — a low-dimensional signal that already lives in the band of interest — while `apply` performs the low-rank back-projection $X_\{\text\{clean\}\} = A_\{:,1:k\} W_\{1:k,:\} X$ that yields a sensor-space, denoised reconstruction with the oscillation of interest preserved and the broadband background suppressed; this is the call most downstream pipelines (connectivity, inverse modelling) want when [`SSD`](/docs/api/ml/ssd) is used purely as a preprocessor.
+`transform` applies the learned spatial filters to the input without applying any additional temporal filtering, while `apply` performs the low-rank back-projection $X_\{\text\{clean\}\} = A_\{:,1:k\} W_\{1:k,:\} X$ that yields a sensor-space, denoised reconstruction with the oscillation of interest preserved and the broadband background suppressed; this is the call most downstream pipelines (connectivity, inverse modelling) want when [`SSD`](/docs/api/ml/ssd) is used purely as a preprocessor.
 
 ```cpp title="src/examples/ex_decoding/main.cpp"
 SSD ssd(2);
-ssd.fit(continuous, kSFreq, 8.0, 12.0, 3.0, 20.0); // signal band, flanking noise band
-const MatrixXd rhythm = ssd.transform(continuous); // components x samples, strongest SNR first
+ssd.fit(continuous, kSFreq, 8.0, 12.0, 3.0, 20.0); // signal band, surrounding reference band
+const auto rhythm = ssd.transform(continuous);     // components x samples, strongest SNR first
 ```
 
 ---
@@ -53,11 +53,13 @@ Constructs an [`SSD`](/docs/api/ml/ssd) decoder.
 
 ### fit(data, sfreq, signalLow, signalHigh, noiseLow, noiseHigh)
 
-Fit [`SSD`](/docs/api/ml/ssd) from continuous data.
+Fit [`SSD`](/docs/api/ml/ssd) from finite continuous channel-by-time samples.
+
+The native fit uses the entire surrounding reference band, including the signal frequencies. The input is borrowed only during this call.
 
 **Parameters:**
 
-- **data** : *Eigen::MatrixXd*
+- **data** : *MatrixView&lt; const double &gt;*
   Continuous data (n_channels × n_times).
 
 - **sfreq** : *double*
@@ -83,12 +85,12 @@ Apply spatial filters to data.
 
 **Parameters:**
 
-- **data** : *Eigen::MatrixXd*
+- **data** : *MatrixView&lt; const double &gt;*
   Continuous data (n_channels × n_times).
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Filtered data (n_components × n_times).
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — Spatially projected data (n_components × n_times).
 
 ---
 
@@ -98,7 +100,7 @@ Fit and transform in one step.
 
 **Parameters:**
 
-- **data** : *Eigen::MatrixXd*
+- **data** : *MatrixView&lt; const double &gt;*
   Continuous data (n_channels × n_times).
 
 - **sfreq** : *double*
@@ -118,7 +120,7 @@ Fit and transform in one step.
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Filtered data (n_components × n_times).
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — Spatially projected data (n_components × n_times).
 
 ---
 
@@ -130,12 +132,12 @@ Reconstructs M/EEG signals from which the dynamics described by the excluded com
 
 **Parameters:**
 
-- **data** : *Eigen::MatrixXd*
+- **data** : *MatrixView&lt; const double &gt;*
   Continuous data (n_channels × n_times).
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Denoised data (n_channels × n_times).
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — Denoised data (n_channels × n_times).
 
 ---
 
@@ -143,7 +145,7 @@ Reconstructs M/EEG signals from which the dynamics described by the excluded com
 
 **Returns:**
 
-- *const Eigen::MatrixXd &* — Spatial filters (n_components × n_channels).
+- *const [Matrix](/docs/api/math/matrix)&lt; double &gt; &* — Spatial filters (n_components × n_channels).
 
 ---
 
@@ -151,7 +153,7 @@ Reconstructs M/EEG signals from which the dynamics described by the excluded com
 
 **Returns:**
 
-- *const Eigen::MatrixXd &* — Spatial patterns (n_channels × n_components).
+- *const [Matrix](/docs/api/math/matrix)&lt; double &gt; &* — Spatial patterns (n_channels × n_components).
 
 ---
 
@@ -159,7 +161,7 @@ Reconstructs M/EEG signals from which the dynamics described by the excluded com
 
 **Returns:**
 
-- *const Eigen::VectorXd &* — Eigenvalues (signal/noise power ratio).
+- *const [Vector](/docs/api/math/vector)&lt; double &gt; &* — Eigenvalues (signal/noise power ratio).
 
 ---
 
@@ -175,7 +177,7 @@ Reconstructs M/EEG signals from which the dynamics described by the excluded com
 
 **Returns:**
 
-- *const Eigen::MatrixXd &* — All filters, one per row (MNE-Python's filters_).
+- *const [Matrix](/docs/api/math/matrix)&lt; double &gt; &* — All filters, one per row (MNE-Python's filters_).
 
 ---
 
@@ -183,7 +185,7 @@ Reconstructs M/EEG signals from which the dynamics described by the excluded com
 
 **Returns:**
 
-- *const Eigen::MatrixXd &* — All patterns, one per row (MNE-Python's patterns_).
+- *const [Matrix](/docs/api/math/matrix)&lt; double &gt; &* — All patterns, one per row (MNE-Python's patterns_).
 
 ---
 
@@ -191,7 +193,7 @@ Reconstructs M/EEG signals from which the dynamics described by the excluded com
 
 **Returns:**
 
-- *const Eigen::[Vector](/docs/api/math/vector)&lt; double, 5 &gt; &* — Sampling frequency, signal band, noise band (Hz).
+- *const std::array&lt; double, 5 &gt; &* — Sampling frequency, signal band, noise band (Hz).
 
 ---
 
@@ -205,19 +207,19 @@ by MNE-Python (mne.decoding.SSD, read by `read_ssd()`): its transform and apply 
 
 **Parameters:**
 
-- **filters** : *Eigen::MatrixXd*
+- **filters** : *[Matrix](/docs/api/math/matrix)&lt; double &gt;*
   All spatial filters, one per row, in MNE-Python's order (filters_); the first `nComponents` transform.
 
-- **patterns** : *Eigen::MatrixXd*
+- **patterns** : *[Matrix](/docs/api/math/matrix)&lt; double &gt;*
   All spatial patterns, one per row (patterns_).
 
-- **eigenvalues** : *Eigen::VectorXd*
+- **eigenvalues** : *[Vector](/docs/api/math/vector)&lt; double &gt;*
   The generalized eigenvalues (evals_).
 
 - **nComponents** : *int*
   The components that transform (n_components).
 
-- **bands** : *const Eigen::[Vector](/docs/api/math/vector)&lt; double, 5 &gt; &*
+- **bands** : *const std::array&lt; double, 5 &gt; &*
   The sampling frequency, the signal band and the noise band (Hz), as `fit()` took them.
 
 **Returns:**
@@ -238,12 +240,14 @@ by MNE-Python (mne.decoding.SSD, read by `read_ssd()`): its transform and apply 
 
 K-means clustering, spatial decoding and ICA labelling on synthetic signals.
 
-````cpp title="src/examples/ex_decoding/main.cpp, line 362"
+````cpp title="src/examples/ex_decoding/main.cpp, line 412"
 SSD ssd(2);
-ssd.fit(continuous, kSFreq, 8.0, 12.0, 3.0, 20.0); // signal band, flanking noise band
-const MatrixXd rhythm = ssd.transform(continuous); // components x samples, strongest SNR first
-const double ssdCorr = std::fabs(correlation(rhythm.row(0).transpose(), ssdSources.row(3).transpose()));
-ok &= expect(ssdCorr > 0.9 && ssd.eigenvalues()(0) > ssd.eigenvalues()(1),
+ssd.fit(continuous, kSFreq, 8.0, 12.0, 3.0, 20.0); // signal band, surrounding reference band
+const auto rhythm = ssd.transform(continuous);     // components x samples, strongest SNR first
+auto recovered = row_values(rhythm, 0);
+const auto planted = row_values(ssdSources, 3);
+const double ssdCorr = std::fabs(correlation(recovered, planted));
+ok &= expect(ssdCorr > 0.9 && ssd.eigenvalues()[0] > ssd.eigenvalues()[1],
              std::format("SSD component 0 recovers the 10 Hz source: |r| {:g} > 0.9", ssdCorr));
 ````
 

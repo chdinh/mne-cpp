@@ -196,6 +196,21 @@ const auto covariance = variance * (montage * montage.T());
 
 ## Used in examples
 
+### [ex_decoding](../../examples/ml/ex_decoding.mdx)
+
+K-means clustering, spatial decoding and ICA labelling on synthetic signals.
+
+````cpp title="src/examples/ex_decoding/main.cpp, line 116"
+Vector<double> row_values(MatrixView<const double> matrix, std::size_t row)
+{
+    Vector<double> values(matrix.extent(1));
+    for (std::size_t t = 0; t < values.size(); ++t) {
+        values[t] = matrix[row, t];
+    }
+    return values;
+}
+````
+
 ### [ex_math](../../examples/math/ex_math.mdx)
 
 Math library on inputs with known answers.
@@ -209,25 +224,6 @@ potentials[0] = 6.0;
 potentials[1] = 2.0;
 potentials[2] = -1.0;
 const auto bipolar = montage * potentials;
-````
-
-### [ex_decoding](../../examples/ml/ex_decoding.mdx)
-
-K-means clustering, spatial decoding and ICA labelling on synthetic signals.
-
-````cpp title="src/examples/ex_decoding/main.cpp, line 283"
-KMeans clustering(KMeansDistance::SquaredEuclidean, KMeansStart::Sample, 5);
-clustering.seed(7);
-mne::Vector<int> groups;
-mne::Matrix<double> centroids, distances;
-mne::Vector<double> sums;
-const bool clustered = clustering.calculate(logPower, 2, groups, centroids, sums, distances);
-// Cluster IDs have no intrinsic order. Compare the partition, not the numeric labels.
-bool samePartition = clustered && groups.size() == static_cast<std::size_t>(classes.size());
-for (Index i = 0; samePartition && i < classes.size(); ++i) {
-    samePartition = (groups[i] == groups[0]) == (classes(i) == classes(0));
-}
-ok &= expect(samePartition, "K-means recovers both simulated conditions from unlabelled channel powers");
 ````
 
 ### [ex_histogram](../../examples/inv/ex_histogram.mdx)

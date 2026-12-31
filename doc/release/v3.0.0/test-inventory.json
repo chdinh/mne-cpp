@@ -24,7 +24,7 @@
     "requirements": {
       "freesurfer": 6,
       "python": 18,
-      "sample-data": 60,
+      "sample-data": 61,
       "test-data": 135
     },
     "gui": 3,
@@ -10440,6 +10440,7 @@
       ],
       "timeout": 600,
       "requirements": [
+        "sample-data",
         "test-data"
       ],
       "gui": false,

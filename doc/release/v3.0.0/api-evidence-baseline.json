@@ -4,7 +4,7 @@
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
     "exported_classes": 637,
-    "exported_free_functions": 598,
+    "exported_free_functions": 600,
     "registered_classes": 954,
     "exported_not_registered": 0,
     "registered_function_modules": 13,
@@ -265,6 +265,11 @@
       "library": "acq"
     },
     {
+      "name": "register_unicorn_scheme",
+      "header": "acq/devices/device_schemes.h",
+      "library": "acq"
+    },
+    {
       "name": "register_eego_scheme",
       "header": "acq/devices/device_schemes.h",
       "library": "acq"
@@ -337,6 +342,11 @@
     {
       "name": "list_serial_ports",
       "header": "acq/devices/serial_port.h",
+      "library": "acq"
+    },
+    {
+      "name": "register_fiff_scheme",
+      "header": "acq/fiff/fiff_replay_backend.h",
       "library": "acq"
     },
     {

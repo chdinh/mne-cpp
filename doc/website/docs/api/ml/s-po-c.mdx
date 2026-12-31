@@ -23,14 +23,14 @@ class mne::SPoC
 
 Source Power Comodulation decoder for continuous-target regression on band-power.
 
-Estimates a bank of spatial filters whose log band-power envelope is maximally correlated with a continuous trial-level target. The fit builds the unweighted trial-mean covariance and a target-weighted covariance from centred labels, solves the resulting generalised eigenvalue problem, and keeps the top `n_components` eigenvectors as filters and the columns of their pseudoinverse as the corresponding activation patterns. As with [`CSP`](/docs/api/ml/csp), the patterns — not the filters — are the quantity that should be plotted as topographies when interpreting which cortical sources drive the regression, in line with Haufe et al. 2014.
+Finds spatial filters whose trial power covaries with a continuous target. The generalized eigenproblem uses the mean trial covariance $C$ and its counterpart weighted by standardized targets. Filters are ordered by absolute eigenvalue. For each filter $w$ the corresponding activation pattern is $Cw/(w^T Cw)$. Plot these patterns to interpret sensor topographies (Haufe et al. 2014). Locating cortical generators requires a source model.
 
 After `fit` the decoder behaves as a deterministic feature extractor. `AveragePower` returns one (optionally log- or z-scored) band-power value per component and epoch, which plugs directly into a linear regressor; `CspSpace` returns the time- resolved filtered signal, useful when the downstream model consumes envelopes or instantaneous phase. Inputs must be epoched and already filtered in the relevant frequency band; the target vector $z$ is a real-valued vector of length `n_epochs`.
 
 ```cpp title="src/examples/ex_decoding/main.cpp"
 SPoC spoc(1);
 spoc.fit(spocEpochs, target);
-const MatrixXd spocFeatures = spoc.transform(spocEpochs); // epochs x 1, log band power
+const Matrix<double> spocFeatures = spoc.transform(spocEpochs); // epochs x 1, log band power
 ```
 
 ---
@@ -60,10 +60,10 @@ Fit [`SPoC`](/docs/api/ml/s-po-c) from epoch data and a continuous target variab
 
 **Parameters:**
 
-- **epochs** : *const std::vector&lt; Eigen::MatrixXd &gt; &*
+- **epochs** : *std::span&lt; const [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt;*
   [`Vector`](/docs/api/math/vector) of epoch matrices, each (n_channels × n_times).
 
-- **y** : *const Eigen::VectorXd &*
+- **y** : *VectorView&lt; const double &gt;*
   Continuous target variable (one value per epoch).
 
 ---
@@ -74,12 +74,12 @@ Fit [`SPoC`](/docs/api/ml/s-po-c) from epoch data and a continuous target variab
 
 **Parameters:**
 
-- **epochs** : *const std::vector&lt; Eigen::MatrixXd &gt; &*
+- **epochs** : *std::span&lt; const [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt;*
   [`Vector`](/docs/api/math/vector) of epoch matrices.
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Feature matrix.
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — Feature matrix.
 
 ---
 
@@ -89,15 +89,15 @@ Fit and transform in one step.
 
 **Parameters:**
 
-- **epochs** : *const std::vector&lt; Eigen::MatrixXd &gt; &*
+- **epochs** : *std::span&lt; const [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt;*
   [`Vector`](/docs/api/math/vector) of epoch matrices, each (n_channels × n_times).
 
-- **y** : *const Eigen::VectorXd &*
+- **y** : *VectorView&lt; const double &gt;*
   Continuous target variable (one value per epoch).
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Feature matrix: (n_epochs × n_components) band powers, or stacked (n_epochs·n_components × n_times) projections in CspSpace mode.
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — Feature matrix: (n_epochs × n_components) band powers, or stacked (n_epochs·n_components × n_times) projections in CspSpace mode.
 
 ---
 
@@ -105,7 +105,7 @@ Fit and transform in one step.
 
 **Returns:**
 
-- *const Eigen::MatrixXd &* — Spatial filters (n_components × n_channels).
+- *const [Matrix](/docs/api/math/matrix)&lt; double &gt; &* — Spatial filters (n_components × n_channels).
 
 ---
 
@@ -113,7 +113,7 @@ Fit and transform in one step.
 
 **Returns:**
 
-- *const Eigen::MatrixXd &* — Spatial patterns (n_channels × n_components).
+- *const [Matrix](/docs/api/math/matrix)&lt; double &gt; &* — Spatial patterns (n_channels × n_components).
 
 ---
 
@@ -121,7 +121,7 @@ Fit and transform in one step.
 
 **Returns:**
 
-- *const Eigen::VectorXd &* — Mean band power per component (computed during fit).
+- *const [Vector](/docs/api/math/vector)&lt; double &gt; &* — Mean band power per component (computed during fit).
 
 ---
 
@@ -129,7 +129,7 @@ Fit and transform in one step.
 
 **Returns:**
 
-- *const Eigen::VectorXd &* — Standard deviation of band power per component.
+- *const [Vector](/docs/api/math/vector)&lt; double &gt; &* — Standard deviation of band power per component.
 
 ---
 
@@ -145,7 +145,7 @@ Fit and transform in one step.
 
 **Returns:**
 
-- *const Eigen::MatrixXd &* — All filters, one per row (MNE-Python's filters_).
+- *const [Matrix](/docs/api/math/matrix)&lt; double &gt; &* — All filters, one per row (MNE-Python's filters_).
 
 ---
 
@@ -153,7 +153,7 @@ Fit and transform in one step.
 
 **Returns:**
 
-- *const Eigen::MatrixXd &* — All patterns, one per row (MNE-Python's patterns_).
+- *const [Matrix](/docs/api/math/matrix)&lt; double &gt; &* — All patterns, one per row (MNE-Python's patterns_).
 
 ---
 
@@ -183,16 +183,16 @@ by MNE-Python (mne.decoding.SPoC, read by `read_spoc()`): its transform is then 
 
 **Parameters:**
 
-- **filters** : *Eigen::MatrixXd*
+- **filters** : *[Matrix](/docs/api/math/matrix)&lt; double &gt;*
   All spatial filters, one per row, in MNE-Python's order (filters_); the first `nComponents` transform.
 
-- **patterns** : *Eigen::MatrixXd*
+- **patterns** : *[Matrix](/docs/api/math/matrix)&lt; double &gt;*
   All spatial patterns, one per row (patterns_).
 
-- **mean** : *Eigen::VectorXd*
+- **mean** : *[Vector](/docs/api/math/vector)&lt; double &gt;*
   Mean band power per component (mean_; empty for CspSpace).
 
-- **stddev** : *Eigen::VectorXd*
+- **stddev** : *[Vector](/docs/api/math/vector)&lt; double &gt;*
   Power standard deviation (std_) in squared signal units. Every positive value is used; a zero deviation leaves the feature centered only.
 
 - **nComponents** : *int*
@@ -222,11 +222,16 @@ by MNE-Python (mne.decoding.SPoC, read by `read_spoc()`): its transform is then 
 
 K-means clustering, spatial decoding and ICA labelling on synthetic signals.
 
-````cpp title="src/examples/ex_decoding/main.cpp, line 347"
+````cpp title="src/examples/ex_decoding/main.cpp, line 392"
 SPoC spoc(1);
 spoc.fit(spocEpochs, target);
-const MatrixXd spocFeatures = spoc.transform(spocEpochs); // epochs x 1, log band power
-const double spocCorr = correlation(spocFeatures.col(0), target.array().log().matrix());
+const Matrix<double> spocFeatures = spoc.transform(spocEpochs); // epochs x 1, log band power
+Vector<double> logTarget(target.size()), logFeatures(target.size());
+for (std::size_t i = 0; i < target.size(); ++i) {
+    logTarget[i] = std::log(target[i]);
+    logFeatures[i] = spocFeatures[i, 0];
+}
+const double spocCorr = correlation(logFeatures, logTarget);
 ok &= expect(std::fabs(spocCorr) > 0.9, std::format("SPoC power follows log(target): |r| {:g} > 0.9", std::fabs(spocCorr)));
 ````
 
