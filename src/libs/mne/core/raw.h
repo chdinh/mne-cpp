@@ -36,6 +36,7 @@
 #include "info.h"
 #include <mne/base/string_utils.h>
 #include <mne/base/error.h>
+#include <mne/math/math_global.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -50,6 +51,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -139,6 +141,20 @@ public:
      * Resets to empty raw data.
      */
     void clear();
+
+    /**
+     * Read a calibrated sample window into a channels-by-samples matrix. Like Raw.get_data in MNE-Python,
+     * start is relative to the beginning of the recording. The destination sets the sample count.
+     * The selected channels keep the requested order and the active projection and compensation apply.
+     * Out-of-range windows are rejected without clipping or changing the destination.
+     *
+     * @param[out] samples Destination in SI units for physical channels and trigger codes for stimulus channels.
+     * @param[in] start    Zero-based offset, not the absolute sample number.
+     * @param[in] picks    Channel indices or an empty span for all channels.
+     * @return Success, or the reason the window could not be read.
+     * @since 3.0.0
+     */
+    [[nodiscard]] Expected<void> read_samples(MatrixView<double> samples, std::size_t start, std::span<const int> picks = {}) const;
 
     /** @return Whether there is no recording. */
     bool empty() const

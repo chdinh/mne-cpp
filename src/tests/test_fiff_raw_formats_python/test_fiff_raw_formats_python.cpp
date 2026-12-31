@@ -34,6 +34,7 @@
 #include <mne/inv/sss_info.h>
 #include <mne/io/fiff/fiff_annotations_io.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -151,6 +152,21 @@ void TestFiffRawFormatsPython::readsFormat()
     MNE_VERIFY2(closeTo(selData.cwiseAbs().sum(), selSum, 1e-6), std::format("{:.12g}", selData.cwiseAbs().sum()));
     MNE_COMPARE(selData.row(1), data.block(0, 20, 1, 20));
 
+    // A native read uses offsets relative to the first recorded sample, even with a nonzero first_samp.
+    mne::Matrix<double> native(3, 20);
+    const int picks[] = {10, 0, 6};
+    MNE_VERIFY(raw.read_samples(native.view(), 20, picks).has_value());
+    for (std::size_t sample = 0; sample < 20; ++sample) {
+        for (std::size_t channel = 0; channel < 3; ++channel) {
+            MNE_COMPARE((native[channel, sample]), data(picks[channel], 20 + sample));
+        }
+    }
+    const int badPicks[] = {0, 6, 12};
+    MNE_VERIFY(!raw.read_samples(native.view(), 20, badPicks));
+    MNE_VERIFY(!raw.read_samples(native.view(), 20));
+    MNE_VERIFY(!raw.read_samples(native.view(), 101, picks));
+    MNE_COMPARE((native[2, 19]), data(6, 39));
+
     // The time-based reader picks the same samples.
     MatrixXd timeData, timeTimes;
     MNE_VERIFY(raw.read_raw_segment_times(timeData, timeTimes, (raw.first_samp + 20) / raw.info.sfreq, (raw.first_samp + 39) / raw.info.sfreq, sel));
@@ -169,7 +185,7 @@ void TestFiffRawFormatsPython::readsFormat()
 
     // The overload used by the browsers also returns the operator it applied to the stored samples:
     // projector times calibration, so mult * (data / cal) reproduces the projected segment.
-    SparseMatrix<double> mult;
+    Eigen::SparseMatrix<double> mult;
     MatrixXd multData, multTimes, none, noneTimes;
     MNE_VERIFY(raw.read_raw_segment(multData, multTimes, mult, raw.first_samp + 20, raw.first_samp + 39, sel));
     MNE_VERIFY((multData - selProj).cwiseAbs().maxCoeff() <= 1e-12 * selProj.cwiseAbs().maxCoeff());

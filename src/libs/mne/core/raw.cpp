@@ -32,7 +32,9 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <cstdlib>
 #include <memory>
 #include <optional>
@@ -83,6 +85,31 @@ std::pair<VectorXd, VectorXd> Raw::get_annotation_spans() const
 //=============================================================================================================
 
 RawSource::~RawSource() = default;
+
+//=============================================================================================================
+
+Expected<void> Raw::read_samples(MatrixView<double> samples, std::size_t start, std::span<const int> picks) const
+{
+    const std::int64_t length = static_cast<std::int64_t>(last_samp) - first_samp + 1;
+    const auto count = samples.extent(1);
+    if (!source || info.nchan <= 0 || length <= 0 || start >= static_cast<std::uint64_t>(length) || count == 0 || count > static_cast<std::uint64_t>(length) - start || count > std::numeric_limits<std::int32_t>::max()) {
+        return fail(ErrorCode::InvalidArgument, "The requested sample window is empty or outside the recording.");
+    }
+    const auto rows = picks.empty() ? static_cast<std::size_t>(info.nchan) : picks.size();
+    if (samples.extent(0) != rows || rows > std::numeric_limits<int>::max() || samples.data_handle() == nullptr || std::ranges::any_of(picks, [this](int channel) { return channel < 0 || channel >= info.nchan; })) {
+        return fail(ErrorCode::InvalidArgument, "The destination rows and selected recording channels must agree.");
+    }
+    RowVectorXi selection(static_cast<Eigen::Index>(picks.size()));
+    std::copy(picks.begin(), picks.end(), selection.data());
+    const auto first = static_cast<std::int32_t>(first_samp + static_cast<std::int64_t>(start));
+    const auto last = static_cast<std::int32_t>(first + static_cast<std::int64_t>(count) - 1);
+    MatrixXd data, times;
+    if (!read_raw_segment(data, times, first, last, selection) || data.rows() != static_cast<Eigen::Index>(rows) || data.cols() != static_cast<Eigen::Index>(count)) {
+        return fail(ErrorCode::Io, "Could not read the entire sample window.");
+    }
+    std::copy_n(data.data(), data.size(), samples.data_handle());
+    return {};
+}
 
 //=============================================================================================================
 
