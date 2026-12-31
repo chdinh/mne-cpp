@@ -22,6 +22,9 @@
 #include <mne/acq/device_registry.h>
 #include <mne/acq/devices/brainflow/brainflow_streamer.h>
 #include <mne/acq/devices/device_schemes.h>
+#include <mne/acq/lsl/lsl_backend.h>
+#include <mne/acq/lsl/lsl_stream_info.h>
+#include <mne/acq/lsl/lsl_stream_outlet.h>
 #include <mne/network/tcp_server.h>
 #include <mne/network/tcp_socket.h>
 #include <mne/network/udp_socket.h>
@@ -2646,7 +2649,21 @@ void TestAcqDevices::testFtBufferReadsTheServer()
         MNE_VERIFY(discover().empty());
     }
     buffer.setReply(FakeFtBuffer::Reply::Valid);
-    const auto sources = discover();
+    // One registry pass must retain distinct, usable sources while the discoverers run in parallel.
+    MNE_VERIFY(register_lsl_scheme().ok());
+    const std::string name = std::format("MNE-CPP discovery {}", buffer.port());
+    LSLStreamOutlet outlet(LSLStreamInfo(name, "EEG", 4, 125.5, LSLChannelFormat::Float32));
+    auto sources = DeviceRegistry::instance().discover(2s);
+    const auto lsl = std::find_if(sources.begin(), sources.end(), [&](const DiscoveredDevice& source) {
+        return source.scheme == "lsl" && source.uri == "lsl://?uid=" + outlet.info().uid();
+    });
+    MNE_VERIFY(lsl != sources.end() && lsl->available && lsl->label == name);
+    auto inlet = AcquisitionDevice::open(lsl->uri);
+    MNE_VERIFY(inlet);
+    MNE_COMPARE(inlet->stream().info()->sfreq, 125.5);
+    MNE_COMPARE(inlet->stream().info()->channels.size(), 4u);
+    MNE_VERIFY(std::ranges::any_of(sources, [](const auto& source) { return source.scheme == "brainflow" && !source.detail.empty(); }));
+    std::erase_if(sources, [](const auto& source) { return source.scheme != "ftbuffer"; });
     MNE_COMPARE(sources.size(), 1u);
     MNE_VERIFY(sources.front().available);
     MNE_COMPARE(sources.front().detail, std::string("3 ch, 600 Hz"));
