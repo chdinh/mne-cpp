@@ -37,12 +37,14 @@
 #include <filesystem>
 #include <cctype>
 #include <format>
+#include <fstream>
 #include <functional>
 #include <future>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 
 //=============================================================================================================
@@ -58,6 +60,136 @@ using namespace mne::viz;
 
 namespace
 {
+
+/** Show the relevant control beside each offline result without rendering the potentially large result arrays. */
+std::string decoding_details(const JSONValue& result)
+{
+    if (result["retrieval"].is_object()) {
+        const auto& base = result["retrieval"];
+        const auto k = base["manifest"]["k"].to_integer();
+        return std::format("{} · {} candidates · Chance top-{} {:.1f}%", base["same_listener"].to_bool() ? "Same listener" : "New listener",
+                           base["candidate_count"].to_integer(), k, 100 * base["chance_topK"].to_double());
+    }
+    if (result["candidate_count"].is_number()) {
+        auto text = std::format("{} candidates · median rank {:.2f} · Chance top-{} {:.1f}%", result["candidate_count"].to_integer(), result["median_rank"].to_double(),
+                                result["k"].to_integer(), 100 * result["chance_topK"].to_double());
+        if (result["split"].is_string()) {
+            text += std::format(" · {} split · {} shared concepts", result["split"].to_string(), result["shared_concepts"].to_integer());
+        }
+        return text;
+    }
+    if (result["pre_stimulus"].is_object()) {
+        return std::format("{} test trials · before stimulus {:.1f}% · Check stimulus order before interpreting the MEG score.",
+                           result["test_trials"].to_integer(), 100 * result["pre_stimulus"]["balanced_accuracy"].to_double());
+    }
+    if (result["trials"].is_array()) {
+        return std::format("{} split · seed {} · Save the result to compare predictions with the prior and shuffled trials.", result["split"].to_string(), result["shuffle_seed"].to_integer());
+    }
+    if (result["durations"].is_array()) {
+        const auto& durations = result["durations"].to_array();
+        const auto& test = durations.last()["test"];
+        return std::format("No-control abstention at {:.3g} s · CCA {:.1f}% · FBCCA {:.1f}% · {} target trials · {} no-control trials",
+                           durations.last()["seconds"].to_double(), 100 * test["cca"]["no_control_abstention"].to_double(), 100 * test["fbcca"]["no_control_abstention"].to_double(),
+                           test["cca"]["target_trials"].to_integer(), test["cca"]["no_control_trials"].to_integer());
+    }
+    if (result["attention"].is_array()) {
+        const auto& window = result["attention"][0];
+        const auto correlation = [&](const char* key) {
+            return window[key].is_number() ? std::format("{:.3f}", window[key].to_double()) : std::string("n/a");
+        };
+        return std::format("{} paired windows at {:.3g} s · Attended {} · ignored {} · Shuffled {}", window["paired_windows"].to_integer(), window["duration_s"].to_double(),
+                           correlation("attended_r"), correlation("ignored_r"), correlation("shuffled_r"));
+    }
+    if (result["audio_sfreq"].is_number()) {
+        return std::format("{} speech · {} · Save both waveforms for blinded evaluation.", result["condition"].to_string(), result["modality"].to_string());
+    }
+    return std::format("Sensor samples [{}, {}) · {:.5g} Hz", result["begin"].to_integer(), result["end"].to_integer(), result["sfreq"].to_double());
+}
+
+/** Remove the completed job's controls on edits and reruns. Never persist output paths as parameters. */
+void clear_decoding_results(SettingsForm& form)
+{
+    while (!form.fields().empty() && form.fields().back().key.starts_with("workspace.result.")) {
+        const auto key = form.fields().back().key;
+        form.remove(key);
+    }
+}
+
+void add_decoding_results(SettingsForm& form, const JSONValue& result)
+{
+    clear_decoding_results(form);
+    form.add_info("workspace.result.details", "", decoding_details(result), "Result details");
+    const auto& base = result["retrieval"];
+    for (const auto* key : {"within_speaker", "cross_speaker"}) {
+        const auto& scores = base[key];
+        if (!scores.is_object()) {
+            continue;
+        }
+        const auto trials = scores["trials"].to_integer();
+        const auto title = std::format("{} · {} {}", key == std::string_view("within_speaker") ? "Training speaker" : "New speakers", trials, trials == 1 ? "trial" : "trials");
+        const auto row = [&](const char* model, const JSONValue& values) {
+            auto text = std::format("Top-1 {:.1f}%", 100 * values["top1"].to_double());
+            if (const auto k = base["manifest"]["k"].to_integer(); k > 1) {
+                text += std::format(" · Top-{} {:.1f}%", k, 100 * values["topK"].to_double());
+            }
+            form.add_info(std::format("workspace.result.{}.{}", key, model), model, text, title);
+        };
+        row("Envelope", scores);
+        for (const auto& model : result["external_embeddings"].to_object()) {
+            row(model.key() == "contrastive" ? "Contrastive" : "Hierarchical", model.value()[key]);
+        }
+    }
+
+    SettingField file;
+    file.key = "workspace.result.output";
+    file.kind = SettingField::Kind::Path;
+    file.group = "Private export";
+    file.label = "New JSON";
+    file.persistent = false;
+    file.default_value = std::string();
+    file.file_filter = "JSON files (*.json)";
+    file.save_path = true;
+    form.add(std::move(file));
+    SettingField save;
+    save.key = "workspace.result.save";
+    save.kind = SettingField::Kind::Action;
+    save.group = "Private export";
+    save.label = "Save complete result";
+    save.secondary = true;
+    form.add(std::move(save));
+    form.add_info("workspace.result.saved", "", "Keep this result private.", "Private export");
+}
+
+void save_decoding_result(SettingsForm& form, const std::optional<JobStatus>& job)
+{
+    const auto message = [&](std::string text, bool ok = false) {
+        form.set_tone("workspace.result.saved", ok ? SettingField::Tone::Positive : SettingField::Tone::Negative);
+        form.set_value("workspace.result.saved", std::move(text));
+    };
+    if (!job || job->state != JobState::Done || !job->result.is_object() || job->command != form.get<std::string>("workspace.operation")) {
+        message("Run the analysis again to save its result.");
+        return;
+    }
+    const auto file = path_from_utf8(form.get<std::string>("workspace.result.output"));
+    if (!file.is_absolute() || file.extension() != ".json") {
+        message("Choose a new .json file in a private folder.");
+        return;
+    }
+    const auto json = JSONDocument(job->result.to_object()).to_json();
+    std::ofstream output(file, std::ios::binary | std::ios::noreplace);
+    if (!output) {
+        std::error_code error;
+        message(std::filesystem::exists(file, error) ? "File already exists. Choose a new name." : "Cannot create the file. Choose a writable folder.");
+        return;
+    }
+    output << json;
+    output.close();
+    if (!output) {
+        message("Incomplete file. Check free space and save again under a new name.");
+        return;
+    }
+    message("Saved " + utf8_from_path(file.filename()), true);
+}
 
 /** The raw tile needs the samples only when drawn (including a screenshot) or queried by a tool. */
 class RawPreview final : public TraceBrowserClient
@@ -2408,9 +2540,16 @@ void AnalyzeWindow::run_form_command(const SettingsForm& form, const std::string
             values[name.substr(id.size() + 1)] = value;
         }
     }
+    if (id.starts_with("analyze.decode.")) {
+        ++m_decodingRevision;
+        m_decodingJob.clear();
+        clear_decoding_results(*m_workspaceForm);
+        m_workspaceForm->set_value("workspace.score", std::string("Checking inputs…"));
+    }
     if (id == "analyze.decode.speech_envelope") {
         const auto ridge = mne::to_double(form.get<std::string>(id + "|ridge"));
         if (!ridge || !std::isfinite(*ridge) || *ridge <= 0) {
+            m_workspaceForm->set_value("workspace.score", std::string("Use a positive ridge penalty, e.g. 2e-12."));
             report_failure(id, CommandError{"invalid_params", "Enter a positive ridge penalty in squared sensor units.", "Use scientific notation for small values, e.g. 2e-12."});
             return;
         }
@@ -2506,6 +2645,9 @@ void AnalyzeWindow::on_job(const JobStatus& job)
         const std::string summary = job.state == JobState::Done ? job.result["summary"].to_std_string() : (running ? job.message : job.error_message);
         m_workspaceForm->set_value("workspace.score", summary.empty() ? job.label : summary);
         m_workspaceForm->set_enabled(job.command + "|run", !running, "Wait for the current analysis to finish.");
+        if (job.state == JobState::Done) {
+            add_decoding_results(*m_workspaceForm, job.result);
+        }
     }
     if (job.command.starts_with("analyze.history.")) {
         m_stepJobs["history"] = job;
@@ -2656,7 +2798,7 @@ void AnalyzeWindow::build_workspace_form(const std::string& section, const std::
         const auto hint = current == "analyze.decode.image_reconstruction" ? "Choose EEG trials with training images only." : current == "analyze.decode.visual_field" ? "Choose sample_audvis_raw.fif and run the analysis."
             : current == "analyze.decode.image_retrieval"                                                                                                              ? "Choose EEG trials or scores and set Top k."
                                                                                                                                                                        : "Choose an aligned JSON file and run the analysis.";
-        form->add_info("workspace.score", "Offline result", hint);
+        form->add_info("workspace.score", "", hint, "Offline result");
     }
     add_command_controls(*form, current, "Parameters", {}, available ? "" : "This operation is not available in the current document.");
     form->add_listener([this](const std::string& key, const std::optional<SettingValue>&) {
@@ -2665,9 +2807,17 @@ void AnalyzeWindow::build_workspace_form(const std::string& section, const std::
             m_application.post([this]() {
                 build_workspace_form(m_workspaceForm->get<std::string>("workspace.section"), m_workspaceForm->get<std::string>("workspace.operation"));
             });
+        } else if (key == "workspace.result.save") {
+            if (!m_decodingJob.empty()) {
+                save_decoding_result(*m_workspaceForm, m_application.job(m_decodingJob));
+            }
+        } else if (key == "workspace.result.output") {
+            m_workspaceForm->set_value("workspace.result.saved", std::string("Keep this result private."));
+            m_workspaceForm->set_tone("workspace.result.saved", SettingField::Tone::Normal);
         } else if ((key.starts_with("analyze.decode.") || key.starts_with("analyze.ubm.decode|")) && !key.ends_with("|run")) {
             ++m_decodingRevision;
             m_decodingJob.clear();
+            clear_decoding_results(*m_workspaceForm);
             m_workspaceForm->set_value("workspace.score", std::string("Ready to run"));
             m_workspaceForm->set_enabled(m_workspaceForm->get<std::string>("workspace.operation") + "|run", true);
         } else {

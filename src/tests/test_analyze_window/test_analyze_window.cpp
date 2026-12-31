@@ -413,6 +413,119 @@ void check_source_history(Application& application, ApplicationFrame& frame, Ana
     }
 }
 
+void check_decoding_exports(Application& application, ApplicationFrame& frame, const std::filesystem::path& folder)
+{
+    if (!frame.shell().panel_shown("workspace")) {
+        frame.trigger("dock.tab.workspace");
+        frame.update(now_ms());
+    }
+    const auto workspace = [&frame]() -> SettingsForm* {
+        auto* panel = dynamic_cast<FormView*>(frame.shell().panel_client("workspace"));
+        return panel ? &panel->form() : nullptr;
+    };
+    CHECK(workspace());
+    if (!workspace()) {
+        return;
+    }
+    workspace()->set_value("workspace.section", std::string("Decoding"));
+    frame.update(now_ms());
+    const std::string id = "analyze.decode.speech_envelope";
+    workspace()->set_value("workspace.operation", id);
+    frame.update(now_ms());
+    auto& form = *workspace();
+    CHECK(!form.is_visible("workspace.result.save"));
+    const auto read = [](const std::filesystem::path& path) {
+        std::ifstream input(path);
+        return std::string(std::istreambuf_iterator<char>(input), {});
+    };
+    auto manifest = JSONDocument::from_json(read(DECODING_DIR "/speech-retrieval.json")).object();
+    manifest.insert("embeddings", JSONDocument::from_json(read(DECODING_DIR "/speech-embedding-vectors.json")).object());
+    const auto file = folder / "comparison.json";
+    std::ofstream(file) << JSONDocument(manifest).to_json();
+    form.set_value(id + "|file", utf8_from_path(file));
+    form.set_value(id + "|first_lag", 1);
+    form.set_value(id + "|last_lag", 1);
+    form.set_value(id + "|warmup", 1);
+    form.set_value(id + "|ridge", std::string("2e-12"));
+    form.trigger(id + "|run");
+    CHECK(pump(frame, [&] { return form.is_visible("workspace.result.save"); }, 20s));
+    const auto details = form.get<std::string>("workspace.result.details");
+    CHECK(details.contains("New listener") && details.contains("Chance top-2 66.7%"));
+    CHECK(form.get<std::string>("workspace.result.within_speaker.Contrastive").contains("Top-2 100.0%"));
+    CHECK(form.get<std::string>("workspace.result.cross_speaker.Contrastive").contains("Top-2 50.0%"));
+    shoot(application, frame, "mne_analyze_speech_comparison");
+    // Selecting an existing file cannot truncate the manifest or prevent correction of the destination.
+    const auto original = read(file);
+    form.set_value("workspace.result.output", utf8_from_path(file));
+    form.trigger("workspace.result.save");
+    CHECK(form.get<std::string>("workspace.result.saved").contains("already exists") && read(file) == original);
+    const auto destination = folder / "speech-result.json";
+    form.set_value("workspace.result.output", utf8_from_path(destination));
+    form.trigger("workspace.result.save");
+    CHECK(form.get<std::string>("workspace.result.saved").contains("Saved speech-result.json"));
+    const auto result = JSONDocument::from_json(read(destination));
+    CHECK(result["retrieval"]["ranks"].to_array() == (JSONArray{1, 3, 2, 1}));
+    CHECK(result["external_embeddings"]["contrastive"]["ranks"].to_array() == (JSONArray{2, 2, 1, 3}));
+    CHECK(result["envelope"].to_array().size() == 22 && result["ridge"].to_double() == 2e-12);
+    const auto stale = folder / "stale.json";
+    form.set_value("workspace.result.output", utf8_from_path(stale));
+    form.set_value(id + "|warmup", 0);
+    CHECK(!form.is_visible("workspace.result.save") && form.get<std::string>("workspace.result.details").empty());
+    form.trigger("workspace.result.save");
+    CHECK(!std::filesystem::exists(stale));
+    // The edit invalidates the first embedding's sensor clock. A failed rerun cannot revive the old result.
+    form.trigger(id + "|run");
+    CHECK(pump(frame, [&] { return form.get<std::string>("workspace.score").contains("sensor interval"); }, 20s));
+    CHECK(!form.is_visible("workspace.result.save"));
+    // Keep synthesized and predicted outputs available to independent evaluators, never as qualification evidence.
+    form.set_value(id + "|first_lag", -1);
+    form.set_value(id + "|warmup", 2);
+    form.set_value(id + "|file", std::string(DECODING_DIR "/speech-synthesis.json"));
+    form.trigger(id + "|run");
+    CHECK(pump(frame, [&] { return form.is_visible("workspace.result.save"); }, 20s));
+    CHECK(form.get<std::string>("workspace.result.details").contains("blinded evaluation"));
+    CHECK(!form.field("workspace.result.within_speaker.Contrastive"));
+    const auto synthesis = folder / "synthesis-result.json";
+    form.set_value("workspace.result.output", utf8_from_path(synthesis));
+    form.trigger("workspace.result.save");
+    const auto audio = JSONDocument::from_json(read(synthesis));
+    CHECK(!audio["neural_audio"].to_array().empty() && audio["neural_audio"].to_array().size() == audio["prior_audio"].to_array().size());
+    CHECK(!audio["intelligibility_verified"].to_bool(true));
+
+    const auto select = [&](const std::string& command, const std::string& input) {
+        workspace()->set_value("workspace.operation", command);
+        frame.update(now_ms());
+        CHECK(!workspace()->field("workspace.result.save"));
+        workspace()->set_value(command + "|file", input);
+    };
+    const auto run = [&](const std::string& command) {
+        workspace()->trigger(command + "|run");
+        CHECK(pump(frame, [&] { return workspace()->is_visible("workspace.result.save"); }, 20s));
+        return workspace()->get<std::string>("workspace.result.details");
+    };
+    const std::string images = "analyze.decode.image_reconstruction";
+    select(images, DECODING_DIR "/eeg-image-reconstruction.json");
+    CHECK(run(images).contains("shuffled trials"));
+    const auto reconstruction = folder / "reconstruction-result.json";
+    workspace()->set_value("workspace.result.output", utf8_from_path(reconstruction));
+    workspace()->trigger("workspace.result.save");
+    const auto pixels = JSONDocument::from_json(read(reconstruction));
+    CHECK(!pixels["reviewed"].to_bool(true) && !pixels["prior"].to_array().empty() && !pixels["trials"].to_array().empty());
+
+    const std::string trials = "analyze.decode.ssvep";
+    select(trials, DECODING_DIR "/ssvep-trials.json");
+    workspace()->set_value(trials + "|frequencies", std::string("8, 12"));
+    workspace()->set_value(trials + "|harmonics", 2);
+    workspace()->set_value(trials + "|threshold", 0.8);
+    workspace()->set_value(trials + "|filter_bank", std::string("6, 14, 25"));
+    const auto abstention = run(trials);
+    CHECK(abstention.contains("CCA 50.0%") && abstention.contains("FBCCA 100.0%"));
+    if (auto* panel = dynamic_cast<FormView*>(frame.shell().panel_client("workspace"))) {
+        panel->set_scroll_offset(panel->content_height());
+    }
+    shoot(application, frame, "mne_analyze_decoding_export");
+}
+
 } // namespace
 
 //=============================================================================================================
@@ -436,6 +549,11 @@ int main(int argc, char* argv[])
     AnalyzeWindow& window = *owner;
     frame.start();
     frame.update(now_ms());
+
+    if (argc == 2 && std::string_view(argv[1]) == "decoding") {
+        check_decoding_exports(application, frame, dir.path());
+        return g_failures ? 1 : 0;
+    }
 
     if (argc == 2 && std::string_view(argv[1]) == "source-history") {
         check_source_history(application, frame, window, session, dir.path());
@@ -1328,6 +1446,8 @@ int main(int argc, char* argv[])
     } else {
         CHECK(false);
     }
+
+    check_decoding_exports(application, frame, dir.path());
 
 #ifdef UBM_TEST_ENCODER
     if (workspace()) {

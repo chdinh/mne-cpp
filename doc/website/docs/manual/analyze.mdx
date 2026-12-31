@@ -1038,8 +1038,20 @@ The command-line tool [`mne_dipole_fit`](tools-dipole-fit.mdx) fits the same dip
 ## Decode aligned EEG or MEG blocks
 
 Choose **Workspace › Decoding**. Select a local raw FIFF for the visual field job or a JSON document
-for the other jobs. The panel shows a summary. Use `app.job` with the returned job ID to get the numbers.
-None of the jobs sends stimuli, changes the recording or needs model weights.
+for the other jobs. Read **Offline result** and scroll to **Result details** for the relevant
+control or chance level. For speech retrieval, compare top-1 and top-k scores separately for
+the training speaker and new speakers. Rows for supplied embeddings use the same test queries
+as the envelope decoder. None of the jobs sends stimuli, changes the recording or needs model weights.
+
+To keep the numbers for independent checks, choose a new `.json` file under **Private export**
+and click **Save complete result**. Use a private folder because the file can include sensor
+measurements, reconstructed images or speech waveforms. The saved object is the result returned
+by `app.job` for that job. Use it with the relevant checker's `--result` option and the same
+inputs and parameters. Keep the inputs and recording provenance separately.
+
+An existing file stays intact. If saving fails, choose another destination and retry while
+the result is open. Save before editing a parameter, rerunning or switching operations.
+These changes dismiss the result to prevent saving stale scores.
 
 ### Decode left and right visual responses
 
