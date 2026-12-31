@@ -1108,8 +1108,11 @@ void TestToolPreprocHelpers::testProcessRawOptionsAndErrors()
     for (const StringList& extra : {StringList{"--decim", "0"}, StringList{"--proj", dir + "/missing-proj.fif"},
                                     StringList{"--events", dir + "/missing-eve.fif"}, StringList{"--cd", dir + "/missing"},
                                     StringList{"--eventsout", dir + "/missing/out.eve"}, StringList{"--projon", "--projoff"},
-                                    StringList{"--save"}, StringList{"--save", raw}, StringList{"--split", "10"}})
-        MNE_COMPARE(runTool("mne_process_raw", StringList{"--json", "--raw", raw} + extra, &output), 1);
+                                    StringList{"--save"}, StringList{"--save", raw}, StringList{"--split", "10"}}) {
+        StringList arguments{"--json", "--raw", raw};
+        arguments.insert(arguments.end(), extra.begin(), extra.end());
+        MNE_COMPARE(runTool("mne_process_raw", arguments, &output), 1);
+    }
 
     // An unreadable event file falls back to the trigger channel
     MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--events", dir + "/missing-eve.fif", "--eventsout", dir + "/found-eve.fif", "--grad", "0", "--allowmaxshield", "--anon", "--split", "100", "--filtersize", "4096", "--highpass", "1", "--lowpass", "40", "--highpassw", "0.5", "--lowpassw", "5"},
