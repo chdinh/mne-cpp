@@ -54,6 +54,7 @@
 #include <mne/io/fiff/fiff_tag.h>
 #include <mne/core/channel_info.h>
 #include <mne/core/info.h>
+#include <mne/core/projection.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 
@@ -112,6 +113,7 @@ public:
     void oldStyleEvoked_matchesPython();
     void oldPackEvoked_matchesPython();
     void readSelectors_matchPython();
+    void appliesPendingProjections_matchPython();
     void readsAndSavesByPath();
     void readsOldStyleEpochsOfEverySampleType();
     void refusesMalformedEvokedData();
@@ -202,11 +204,11 @@ void average_of(FIFFStream& stream, const MatrixXf& data)
  * Writes the measurement info of two_channels() and one evoked block with the given tags and aspects, as
  * write_evokeds lays them out.
  */
-std::filesystem::path write_evoked(const TemporaryDirectory& dir, const std::string& name, const Tags& evoked, const std::vector<Tags>& aspects)
+std::filesystem::path write_evoked(const TemporaryDirectory& dir, const std::string& name, const Tags& evoked, const std::vector<Tags>& aspects, const Info& info = two_channels())
 {
     const std::filesystem::path path = dir.file_path(name);
     auto stream = FIFFStream::start_file(path);
-    write_meas_info(*stream, two_channels());
+    write_meas_info(*stream, info);
     stream->start_block(FIFFB_PROCESSED_DATA);
     stream->start_block(FIFFB_EVOKED);
     if (evoked) {
@@ -297,6 +299,66 @@ void TestCoreEvokedPython::conditions_matchPython()
     const double sum = e.data.sum();
     MNE_VERIFY2(std::fabs(sum - dataSum) / std::fabs(dataSum) < 1.0e-7,
                 std::format("{} data sums to {:.12e}, mne-python says {:.12e}", comment, sum, dataSum));
+}
+
+//=============================================================================================================
+
+void TestCoreEvokedPython::appliesPendingProjections_matchPython()
+{
+    // MNE-Python read_evokeds(proj=False/True) on two channels and three samples. A deliberately
+    // non-centred "active" case distinguishes preserving the file samples from projecting them twice.
+    TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    MatrixXf samples(2, 3);
+    samples << 1, -2, 3, 5, 6, -3;
+    MatrixXd centered(2, 3);
+    centered << -2, -4, 3, 2, 4, -3;
+    MatrixXd firstRemoved = samples.cast<double>();
+    firstRemoved.row(0).setZero();
+    for (const std::string mode : {"inactive", "active", "duplicate", "mixed", "partial", "absent", "single", "bad"}) {
+        Info info = two_channels();
+        if (mode == "bad")
+            info.bads = {"EEG 002"};
+        Projection item;
+        item.kind = FIFFV_PROJ_ITEM_EEG_AVREF;
+        item.desc = "Average EEG reference";
+        item.active = mode == "active" || mode == "mixed";
+        item.data.col_names = info.ch_names;
+        if (mode == "partial")
+            item.data.col_names.push_back("EEG 003");
+        if (mode == "absent")
+            item.data.col_names = {"EEG 003", "EEG 004"};
+        if (mode == "single")
+            item.data.col_names = {"EEG 001", "EEG 003"};
+        item.data.ncol = static_cast<int>(item.data.col_names.size());
+        item.data.nrow = 1;
+        item.data.data = MatrixXd::Constant(1, item.data.ncol, 1.0 / item.data.ncol);
+        info.projs.push_back(item);
+        if (mode == "duplicate" || mode == "mixed") {
+            item.active = false;
+            info.projs.push_back(item);
+        }
+        const auto path = write_evoked(dir, mode + "-ave.fif", [](FIFFStream& stream) { first_and_last(stream, 0, 2); }, {[&](FIFFStream& stream) { average_of(stream, samples); }}, info);
+        for (bool project : {false, true}) {
+            const auto responses = read_evokeds(path, {}, {}, project);
+            MNE_VERIFY2(responses && responses->evoked.size() == 1, mode);
+            const auto& response = responses->evoked.front();
+            const bool applicable = project && mode != "absent";
+            MatrixXd expected = samples.cast<double>();
+            if (applicable && mode != "active")
+                expected = mode == "bad" || mode == "single" ? firstRemoved : centered;
+            MNE_VERIFY2(response.data.isApprox(expected, 1e-12), mode);
+            MNE_COMPARE(response.proj.rows() > 0, applicable);
+            MNE_COMPARE(response.info.projs.size(), info.projs.size());
+            MNE_COMPARE(responses->info.projs.size(), info.projs.size());
+            for (std::size_t j = 0; j < info.projs.size(); ++j) {
+                MNE_COMPARE(response.info.projs[j].active, applicable || info.projs[j].active);
+                MNE_COMPARE(responses->info.projs[j].active, applicable || info.projs[j].active);
+            }
+            if (applicable)
+                MNE_VERIFY2(std::abs(response.proj.trace() - 1.0) < 1e-12, mode);
+        }
+    }
 }
 
 //=============================================================================================================
@@ -670,4 +732,4 @@ void TestCoreEvokedPython::refusesMalformedEvokedData()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestCoreEvokedPython, MNE_TEST_DATA(conditions_matchPython), MNE_TEST(times_matchPython), MNE_TEST(conditionOrder_matchesPython), MNE_TEST(dataSumsAreDistinct), MNE_TEST(oldStyleEvoked_matchesPython), MNE_TEST(oldPackEvoked_matchesPython), MNE_TEST(readSelectors_matchPython), MNE_TEST(readsAndSavesByPath), MNE_TEST(readsOldStyleEpochsOfEverySampleType), MNE_TEST(refusesMalformedEvokedData))
+MNE_TEST_MAIN(TestCoreEvokedPython, MNE_TEST_DATA(conditions_matchPython), MNE_TEST(times_matchPython), MNE_TEST(conditionOrder_matchesPython), MNE_TEST(dataSumsAreDistinct), MNE_TEST(oldStyleEvoked_matchesPython), MNE_TEST(oldPackEvoked_matchesPython), MNE_TEST(readSelectors_matchPython), MNE_TEST(appliesPendingProjections_matchPython), MNE_TEST(readsAndSavesByPath), MNE_TEST(readsOldStyleEpochsOfEverySampleType), MNE_TEST(refusesMalformedEvokedData))

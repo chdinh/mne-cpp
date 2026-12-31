@@ -31,6 +31,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -155,6 +156,15 @@ Expected<EvokedSet> mne::read_evokeds(const std::filesystem::path& path,
             return std::unexpected(evoked.error());
         }
         set.evoked.push_back(std::move(*evoked));
+    }
+    // A set written back to FIFF must not advertise applied projections as pending. Local channel lists
+    // can differ across conditions, so only mark an item active when all the responses have it active.
+    if (proj && !set.evoked.empty()) {
+        for (std::size_t k = 0; k < set.info.projs.size(); ++k) {
+            set.info.projs[k].active = std::ranges::all_of(set.evoked, [k](const Evoked& e) {
+                return k < e.info.projs.size() && e.info.projs[k].active;
+            });
+        }
     }
     return set;
 }
@@ -485,28 +495,26 @@ Expected<Evoked> FIFFEvokedFile::read(int set, const Evoked::Baseline& baseline,
     //
     // Set up projection
     //
-    if (evokedInfo.projs.size() == 0 || !proj) {
-        Log::info("\tNo projector specified for these data.\n");
-        p_Evoked.proj = MatrixXd();
-    } else {
-        //   Create the projector
+    if (proj && !evokedInfo.projs.empty()) {
+        // make_projector uses only active vectors. Like MNE-Python's apply_proj, combine pending and
+        // previously applied vectors before constructing the projector. A fully active set is already
+        // reflected in the file samples. Keep its matrix available without applying it a second time.
+        const bool pending = std::ranges::any_of(evokedInfo.projs, [](const Projection& item) { return !item.active; });
+        auto projections = evokedInfo.projs;
+        if (pending)
+            Projection::activate_projs(projections);
         MatrixXd projection;
-        std::int32_t nproj = evokedInfo.make_projector(projection);
-        if (nproj == 0) {
-            Log::warning("\tThe projection vectors do not apply to these channels\n");
-            p_Evoked.proj = MatrixXd();
+        const auto rank = Projection::make_projector(projections, evokedInfo.ch_names, projection, evokedInfo.bads);
+        if (rank > 0) {
+            p_Evoked.proj = std::move(projection);
+            if (pending) {
+                all_data = p_Evoked.proj * all_data;
+                evokedInfo.projs = std::move(projections);
+                Log::info("\tApplied SSP projectors (subspace dimension = {})", rank);
+            }
         } else {
-            Log::info("\tCreated an SSP operator (subspace dimension = {})\n", nproj);
-            p_Evoked.proj = projection;
+            Log::warning("\tThe projection vectors do not apply to these channels\n");
         }
-
-        //   The projection items have been activated
-        Projection::activate_projs(evokedInfo.projs);
-    }
-
-    if (p_Evoked.proj.rows() > 0) {
-        all_data = p_Evoked.proj * all_data;
-        Log::info("\tSSP projectors applied to the evoked data\n");
     }
 
     // Put it all together
