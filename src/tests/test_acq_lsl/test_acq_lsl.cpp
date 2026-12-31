@@ -354,7 +354,18 @@ void TestAcqLsl::readsLiblslOutlets()
     void* outlet = m_lsl->createOutlet(info, 0, 360);
     m_lsl->destroyInfo(info);
 
-    auto device = AcquisitionDevice::open("lsl://" + name + "?timeout=10");
+    std::string uri = "lsl://" + name + "?timeout=10";
+    if (lslFormat == 1) {
+        // Check the UID predicate and full metadata against an independent liblsl peer
+        // through a complete discovery, open, data and clock cycle.
+        const auto sources = DeviceRegistry::instance().discover(1500ms);
+        const auto entry = std::find_if(sources.begin(), sources.end(), [&](const DiscoveredDevice& source) {
+            return source.scheme == "lsl" && source.label == name;
+        });
+        MNE_VERIFY(entry != sources.end() && entry->available && entry->uri.starts_with("lsl://?uid="));
+        uri = entry->uri;
+    }
+    auto device = AcquisitionDevice::open(uri);
     MNE_VERIFY2(device, device ? "" : device.error().text().c_str());
     MNE_COMPARE(device->description().backendVersion, std::string("in-tree"));
     const auto streamInfo = device->stream().info();
