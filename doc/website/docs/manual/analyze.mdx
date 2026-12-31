@@ -1875,9 +1875,25 @@ one point. The synthetic example has six possible identities. Three of nine neur
 with mean RMSE 0.0646 against 0.0931 for the prior and 0.0835 for shuffled predictions.
 This checks the method on artificial signals. Human image reconstruction remains unverified.
 
-Share only the `blinded` subdirectory with authorized reviewers. Keep `private-key.json` separate.
-All three conditions appear in random order at a fixed 8-bit scale. Evaluation uses the original
-floating-point values. Predefine the review protocol, participant-level uncertainty and thresholds
+With `--reference`, share only the `reviewer` folder with authorized reviewers who may see the
+held-out stimuli. Keep `private-key.json` and `gallery-key.json` private. Each reviewer chooses
+one candidate filename for every preview in their own copy of `choices.json`. All three
+conditions appear in random order at a fixed 8-bit scale. The automated metrics use the original
+floating-point values. Without a reference gallery, `--review` exports previews alone in `blinded`.
+
+Score each completed form against the same input, reference gallery and saved result.
+The script checks every displayed pixel and rejects incomplete, duplicated or mismatched
+responses. It reports each trial, identification accuracy for each condition and chance level.
+A score does not confer scientific approval.
+
+```sh
+python scripts/ml/check_image_reconstruction.py --result /private/result.json \
+  --reference src/tests/workflows/mne-analyze/eeg-reconstruction-targets.json \
+  --review /private/review-session --choices /private/returned-choices.json
+```
+
+For reproducible scoring, use the same `--result` file for export and scoring or rerun the
+original `--mcp` command with `--choices`. Predefine the review protocol, participant-level uncertainty and thresholds
 before collecting ratings. Keep stimuli, outputs, assignments and ratings outside Git.
 
 ## Decode events from a recording

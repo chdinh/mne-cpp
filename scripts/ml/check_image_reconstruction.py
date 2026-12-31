@@ -9,6 +9,7 @@ import copy
 import json
 from pathlib import Path
 import random
+import sys
 
 import numpy as np
 from scipy import fft, ndimage
@@ -147,10 +148,14 @@ def evaluate(result, targets):
                 trial_means=means, trials=scores, reviewed=False)
 
 
-def review_material(result, directory):
+def review_material(result, directory, targets=None):
     """Write all output images under random opaque codes and a separate private assignment key."""
     from PIL import Image
 
+    if targets is not None:
+        evaluate(result, targets)
+        if len(targets["images"]) < 2:
+            raise ValueError("Blinded identification requires at least two candidates")
     directory.mkdir(mode=0o700, parents=True, exist_ok=False)
     blinded = directory / "blinded"
     blinded.mkdir()
@@ -163,6 +168,80 @@ def review_material(result, directory):
         Image.fromarray(np.rint(255 * pixels).astype(np.uint8)).save(blinded / name)
         key.append(dict(file=name, mode=mode, begin=trial["begin"], image=trial["image"]))
     (directory / "private-key.json").write_text(json.dumps(key, indent=2), encoding="utf-8")
+
+    if targets is not None:
+        # Share only this subfolder. Old preview-only exports retain their layout.
+        packet = directory / "reviewer"
+        packet.mkdir()
+        blinded.rename(packet / "blinded")
+        gallery = packet / "candidates"
+        gallery.mkdir()
+        images = list(targets["images"])
+        random.SystemRandom().shuffle(images)
+        candidates = {}
+        for index, image in enumerate(images):
+            name = f"candidate-{index:05d}.png"
+            pixels = np.asarray(image["pixels"]).reshape(result["height"], result["width"])
+            Image.fromarray(np.rint(255 * pixels).astype(np.uint8)).save(gallery / name)
+            candidates[name] = image["id"]
+        batch = f"{random.SystemRandom().getrandbits(128):032x}"
+        private = dict(batch=batch, participant=result["participant"], candidates=candidates)
+        (directory / "gallery-key.json").write_text(json.dumps(private, indent=2), encoding="utf-8")
+        form = dict(batch=batch, choices=[dict(file=row["file"], choice=None) for row in key])
+        (packet / "choices.json").write_text(json.dumps(form, indent=2), encoding="utf-8")
+        (packet / "README.txt").write_text(
+            "For every image in blinded, choose the most visually similar file in candidates.\n"
+            "Replace each null in choices.json with the chosen filename in double quotes.\n"
+            "You can choose the same candidate more than once. Return only the completed JSON file.\n",
+            encoding="utf-8")
+
+
+def score_review(result, targets, directory, response):
+    """Score one blinded identification form against all trials. Scientific review stays manual."""
+    from PIL import Image
+
+    evaluate(result, targets)
+    private = json.loads((directory / "gallery-key.json").read_text(encoding="utf-8"))
+    key = json.loads((directory / "private-key.json").read_text(encoding="utf-8"))
+    candidates = private["candidates"]
+    ids = {image["id"]: image["pixels"] for image in targets["images"]}
+    if (private["participant"] != result["participant"] or private["batch"] != response.get("batch")
+            or len(candidates) < 2 or len(candidates) != len(ids) or set(candidates.values()) != set(ids)):
+        raise ValueError("Review batch, participant or gallery differs")
+    packet = directory / "reviewer"
+
+    def check_pixels(folder, name, row):
+        with Image.open(packet / folder / name) as image:
+            expected = np.rint(255 * np.asarray(row)).reshape(result["height"], result["width"])
+            if image.mode != "L" or not np.array_equal(np.asarray(image), expected):
+                raise ValueError(f"Pixels in {name} differ from this reconstruction run")
+
+    for index in range(len(ids)):
+        name = f"candidate-{index:05d}.png"
+        if name not in candidates:
+            raise ValueError("Missing gallery entry")
+        check_pixels("candidates", name, ids[candidates[name]])
+    choices = {}
+    for answer in response.get("choices", []):
+        name, choice = answer.get("file"), answer.get("choice")
+        if not isinstance(name, str) or name in choices or not isinstance(choice, str) or choice not in candidates:
+            raise ValueError("Every preview needs one choice from the blinded gallery")
+        choices[name] = candidates[choice]
+    trials = {trial["begin"]: trial for trial in result["trials"]}
+    modes = ("neural", "prior", "shuffled")
+    if len(choices) != len(key) or len(key) != 3 * len(trials) or len(trials) != len(result["trials"]):
+        raise ValueError("Missing or repeated trial, preview or answer")
+    scores = {begin: dict(begin=begin, image=t["image"]) for begin, t in trials.items()}
+    for index, entry in enumerate(key):
+        name, begin, mode = entry["file"], entry["begin"], entry["mode"]
+        if (name != f"{index:05d}.png" or name not in choices or begin not in trials
+                or entry["image"] != trials[begin]["image"] or mode not in modes or mode in scores[begin]):
+            raise ValueError("Inconsistent blinded assignments")
+        check_pixels("blinded", name, triplet(result, trials[begin])[mode])
+        scores[begin][mode] = dict(choice=choices[name], correct=choices[name] == entry["image"])
+    accuracy = {mode: sum(row[mode]["correct"] for row in scores.values()) / len(scores) for mode in modes}
+    return dict(batch=private["batch"], candidate_count=len(ids), chance=1 / len(ids),
+                accuracy=accuracy, trials=list(scores.values()), reviewed=False)
 
 
 def forbidden(doc):
@@ -186,7 +265,10 @@ if __name__ == "__main__":
     target.add_argument("--result", type=Path, help="Saved app.job result")
     parser.add_argument("--reference", type=Path, help="Separate held-out target pixels for evaluation only")
     parser.add_argument("--review", type=Path, help="New private folder for 8-bit previews and the hidden assignment key")
+    parser.add_argument("--choices", type=Path, help="Score one completed reviewer form against --review and --reference")
     args = parser.parse_args()
+    if args.choices and not (args.review and args.reference):
+        parser.error("--choices requires an existing --review folder and --reference")
     data = json.loads(args.input.read_text(encoding="utf-8"))
     expected = reference(data)
     if args.mcp:
@@ -195,9 +277,13 @@ if __name__ == "__main__":
     else:
         result = json.loads(args.result.read_text(encoding="utf-8"))
     verify(result, expected)
-    if args.reference:
-        metrics = evaluate(result, json.loads(args.reference.read_text(encoding="utf-8")))
-        print(json.dumps(metrics, indent=2, allow_nan=False))
-    if args.review:
-        review_material(result, args.review)
-    print(f"Matched {len(result['trials'])} reconstructions with NumPy and SciPy. Visual review remains open.")
+    targets = json.loads(args.reference.read_text(encoding="utf-8")) if args.reference else None
+    if args.choices:
+        response = json.loads(args.choices.read_text(encoding="utf-8"))
+        print(json.dumps(score_review(result, targets, args.review, response), indent=2, allow_nan=False))
+    else:
+        if targets is not None:
+            print(json.dumps(evaluate(result, targets), indent=2, allow_nan=False))
+        if args.review:
+            review_material(result, args.review, targets)
+    print(f"Matched {len(result['trials'])} reconstructions with NumPy and SciPy. Visual review remains open.", file=sys.stderr)

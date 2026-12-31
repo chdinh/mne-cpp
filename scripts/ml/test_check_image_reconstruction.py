@@ -12,9 +12,9 @@ import numpy as np
 from PIL import Image
 
 if __package__:
-    from .check_image_reconstruction import EXAMPLE, donors, evaluate, forbidden, reference, review_material, verify
+    from .check_image_reconstruction import EXAMPLE, donors, evaluate, forbidden, reference, review_material, score_review, verify
 else:
-    from check_image_reconstruction import EXAMPLE, donors, evaluate, forbidden, reference, review_material, verify
+    from check_image_reconstruction import EXAMPLE, donors, evaluate, forbidden, reference, review_material, score_review, verify
 
 
 class ImageReconstructionTest(unittest.TestCase):
@@ -72,6 +72,44 @@ class ImageReconstructionTest(unittest.TestCase):
         self.targets["images"].pop()
         with self.assertRaises(ValueError):
             evaluate(self.result, self.targets)
+
+    def test_blind_identification(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root) / "review"
+            review_material(self.result, directory, self.targets)
+            packet = directory / "reviewer"
+            self.assertEqual({p.name for p in packet.iterdir()}, {"blinded", "candidates", "choices.json", "README.txt"})
+            form = json.loads((packet / "choices.json").read_text(encoding="utf-8"))
+            private = json.loads((directory / "gallery-key.json").read_text(encoding="utf-8"))
+            key = json.loads((directory / "private-key.json").read_text(encoding="utf-8"))
+            self.assertEqual(set(form), {"batch", "choices"})
+
+            def score(**changes):
+                return score_review(self.result, self.targets, directory, {**form, **changes})
+
+            with self.assertRaises(ValueError):
+                score()
+            for item, entry in zip(form["choices"], key, strict=True):
+                self.assertEqual(item, {"file": entry["file"], "choice": None})
+                item["choice"] = next(name for name, image in private["candidates"].items()
+                                      if (image == entry["image"]) == (entry["mode"] == "neural"))
+            choices = list(reversed(form["choices"]))
+            scores = score(choices=choices)
+            self.assertEqual(scores["accuracy"], dict(neural=1, prior=0, shuffled=0))
+            self.assertEqual(scores["chance"], 1 / 6)
+            self.assertFalse(scores["reviewed"])
+            self.assertEqual(len(scores["trials"]), len(self.result["trials"]))
+            for bad in (dict(batch="other"), dict(choices=choices[1:]), dict(choices=choices + choices[:1]),
+                        dict(choices=[{**choices[0], "choice": "invalid"}, *choices[1:]])):
+                with self.assertRaises(ValueError):
+                    score(**bad)
+            image = packet / "blinded" / choices[0]["file"]
+            with Image.open(image) as preview:
+                changed = np.asarray(preview).copy()
+            changed[0, 0] ^= 1
+            Image.fromarray(changed).save(image)
+            with self.assertRaisesRegex(ValueError, "Pixels"):
+                score()
 
     def test_blind_export(self):
         with tempfile.TemporaryDirectory() as root:
