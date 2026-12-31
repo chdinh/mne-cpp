@@ -36,6 +36,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <vector>
+#include <cmath>
 #include <cstdlib>
 #include <format>
 #include <limits>
@@ -372,7 +374,10 @@ bool FIFFRawSource::read_segment(const Raw& raw,
     }
 
     MatrixXd one;
-    for (const FIFFRawDir& thisRawDir : this->rawdir) {
+    // A window near the end of a long recording should not traverse all preceding buffers.
+    const auto firstBuffer = std::ranges::lower_bound(rawdir, from, {}, &FIFFRawDir::last);
+    for (auto buffer = firstBuffer; buffer != rawdir.end(); ++buffer) {
+        const auto& thisRawDir = *buffer;
         //
         //  Do we need this buffer
         //
@@ -550,6 +555,65 @@ const FIFFRawSource* mne::fiff_raw_source(const Raw& raw)
 
 //=============================================================================================================
 
+namespace
+{
+
+/** Preserve the on-disk precision of the selected buffers. A transformed integer signal may have fractional samples. */
+fiff_int_t output_sample_type(const FIFFRawSource* source, int first, int last, bool unmodified)
+{
+    if (!source) {
+        return FIFFT_FLOAT;
+    }
+    bool integer = false;
+    bool single = false;
+    for (const auto& block : source->rawdir) {
+        if (block.last < first || block.first > last || block.ent.kind != FIFF_DATA_BUFFER) {
+            continue;
+        }
+        if (block.ent.type == FIFFT_DOUBLE) {
+            return FIFFT_DOUBLE;
+        }
+        if (block.ent.type == FIFFT_INT) {
+            integer = true;
+        } else {
+            single = true;
+        }
+    }
+    if (!integer) {
+        return FIFFT_FLOAT;
+    }
+    return unmodified && !single ? FIFFT_INT : FIFFT_DOUBLE;
+}
+
+/** Write raw channel counts without narrowing 32-bit trigger labels or double measurements to float. */
+bool write_wide_buffer(FIFFStream& stream, const MatrixXd& data, fiff_int_t type, std::vector<fiff_int_t>& integers)
+{
+    const int width = type == FIFFT_INT ? 4 : 8;
+    if (data.size() > std::numeric_limits<fiff_int_t>::max() / width) {
+        return false;
+    }
+    const auto count = static_cast<fiff_int_t>(data.size());
+    const auto start = stream.byte_stream().pos();
+    if (type == FIFFT_INT) {
+        integers.resize(static_cast<std::size_t>(count));
+        for (fiff_int_t i = 0; i < count; ++i) {
+            const double value = data.data()[i];
+            if (!std::isfinite(value) || value < std::numeric_limits<fiff_int_t>::min() || value > std::numeric_limits<fiff_int_t>::max() || value != std::trunc(value)) {
+                return false;
+            }
+            integers[static_cast<std::size_t>(i)] = static_cast<fiff_int_t>(value);
+        }
+        stream.write_int(FIFF_DATA_BUFFER, integers.data(), count);
+    } else {
+        stream.write_double(FIFF_DATA_BUFFER, data.data(), count);
+    }
+    return stream.byte_stream().pos() - start == static_cast<std::uint64_t>(FIFFTag::storage_size()) + static_cast<std::uint64_t>(width * count);
+}
+
+} // namespace
+
+//=============================================================================================================
+
 bool mne::write_raw_fif(const std::filesystem::path& path,
                         const Raw& raw,
                         const RowVectorXi& picks,
@@ -570,8 +634,25 @@ bool mne::write_raw_fif(const std::filesystem::path& path,
         return false;
     }
 
-    // start_writing_raw picks the channels itself; picking info here as well applied picks twice.
-    Info outInfo = raw.info;
+    const auto* source = fiff_raw_source(raw);
+    bool unmodified = source && !raw.proj.size() && raw.comp.kind == -1 && raw.cals.size() == raw.info.nchan;
+    for (int i = 0; unmodified && i < raw.info.nchan; ++i) {
+        const auto& ch = raw.info.chs[static_cast<std::size_t>(i)];
+        unmodified = raw.cals[i] == static_cast<double>(ch.range) * ch.cal;
+    }
+    const auto type = output_sample_type(source, firstSamp, lastSamp, unmodified);
+    const bool stored = unmodified && type != FIFFT_FLOAT;
+    // Keep on-disk counts for unmodified wide buffers. Unit calibration in the
+    // reader avoids multiplying and then dividing by inexact SI scale factors.
+    // start_writing_raw picks the channels itself; picking info here would apply picks twice.
+    Raw storage;
+    storage.info = raw.info;
+    Info& outInfo = storage.info;
+    if (stored) {
+        storage.first_samp = raw.first_samp;
+        storage.last_samp = raw.last_samp;
+        storage.cals.setOnes(raw.info.nchan);
+    }
 
     // Adjust sampling frequency for decimation
     if (decim > 1) {
@@ -580,8 +661,8 @@ bool mne::write_raw_fif(const std::filesystem::path& path,
 
     // Use the standard start_writing_raw pipeline
     RowVectorXd calsOut;
-    auto pStream = FIFFStream::start_writing_raw(path, outInfo, calsOut, picks);
-    if (!pStream) {
+    auto pStream = FIFFStream::start_writing_raw(path, outInfo, calsOut, picks, type == FIFFT_FLOAT, type);
+    if (!pStream || !calsOut.allFinite() || (calsOut.array() == 0.0).any()) {
         mne::Log::warning("[write_raw_fif] Cannot start writing raw file.");
         return false;
     }
@@ -595,11 +676,14 @@ bool mne::write_raw_fif(const std::filesystem::path& path,
     const std::int64_t total = 1 + (static_cast<std::int64_t>(lastSamp) - firstSamp) / decim;
     const std::int64_t blockSize = std::max(1, 2000 / decim);
     MatrixXd segData, segTimes;
+    SparseMatrix<double> mult;
+    std::vector<fiff_int_t> integers;
     for (std::int64_t first = 0; first < total; first += blockSize) {
         const auto count = static_cast<int>(std::min(blockSize, total - first));
         const int samp = static_cast<int>(firstSamp + first * decim);
         const int last = samp + (count - 1) * decim;
-        if (!raw.read_raw_segment(segData, segTimes, samp, last, picks)) {
+        const bool read = stored ? source->read_segment(storage, segData, segTimes, mult, samp, last, picks, false) : raw.read_raw_segment(segData, segTimes, samp, last, picks);
+        if (!read) {
             mne::Log::warning("[write_raw_fif] Error reading data at sample {}", samp);
             return false;
         }
@@ -608,7 +692,11 @@ bool mne::write_raw_fif(const std::filesystem::path& path,
                 segData.col(i) = segData.col(i * decim);
             segData.conservativeResize(NoChange, count);
         }
-        if (!pStream->write_raw_buffer(segData, calsOut)) {
+        if (type == FIFFT_DOUBLE && !stored) {
+            segData.array().colwise() /= calsOut.transpose().array();
+        }
+        const bool written = type == FIFFT_FLOAT ? pStream->write_raw_buffer(segData, calsOut) : write_wide_buffer(*pStream, segData, type, integers);
+        if (!written) {
             mne::Log::warning("[write_raw_fif] Error writing data at sample {}", samp);
             return false;
         }

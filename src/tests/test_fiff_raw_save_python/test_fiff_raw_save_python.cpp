@@ -32,6 +32,9 @@
 #include <mne/base/string_utils.h>
 #include <mne/core/info.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/io/fiff/fiff_stream.h>
+#include <mne/io/fiff/fiff_constants.h>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -68,6 +71,7 @@ public:
     void savesSubRange_data();
     void savesSubRange();
     void rejectsInvalidRange();
+    void preservesWideTriggers();
 
 private:
     RowVectorXi picks() const;
@@ -156,6 +160,39 @@ void TestFiffRawSavePython::savesSubRange()
 
 //=============================================================================================================
 
+void TestFiffRawSavePython::preservesWideTriggers()
+{
+    const auto src = m_dir.file_path("integer_raw.fif");
+    const auto dest = m_dir.file_path("cropped_raw.fif");
+    const auto selected = picks();
+    // Use the fixture's real FIFF channel calibrations and a trigger wider than float32.
+    RowVectorXd cals;
+    auto stream = FIFFStream::start_writing_raw(src, m_raw.info, cals, selected, false, FIFFT_INT);
+    MNE_VERIFY(stream && cals[4] == 1.0);
+    const fiff_int_t first = 13900;
+    stream->write_int(FIFF_FIRST_SAMPLE, &first);
+    std::vector<fiff_int_t> values(6 * 8);
+    values[6 + 4] = 16777217;
+    values[6 * 3 + 4] = std::numeric_limits<fiff_int_t>::max();
+    values[6 * 5 + 4] = std::numeric_limits<fiff_int_t>::min();
+    stream->write_int(FIFF_DATA_BUFFER, values.data(), static_cast<fiff_int_t>(values.size()));
+    stream->finish_writing_raw();
+    stream.reset();
+
+    const auto raw = read_raw_fif(src);
+    MNE_VERIFY(raw);
+    MNE_VERIFY(write_raw_fif(dest, *raw, {}, 2, first + 1, first + 7));
+    const auto cropped = read_raw_fif(dest);
+    MNE_VERIFY(cropped);
+    mne::Matrix<double> data(6, 4);
+    MNE_VERIFY(cropped->read_samples(data.view(), 0));
+    for (std::size_t sample = 0; sample < 4; ++sample) {
+        MNE_COMPARE((data[4, sample]), static_cast<double>(values[6 * (2 * sample + 1) + 4]));
+    }
+}
+
+//=============================================================================================================
+
 void TestFiffRawSavePython::rejectsInvalidRange()
 {
     const auto path = m_dir.file_path("invalid-raw.fif");
@@ -177,4 +214,4 @@ void TestFiffRawSavePython::rejectsInvalidRange()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestFiffRawSavePython, MNE_TEST_DATA(savesSubRange), MNE_TEST(rejectsInvalidRange))
+MNE_TEST_MAIN(TestFiffRawSavePython, MNE_TEST_DATA(savesSubRange), MNE_TEST(preservesWideTriggers), MNE_TEST(rejectsInvalidRange))

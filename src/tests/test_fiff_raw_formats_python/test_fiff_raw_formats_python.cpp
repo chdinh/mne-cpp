@@ -22,6 +22,7 @@
 
 #include "../common/mne_test.h"
 #include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/core/channel_name.h>
 #include <mne/core/evoked.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
@@ -172,6 +173,24 @@ void TestFiffRawFormatsPython::readsFormat()
     MNE_VERIFY(raw.read_raw_segment_times(timeData, timeTimes, (raw.first_samp + 20) / raw.info.sfreq, (raw.first_samp + 39) / raw.info.sfreq, sel));
     MNE_COMPARE(timeData, selData);
 
+    // A wide FIFF crop must preserve both the native calibration and every sample,
+    // including reordered picks. MNE-Python's int and double fixtures use nonunit cals.
+    mne::TemporaryDirectory output;
+    if (fmt == "int" || fmt == "double") {
+        const auto cropped = output.file_path("subset_raw.fif");
+        MNE_VERIFY(write_raw_fif(cropped, raw, sel, 1, raw.first_samp + 20, raw.first_samp + 39));
+        const auto copy = read_raw_fif(cropped);
+        MNE_VERIFY(copy);
+        const auto* source = fiff_raw_source(*copy);
+        MNE_VERIFY(source && !source->rawdir.empty());
+        MNE_COMPARE(source->rawdir.front().ent.type, fmt == "int" ? FIFFT_INT : FIFFT_DOUBLE);
+        MNE_VERIFY(copy->read_raw_segment(timeData, timeTimes));
+        MNE_COMPARE(timeData, selData);
+        for (int ch = 0; ch < 3; ++ch) {
+            MNE_COMPARE(copy->cals[ch], raw.cals[sel[ch]]);
+        }
+    }
+
     // SSP as mne-python's apply_proj() (PCA-v1..3 and the average EEG reference).
     raw.activate_projections();
     MNE_VERIFY(raw.proj.size() > 0);
@@ -182,6 +201,21 @@ void TestFiffRawFormatsPython::readsFormat()
     MatrixXd selProj, selProjTimes;
     MNE_VERIFY(raw.read_raw_segment(selProj, selProjTimes, raw.first_samp + 20, raw.first_samp + 39, sel));
     MNE_VERIFY2(closeTo(selProj.cwiseAbs().sum(), selProjSum, 1e-5), std::format("{:.12g}", selProj.cwiseAbs().sum()));
+
+    if (fmt == "int" || fmt == "double") {
+        // SSP mixes channels. Integer input must now allow fractional results.
+        const auto projected = output.file_path("projected_raw.fif");
+        MNE_VERIFY(write_raw_fif(projected, raw, sel, 1, raw.first_samp + 20, raw.first_samp + 39));
+        const auto copy = read_raw_fif(projected);
+        MNE_VERIFY(copy);
+        const auto* source = fiff_raw_source(*copy);
+        MNE_VERIFY(source && !source->rawdir.empty());
+        MNE_COMPARE(source->rawdir.front().ent.type, FIFFT_DOUBLE);
+        MNE_VERIFY(copy->read_raw_segment(timeData, timeTimes));
+        for (int ch = 0; ch < 3; ++ch) {
+            MNE_VERIFY((timeData.row(ch) - selProj.row(ch)).cwiseAbs().maxCoeff() <= 1e-14 * selProj.row(ch).cwiseAbs().maxCoeff());
+        }
+    }
 
     // The overload used by the browsers also returns the operator it applied to the stored samples:
     // projector times calibration, so mult * (data / cal) reproduces the projected segment.

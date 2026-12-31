@@ -145,6 +145,8 @@ IOSHARED_EXPORT const FIFFRawSource* fiff_raw_source(const Raw& raw);
 /**
  * Save raw data to a FIFF file, optionally with decimation and channel picking, with every annotation of the
  * recording as raw.save writes them (mne.io.read_raw_fif crops them to the data written). Ported from save.c (MNE-C).
+ * Unmodified FIFF int32 and float64 samples retain their storage type and channel calibration. Transformed
+ * int32 samples and mixed buffers containing int32 or float64 use float64. Other inputs use float32.
  *
  * @param[in] path      The file to write.
  * @param[in] raw       The raw data.
