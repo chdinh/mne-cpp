@@ -24,12 +24,15 @@ mne_brain_vision2fiff [options]
 |---|---|
 | `--vhdr <file>` | Input BrainVision header file (`.vhdr`) |
 | `--out <file>` | Output FIFF file |
+| `--json` | Print the output path, channel and sample counts, sampling frequency in Hz, and annotation count |
 | `--help` | Print help |
 | `--version` | Print version |
 
 ## Description
 
-The tool reads the BrainVision header file (`.vhdr`), which references the binary data file and marker file. All channels and events are converted to the FIFF format. The associated `.eeg` data file must be in the same directory as the header file.
+The tool reads the BrainVision header file (`.vhdr`), which references the binary data file and marker file. Paths in the header are resolved relative to its directory. Keep the referenced data and marker files together when moving a recording.
+
+The converter applies the resolution and physical unit of each channel separately. Voltage samples are saved in volts. A dated initial New Segment marker sets the acquisition time in UTC. The acquisition time remains unknown when the timestamp is absent. Other markers become annotations with zero-based onset times and durations in seconds. Missing declared marker files, incomplete sample frames and out-of-range markers stop conversion before output is written.
 
 ### Workflow Context
 
