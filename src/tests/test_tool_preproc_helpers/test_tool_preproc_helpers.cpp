@@ -1134,11 +1134,22 @@ void TestToolPreprocHelpers::testProcessRawOptionsAndErrors()
         MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--digtrigmask", mask, "--eventsout", dir + "/invalid.eve"}), 1);
     MNE_VERIFY(!std::filesystem::exists(path_from_utf8(dir + "/invalid.eve")));
 
+    // A split size without a raw destination is an error even if an event destination was supplied.
+    MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--eventsout", dir + "/found-eve.fif", "--split", "100"}, &output), 1);
+    MNE_VERIFY(output.contains("Specify --save with --split"));
+    MNE_VERIFY(!std::filesystem::exists(path_from_utf8(dir + "/found-eve.fif")));
+
     // An unreadable event file falls back to the trigger channel
-    MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--events", dir + "/missing-eve.fif", "--eventsout", dir + "/found-eve.fif", "--grad", "0", "--allowmaxshield", "--anon", "--split", "100", "--filtersize", "4096", "--highpass", "1", "--lowpass", "40", "--highpassw", "0.5", "--lowpassw", "5"},
+    MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--events", dir + "/missing-eve.fif", "--eventsout", dir + "/found-eve.fif", "--grad", "0", "--allowmaxshield", "--anon", "--save", dir + "/filtered_raw.fif", "--split", "100", "--filtersize", "4096", "--highpass", "1", "--lowpass", "40", "--highpassw", "0.5", "--lowpassw", "5"},
                         &output),
                 0);
     compareEvents(readFifEvents(dir + "/found-eve.fif"), oracleEvents(m_oracle["run1_events"]));
+    const auto saved = read_raw_fif(path_from_utf8(dir + "/filtered_raw.fif"));
+    MNE_VERIFY(saved);
+    const auto original = read_raw_fif(path_from_utf8(raw));
+    MNE_VERIFY(original);
+    MNE_COMPARE(saved->first_samp, original->first_samp);
+    MNE_COMPARE(saved->last_samp, original->last_samp);
 
     // No covariance and no projector without the events they need; a missing trigger channel finds no events
     MNE_VERIFY(writeText(dir + "/none.cov", "cov {\n    def {\n        event 9\n        tmin -0.1\n        tmax 0.3\n    }\n}\n"));
