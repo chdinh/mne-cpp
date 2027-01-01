@@ -1,6 +1,6 @@
 # MNE-CPP parity matrix (machine-rendered)
 
-> **Do not hand-edit.** Rendered by `scripts/parity/parity_matrix.py` from `doc/parity/mne_python_parity.json` (judgement), `doc/parity/mne_python_inventory.json` (pinned MNE-Python API), the command registries, `doc/api_registry.json` and the oracle tests. T24.1, D58.
+> **Do not hand-edit.** Rendered by `scripts/parity/parity_matrix.py` from `doc/parity/mne_python_parity.json` (judgement), `doc/parity/mne_python_inventory.json` (pinned MNE-Python API), the command registries, `doc/api_registry.json` and the oracle tests.
 
 - Reference: MNE-Python **1.13.2**, mne-bids **0.21.0**, mne-connectivity **0.9.0**.
 - APIs: **1190**; at parity **272**, partial **264**, missing **404**, out of scope **250**.

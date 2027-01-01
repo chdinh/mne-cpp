@@ -56,17 +56,17 @@ That document tracks:
 
 ## Design criteria (they outrank every optimization)
 
-- **Scientific correctness first (D45).** A faster or cleaner result must stay the same result: compare it with
+- **Scientific correctness first.** A faster or cleaner result must stay the same result: compare it with
   MNE-Python (values *and* where they land: peak vertex, label, MRI position, coordinate frame) or with a closed form,
   with a stated tolerance. Look at every figure the change affects. MNE-CPP never implements a known MNE-Python bug.
-- **Minimal dependencies (D65).** Each dependency is pinned, built from source in the toolchain, confined to one target
+- **Minimal dependencies.** Each dependency is pinned, built from source in the toolchain, confined to one target
   and trimmed to what it uses. No new third-party dependency in an optimization pass. HDF5 is read and written without
-  libhdf5 (D66).
+  libhdf5.
 - **Qt-free.** Every library except the Qt display backend `mne_viz_qt`, every tool and every example is Qt-free and
   builds with `-DMNE_BUILD_QT=OFF`. The applications run on the shared frame (`src/libs/mne/viz`) with the SDL or the
   Qt backend. Settings are JSON in `user_settings_dir()` (no `QSettings`).
 - **Every action is a command.** Applications keep their logic in commands of one registry (schema, description,
-  examples, a structured error with a hint), used alike by the user interface, scripts and agents (MCP, D23/D67).
+  examples, a structured error with a hint), used alike by the user interface, scripts and agents (MCP).
   Long commands run as jobs with progress and cancel; nothing blocks the window.
 - **Ratchets never weaken.** Ceilings and floors only move in the good direction: coverage
   (`coverage_policy.json`), access-header cost, header policy, Qt usage, maintainability, dead code, static size,
@@ -110,7 +110,7 @@ That document tracks:
      every other library, the tools and the examples are Qt-free and build with `-DMNE_BUILD_QT=OFF`
    - Include sections with banners, one access header per library in consumers (examples, tools, applications) and
      the exact class headers inside libraries (`check_headers.py`, see `AGENTS.md`)
-   - SPDX header (`SPDX-License-Identifier: BSD-3-Clause`, see `AGENTS.md`) on new
+   - SPDX header (`SPDX-License-Identifier: BSD-3-Clause`, see `contr-style.mdx`) on new
      files; Doxygen on new APIs with `@since`
    - Format changed files with clang-format 21.1.8:
      `python3 scripts/quality/check_format.py --fix`
@@ -206,7 +206,7 @@ That document tracks:
   Prefer the simplest change that hits the target; document the trade-off if
   forced to write less idiomatic code for a measured win.
 - **Don't** introduce new third-party dependencies as part of an optimization
-  pass; raise that separately (D65).
+  pass; raise that separately.
 - **Never** weaken a ratchet (raise a ceiling, lower a floor, exclude a file) to make a change pass.
 - **Never** write into `resources/data` or `~/mne_data`; work on copies.
 - **Never** let a test or a benchmark open a browser, a file manager or a system dialog (`MNE_CPP_OPEN_URLS=0`), and

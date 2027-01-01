@@ -6,10 +6,10 @@ sidebar_label: MNE Launcher
 # MNE Launcher (Design)
 
 :::info Status
-Decision D63, TASK 28 of the 3.0 plan. In place: the core (T28.1, `mne_engine`, `<mne/engine/launcher/...>`),
-`mne_launcher` without a window (T28.2), the window on the shared frame (T28.3) and the background process with the
-MCP gateway (T28.4), see the [manual](../manual/launcher.mdx), and the publishing of the channels by the release and
-staging pipelines (T28.5, below). To come: the native packages (T28.5) and the catalog on the website (T28.6).
+In place: the core (`mne_engine`, `<mne/engine/launcher/...>`),
+`mne_launcher` without a window, the window on the shared frame and the background process with the
+MCP gateway, see the [manual](../manual/launcher.mdx), and the publishing of the channels by the release and
+staging pipelines (below). To come: the native packages and the catalog on the website.
 :::
 
 MNE Launcher replaces the Qt Installer Framework: one small, Qt-free program installs, updates and opens every part
@@ -132,7 +132,7 @@ shared folder of a cluster, tests. In the components folder:
 
 Installing for everyone needs administrator rights: an operation on a folder the process cannot write goes to the
 elevation hand-off (`Launcher::set_elevation()`); without a helper it fails with `elevation_required` and the advice to
-run as administrator. The signed helper that elevates comes with the packages (T28.5).
+run as administrator. The signed helper that elevates comes with the native packages.
 
 ## Install, the atomic switch and rollback
 
@@ -142,7 +142,7 @@ run as administrator. The signed helper that elevates comes with the packages (T
 4. Wait or refuse: no program of the component may run (an instance file of an application on the shared frame
    naming one of its executables, or any process whose executable lies in its folder, `running_processes()`), and
    nothing changes while MNE Scan has a device open (`acquisition_lockout()`: an instance file with open devices; an
-   application passes its own lockout of T17.3 with `set_lockout()`).
+   application passes its own lockout with `set_lockout()`).
 5. Download into `downloads/<sha256>.part`, resumed after an interruption; size, SHA-256 and the archive's signature
    are checked; a mismatch drops the file and changes nothing.
 6. Unpack into `<id>/.staging-<version>`, link the dependencies' exports in, hash every file, rename to
@@ -173,10 +173,10 @@ and `repair` refuse them (`not_managed`).
 
 ## Agent consent
 
-D63: agents stay off until a person switches *Let AI agents use MNE-CPP apps* on. The switch is the one T17.4
-introduced, `agents.allowed` in the person's `settings.json` (an administrator's policy may decide it), so
-`mne_launcher agents on|off`, `mne_mcp --agents allow|refuse` and the launcher window (T28.3) change the same value
-and the gateway and the background process (T28.4) read it. `mne_mcp` does not serve while it is off; switching off
+Agents stay off until a person switches *Let AI agents use MNE-CPP apps* on. The switch is
+`agents.allowed` in the person's `settings.json` (an administrator's policy may decide it), so
+`mne_launcher agents on|off`, `mne_mcp --agents allow|refuse` and the launcher window change the same value
+and the gateway and the background process read it. `mne_mcp` does not serve while it is off; switching off
 also removes the server "mne" from every MCP client. `mne_launcher add-to` writes client entries only while it is on.
 There is no registry command for the switch: an agent cannot give itself consent.
 
@@ -184,9 +184,9 @@ There is no registry command for the switch: an agent cannot give itself consent
 
 `mne_launcher_gui` is an application on the shared frame (`ApplicationFrame`), built with
 `mne_add_application(... BACKENDS sdl)`: the generated backend code lists only SDL, so the program links neither Qt nor
-QML (D63; `audit_qt_usage.py` keeps it Qt-free). `mne_launcher` stays a program of its own without any window library
-for servers, containers and CI, the same split as `mne_anonymize` and `mne_anonymize_gui`. To people it is **MNE-CPP**
-(D63, revised): the window title, the tray tooltip, About and the bundle name say MNE-CPP, the icon is the brain of
+QML (`audit_qt_usage.py` keeps it Qt-free). `mne_launcher` stays a program of its own without any window library
+for servers, containers and CI, the same split as `mne_anonymize` and `mne_anonymize_gui`. To people it is **MNE-CPP**:
+the window title, the tray tooltip, About and the bundle name say MNE-CPP, the icon is the brain of
 `resources/design/logos/MNE-CPP_Logo.svg` without the wordmark (`MNE-CPP_Brain.svg`) and the theme accent the logo's
 colours (`ThemeAccent::Logo`: `#00648C` in Light, the wordmark's blue-teal `#033045` brightened in its hue, 6.6:1 under
 white text and 7.1:1 as text on white; `#1C96C8` with dark text in Dark; the brain's sky blue `#1CACE3` for the brand
@@ -203,7 +203,7 @@ and every icon of the application and component family (below).
 The launcher is not one of the cards (`LauncherCatalog::self()` keeps the component `launcher`, which is how it updates
 itself): its version and **Update MNE-CPP to x.y and restart** are in the menu of its icon, in About and in the
 settings. The update runs `launcher.update` for `launcher`; a launcher that runs from its installed folder gets the new
-version staged (T28.1), so the restart starts the staged version's window (`launcher_program()`) with `--restart`,
+version staged, so the restart starts the staged version's window (`launcher_program()`) with `--restart`,
 which waits up to 10 s for the old processes to end and then switches to it (`apply_staged_update()`); the background
 process of the old version is stopped first.
 
@@ -316,7 +316,7 @@ Switching on registers it and starts the process at once; switching off removes 
 (SIGTERM on macOS and Linux; it also ends by itself once it reads the setting). `AutostartOptions` has a `root` (every
 file and the registry value as a JSON file under it, nothing loaded) and a `dry_run` (reports the change and writes
 nothing); tests use them and never register anything on the computer. The launcher's policy may decide
-`launcher.background`; the default is on (D63).
+`launcher.background`; the default is on.
 
 ## Registry commands
 

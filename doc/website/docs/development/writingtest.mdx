@@ -125,7 +125,7 @@ Please follow the following naming conventions when naming your test project and
 ## Workflow Scenarios
 
 A documented workflow of an application (the MNE Analyze cookbook, filtering and averaging in MNE Browse, a batch in
-MNE Anonymize) is also a test: a scenario in `src/tests/workflows/<application>/<name>.scenario.json` (TASK 23, D56).
+MNE Anonymize) is also a test: a scenario in `src/tests/workflows/<application>/<name>.scenario.json`.
 It names the application, the data and the MNE-Python oracles, and ordered steps. Each step has:
 
 - a **goal** in the words of a person, without command names: an agent gets only the goals;
@@ -188,7 +188,7 @@ every command of its registry, what agents rely on:
   of consent (`app.grant_agents`, `app.revoke_agents`, `app.agents`, effect `consent`) are refused to agents, and a
   refusal says what the command does ("changes the session", "writes files"; only MNE Scan speaks of the
   acquisition); in MNE Scan the operator's decisions (`recording.folder.set`, `stimulation.confirm`,
-  `stimulation.reject`, `control.grant`) are refused to agents also with the grant (D67);
+  `stimulation.reject`, `control.grant`) are refused to agents also with the grant;
 - a command that shows something (`ui_hints` `{"reveals": "<tile>"}`, e.g. `browse.average.show`) makes it visible:
   the contract hides the tile first and checks through `ui.inspect` that it is shown and focused afterwards;
 - what people reach, agents reach: every menu entry is a registry command or a window command (`ui.commands`: the
@@ -224,7 +224,7 @@ budget (`{"command": "scan.status", "pointer": "/state", "equals": "stopped"}`, 
 grown to a least value (`{"command": "observe.latency", "pointer": "/block/count", "min": 40}`); its expectations see
 that command's last result. MNE Scan has no tool of its own in `mne_mcp`: the runner, standing in for the
 operator, starts its acquisition service itself with `mne_scan --headless --control --grant-agents --window`, so
-agents act with the operator's grant for the session (D67; the scenarios use simulated devices and file replays) and
+agents act with the operator's grant for the session (the scenarios use simulated devices and file replays) and
 the window is drawn without being shown for `ui.inspect` and `ui.screenshot`; every command then runs through
 `mne_command` (action `run`), and `scan.quit` ends the service. A step `"as": "operator"` runs over the runner's
 operator client instead, for what only the operator decides (the recording folder, confirming a stimulation
@@ -270,7 +270,7 @@ python3 scripts/workflows/run_scenarios.py --bin out/Release/bin --out build/jou
 
 ### Agent Runner
 
-`scripts/workflows/run_agent.py` tests the same workflows for agents (T23.3, D50, D56): an agent gets only what a
+`scripts/workflows/run_agent.py` tests the same workflows for agents: an agent gets only what a
 person would say, the task of the scenario (`agent.goal`), the goal of each step and the files of `data.files`, never
 the reference commands. It reaches the goals with the tools of `mne_mcp` alone: `mne_command` (`search` the registry
 by words, `describe` a command with its parameters) and the application's tool (`mne_app_analyze`, which runs any
@@ -329,7 +329,7 @@ from `mne_mcp` and the applications. Without the secret the job says so with a n
 
 #### Running the Agent Tests Locally
 
-The same runs work on a development machine, also when GitHub Copilot in CI is not available (D56): headless as in
+The same runs work on a development machine, also when GitHub Copilot in CI is not available: headless as in
 CI, or with the application's window so you can watch the agent.
 
 1. Install the Copilot CLI (Node.js 22 or later) and log in once: `npm install -g @github/copilot@1.0.127`, then

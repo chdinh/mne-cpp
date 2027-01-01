@@ -50,7 +50,7 @@ application or client, and a design that cannot meet one is not built.
   never collected as telemetry.
 - **Sensory output first.** Models should deliver output through the senses; stimulation
   driven by a model can be legitimate, but it is a decision of the application, its
-  testing and its safety nets, not of the libraries (D36). A node declares in its
+  testing and its safety nets, not of the libraries. A node declares in its
   `NodeSpec` whether it is a model (`model`, a learned or estimated decision such as ML
   inference or a decoder, with an optional `confidence` port) and what it delivers to a
   person (`person_output`: `Sensory` for sound, light, images and neurofeedback,
@@ -226,7 +226,7 @@ than it saves:
   hand-off (0.25–3.3 µs at p99 today, more under load), splitting it or passing it
   to another thread makes it slower. Whether a node runs on one thread or on a team,
   and how many cores it gets, is set when the graph is compiled (`team_size`, at
-  most its units); the per-node timing of T14.1 measures it there.
+  most its units); the per-node timing of the compiled graph measures it there.
 - **Parallel chains.** Independent chains (several devices, several decoders) run on
   their own cores at the same time. Built: per block, lanes on the pool claim the
   nodes whose inputs are ready, with one barrier per block; on the four-band
@@ -344,7 +344,7 @@ per-thread lock-free ring, aggregated off the hot path as p50, p99 and p99.9. CI
 when a budget is exceeded on reference hardware (Apple silicon, x86 with an NVIDIA
 GPU, an Android phone).
 
-Built (T14.1): an `OutputCapture` in `mne_acq` plays an output stream for its device
+Built: an `OutputCapture` in `mne_acq` plays an output stream for its device
 and records every emitted sample, fill included, into an input stream at the same
 sample index, so the output is a channel on the device's clock;
 `synthetic://?trigger_out=1` has such a trigger output, with an output FIFO of one

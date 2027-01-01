@@ -83,14 +83,14 @@ is filed under.
 
 ## Every example writes a figure
 
-The gallery rule G11 asks for at least one figure per example. The figure shows the result the example computes,
+Every example writes at least one figure. The figure shows the result the example computes,
 from its own data. Where a known answer exists, show the estimate and the truth together.
 
 The figures are generated on the fly. Every website build runs the examples and publishes what they write.
 Nothing is committed: `doc/website/static/img/examples/` is git-ignored.
 
 [`run_examples.py --check`](https://github.com/mne-tools/mne-cpp/blob/staging/scripts/doxy2mdx/run_examples.py)
-applies the G11 rules. The build fails when an example:
+applies these rules. The build fails when an example:
 
 - exits with a code other than 0,
 - writes no figure,
@@ -130,7 +130,7 @@ saved. The caption is stored in the PNG and shown below the figure. Write a capt
 ### Expected anatomy
 
 A figure that places data in space - a source estimate on the cortex, dipoles, sensors on the head, a field map, a
-layout - declares where its data must land (T19.4). The example writes next to the figure what it places where, with
+layout - declares where its data must land. The example writes next to the figure what it places where, with
 `viz::FigurePlacement`: the peak vertex of each hemisphere, the dipoles, the sensors in the frame they are drawn in.
 
 ```cpp
@@ -156,7 +156,7 @@ The library tags every warning that data may land in the wrong place with a stab
 `[placement/source-off-mesh]`, `[placement/empty-cluster]`, `[placement/missing-transform]` or
 `[placement/frame-mismatch]` (`mne::PlacementIssue`, `mne::placement_issue_tag`). `run_examples.py --check` counts
 them in the example's output and fails on every code the example does not list under `warnings` in its
-`expected_anatomy.json`, with the reason it is expected (T19.6), and on a listed code the example no longer emits.
+`expected_anatomy.json`, with the reason it is expected, and on a listed code the example no longer emits.
 
 ## Run it locally
 

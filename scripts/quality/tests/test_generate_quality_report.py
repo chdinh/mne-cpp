@@ -182,7 +182,7 @@ class DashboardTests(unittest.TestCase):
             load("coverage-baseline.json"), json.loads(self.files["api-evidence-baseline.json"]),
             json.loads(self.files["test-inventory.json"]), json.loads(self.files["parity-baseline.json"]),
             dashboard, registry, report.VERSION)
-        self.assertIn("## Less Qt (G13)", page)
+        self.assertIn("## Less Qt", page)
         for criterion, _, ok in report.audit_qt_usage.g13_rows(dashboard["gates"]["G13_less_qt"]):
             self.assertIn(f"| {criterion} |", page)
             row = next(line for line in page.splitlines() if line.startswith(f"| {criterion} |"))

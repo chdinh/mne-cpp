@@ -15,7 +15,7 @@ toolkit or graphics API. It provides one or both of:
 | `qt/` | `mne_viz_qt` | `mne::viz::qt` | host (Qt windows and widgets) and renderer (QRhi: Metal, Vulkan, Direct3D, OpenGL) |
 | `sdl/` | `mne_viz_sdl` | `mne::viz::sdl` | host (SDL3 window and input) and renderer (the SDL3 GPU API: Metal, Direct3D 12, Vulkan; an offscreen renderer); frames without a GPU drawn by the software renderer of mne_viz. The only user of SDL: its public headers name no SDL type. Built with `-DBUILD_VIZ_SDL=ON` |
 
-## The parts of a backend (D44)
+## The parts of a backend
 
 Every backend consists of the same three parts, one directory each, and nothing else
 (`scripts/quality/check_backend_structure.py`, policy `scripts/quality/backend_structure_policy.json`):
@@ -28,12 +28,12 @@ Every backend consists of the same three parts, one directory each, and nothing 
 
 plus the build file and the access and export headers at the top. Everything a view computes or draws - figures, the
 trace and brain views, forms, panels, charts, the workbench - is in `mne_viz`; the 3-D brain scene
-(`viz::BrainSceneView`) replaced the Qt-only 3-D stack of `viz_qt` (T18.9), and the charts with `viz::ChartFigure` in a
+(`viz::BrainSceneView`) replaced the Qt-only 3-D stack of `viz_qt`, and the charts with `viz::ChartFigure` in a
 `viz::FigureView`, panels in a `viz::PanelView` and `viz::RawTraceBuffer` replaced its plot widgets and
-`ChannelDataModel` (T18.10). The QWidget forms and views and the Qt item models of MNE Analyze 2.x (`PanelWidget`,
+`ChannelDataModel`. The QWidget forms and views and the Qt item models of MNE Analyze 2.x (`PanelWidget`,
 `SettingsPanel`, `ItemListView`, `ItemTreeView`, `SceneViewport`, `MultiView`, `ProgressView`, `AbstractView`,
 `ChannelInfoModel`, `BIDSViewModel`, `EvokedSetModel`), `QtSettingsStore` and `SVGWriter` were removed with that
-application (TASK 16, D55): `viz_qt` is a host, a renderer and services only, and the policy lists no legacy file.
+application: `viz_qt` is a host, a renderer and services only, and the policy lists no legacy file.
 
 ## Shaders
 

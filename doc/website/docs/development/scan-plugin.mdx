@@ -15,7 +15,7 @@ the `dummytoolbox` template), which were removed in 3.0.
 - The computation is a **streaming kernel** in the library of its field (`dsp`, `fwd`, `inv`, `connectivity`, ...):
   it keeps its state between blocks and allocates nothing per block.
 - The **node** wraps the kernel in `src/libs/mne/engine/nodes/<name>.h/.cpp` and is named by what flows out of it
-  (`EvokedStream`, `CovarianceStream`; decision D39).
+  (`EvokedStream`, `CovarianceStream`).
 - The **registration** in `NodeRegistry` (`src/libs/mne/engine/node_registry.cpp` for a built-in node) maps the type
   name and the attributes of a setup to the node.
 

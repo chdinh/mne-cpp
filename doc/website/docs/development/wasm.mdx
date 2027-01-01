@@ -46,7 +46,7 @@ original files there separately.
 
 ## Architecture
 
-The browser builds use **no Qt** (decision D51). They are built with [Emscripten](https://emscripten.org/) and run on
+The browser builds use **no Qt**. They are built with [Emscripten](https://emscripten.org/) and run on
 the shared application frame of `mne_viz` with its SDL backend, `mne_viz_sdl`, on the Emscripten port of SDL3
 (`-sUSE_SDL=3`):
 
@@ -96,5 +96,5 @@ card without animation.
   isolated); Emscripten 7 targets Chrome and Edge 93, Firefox 92 and Safari 15.4 or newer.
 - **One window.** An undocked tile stays in the page; maximise it instead.
 - **No ONNX Runtime.** The published WebAssembly archive of ONNX Runtime is single-threaded and cannot link into the
-  threaded build; models in the browser follow with T20.10.
+  threaded build; models in the browser are planned.
 - **Static linking only** (`BUILD_SHARED_LIBS=OFF`).

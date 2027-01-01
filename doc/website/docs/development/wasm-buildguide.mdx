@@ -5,8 +5,8 @@ sidebar_label: Build Guide
 
 # WebAssembly Build Guide
 
-This guide builds MNE-CPP for the browser. The build uses [Emscripten](https://emscripten.org/) only, without Qt
-(decision D51): the libraries, the examples and the applications on the SDL backend of `mne_viz`, each application a
+This guide builds MNE-CPP for the browser. The build uses [Emscripten](https://emscripten.org/) only, without Qt:
+the libraries, the examples and the applications on the SDL backend of `mne_viz`, each application a
 page of its own. See [WebAssembly](wasm.mdx) for what runs in the browser and how.
 
 ## Prerequisites
@@ -19,7 +19,7 @@ page of its own. See [WebAssembly](wasm.mdx) for what runs in the browser and ho
 
 SDL3 is Emscripten's port (`-sUSE_SDL=3`; SDL 3.4.2 in Emscripten 7.0.5), pinned through `EMSCRIPTEN_VERSION`: the
 script builds it into Emscripten's cache once (`embuilder build sdl3-mt`). The native builds use the SDL3 of
-`SDL_VERSION` instead, which the Toolchain workflow builds (D65). No Qt is needed.
+`SDL_VERSION` instead, which the Toolchain workflow builds. No Qt is needed.
 
 ## Build with the Script
 

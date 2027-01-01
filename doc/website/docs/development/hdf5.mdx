@@ -6,15 +6,15 @@ sidebar_label: HDF5
 # HDF5 (Design)
 
 :::info Status
-Decision D66, TASK 29 of the 3.0 plan. In place: the HDF5 reader and writer of `mne_io` (T29.1), the h5io layer and
-MNE-Python's HDF5 objects (T29.2: decoders, source estimates, time-frequency power, spectra, cross-spectral densities,
-EOG regressions, beamformers and source morphs, each read and written), and the formats on HDF5 (T29.3: SNIRF read and
+In place: the HDF5 reader and writer of `mne_io`, the h5io layer and MNE-Python's HDF5 objects (decoders,
+source estimates, time-frequency power, spectra, cross-spectral densities,
+EOG regressions, beamformers and source morphs, each read and written), and the formats on HDF5 (SNIRF read and
 written, MATLAB v7.3 MAT-files and EEGLAB `.set` files read). MNE Analyze and MNE Inspect open all of them.
 :::
 
 MNE-Python stores a growing part of its objects in HDF5, through [h5io](https://github.com/h5io/h5io) and h5py, and
-SNIRF and MATLAB v7.3 files are HDF5. MNE-CPP reads and writes them itself, without libhdf5 (D65: few and small
-dependencies): the code follows the
+SNIRF and MATLAB v7.3 files are HDF5. MNE-CPP reads and writes them itself, without libhdf5, to keep
+dependencies few and small: the code follows the
 [HDF5 File Format Specification 3.0](https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html), is checked
 against h5py on generated fixtures of every supported type, layout and filter, and is fuzzed. Deflate uses the zlib
 `mne_base` already links (`deflate_compress()`, `deflate_decompress()` in `byte_stream.h`); there is no new dependency,

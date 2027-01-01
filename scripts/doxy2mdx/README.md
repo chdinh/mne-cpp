@@ -123,7 +123,7 @@ one `example_snippet`. Classes that do not yet are listed in the policy's
 and sidebar label; the program name appears as a tag) besides its `tasks`,
 `modalities` and `level`.
 
-Figures come from running the examples, on the fly (G11): nothing of a run is
+Figures come from running the examples, on the fly: nothing of a run is
 committed. A program writes a figure with `mne::viz::FigureWriter::save(...)`,
 which does nothing unless `MNE_CPP_FIGURE_DIR` is set. To build the gallery locally
 after building the examples (sample data in `resources/data`):
@@ -135,7 +135,7 @@ python3 scripts/doxy2mdx/generate_examples.py
 
 `run_examples.py` stores the PNGs and the console output (`output.txt`) under
 `doc/website/static/img/examples/<name>/` (git-ignored); `--check` applies the
-G11 rules (exit 0; every figure decodes, is at least 400 x 300, not of one
+gallery rules (exit 0; every figure decodes, is at least 400 x 300, not of one
 colour and captioned; every example outside
 `scripts/quality/example_figures_policy.json` writes one). The committed page
 only names the example in its `## Results` section (`<ExampleResults>`); the
@@ -148,7 +148,7 @@ and the explorer thumbnail are drawn. In CI the `Docs build` job
 has none. `scripts/quality/audit_example_figures.py --check` keeps the list of
 examples without a figure from growing.
 
-`--check` also checks where the figures place their data (T19.4, T19.6) with
+`--check` also checks where the figures place their data with
 `placement.py`: an example writes a placement record
 (`NN_<name>.placement.json`, `mne::viz::FigurePlacement`) next to every figure
 that places data in space, and declares in
@@ -161,7 +161,7 @@ and the channels of the recording itself. Warnings tagged
 code with a reason. `scripts/quality/tests/test_placement.py` shows that each
 check fails on broken input.
 
-`figure_review.py` compares the figures of a run with those of another (T19.7):
+`figure_review.py` compares the figures of a run with those of another:
 changed, new and removed figures (a pixel changed when a channel differs by more
 than 16 of 255; a figure when more than 0.001 % of its pixels changed) and the
 placement records whose contents differ. It writes before | after | difference

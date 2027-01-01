@@ -10,8 +10,9 @@ description: >
 # Agent (MCP) audit of the applications
 
 MNE-CPP is usable by agents: every action is a command in one registry, the user interface, scripts and agents use the
-same commands, and agents reach the applications through the MCP gateway `mne_mcp`. See decisions D23 and D67 in
-[v3.0.0-requirements.md](../../doc/dev-notes/v3.0.0-requirements.md) and
+same commands, and agents reach the applications through the MCP gateway `mne_mcp`. Agents
+observe until the operator grants more, never grant themselves anything and never run in the real-time data path. See
+[automation-architecture.mdx](../../doc/website/docs/development/automation-architecture.mdx) and
 [tools-mcp.mdx](../../doc/website/docs/manual/tools-mcp.mdx).
 
 Audit one application, or all of them: MNE Browse, MNE Analyze, MNE Inspect, MNE Scan, MNE Anonymize, MNE Digitize and
@@ -35,7 +36,7 @@ MNE Launcher.
    - Jobs report progress and can be cancelled.
    - A command that reports success also changes what the window shows. Check this with `ui.inspect`; a command that
      "succeeds" without a visible effect is a finding.
-2. **Consent** (D23, D67).
+2. **Consent**.
    - An instance the user started lets agents observe only.
    - Acting is refused with a hint that says how the operator grants.
    - An agent can never grant itself: not with `app.grant_agents`, not with `ui.invoke` of the grant dialog, and not

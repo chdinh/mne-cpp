@@ -172,7 +172,7 @@ reconciles the running state with the document, opening or closing devices,
 rewiring the graph (a swap at a block boundary) and changing controls, each at a safe
 point. Every applied patch is recorded, can be undone, and is saved with the setup, so
 an experiment can be set up again exactly. Devices with live controls, paradigms
-(event names) and recording targets join the document with TASK 15.
+(event names) and recording targets are planned additions to the document.
 
 ### Engine API
 
@@ -201,8 +201,8 @@ const NodeRegistry& Engine::nodes() const;                                      
 The history is an MNA graph: it saves as a reproducible pipeline, and the
 `GraphExecutor` replays it, the inputs the engine was given becoming graph inputs.
 Commands run on the calling thread and return their result; jobs with progress and
-cancellation (`JobHandle`), setup patches (`plan`, `apply`) and the event stream follow
-with TASK 15.
+cancellation (`JobHandle`), setup patches (`plan`, `apply`) and the event stream are
+planned.
 
 Nodes publish typed live parameters (`NodeParameterInfo`, shaped like
 `DeviceControlInfo`), and a change never blocks the real-time thread: the node stages it
@@ -542,7 +542,7 @@ Subscriptions push observations and registry changes.
 TCP or an opt-in local socket (newline-delimited JSON-RPC 2.0, `control.hello` with the token first, then
 `control.registry`, `control.subscribe`, `control.clients`, `control.grant`) and
 `ApplicationInstance` publishes the instance files; `mne_scan --headless --control` is the
-first service using both. Agents connect observe-only until an operator grants more (D67).
+first service using both. Agents connect observe-only until an operator grants more.
 Use `ControlServer::Options::address = "local"` with port zero to select the local transport.
 The server owns a temporary directory for the socket. Discovery returns a `unix:` path
 in the host field and port zero, and `ControlClient::connect(instance, ...)` uses that path.
@@ -597,7 +597,7 @@ Agent policy, consent and auditing still apply. If the operator disables agents,
 subscriptions stop delivering and requests are refused. Restore consent and start
 a new application session to reconnect. The server limits upgrade headers and
 pre-authentication messages to 8 KiB each, authenticated requests to 1 MiB and
-responses to 16 MiB. This endpoint provides no physical device bridge (D51).
+responses to 16 MiB. This endpoint provides no physical device bridge.
 
 ### Discovery
 
@@ -611,7 +611,7 @@ Applications that do not run yet are found through the manifest the build writes
 to the gateway (`mne_mcp.json`): the applications on the shared frame, how each prints
 its registry (`<app> --registry-json`) and how it starts headless, and the command-line
 tools installed with it. So an agent sees everything MNE-CPP offers before anything
-runs (D50):
+runs:
 
 ```mermaid
 flowchart LR
@@ -702,7 +702,7 @@ through `skills/list`, `skills/get` and `resources/read`. Clients can inspect ra
 recordings, check evoked averages and follow the sample recording through dSPM source
 estimation and reporting in MNE Analyze.
 
-Through the same gateway (D50) every application of the manifest is one tool
+Through the same gateway every application of the manifest is one tool
 `mne_app_<name>` (`command` and its `params`, typed per command) known from its
 `--registry-json` before it runs; a call starts it headless on demand
 (`--headless --control --grant-agents`), waits for its instance file and forwards the
@@ -795,7 +795,7 @@ Acquisition involves people, often patients, and hardware. The engine enforces:
   modes, chosen by the operator: *observe* (read only, the default in acquisition),
   *suggest* (proposed patches appear in the application for the operator to accept),
   and *act within the envelope*.
-- **Graded rights in acquisition (D67).** MNE-CPP pushes the edge of brain recording
+- **Graded rights in acquisition.** MNE-CPP pushes the edge of brain recording
   with agents: automated and optimised recording of human brain data. Only the
   operator grants, an agent never grants itself. Precedence, first that decides: the
   administrator's policy, the consent switch (either refuses agents altogether, also
@@ -827,7 +827,7 @@ Acquisition involves people, often patients, and hardware. The engine enforces:
   declared in the setup, and every safety action is an `ExecutionEvent` that clients
   see. Resuming an output (`CompiledGraph::resume_person_outputs()`) and changing the
   safety settings of a setup belong, like `stimulate`, to the commands that always
-  need the operator. Agents never run in the data plane (D23).
+  need the operator. Agents never run in the data plane.
 - **Recording integrity.** The recording is written by the data plane and cannot be
   rewritten by a client. Every change made by a client is written into the recording
   as an annotation and into the processing history, with the sample, the client and
@@ -909,11 +909,11 @@ the same features in real time as in training.
 
 ## Installation and updates
 
-:::note MNE Launcher (D63)
+:::note MNE Launcher
 In 3.0 the Qt Installer Framework below is replaced by [MNE Launcher](launcher.mdx): components from a signed
 manifest per channel (stable, beta, nightly), versioned folders switched at once with rollback, for one person or for
 everyone; the in-app update check stays. The repositories and the maintenance tool described here are retired with
-its packages (T28.5).
+its native packages.
 :::
 
 ### Release channels
@@ -1013,7 +1013,7 @@ which offered the analysis libraries as tools, and the **Skill Host**, which ran
 *skills* (analysis units with a manifest, input and output contracts and a view) and
 the multi-step workflows an LLM planner composed from them. Its workflows were MNA
 projects, run node by node through three project skills (`read_mna`, `write_mna`,
-`run_mna_graph`). It was retired in 3.0 (D24, T15.7); its ideas live on as follows:
+`run_mna_graph`). It was retired in 3.0; its ideas live on as follows:
 
 | Analyze Studio | Replaced by |
 |---|---|
@@ -1052,7 +1052,7 @@ risk, then acquisition:
    Browse and MNE Inspect, and a new MNE Analyze built on the engine and `mne_viz`;
    MCP Apps with their WebAssembly builds; the Tasks extension for long jobs and
    batches.
-4. **Engine with acquisition.** `mne_engine` (its core is in place, T14.4: the
+4. **Engine with acquisition.** `mne_engine` (its core is in place: the
    `Engine` API, the node interface, a compiled executor with lanes and worker teams
    on the thread pool, several sources, degradation order, a watchdog per node, swaps
    at block boundaries, the stream nodes, MNA graph execution and setups as MNA
@@ -1069,7 +1069,7 @@ risk, then acquisition:
    drivers as components, signing and notarization, the in-app update check. This
    step does not depend on the others and can start at any time.
 8. **Retire MNE Analyze Studio** and move its documentation to this design (done in
-   3.0, T15.7).
+   3.0).
 
 ## Further directions
 

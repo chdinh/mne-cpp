@@ -14,7 +14,8 @@ Analyze (`mne_analyze`), MNE Inspect (`mne_inspect`), MNE Scan (`mne_scan`), MNE
 Digitize (`mne_digitize`), MNE Launcher (`mne_launcher_gui`), and the browser (WebAssembly) builds.
 
 The standard is the highest: scientifically correct, fully functional, usable and beautiful. Scientific correctness
-comes first (decision D45 in [v3.0.0-requirements.md](../../doc/dev-notes/v3.0.0-requirements.md)).
+comes first: a result is right when an independent truth confirms its values and where they land, not when a test passes
+(see [`AGENTS.md`](../../AGENTS.md)).
 
 ## Rules
 

@@ -541,7 +541,7 @@ def render_markdown(report: Dict[str, Any]) -> str:
         "",
         "> **Do not hand-edit.** Rendered by `scripts/parity/parity_matrix.py` from `doc/parity/mne_python_parity.json`"
         " (judgement), `doc/parity/mne_python_inventory.json` (pinned MNE-Python API), the command registries, "
-        "`doc/api_registry.json` and the oracle tests. T24.1, D58.",
+        "`doc/api_registry.json` and the oracle tests.",
         "",
     ]
     return "\n".join(lines + render_tables(report, mdx=False)) + "\n"
@@ -561,7 +561,7 @@ def render_page(report: Dict[str, Any]) -> str:
         "",
         "Every public class, function and core-class method of MNE-Python (and of mne-bids and mne-connectivity) with "
         "the MNE-CPP command and library API that do the same and the oracle test that compares the two, or the "
-        "reason it is out of scope (T24.1, decision D58). An API is *at parity* when MNE-CPP has a command or library "
+        "reason it is out of scope. An API is *at parity* when MNE-CPP has a command or library "
         "API for it and an oracle test compares it with MNE-Python; *partial* when there is no oracle yet or the "
         "differences are documented; *missing* when MNE-CPP has neither.",
         "",

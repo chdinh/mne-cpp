@@ -8,7 +8,7 @@ sidebar_label: Parity Matrix
 
 # MNE-Python parity matrix
 
-Every public class, function and core-class method of MNE-Python (and of mne-bids and mne-connectivity) with the MNE-CPP command and library API that do the same and the oracle test that compares the two, or the reason it is out of scope (T24.1, decision D58). An API is *at parity* when MNE-CPP has a command or library API for it and an oracle test compares it with MNE-Python; *partial* when there is no oracle yet or the differences are documented; *missing* when MNE-CPP has neither.
+Every public class, function and core-class method of MNE-Python (and of mne-bids and mne-connectivity) with the MNE-CPP command and library API that do the same and the oracle test that compares the two, or the reason it is out of scope. An API is *at parity* when MNE-CPP has a command or library API for it and an oracle test compares it with MNE-Python; *partial* when there is no oracle yet or the differences are documented; *missing* when MNE-CPP has neither.
 
 The judgement is data: [`doc/parity/mne_python_parity.json`](https://github.com/mne-tools/mne-cpp/blob/staging/doc/parity/mne_python_parity.json) (schema [`mne_python_parity.schema.json`](https://github.com/mne-tools/mne-cpp/blob/staging/doc/parity/mne_python_parity.schema.json)). The Quality job fails when an API of the pinned MNE-Python is classified nowhere, when a mapping names a command, class or test that does not exist, and when the share at parity falls below its ratchet ([`parity_matrix_policy.json`](https://github.com/mne-tools/mne-cpp/blob/staging/scripts/quality/parity_matrix_policy.json)). The machine-readable matrix is [`parity-matrix.json`](https://github.com/mne-tools/mne-cpp/blob/staging/doc/release/v3.0.0/parity-matrix.json).
 

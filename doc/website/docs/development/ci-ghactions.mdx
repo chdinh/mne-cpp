@@ -9,8 +9,8 @@ MNE-CPP uses [GitHub Actions](https://docs.github.com/en/actions) for all contin
 
 ## Workflow Overview
 
-MNE-CPP's CI is organized around the [Main – Staging – Feature branch model](ci-releasecycle.mdx) and kept simple
-(D64): eight workflows, one CI pipeline for every pull request and every push to `staging`, the long checks and the
+MNE-CPP's CI is organized around the [Main – Staging – Feature branch model](ci-releasecycle.mdx) and kept simple:
+eight workflows, one CI pipeline for every pull request and every push to `staging`, the long checks and the
 dev builds nightly, and the release on tags only.
 
 | Workflow | Script | Triggers | Effect |
@@ -18,15 +18,15 @@ dev builds nightly, and the release on tags only.
 | `Staging` | [staging.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/staging.yml) | push to `staging`, nightly, manual | The CI pipeline on every push and deploys the dev website. Nightly (when `staging` moved) and on manual dispatch also AcqSoak, UISweep, Benchmarks, SDLShaders, Onboarding, WorkflowAgent and the `dev_build` pre-release. |
 | `Pull Request` | [pull-request.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/pull-request.yml) | pull request → `staging` or `main`, manual | The CI pipeline without coverage collection, with the figure review. A PR cannot be merged until it passes. |
 | `Release` | [main.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/main.yml) | tag `v*`, manual | The stable release of a commit that passed the Release Candidate; dispatch tasks `wiki`, `verify` and `sdk-packages`. |
-| `Release Candidate` | [release-candidate.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/release-candidate.yml) | manual on `staging` | GO/NO-GO of the current staging commit, including the SDK packages, the evidence bundle and approval. For 3.0, G20 also requires reviewed pretrained UBM results in Analyze, Scan and Browse. |
+| `Release Candidate` | [release-candidate.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/release-candidate.yml) | manual on `staging` | GO/NO-GO of the current staging commit, including the SDK packages, the evidence bundle and approval. For 3.0 it also requires reviewed pretrained UBM results in Analyze, Scan and Browse. |
 | `Static Analysis` | [static-analysis.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/static-analysis.yml) | weekly, manual | CodeQL on a full build and [Coverity Scan](https://scan.coverity.com/projects/mne-tools-mne-cpp) of `staging` (skipped with a notice where `COVERITY_TOKEN` is not configured). |
 | `Dependency Guard` | [dependency-guard.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/dependency-guard.yml) | `pull_request_target` | Fails a pull request of an outside contributor that changes dependencies or CI until a maintainer adds the `dependency-approved` label. |
-| `Toolchain` | [toolchain.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/toolchain.yml) | manual (`qt`, `eigen`, `onnxruntime`, `sdl`, `parity-fixtures`) | Builds the prebuilt dependencies CI and `init.sh` download: Qt (only qtbase and qtshadertools, dynamic and static, three OSes), Eigen, ONNX Runtime from its pinned source, SDL3 from its pinned tag with only the subsystems `mne_viz_sdl` uses (dynamic and static, three OSes, `sdl_artifacts`, D65); or regenerates the MNE-Python parity fixtures. |
+| `Toolchain` | [toolchain.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/toolchain.yml) | manual (`qt`, `eigen`, `onnxruntime`, `sdl`, `parity-fixtures`) | Builds the prebuilt dependencies CI and `init.sh` download: Qt (only qtbase and qtshadertools, dynamic and static, three OSes), Eigen, ONNX Runtime from its pinned source, SDL3 from its pinned tag with only the subsystems `mne_viz_sdl` uses (dynamic and static, three OSes, `sdl_artifacts`); or regenerates the MNE-Python parity fixtures. |
 | `Signing Check` | [signing-check.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/signing-check.yml) | manual | The macOS signing chain on the dev build with dummy credentials (and, on request, with the real Apple credentials) and SignPath test signing of the Windows dev packages. Nothing is published. |
 
 ### The CI pipeline
 
-[_reusable-ci.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/_reusable-ci.yml) runs these groups on every pull request and every push to `staging`. The configurations are named by what they build (D65): a UI build with the Qt backend, a UI build with the SDL backend, a build without UI and the browser build.
+[_reusable-ci.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/_reusable-ci.yml) runs these groups on every pull request and every push to `staging`. The configurations are named by what they build: a UI build with the Qt backend, a UI build with the SDL backend, a build without UI and the browser build.
 
 | Group | Script | What it checks |
 |-------|--------|----------------|
@@ -35,7 +35,7 @@ dev builds nightly, and the release on tags only.
 | UI build (SDL backend) | [_reusable-ui-sdl.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/_reusable-ui-sdl.yml) | Jobs `UI build (SDL backend) (linux\|macos\|windows)`: no Qt (`MNE_BUILD_QT=OFF`, `find_package(Qt6)` disabled) and the pinned SDL3 (`SDL_VERSION`, the `sdl_artifacts` archives of the Toolchain workflow); everything that builds without Qt, the applications with the `sdl` backend only (`sdl_build.py configure-check --without-qt`). The tests are the backend's, not the library suite again: CTest selects `test_viz_*` (with `test_viz_backend_conformance`), `test_multimodal_scene`, `test_mri_slicer`, the application tests (`test_<app>_window\|headless\|...`, the `<app>_registry\|headless\|sdl\|files` runs, `test_engine_launcher`, `test_mne_launcher`) and the examples of `mne_viz` (`ex_viz_*`, `ex_brain_scene*`, `ex_plot_widgets*`, `ex_acq_*_sdl`), without the MNE-Python oracles (`*_python`) and the Qt runs (`*_qt`). The GPU frames go to Metal on macOS and to Direct3D 12 on the WARP adapter on Windows, and the job fails unless `test_viz_sdl_gpu` drew there. Linux coverage uses Lavapipe; non-coverage Linux builds can skip the GPU comparisons if no adapter is present. |
 | No UI | [_reusable-qt-free.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/_reusable-qt-free.yml) | Three parallel Linux jobs without Qt or SDL: `No UI (linux)` tests the embedded build without exceptions and RTTI and the shared SDK, including installed profiles. `No UI static (linux)` tests static linking and checks the size of the minimal acquisition program. `No UI real-time and AcqBench (linux)` runs Clang's function effect analysis and RealtimeSanitizer, then compares acquisition performance against the base commit on the same runner. A regression above 20 % fails the benchmark. |
 | Sanitizers | [_reusable-sanitizers.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/_reusable-sanitizers.yml) | `mne_acq` and the thread pool under ThreadSanitizer and Address/UndefinedBehaviorSanitizer, five repetitions each. |
-| Browser & Docs | [_reusable-browser-docs.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/_reusable-browser-docs.yml) | `WebAssembly (SDL backend)`: the browser build (Emscripten's SDL3 port, pinned through `EMSCRIPTEN_VERSION`) with a Playwright smoke test of every page; `Docs build`: one native build (with the SDL backend, for `ex_viz_sdl`) for the documentation screenshots, the example figures (G11, expected anatomy) and the replay of the workflow scenarios; `Site`: the website through `doc/check-docs.sh`; on pull requests the figure review. |
+| Browser & Docs | [_reusable-browser-docs.yml](https://github.com/mne-tools/mne-cpp/blob/staging/.github/workflows/_reusable-browser-docs.yml) | `WebAssembly (SDL backend)`: the browser build (Emscripten's SDL3 port, pinned through `EMSCRIPTEN_VERSION`) with a Playwright smoke test of every page; `Docs build`: one native build (with the SDL backend, for `ex_viz_sdl`) for the documentation screenshots, the example figures (at least one per example, at the expected anatomy) and the replay of the workflow scenarios; `Site`: the website through `doc/check-docs.sh`; on pull requests the figure review. |
 
 On `staging` the dev website is deployed to `mne-cpp.github.io/dev/` once Quality and Browser & Docs pass.
 
@@ -57,7 +57,7 @@ against the base of the pull request), Sanitizers and Browser & Docs (with the f
 ## How the Staging Workflow Works
 
 Every push to `staging` runs the CI pipeline with coverage and deploys the dev website.
-The Linux Qt job measures the G2 baseline, including the portable amplifier protocols exercised with scripted
+The Linux Qt job measures the coverage baseline of the release, including the portable amplifier protocols exercised with scripted
 I/O. The SDL jobs supplement that report on Codecov without lowering its floors:
 
 - **Linux**: `sdl-coverage-report` includes the backend, `mne_acq view` and the C++ browser bridge. A native test
@@ -75,20 +75,21 @@ GitHub-hosted runners are shared by every repository in the `mne-tools` organiza
 dev builds run nightly, and only when `staging` moved since the last nightly, or on manual dispatch
 (**Actions → Staging → Run workflow**). Such a run executes the CI pipeline and:
 
-- **AcqSoak** (G10, G16): `synthetic://`, `fiff://` and `lsl://` soaked for ten minutes each and the engine latency budget
+- **AcqSoak** (real-time acquisition and engine latency): `synthetic://`, `fiff://` and `lsl://` soaked for ten minutes each and the engine latency budget
 - **UISweep**: the UI effect sweep (`scripts/quality/ui_effect_sweep.py`, see [Writing tests](writingtest.mdx)) of every
   application on a macOS runner, in three jobs (MNE Analyze, MNE Browse, the others): every control changed one by
   one, the flagged ones in the job summary and the reports as artifacts; a job fails when the sweep stops or an
   application wrote into the shared data. Every push runs its short profile, `test_ui_effect_sweep`, in UI build (SDL
   backend)
 - **Benchmarks**: the acquisition suite measured on a Linux runner; on a macOS runner (Metal) the Qt vs SDL3 benchmark
-  (`run_benchmarks.py --suites viz`, D65) with its "Qt vs SDL3" charts, the last frame of every scene and backend and
-  the backend conformance test; the artifacts say whether the switch criterion of D65 holds. Windows runners draw on
+  (`run_benchmarks.py --suites viz`) with its "Qt vs SDL3" charts, the last frame of every scene and backend and
+  the backend conformance test; the artifacts say whether SDL is at least as fast as Qt in every
+  scene, the condition for making it the default backend. Windows runners draw on
   WARP, a software adapter, so their GPU numbers would compare nothing
 - **SDLShaders**: the SDL shaders regenerated bit for bit with the pinned tools
-- **Onboarding** (G8): a clean runner of each OS follows the documented setup; the reports are pinned for the release
+- **Onboarding**: a clean runner of each OS follows the documented setup; the reports are pinned for the release
   with `scripts/release/evidence_bundle.py pin-onboarding`
-- **WorkflowAgent** (T23.3): the GitHub Copilot CLI (`@github/copilot`, pinned) reaches the goals of every workflow
+- **WorkflowAgent**: the GitHub Copilot CLI (`@github/copilot`, pinned) reaches the goals of every workflow
   scenario over `mne_mcp` alone (`run_agent.py --backend copilot`, headless, 1 run; 2 runs in the Release Candidate),
   the replay expectations decide, the stuck points are filed as issues (`agent-workflow`). Without the secret
   `COPILOT_TOKEN` it is skipped with a notice before anything is built; see
