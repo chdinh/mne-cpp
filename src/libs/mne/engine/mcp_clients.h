@@ -161,6 +161,8 @@ inline constexpr std::string_view kMcpServerName = "mne";
  * MNE-CPP's is {"mne", "mne_mcp"} (the dispatcher "mne mcp" counts as mne_mcp); a product that builds its own gateway on
  * MNE-CPP's, e.g. ZEISS Intent's zi_mcp, names its own, so each adds and removes only its entry.
  *
+ * @snippet ex_engine_live/main.cpp engine_live_mcp_server
+ *
  * @since 3.0.0
  */
 struct ENGINESHARED_EXPORT McpServerIdentity
@@ -221,6 +223,7 @@ ENGINESHARED_EXPORT std::filesystem::path mcp_client_config_file(McpClient clien
 /**
  * @param[in] client    A client.
  * @param[in] home      The folders of the user.
+ * @param[in] identity  The name and program of the entry; by default the server "mne" of MNE-CPP.
  *
  * @return Whether the client is there and has the server "mne".
  *
@@ -232,6 +235,7 @@ ENGINESHARED_EXPORT McpClientState mcp_client_state(McpClient client, const McpC
 /**
  * @param[in] client    A client.
  * @param[in] command   The gateway's command.
+ * @param[in] identity  The name and program of the entry; by default the server "mne" of MNE-CPP.
  *
  * @return The object to paste into the client's configuration file: {"mcpServers": {"mne": {...}}} or, for VS Code,
  *         {"servers": {"mne": {"type": "stdio", ...}}}.
@@ -250,6 +254,7 @@ ENGINESHARED_EXPORT JSONObject mcp_client_snippet(McpClient client, const McpSer
  * @param[in] home      The folders of the user.
  * @param[in] command   The gateway's command.
  * @param[in] dry_run   Only say what would change; write nothing.
+ * @param[in] identity  The name and program of the entry; by default the server "mne" of MNE-CPP.
  *
  * @return The change, or Format (the file is not plain JSON, e.g. it has comments: nothing is written), InvalidArgument
  *         (a server "mne" that does not start mne_mcp is there) or Io.
@@ -268,6 +273,7 @@ ENGINESHARED_EXPORT Expected<McpClientEdit> add_mcp_client_entry(McpClient clien
  * @param[in] client    A client.
  * @param[in] home      The folders of the user.
  * @param[in] dry_run   Only say what would change; write nothing.
+ * @param[in] identity  The name and program of the entry; by default the server "mne" of MNE-CPP.
  *
  * @return The change (Removed or Unchanged), or Format (the file is not plain JSON) or Io.
  *

@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10484 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10489 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -1770,6 +1770,7 @@ Index of 10484 public class members (functions, variables, typedefs, enums) acro
 - **dAlphaSpace** `[var]` in [TFMxNEParams](/docs/api/inv/tf-mx-ne-params) — Spatial regularization (L21 penalty on source groups).
 - **dAlphaTime** `[var]` in [TFMxNEParams](/docs/api/inv/tf-mx-ne-params) — Temporal regularization (L1 penalty on TF coefficients).
 - **damage** `[var]` in [GPUFrame](/docs/api/viz/gpu-frame) — The pixels that may differ from the previous frame of the same producer at the same size, as rectangles of the target; an empty list when nothing changed.
+- **damaged_at** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream)
 - **dark** `[fn]` in [Theme](/docs/api/viz/theme)
 - **dark** `[var]` in [WindowArguments](/docs/api/viz/window-arguments) — dark: the dark theme.
 - **data** `[fn]` in [BlockView](/docs/api/engine/block-view)
@@ -4877,6 +4878,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **mapped_names** `[fn]` in [ChannelTable](/docs/api/viz/channel-table)
 - **mark_bad** `[fn]` in [RawTraceBuffer](/docs/api/viz/raw-trace-buffer) — Marks a channel bad or good, in the view and in the bad channels of the info.
 - **mark_panel_menu_items** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Gives the View menu's entries of the panels (the commands ui.sidebar.toggle and ui.inspector.toggle, or the commands of their toggles in the title bar, panel.side_panel and panel.inspector) the check mark of their panel, as the toggles in the title bar show it; the side panel's entry is disabled while the step shows none.
+- **marker_data_file** `[fn]` in [BrainVisionReader](/docs/api/io/brain-vision-reader)
 - **marker_row** `[fn]` in [BrainFlowStreamer](/docs/api/acq/brain-flow-streamer)
 - **markers** `[fn]` in [BrainVisionReader](/docs/api/io/brain-vision-reader)
 - **markers** `[var]` in [EventStripContent](/docs/api/viz/event-strip-content) — [`Events`](/docs/api/core/events) in the window.
@@ -5280,6 +5282,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **name** `[var]` in [Label](/docs/api/fs/label) — Name of the label.
 - **name** `[var]` in [LauncherComponent](/docs/api/engine/launcher-component) — Name for people, e.g.
 - **name** `[var]` in [MATVariable](/docs/api/math/mat-variable) — Variable name in MATLAB, e.g.
+- **name** `[var]` in [McpServerIdentity](/docs/api/engine/mcp-server-identity) — Key under the client's servers, e.g.
 - **name** `[var]` in [OperationSchemaAttribute](/docs/api/engine/operation-schema-attribute) — Attribute key.
 - **name** `[var]` in [OperationSchemaPort](/docs/api/engine/operation-schema-port) — Port name.
 - **name** `[var]` in [PipelinePort](/docs/api/mna/pipeline-port) — Port name (unique within a node).
@@ -5628,6 +5631,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **open** `[fn]` in [XDFReader](/docs/api/io/xdf-reader) — Open and parse the file header.
 - **open_checked** `[fn]` in [BrainVisionReader](/docs/api/io/brain-vision-reader) — Open a BrainVision recording with a resolver for every input file.
 - **open_control** `[fn]` in [Application](/docs/api/viz/application) — Opens the control channel of the frame ([`WindowEndpoint`](/docs/api/viz/window-endpoint)) over the whole registry and writes the instance file "&lt;program&gt;-&lt;pid&gt;.json".
+- **open_damaged** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — Opens a file that may be damaged or cut short, for tools that show what is left of it: where `open()` fails on the directory, the directory lists the complete tags before the damage, and `damaged_at()` says where that is.
 - **open_menu** `[fn]` in [WorkbenchRoot](/docs/api/viz/workbench-root) — Opens a menu of the drawn menu bar below its title.
 - **open_palette** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Opens the command palette.
 - **open_select** `[fn]` in [FormView](/docs/api/viz/form-view)
@@ -6571,6 +6575,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **procrustes_align** `[fn]` in [Transform](/docs/api/core/transform) — Performs a Procrustes alignment between two sets of corresponding 3D points.
 - **program** `[var]` in [ApplicationDescription](/docs/api/viz/application-description) — The executable, e.g.
 - **program** `[var]` in [LauncherBackgroundControl](/docs/api/engine/launcher-background-control) — The program of the process (mne_launcher_gui); empty: none.
+- **program** `[var]` in [McpServerIdentity](/docs/api/engine/mcp-server-identity) — Stem of the executable the entry starts, e.g.
 - **program_path** `[fn]` in [Launcher](/docs/api/engine/launcher)
 - **progress** `[fn]` in [CommandLineParser](/docs/api/base/command-line-parser) — Reports progress: with progress json one line \{"type": "progress", "progress", "total": 1, "message"\} on standard error, with text (the default) "[ 42%] message" on standard error, with none nothing.
 - **progress** `[var]` in [InstallOptions](/docs/api/ml/install-options) — Called as bytes arrive.

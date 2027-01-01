@@ -436,6 +436,7 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/engine/mcp-client-home',
         'api/engine/mcp-client-state',
         'api/engine/mcp-server-command',
+        'api/engine/mcp-server-identity',
         'api/engine/mri-image-frame',
         'api/engine/mri-reconstruction-stream',
         'api/engine/network-state',

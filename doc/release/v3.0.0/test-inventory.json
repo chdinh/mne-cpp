@@ -5476,6 +5476,7 @@
         "McpClientHome",
         "McpClientState",
         "McpServerCommand",
+        "McpServerIdentity",
         "PolicyValue"
       ]
     },

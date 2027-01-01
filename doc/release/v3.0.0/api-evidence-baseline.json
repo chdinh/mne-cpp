@@ -5,23 +5,23 @@
   "summary": {
     "exported_classes": 641,
     "exported_free_functions": 600,
-    "registered_classes": 959,
-    "exported_not_registered": 1,
+    "registered_classes": 960,
+    "exported_not_registered": 0,
     "registered_function_modules": 13,
     "registered_header_only": 306,
     "registered_stale": 0,
-    "registered_with_test": 871,
+    "registered_with_test": 872,
     "registered_test_unresolved": 0,
-    "registered_with_example": 690,
+    "registered_with_example": 691,
     "registered_example_not_built": 0,
     "registered_with_python_equiv": 164,
     "registered_without_api_page": 10,
-    "with_snippet": 746,
+    "with_snippet": 752,
     "public_api_units": 960,
     "example_eligible": 688,
     "example_exempt": 272,
-    "eligible_backed_by_registry_example": 687,
-    "eligible_used_by_some_example": 46,
+    "eligible_backed_by_registry_example": 688,
+    "eligible_used_by_some_example": 47,
     "examples_on_disk": 99,
     "examples_built": 99
   },
@@ -82,12 +82,12 @@
     },
     "engine": {
       "public": 120,
-      "registered": 119,
-      "with_test": 119,
+      "registered": 120,
+      "with_test": 120,
       "eligible": 80,
-      "eligible_with_registry_example": 79,
-      "eligible_used_by_example": 0,
-      "with_snippet": 81
+      "eligible_with_registry_example": 80,
+      "eligible_used_by_example": 1,
+      "with_snippet": 87
     },
     "fs": {
       "public": 8,
@@ -10838,8 +10838,12 @@
       "test_resolves": true,
       "example": null,
       "example_state": "none",
-      "including_examples": [],
-      "snippets": [],
+      "including_examples": [
+        "ex_engine_live"
+      ],
+      "snippets": [
+        "ex_engine_live/main.cpp#engine_live_mcp_server"
+      ],
       "api_page": "doc/website/docs/api/engine/agent-consent.mdx",
       "python_equiv": null,
       "example_eligible": false,
@@ -10857,8 +10861,12 @@
       "test_resolves": true,
       "example": null,
       "example_state": "none",
-      "including_examples": [],
-      "snippets": [],
+      "including_examples": [
+        "ex_engine_live"
+      ],
+      "snippets": [
+        "ex_engine_live/main.cpp#engine_live_mcp_server"
+      ],
       "api_page": "doc/website/docs/api/engine/mcp-client-edit.mdx",
       "python_equiv": null,
       "example_eligible": false,
@@ -10876,8 +10884,12 @@
       "test_resolves": true,
       "example": null,
       "example_state": "none",
-      "including_examples": [],
-      "snippets": [],
+      "including_examples": [
+        "ex_engine_live"
+      ],
+      "snippets": [
+        "ex_engine_live/main.cpp#engine_live_mcp_server"
+      ],
       "api_page": "doc/website/docs/api/engine/mcp-client-home.mdx",
       "python_equiv": null,
       "example_eligible": false,
@@ -10895,8 +10907,12 @@
       "test_resolves": true,
       "example": null,
       "example_state": "none",
-      "including_examples": [],
-      "snippets": [],
+      "including_examples": [
+        "ex_engine_live"
+      ],
+      "snippets": [
+        "ex_engine_live/main.cpp#engine_live_mcp_server"
+      ],
       "api_page": "doc/website/docs/api/engine/mcp-client-state.mdx",
       "python_equiv": null,
       "example_eligible": false,
@@ -10914,8 +10930,12 @@
       "test_resolves": true,
       "example": null,
       "example_state": "none",
-      "including_examples": [],
-      "snippets": [],
+      "including_examples": [
+        "ex_engine_live"
+      ],
+      "snippets": [
+        "ex_engine_live/main.cpp#engine_live_mcp_server"
+      ],
       "api_page": "doc/website/docs/api/engine/mcp-server-command.mdx",
       "python_equiv": null,
       "example_eligible": false,
@@ -10927,15 +10947,19 @@
       "library": "engine",
       "kind": "exported-class",
       "exported": true,
-      "registered": false,
-      "registry_status": null,
-      "test": null,
-      "test_resolves": false,
-      "example": null,
-      "example_state": "none",
-      "including_examples": [],
-      "snippets": [],
-      "api_page": null,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_engine_mcp_clients",
+      "test_resolves": true,
+      "example": "ex_engine_live",
+      "example_state": "built",
+      "including_examples": [
+        "ex_engine_live"
+      ],
+      "snippets": [
+        "ex_engine_live/main.cpp#engine_live_mcp_server"
+      ],
+      "api_page": "doc/website/docs/api/engine/mcp-server-identity.mdx",
       "python_equiv": null,
       "example_eligible": true,
       "exempt_reason": null

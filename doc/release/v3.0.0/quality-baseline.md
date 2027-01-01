@@ -17,8 +17,8 @@ Coverage from `c321ea77a` (https://github.com/chdinh/mne-cpp/actions/runs/522420
 | G2 | Applications >= 50.0% branch | 63.27% | met |
 | G2 | Tools >= 60.0% branch | 69.96% | met |
 | G2 | Per-unit line and branch minimums | No units below target | met |
-| G3 | Eligible APIs have an executable example | 99.85% of 688; 746 snippets | **open** |
-| G3 | Exported API is registered | 1 exported classes unregistered | **open** |
+| G3 | Eligible APIs have an executable example | 100.0% of 688; 752 snippets | met |
+| G3 | Exported API is registered | 0 exported classes unregistered | met |
 | G4 | Documentation images generated in CI | 134 referenced, 0 without producer, placeholders in 0 workflows | met |
 | G4 | Visual regression compares to goldens | 2 golden comparisons | met |
 | G5 | Zero compiler warnings | enforced by -Werror on every matrix entry | met |

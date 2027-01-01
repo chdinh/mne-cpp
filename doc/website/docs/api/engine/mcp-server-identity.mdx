@@ -1,0 +1,59 @@
+---
+id: mcp-server-identity
+title: "mne::McpServerIdentity"
+sidebar_label: McpServerIdentity
+sidebar_position: 291
+---
+
+# McpServerIdentity
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Engine Library &nbsp;·&nbsp; **Source:** [`engine/mcp_clients.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/engine/mcp_clients.h)
+
+`#include <mne/engine/mcp_clients.h>`
+
+```cpp
+struct mne::McpServerIdentity
+```
+
+Which server entry a gateway owns: its name in the client's servers, and the program that entry starts.
+
+MNE-CPP's is \{"mne", "mne_mcp"\} (the dispatcher "mne mcp" counts as mne_mcp); a product that builds its own gateway on MNE-CPP's, e.g. ZEISS Intent's zi_mcp, names its own, so each adds and removes only its entry.
+
+```cpp title="src/examples/ex_engine_live/main.cpp"
+// A product with its own gateway names its own entry in the agent's settings, so that it never touches the
+// server "mne" of MNE-CPP. This is the JSON a person pastes; add_mcp_client_entry() writes it for them.
+const McpServerIdentity laboratory{.name = "lab", .program = "lab_mcp"};
+const McpServerCommand gateway{.command = "/opt/lab/bin/lab_mcp", .args = {"--read-root", "/data/study"}};
+const JSONObject settings = mcp_client_snippet(McpClient::ClaudeCode, gateway, laboratory);
+std::println("  agent settings: {}", JSONDocument(settings).to_json(JSONDocument::Compact));
+```
+
+---
+
+## Example
+
+- Start here: [ex_engine_live](../../examples/engine/ex_engine_live.mdx) — The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.
+- Full source: [`src/examples/ex_engine_live/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_engine_live/main.cpp)
+- Build target: `ex_engine_live` (runs under CTest)
+- Data: [mne-cpp-test-data](https://github.com/mne-tools/mne-cpp-test-data)
+
+## Used in examples
+
+### [ex_engine_live](../../examples/engine/ex_engine_live.mdx)
+
+The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.
+
+````cpp title="src/examples/ex_engine_live/main.cpp, line 414"
+// A product with its own gateway names its own entry in the agent's settings, so that it never touches the
+// server "mne" of MNE-CPP. This is the JSON a person pastes; add_mcp_client_entry() writes it for them.
+const McpServerIdentity laboratory{.name = "lab", .program = "lab_mcp"};
+const McpServerCommand gateway{.command = "/opt/lab/bin/lab_mcp", .args = {"--read-root", "/data/study"}};
+const JSONObject settings = mcp_client_snippet(McpClient::ClaudeCode, gateway, laboratory);
+std::println("  agent settings: {}", JSONDocument(settings).to_json(JSONDocument::Compact));
+ok &= expect(settings["mcpServers"]["lab"]["command"].to_std_string() == gateway.command && settings["mcpServers"].to_object().size() == 1,
+             "The product's agent settings name its own gateway and leave the server of MNE-CPP alone");
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

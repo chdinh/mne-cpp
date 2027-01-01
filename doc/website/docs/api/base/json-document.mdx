@@ -209,6 +209,22 @@ A UTF-8 byte order mark is skipped. Nesting is limited to 1024 levels, as in Qt.
 
 ## Used in examples
 
+### [ex_engine_live](../../examples/engine/ex_engine_live.mdx)
+
+The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.
+
+````cpp title="src/examples/ex_engine_live/main.cpp, line 233"
+const CommandOutcome refused = registry.invoke("pipeline/filter/order", JSONObject{{"value", 99}});
+ok &= expect(!refused && refused.error().code == "invalid_params",
+             std::format("An order of 99 is refused: {} ({})", refused ? std::string() : refused.error().message, refused ? std::string() : refused.error().hint));
+std::println("{}", JSONDocument(registry.find("pipeline/filter/h_freq")->to_json()).to_json(JSONDocument::Compact));
+if (!parser.value("registry-json").empty()) {
+    std::ofstream out(parser.value("registry-json"));
+    out << JSONDocument(registry.to_json()).to_json();
+    ok &= expect(out.good(), std::format("Registry of {} commands written to {}", registry.size(), parser.value("registry-json")));
+}
+````
+
 ### [ex_base](../../examples/base/ex_base.mdx)
 
 Base library: logging, byte streams, string and path helpers, JSON, CBOR, SHA-256, processes, the thread pool, the circular buffer and timing.
@@ -224,22 +240,6 @@ cfg["channels"] = JSONArray{"MEG 0113", "EEG 001"};
 const std::string out = JSONDocument(cfg).to_json(JSONDocument::Compact); // keys sorted, like Qt
 ok &= expect(parseError.error == JSONParseError::NoError && rate == 600 && !hasGain && out == R"({"channels":["MEG 0113","EEG 001"],"device":"neuromag","sfreq":600})",
              "JSONDocument parsed, edited and wrote the configuration");
-````
-
-### [ex_engine_live](../../examples/engine/ex_engine_live.mdx)
-
-The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.
-
-````cpp title="src/examples/ex_engine_live/main.cpp, line 233"
-const CommandOutcome refused = registry.invoke("pipeline/filter/order", JSONObject{{"value", 99}});
-ok &= expect(!refused && refused.error().code == "invalid_params",
-             std::format("An order of 99 is refused: {} ({})", refused ? std::string() : refused.error().message, refused ? std::string() : refused.error().hint));
-std::println("{}", JSONDocument(registry.find("pipeline/filter/h_freq")->to_json()).to_json(JSONDocument::Compact));
-if (!parser.value("registry-json").empty()) {
-    std::ofstream out(parser.value("registry-json"));
-    out << JSONDocument(registry.to_json()).to_json();
-    ok &= expect(out.good(), std::format("Registry of {} commands written to {}", registry.size(), parser.value("registry-json")));
-}
 ````
 
 ### [ex_ubm_encoder](../../examples/ml/ex_ubm_encoder.mdx)

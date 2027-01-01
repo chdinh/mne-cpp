@@ -89,7 +89,7 @@
       "universal_brain_encoder.h": "Opt-in Universal Brain Model encoder, which only the programs that run the model need; it keeps the access header within its ceiling (T20.6)."
     },
     "mne_engine": {
-      "mcp_clients.h": "Opt-in MCP client configuration and the agent consent switch: only MNE Launcher, mne_mcp and their tests include it; it keeps the access header within its ceiling."
+      "mcp_clients.h": "Opt-in MCP client configuration and the agent consent switch: only MNE Launcher, mne_mcp, their tests and the example of a product's own gateway (ex_engine_live) include it; it keeps the access header within its ceiling."
     },
     "mne_viz": {
       "app/window_endpoint.h": "Opt-in control endpoint of a window: ApplicationFrame makes it for every application on the shared frame, so only a window of its own (MNE Scan) and the programs that serve or inspect its commands include it; it keeps the access header within its ceiling.",
