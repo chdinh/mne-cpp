@@ -51,7 +51,8 @@
  * inlets and discovery of LSL streams in both directions (LSLStreamOutlet, LSLStreamInlet, resolve_streams()), and
  * the lsl:// source, which a program registers with register_lsl_scheme(). The library builds without Qt.
  * The Polhemus coregistration (devices/polhemus) takes and returns std::array positions, quaternions and transforms;
- * FIFF users include fiff/stream_info_conversion.h and link mne_acq_fiff.
+ * FIFF users include fiff/stream_info_conversion.h and link mne_acq_fiff. Programs ported from BrainFlow include
+ * compat/board_shim.h for its BoardShim calls.
  */
 
 #ifndef ACQ_H
@@ -79,8 +80,6 @@
 #include "stream_reader.h"
 #include "stream_timebase.h"
 #include "thread_policy.h"
-
-#include "compat/board_shim.h"
 
 #include "devices/device_schemes.h"
 #include "devices/serial_port.h"

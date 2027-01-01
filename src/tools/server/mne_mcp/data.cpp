@@ -18,6 +18,7 @@
 #include "cli_tools.h"
 #include <mne/core/core.h>
 #include <mne/engine/engine.h>
+#include <mne/io/bids/bids_const.h>
 #include <mne/io/io.h>
 #include <mne/math/math.h>
 

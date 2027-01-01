@@ -276,23 +276,8 @@ struct SampleRange
  *
  * @snippet ex_acq_oddball/main.cpp acq_map_range
  */
-[[nodiscard]] inline StreamExpected<SampleRange> map_range_exact(const StreamTimebase& from, const StreamTimebase& to,
-                                                                 std::uint64_t first, std::uint64_t end) noexcept
-{
-    if (!detail::same_tick_domain(from, to) || from.lock != ClockLockState::PhaseLocked || to.lock != ClockLockState::PhaseLocked) {
-        return StreamErrorCode::NotSynchronized;
-    }
-    if (end < first) {
-        return StreamErrorCode::InvalidParameter;
-    }
-    // BeforeStart clips to zero for a window, unlike a scheduled output.
-    SampleRange range;
-    if (detail::sample_position(from, to, first, 0, 1, SampleRounding::Ceil, range.first) == StreamErrorCode::InvalidParameter ||
-        detail::sample_position(from, to, end, 0, 1, SampleRounding::Ceil, range.end) == StreamErrorCode::InvalidParameter) {
-        return StreamErrorCode::InvalidParameter;
-    }
-    return range;
-}
+[[nodiscard]] ACQSHARED_EXPORT StreamExpected<SampleRange> map_range_exact(const StreamTimebase& from, const StreamTimebase& to,
+                                                                           std::uint64_t first, std::uint64_t end) noexcept;
 
 //=============================================================================================================
 /**

@@ -133,6 +133,26 @@ StreamErrorCode mne::detail::wide_sample_position(const StreamTimebase& from, co
 
 //=============================================================================================================
 
+mne::StreamExpected<SampleRange> mne::map_range_exact(const StreamTimebase& from, const StreamTimebase& to,
+                                                      std::uint64_t first, std::uint64_t end) noexcept
+{
+    if (!detail::same_tick_domain(from, to) || from.lock != ClockLockState::PhaseLocked || to.lock != ClockLockState::PhaseLocked) {
+        return StreamErrorCode::NotSynchronized;
+    }
+    if (end < first) {
+        return StreamErrorCode::InvalidParameter;
+    }
+    // BeforeStart clips to zero for a window, unlike a scheduled output.
+    SampleRange range;
+    if (detail::sample_position(from, to, first, 0, 1, SampleRounding::Ceil, range.first) == StreamErrorCode::InvalidParameter ||
+        detail::sample_position(from, to, end, 0, 1, SampleRounding::Ceil, range.end) == StreamErrorCode::InvalidParameter) {
+        return StreamErrorCode::InvalidParameter;
+    }
+    return range;
+}
+
+//=============================================================================================================
+
 mne::StreamExpected<mne::StreamTimebase> mne::verify(const StreamTimebase& target, std::span<const SyncMarker> markers,
                                                      const StreamTimebase& reference, std::uint64_t toleranceTicks,
                                                      std::uint64_t minSpanSamples) noexcept

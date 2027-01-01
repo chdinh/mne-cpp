@@ -21,7 +21,7 @@
     "example_eligible": 688,
     "example_exempt": 272,
     "eligible_backed_by_registry_example": 688,
-    "eligible_used_by_some_example": 47,
+    "eligible_used_by_some_example": 50,
     "examples_on_disk": 99,
     "examples_built": 99
   },
@@ -32,7 +32,7 @@
       "with_test": 88,
       "eligible": 60,
       "eligible_with_registry_example": 60,
-      "eligible_used_by_example": 12,
+      "eligible_used_by_example": 15,
       "with_snippet": 73
     },
     "base": {
@@ -3274,7 +3274,9 @@
       "test_resolves": true,
       "example": "ex_acq_devices",
       "example_state": "built",
-      "including_examples": [],
+      "including_examples": [
+        "ex_acq_devices"
+      ],
       "snippets": [
         "ex_acq_devices/main.cpp#board_shim_usage",
         "ex_acq_devices/main.cpp#board_shim_usage",
@@ -3297,7 +3299,9 @@
       "test_resolves": true,
       "example": "ex_acq_devices",
       "example_state": "built",
-      "including_examples": [],
+      "including_examples": [
+        "ex_acq_devices"
+      ],
       "snippets": [
         "ex_acq_devices/main.cpp#board_shim_usage",
         "ex_acq_devices/main.cpp#board_shim_usage",
@@ -3320,7 +3324,9 @@
       "test_resolves": true,
       "example": "ex_acq_devices",
       "example_state": "built",
-      "including_examples": [],
+      "including_examples": [
+        "ex_acq_devices"
+      ],
       "snippets": [
         "ex_acq_devices/main.cpp#board_shim_usage",
         "ex_acq_devices/main.cpp#board_shim_usage",

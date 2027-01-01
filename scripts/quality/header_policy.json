@@ -32,6 +32,7 @@
   "$optional_comment": "Library -> {public header: reason} for public headers an access header leaves out on purpose.",
   "optional": {
     "mne_acq": {
+      "compat/board_shim.h": "Opt-in BrainFlow BoardShim calling sequence, which only programs ported from BrainFlow include; it keeps the access header within its ceiling.",
       "dlpack_export.h": "Opt-in DLPack export: needs <dlpack/dlpack.h>, which the access header must not require.",
       "devices/polhemus/digitized_point_set.h": "Opt-in digitized points for Polhemus sessions; only programs that digitize need the point store.",
       "devices/polhemus/polhemus_coregistration.h": "Opt-in Polhemus coregistration: keep session persistence and its JSON dependency out of the stream access header.",
@@ -62,6 +63,7 @@
       "source_estimate_h5.h": "Opt-in source estimate files (TASK 29, T29.2): source estimates in MNE-Python's HDF5 format, which only the programs that read or write them include; it keeps the access header within its ceiling."
     },
     "mne_io": {
+      "bids/bids_const.h": "Opt-in BIDS vocabulary: the tables between BIDS and FIFF names that the readers and writers of BIDS files use; programs that open a dataset through BIDSDataset do not need them, and it keeps the access header within its ceiling.",
       "bids/bids_epochs.h": "Opt-in BIDS epochs (mne_bids.read_epochs_bids): epoched recordings of BIDS datasets, which only the programs that read them include; it keeps the access header within its ceiling.",
       "brainvision/brainvision_writer.h": "Opt-in raw-data writers (T3.16, D69): RawWriter, write_raw() and the writers of FIFF, BrainVision, EDF+/BDF+, XDF and SNIRF, which only the programs that write recordings include; it keeps the access header within its ceiling.",
       "edf/edf_writer.h": "Opt-in raw-data writers (T3.16, D69): RawWriter, write_raw() and the writers of FIFF, BrainVision, EDF+/BDF+, XDF and SNIRF, which only the programs that write recordings include; it keeps the access header within its ceiling.",

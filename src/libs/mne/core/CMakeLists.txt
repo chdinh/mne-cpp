@@ -52,6 +52,7 @@ set(HEADERS
     info_id.h
     info_base.h
     info.h
+    annotation_extras.h
     annotations.h
     annotation_event_utils.h
     hed_schema.h

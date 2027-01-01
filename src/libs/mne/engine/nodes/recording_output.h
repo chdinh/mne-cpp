@@ -30,7 +30,7 @@
 //=============================================================================================================
 
 #include <mne/base/json.h>
-#include <mne/core/annotations.h>
+#include <mne/core/annotation_extras.h>
 #include <mne/core/dig_point_set.h>
 #include <mne/core/transform.h>
 #include <mne/engine/engine_error.h>
@@ -250,7 +250,7 @@ public:
      * @return Final status, or an error if annotation or recording failed.
      * @since 3.0.0
      */
-    EngineExpected<RecordingStatus> stop(std::string final_annotation, Annotation::Extras extras = {});
+    EngineExpected<RecordingStatus> stop(std::string final_annotation, AnnotationExtras extras = {});
 
     //=========================================================================================================
     /**
@@ -264,7 +264,7 @@ public:
      * @param[in] extras   Per-annotation FIFF metadata, such as a control client and trace ID.
      * @return Nothing, or InvalidParameter (it does not record) or Failed.
      */
-    EngineExpected<void> annotate(std::string text, std::uint64_t sample = kLatest, std::uint64_t duration = 0, Annotation::Extras extras = {});
+    EngineExpected<void> annotate(std::string text, std::uint64_t sample = kLatest, std::uint64_t duration = 0, AnnotationExtras extras = {});
 
     /** @return The state, files and progress; control path. */
     [[nodiscard]] RecordingStatus status() const;

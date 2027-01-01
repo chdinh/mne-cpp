@@ -521,7 +521,7 @@ EngineExpected<RecordingStatus> RecordingOutput::stop()
 
 //=============================================================================================================
 
-EngineExpected<RecordingStatus> RecordingOutput::stop(std::string final_annotation, Annotation::Extras extras)
+EngineExpected<RecordingStatus> RecordingOutput::stop(std::string final_annotation, AnnotationExtras extras)
 {
     {
         const std::lock_guard lock(m_impl->mutex);
@@ -567,7 +567,7 @@ EngineExpected<RecordingStatus> RecordingOutput::stop(std::string final_annotati
 
 //=============================================================================================================
 
-EngineExpected<void> RecordingOutput::annotate(std::string text, std::uint64_t sample, std::uint64_t duration, Annotation::Extras extras)
+EngineExpected<void> RecordingOutput::annotate(std::string text, std::uint64_t sample, std::uint64_t duration, AnnotationExtras extras)
 {
     const std::lock_guard lock(m_impl->mutex);
     Impl& d = *m_impl;

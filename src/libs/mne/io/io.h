@@ -34,7 +34,6 @@
 #include "bci2000/bci2000_reader.h"
 
 #include "bids/bids_channel.h"
-#include "bids/bids_const.h"
 #include "bids/bids_coordinate_system.h"
 #include "bids/bids_copyfiles.h"
 #include "bids/bids_dataset.h"

@@ -58,7 +58,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 137,
+      "files": 138,
       "modules": []
     },
     "acq/fiff": {
@@ -98,7 +98,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 56,
+      "files": 57,
       "modules": []
     },
     "dsp": {

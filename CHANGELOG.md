@@ -4,6 +4,13 @@ All notable changes to MNE-CPP will be documented in this file.
 
 ## [Unreleased]
 
+- `scripts/build/dev.py` builds, tests and runs CI's static gates with short output: one OK line, or the
+  first distinct errors with file and line. It also names skipped test functions. `AGENTS.md` is shorter
+  and lists these commands and where the code is.
+- `<mne/acq/acq.h>` no longer includes the BrainFlow compatibility class. Programs that use
+  `mne::compat::BoardShim` include `<mne/acq/compat/board_shim.h>`. The BIDS name tables are in
+  `<mne/io/bids/bids_const.h>`, which `<mne/io/io.h>` no longer includes.
+
 - Reuse a dSPM recipe with a new recording, matching forward solution and optional independent
   covariance. The new history records the actual inputs; fixed replay still checks the original files.
 - EEG scalp projection no longer applies the head-to-MRI transform twice to MRI-frame electrodes.

@@ -29,6 +29,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "annotation_extras.h"
 #include "core_global.h"
 #include <mne/base/string_utils.h>
 
@@ -65,9 +66,9 @@ namespace mne
 struct CORESHARED_EXPORT Annotation
 {
     /** A value of mne.Annotations.extras: None, bool, int, float or str. */
-    using Extra = std::variant<std::monostate, bool, std::int64_t, double, std::string>;
+    using Extra = AnnotationExtra;
     /** The extras of one annotation, by key. */
-    using Extras = std::map<std::string, Extra, std::less<>>;
+    using Extras = AnnotationExtras;
 
     double onset = 0.0;                /**< Onset in seconds. */
     double duration = 0.0;             /**< Duration in seconds (0 for point events). */

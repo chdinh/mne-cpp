@@ -27,6 +27,7 @@ option(MNE_ACQ_BOARD_SHIM "Build the BoardShim compatibility class of mne_acq, w
 set(SOURCES
   acq_global.cpp
   stream_error.cpp
+  stream_info.cpp
   thread_policy.cpp
   stream_timebase.cpp
   sample_stream.cpp

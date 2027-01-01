@@ -416,18 +416,7 @@ struct StreamInfo
  *
  * @since 3.0.0
  */
-[[nodiscard]] inline bool reaches_person(const StreamInfo& info) noexcept
-{
-    if (info.direction != StreamDirection::Output) {
-        return false;
-    }
-    for (const StreamChannelInfo& channel : info.channels) {
-        if (reaches_person(channel.kind)) {
-            return true;
-        }
-    }
-    return false;
-}
+[[nodiscard]] ACQSHARED_EXPORT bool reaches_person(const StreamInfo& info) noexcept;
 
 //=============================================================================================================
 /**
@@ -441,22 +430,7 @@ struct StreamInfo
  *
  * @since 3.0.0
  */
-[[nodiscard]] inline bool geometry_fits(const StreamInfo& info) noexcept
-{
-    const StreamGeometry& geometry = info.geometry;
-    if (geometry.kind == StreamGeometryKind::None) {
-        return true;
-    }
-    for (const double size : geometry.voxelSize) {
-        if (!(size >= 0.0)) {
-            return false;
-        }
-    }
-    if (geometry.kind == StreamGeometryKind::KSpace) {
-        return geometry.shape[0] > 0 && geometry.shape[1] > 0 && geometry.shape[2] > 0;
-    }
-    return (geometry.kind != StreamGeometryKind::ImageFrame || geometry.shape[2] == 1) && geometry.voxelCount() == info.channels.size();
-}
+[[nodiscard]] ACQSHARED_EXPORT bool geometry_fits(const StreamInfo& info) noexcept;
 
 } // namespace mne
 

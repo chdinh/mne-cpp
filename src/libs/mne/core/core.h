@@ -22,6 +22,7 @@
 //=============================================================================================================
 
 #include "annotation_event_utils.h"
+#include "annotation_extras.h"
 #include "annotations.h"
 #include "average_description.h"
 #include "channel_info.h"
