@@ -741,8 +741,8 @@ int main(int argc, char* argv[])
         parser.print_result(JSONObject{{"command", "view"}, {"window_s", *window}});
         return 0;
 #else
-        return parser.fail("acquisition", "View is unavailable. Use a display-enabled build.", {}, kRunError);
-
+        return parser.fail("view", "This mne_acq was built without a display library, so it cannot open a window.",
+                           "Use a build with the SDL or Qt backend, or record the source with mne_acq record.", kRunError);
 #endif
     }
     if (parser.json_output()) {

@@ -233,8 +233,13 @@ void TestMnaBids::cleanupTestCase()
 {
 }
 
-std::string TestMnaBids::findTool(const std::string& name)
+std::string TestMnaBids::findTool(const std::string& tool)
 {
+#ifdef _WIN32
+    const std::string name = tool + ".exe";
+#else
+    const std::string& name = tool;
+#endif
     // Look in same directory as the test binary
     const std::string appDir = mne::utf8_from_path(mne::executable_dir());
     std::string path = appDir + "/" + name;
