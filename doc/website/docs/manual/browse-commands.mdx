@@ -33,10 +33,10 @@ A *query* only reports. Parameters are given by name; the defaults apply where o
 | Command | Menu | Kind | Parameters | Does |
 |---|---|---|---|---|
 | `browse.annotations.add` | Edit › Add Annotation… | command, configures | `description` (string, default `"BAD_"`)<br/>`duration` (number, s, default `1`)<br/>`onset` (number, s, required) | Annotates a span of the recording; a description starting with 'BAD' leaves the span out of averages, covariances and projectors (reject_by_annotation). A drag with the right button on the traces does it. |
-| `browse.annotations.list` | - | query | - | The annotations: index, onset and duration in seconds from the first sample, description and any extras. |
+| `browse.annotations.list` | - | query | - | The annotations: index, onset and duration in seconds from the first sample, description, channel names, comments and any extras. |
 | `browse.annotations.load` | File › Load Annotations… | dialog, configures | `file` (string, required) | Replaces the annotations with those of a file as raw.set_annotations(mne.read_annotations(file)): -annot.fif, MNE text (.txt) or MNE CSV (.csv) as mne.Annotations.save writes them; their time origin (orig_time) is matched to the measurement date, annotations outside the recording are left out. |
 | `browse.annotations.remove` | - | command, configures | `index` (integer, required) | Removes an annotation by its index (browse.annotations.list). |
-| `browse.annotations.save` | File › Save Annotations… | dialog, writes files | `file` (string, required) | Writes the annotations as raw.annotations.save: -annot.fif (FIFF), .txt (MNE text) or .csv (MNE CSV, onsets as dates); onsets from the measurement date, which mne.read_annotations and raw.set_annotations place where they are. |
+| `browse.annotations.save` | File › Save Annotations… | dialog, writes files | `file` (string, required) | Writes the annotations as raw.annotations.save: -annot.fif (FIFF), .txt (MNE text) or .csv (MNE CSV, onsets as dates), or .json to keep free-form comments. MNE-Python places the dated onsets relative to the measurement date. |
 
 ## `browse.average`
 
