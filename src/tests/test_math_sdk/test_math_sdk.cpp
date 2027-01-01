@@ -450,6 +450,22 @@ public:
         MNE_VERIFY(!inverse(make_transform<double>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {std::numeric_limits<double>::infinity(), 0, 0})));
         MNE_VERIFY(!inverse(make_transform<float>({1e-40f, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0})));
     }
+
+    void comparesRelativeToTheSize()
+    {
+        const Vec3<float> a{0.03f, -0.04f, 0.12f}; // 0.13 m from the origin
+        MNE_VERIFY(is_approx(a, a, 0.0f));
+        // 0.01 mm of 130 mm is within a tolerance of 1e-4, 0.02 mm is not
+        MNE_VERIFY(is_approx(a, Vec3<float>{0.03f, -0.04f, 0.12001f}, 1e-4f));
+        MNE_VERIFY(!is_approx(a, Vec3<float>{0.03f, -0.04f, 0.12002f}, 1e-4f));
+        MNE_VERIFY(!is_approx(a, Vec3<float>{-0.03f, 0.04f, -0.12f}, 1e-4f));
+        // Only zeros are like zeros, and nothing is like a position that is not known
+        MNE_VERIFY(is_approx(Vec3<float>{}, Vec3<float>{}, 1e-4f));
+        MNE_VERIFY(!is_approx(Vec3<float>{}, Vec3<float>{1e-9f, 0.0f, 0.0f}, 1e-4f));
+        const Vec3<float> unknown{0.03f, std::numeric_limits<float>::quiet_NaN(), 0.12f};
+        MNE_VERIFY(!is_approx(unknown, unknown, 1e-4f) && !is_approx(a, unknown, 1e-4f));
+        MNE_VERIFY(is_approx(identity_transform<double>(), identity_transform<double>(), 1e-12));
+    }
 };
 
-MNE_TEST_MAIN(TestMathSdk, MNE_TEST(storage), MNE_TEST(kernels), MNE_TEST(rankAndPseudoinverse), MNE_TEST(rectangularBlocks), MNE_TEST(invalidColumnKeys), MNE_TEST(simplexMinimum), MNE_TEST(simplexReports), MNE_TEST(simplexBudgetAndCollapse), MNE_TEST(simplexInvalidShape), MNE_TEST(offlineProducts), MNE_TEST(readableFormulas), MNE_TEST(complexTranspose), MNE_TEST(singleAndDouble), MNE_TEST(complexFactors), MNE_TEST(complexThinSvd), MNE_TEST(transforms), MNE_TEST(inverses))
+MNE_TEST_MAIN(TestMathSdk, MNE_TEST(storage), MNE_TEST(kernels), MNE_TEST(rankAndPseudoinverse), MNE_TEST(rectangularBlocks), MNE_TEST(invalidColumnKeys), MNE_TEST(simplexMinimum), MNE_TEST(simplexReports), MNE_TEST(simplexBudgetAndCollapse), MNE_TEST(simplexInvalidShape), MNE_TEST(offlineProducts), MNE_TEST(readableFormulas), MNE_TEST(complexTranspose), MNE_TEST(singleAndDouble), MNE_TEST(complexFactors), MNE_TEST(complexThinSvd), MNE_TEST(transforms), MNE_TEST(inverses), MNE_TEST(comparesRelativeToTheSize))
