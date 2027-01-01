@@ -9,7 +9,7 @@
  * @date     December 2026
  * @brief    JSON Schema 2020-12 for the command registry: generated from parameter descriptions, and a validator.
  *
- * The parameters and results of every registry entry are described by JSON Schema 2020-12 (T15.1, D40), so palettes,
+ * The parameters and results of every registry entry are described by JSON Schema 2020-12, so palettes,
  * generated dialogs, the control channel and agents know them without code for each command. The schemas are
  * generated from the C++ descriptions (NodeParameterInfo, DeviceControlInfo, OperationSchema) and use a small subset
  * of the standard, which check_json_schema() validates completely:

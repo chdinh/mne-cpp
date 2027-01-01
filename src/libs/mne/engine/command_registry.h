@@ -9,7 +9,7 @@
  * @date     December 2026
  * @brief    CommandRegistry: every action of an application, as one entry shape for menus, palettes, panels and agents.
  *
- * T15.1, D40: every command, setting and status value an application offers is one CommandEntry in a CommandRegistry:
+ * Every command, setting and status value an application offers is one CommandEntry in a CommandRegistry:
  * the user interface generates its menus, shortcuts, command palette and settings panels from it, the control channel
  * and the MCP gateway publish it, and invoking an entry runs the same code whoever asks. Entries are static
  * (application commands, the operations of the OperationRegistry) or live (the controls of an opened device, the

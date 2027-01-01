@@ -13,7 +13,7 @@
  * name is accepted too (-fwd file), as MNE-C's tools spell their options. "--" ends the options; everything after it
  * and every argument that is not an option is positional.
  *
- * Every parser also answers --describe-json (T15.1): process() prints a description of the tool (its options and
+ * Every parser also answers --describe-json: process() prints a description of the tool (its options and
  * arguments as JSON Schema 2020-12 with types, defaults, enums and path roles, its effects and whether it writes a
  * --json result or --progress json lines) and exits 0, so the MCP gateway can offer every tool to agents. A tool
  * that declares add_json_option() writes its result as JSON on standard output (print_result()) and its errors as

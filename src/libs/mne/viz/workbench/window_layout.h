@@ -8,7 +8,7 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    WindowLayout: the tiles each workflow step shows, the changes a person made to them per step, the side
- *           panel and the inspector mode of a WorkbenchShell, kept in the person's settings (D57).
+ *           panel and the inspector mode of a WorkbenchShell, kept in the person's settings.
  */
 
 #ifndef VIZ_WINDOW_LAYOUT_H

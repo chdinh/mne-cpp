@@ -11,7 +11,7 @@
  * @date     December 2026
  * @brief    NoiseReductionStream: SSP, compensation, a causal FIR filter and SPHARA on a stream, each switchable live.
  *
- * The engine node that replaces the MNE Scan 2.x noisereduction plugin (T4.2, D39). Each block passes, in the order
+ * The engine node that replaces the MNE Scan 2.x noisereduction plugin. Each block passes, in the order
  * of 2.x, the SSP projectors and the compensator of the measurement info, a causal FIR filter (band pass 1-40 Hz,
  * 128 taps, cosine design by default, continued across blocks by overlap-add) and SPHARA. The operators are built on
  * the control side with the kernels of the viewer (DisplayCorrection, RawDisplayBuffer's SPHARA bases), of mne_dsp

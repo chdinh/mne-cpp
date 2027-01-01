@@ -12,7 +12,7 @@
  * Eigen's general matrix product packs its operands into buffers that it allocates on the heap once they exceed
  * EIGEN_STACK_ALLOCATION_LIMIT. add_tiled_product() forms the product tile by tile, each tile small enough for the
  * packing buffers to stay on the stack, so per-block operators (inverse kernels, SSP and SPHARA projectors) can be
- * applied on a real-time thread (T14.2).
+ * applied on a real-time thread.
  */
 
 #ifndef MATH_TILED_PRODUCT_H

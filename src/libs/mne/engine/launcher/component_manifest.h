@@ -10,7 +10,7 @@
  * @brief    ComponentManifest: what MNE Launcher can install from a channel (stable, beta, nightly), and the Ed25519
  *           signature that vouches for it.
  *
- * T28.1, D63. A channel publishes one manifest, `manifest.json` (schema "mne-cpp.launcher-manifest/1", described by
+ * A channel publishes one manifest, `manifest.json` (schema "mne-cpp.launcher-manifest/1", described by
  * doc/schemas/launcher-manifest.schema.json), and its detached signature `manifest.json.sig`. The manifest lists the
  * components (applications, command-line tools, the SDK, data, models, the Python environment and the shared
  * runtime), each with its version, an archive per platform and architecture (URL, size, SHA-256 and optionally an
@@ -83,7 +83,7 @@ inline constexpr std::string_view kChannelManifestUrl = "https://mne-cpp.github.
  *                      administrator's policy, launcher.manifest_url); empty: kChannelManifestUrl.
  *
  * @return The catalog of @p channel, e.g. "https://mne-cpp.github.io/launcher/stable/manifest.json"; the one MNE
- *         Launcher installs from and every application's update check reads (LA-006).
+ *         Launcher installs from and every application's update check reads.
  *
  * @since 3.0.0
  */

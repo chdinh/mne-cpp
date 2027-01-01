@@ -8,7 +8,7 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    read_raw_eeglab() and read_epochs_eeglab(): EEGLAB .set files (MAT-files of MATLAB v5 to v7.3), as
- *           MNE-Python's readers (TASK 29, T29.3).
+ *           MNE-Python's readers.
  */
 
 #ifndef IO_EEGLAB_EEGLAB_READER_H

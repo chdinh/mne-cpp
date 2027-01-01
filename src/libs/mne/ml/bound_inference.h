@@ -13,7 +13,7 @@
  * once per block on a real-time thread, the caller allocates the tensors once, binds them with
  * InferenceModel::bind() (the prepare step), and then calls BoundInference::run() per block, which reads the bound
  * inputs and writes the bound outputs in place. Tensors are row-major, in the element type the model declares:
- * the precision of a model is part of the model (D22). Whether the runtime itself allocates inside run() is the
+ * the precision of a model is part of the model. Whether the runtime itself allocates inside run() is the
  * backend's to say (BoundInference::allocation_free()).
  */
 

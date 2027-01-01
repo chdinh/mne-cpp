@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    The command line and the run loop of an application window (D43, D49): --backend qt|sdl, --size,
+ * @brief    The command line and the run loop of an application window: --backend qt|sdl, --size,
  *           --frames, --stats, --help, --dark, --control/--no-control and a project; the backends an executable is
  *           built with; the window in a viz::WorkbenchHost with its menus, detached tiles, close request and frame
  *           statistics.
@@ -159,7 +159,7 @@ struct ApplicationBackend
 /**
  * @return The window backends of this executable, the default first (qt, then sdl). Not part of mne_viz: defined by
  *         the registration file that mne_add_application() (cmake/MneApplication.cmake) generates for the executable
- *         from the backends it is built with, so the choice needs no conditional code (D43).
+ *         from the backends it is built with, so the choice needs no conditional code.
  *
  * @since 3.0.0
  */

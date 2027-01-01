@@ -18,7 +18,7 @@
  * One call loads a model on any registered backend: load() of a file, of a @ref mne::ModelVariant, or of all the
  * variants of a model, of which it loads the best one the hardware runs (@ref mne::rank_variants) and falls back
  * along the ranking when a device fails to load it, the CPU last. The choice and its reason come with the model
- * (@ref mne::LoadedModel), for logs and the Models panel. ONNX Runtime is the primary backend (D47, D52);
+ * (@ref mne::LoadedModel), for logs and the Models panel. ONNX Runtime is the primary backend;
  * ExecuTorch and MNN register the same way.
  */
 

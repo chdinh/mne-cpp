@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    ApplicationFrame: the window of an Application (D49): the workbench (WorkbenchShell, TileWorkspace),
+ * @brief    ApplicationFrame: the window of an Application: the workbench (WorkbenchShell, TileWorkspace),
  *           palette, menus, shortcuts and forms generated from the application's registry, every action dispatched
  *           through it, and the ui.* control endpoint.
  */

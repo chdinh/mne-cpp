@@ -9,7 +9,7 @@
  * @date     December 2026
  * @brief    ModelManifest: the manifest of a model bundle (schema mne-cpp.model-manifest/1).
  *
- * A bundle (T20.4, D52, D53) is a family of models under one licence, e.g. the Universal Brain Model in four sizes
+ * A bundle is a family of models under one licence, e.g. the Universal Brain Model in four sizes
  * for EEG and MEG. Its manifest names, per model, the input and output tensors with units and coordinate frames, the
  * preprocessing, the reference the conversion was checked against, and the files of its variants (per backend,
  * devices and precision) with their size, SHA-256 and download locations. ModelStore installs variants from it and

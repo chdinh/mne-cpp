@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    HDF5Writer: writing the HDF5 files h5py reads, without libhdf5 (TASK 29, D66).
+ * @brief    HDF5Writer: writing the HDF5 files h5py reads, without libhdf5.
  */
 
 #ifndef IO_HDF5_WRITER_H

@@ -20,7 +20,7 @@
  * isolated node runs on a thread of its own and the graph never waits for it, so even a node that hangs for good
  * blocks nothing else.
  *
- * Safety (T14.6, D36): the engine provides mechanisms with safe defaults; the end application owns its risk controls
+ * Safety: the engine provides mechanisms with safe defaults; the end application owns its risk controls
  * and may change them, declared per output (OutputSafety) and for the graph (SafetyPolicy). Outputs to a person
  * (NodeSpec::person_output) are essential. An incident at an output to a person is a fault, a missed deadline (an
  * exceeded budget, a hang, a bypassed or stopped node), a confidence below threshold of a model it reads from, or a

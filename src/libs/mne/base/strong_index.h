@@ -11,7 +11,7 @@
  *
  * A vertex of a surface, a source of a source space (a row of a source estimate) and the id of a label or cluster
  * are all small integers, and passing one where another is expected places data at a wrong position without any
- * error (T19.2). Each is its own type here: constructed explicitly from an int, never converted back implicitly or
+ * error. Each is its own type here: constructed explicitly from an int, never converted back implicitly or
  * into another of them, comparable, hashable and formattable, and as cheap as the int it holds. value() is the int
  * for indexing a matrix or writing a file; make_indices() and index_values() convert whole lists at the boundaries
  * to files and Eigen.

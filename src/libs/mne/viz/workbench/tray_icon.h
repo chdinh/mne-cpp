@@ -10,7 +10,7 @@
  * @brief    TrayIcon: an icon in the notification area (Windows, Linux) or the menu bar (macOS) with a menu, the
  *           toolkit-free interface a backend implements.
  *
- * T28.4. A program without a window (MNE Launcher's background process) shows an icon whose menu offers a few
+ * A program without a window (MNE Launcher's background process) shows an icon whose menu offers a few
  * actions; it waits for a choice with wait(), which sleeps until one is made or the time is up, so the program uses
  * no CPU while nothing happens. A program with a window (MNE Launcher's window) asks with wait(0) once a frame, while
  * its window's event loop delivers the clicks. A backend makes one with its make_tray_icon() (the SDL backend with SDL_CreateTray;

@@ -11,7 +11,7 @@
  *
  * A sensor in device coordinates, an electrode in head coordinates and a vertex of a FreeSurfer surface in MRI
  * coordinates are all three floats in m; combined without the transform between their frames they land centimetres
- * apart (T19.2). A Position and a PositionSet carry the frame of their coordinates as a FIFF frame id
+ * apart. A Position and a PositionSet carry the frame of their coordinates as a FIFF frame id
  * (@c FIFFV_COORD_DEVICE, @c FIFFV_COORD_HEAD, @c FIFFV_COORD_MRI, @c FIFFV_MNE_COORD_MNI_TAL, ...), the same ids a
  * Transform names as its @c from and @c to. Adding positions of another frame, applying a Transform whose @c from is
  * another frame or drawing positions on a surface of another frame is refused with ErrorCode::InvalidArgument and

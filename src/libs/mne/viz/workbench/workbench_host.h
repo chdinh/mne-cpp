@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    WorkbenchHost: what an application window needs from a toolkit, without naming one (D43).
+ * @brief    WorkbenchHost: what an application window needs from a toolkit, without naming one.
  *
  * An application drawn by mne_viz (a WorkbenchShell with its TileWorkspace, or any RenderSurfaceClient) runs in a
  * host: the Qt backend (qt::QtWorkbenchHost) or the SDL backend (sdl::SDLHost). The application writes its window

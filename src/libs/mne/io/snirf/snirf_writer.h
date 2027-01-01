@@ -10,7 +10,7 @@
  * @brief    SNIRFWriter: the RawWriter of SNIRF files, recorded into a crash-safe FIFF spool converted in finish().
  *
  * SNIRF is HDF5. A file written while it is recorded needs extensible chunked datasets whose B-trees grow in place;
- * MNE-CPP's HDF5 writer (D66) writes a whole file from a tree in memory and has neither, and an HDF5 file is not
+ * MNE-CPP's HDF5 writer writes a whole file from a tree in memory and has neither, and an HDF5 file is not
  * readable until its metadata are complete, so a crash would lose the recording. SNIRFWriter therefore records
  * into a FIFF spool next to the file (FIFFRawWriter, float64, crash-safe; named &lt;name&gt;_snirf-spool_raw.fif) and
  * converts it with write_raw_snirf() in finish() (SNIRF 1.1 as MNE-NIRS writes it), then removes the spool. A

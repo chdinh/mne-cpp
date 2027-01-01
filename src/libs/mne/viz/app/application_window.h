@@ -8,7 +8,7 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    ApplicationWindow: the interface the window of an MNE-CPP application implements, so the shared frame
- *           (D49) runs it in any viz::WorkbenchHost and serves its ui.* control endpoint.
+ *           runs it in any viz::WorkbenchHost and serves its ui.* control endpoint.
  */
 
 #ifndef VIZ_APPLICATION_WINDOW_H

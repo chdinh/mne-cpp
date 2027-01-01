@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    MNE-Python's Info, projectors and covariances as h5io stores them (TASK 29, T29.2).
+ * @brief    MNE-Python's Info, projectors and covariances as h5io stores them.
  */
 
 #ifndef IO_HDF5_H5IO_INFO_H

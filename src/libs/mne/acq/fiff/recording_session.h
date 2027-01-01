@@ -7,10 +7,10 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    RecordingSession: a multimodal recording as one BIDS session, one StreamRecorder per modality (D69).
+ * @brief    RecordingSession: a multimodal recording as one BIDS session, one StreamRecorder per modality.
  *
  * Every stream of the session is recorded by its own StreamRecorder into its own file of one BIDS session
- * (sub-&lt;subject&gt;[/ses-&lt;session&gt;]/&lt;datatype&gt;/), at its own rate, in the format of its modality (D69): MEG to
+ * (sub-&lt;subject&gt;[/ses-&lt;session&gt;]/&lt;datatype&gt;/), at its own rate, in the format of its modality: MEG to
  * FIFF (meg), EEG to FIFF by default (stored under meg, as BIDS stores FIFF) or to BrainVision, EDF or BDF (eeg),
  * fNIRS to SNIRF (nirs). Each recorder writes the sidecars of its file (channels.tsv, events.tsv, the datatype's
  * JSON; optodes.tsv for fNIRS) and its row of the session's shared scans.tsv, as mne-bids does.
@@ -22,8 +22,8 @@
  * The events are shared: those of one stream (RecordingSessionOptions::eventStream, by default the first) and the
  * annotations of annotate() go into every modality, each on its own samples. Event codes and trial labels are
  * those of the event stream, even if a receiving device uses the same codes for other conditions.
- * A stream in the same PhaseLocked clock domain gets them through map_range_exact() on the acquired samples
- * (T2.15). Both endpoints round up to the next sample, independent of output scheduling alignment.
+ * A stream in the same PhaseLocked clock domain gets them through map_range_exact() on the acquired
+ * samples. Both endpoints round up to the next sample, independent of output scheduling alignment.
  * Other streams receive events through their
  * clock models (map_sample()). The other modalities receive them when the session stops, before their files are
  * closed, so until then (and after a crash) only the event stream's file holds them.

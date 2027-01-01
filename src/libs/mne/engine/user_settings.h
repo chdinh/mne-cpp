@@ -10,7 +10,7 @@
  * @brief    The settings every MNE-CPP program shares (settings.json) and the policy an administrator sets for all
  *           users of a computer (policy.json).
  *
- * T17.3, T17.4. A person's settings that are not one application's own live in user_settings_dir()/settings.json, one
+ * A person's settings that are not one application's own live in user_settings_dir()/settings.json, one
  * object per section: {"updates": {"check_at_startup": false}, "agents": {"allowed": true}}. The applications, the
  * command-line tools and the maintenance tool (through mne_mcp) read and write the same file.
  *

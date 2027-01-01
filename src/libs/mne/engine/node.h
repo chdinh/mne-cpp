@@ -9,12 +9,12 @@
  * @date     December 2026
  * @brief    Node, the one interface of everything that processes blocks in the engine, and its block views.
  *
- * A node follows the real-time standard of MNE-CPP (T14.2): prepare() allocates and configures and may fail;
+ * A node follows the real-time standard of MNE-CPP: prepare() allocates and configures and may fail;
  * process() runs once per block, is noexcept and MNE_NONBLOCKING, allocates nothing, takes no lock and returns
  * its errors as values. The same nodes run offline (as fast as a recording can be read) and in real time (paced
  * by an acquisition stream), and see the same blocks either way.
  *
- * A block is a view of samples in physical units and double precision (D1, D22): channels by samples, column
+ * A block is a view of samples in physical units and double precision: channels by samples, column
  * major and contiguous, so a node computes on it with Eigen without a copy. The engine owns the memory; it is
  * allocated when a graph is compiled. Each block carries the index of its first sample in the source stream
  * and the sampling rate, so its time is known in samples and in seconds. Acquisition rings hold samples in the
@@ -334,7 +334,7 @@ enum class ResultKind : std::uint8_t
     SourceEstimate, /**< Source amplitudes. */
     Connectivity,   /**< A connectivity matrix. */
     Spectrum,       /**< A power spectrum. */
-    ImageFrame,     /**< An image or volume frame (D38). */
+    ImageFrame,     /**< An image or volume frame. */
     Other           /**< Anything else; its summary says what it is. */
 };
 

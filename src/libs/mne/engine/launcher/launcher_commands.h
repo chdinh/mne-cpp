@@ -9,12 +9,12 @@
  * @date     December 2026
  * @brief    The launcher.* commands of MNE Launcher in a CommandRegistry, for its window, mne_launcher and agents.
  *
- * T28.1, D63. "launcher.list" and "launcher.status" report what is installed and available; "launcher.install",
+ * "launcher.list" and "launcher.status" report what is installed and available; "launcher.install",
  * "launcher.update", "launcher.update_all", "launcher.remove", "launcher.repair" and "launcher.rollback" change
  * components and are jobs: launcher_commands() gives each with its work, which a host with jobs (the window,
  * Application::add_job_command(): progress, app.job, app.cancel) runs on a thread of its own; add_launcher_commands()
  * registers them for a host without jobs, where they run on the invoking thread with the progress and cancellation of
- * the LauncherTask it is given. "launcher.open" starts the program of an installed component (T28.3).
+ * the LauncherTask it is given. "launcher.open" starts the program of an installed component.
  * "launcher.channel" and "launcher.scope" read and set the channel and the scope of new components. Agent consent is
  * no command: only a person switches it (mne_launcher agents, the window).
  */

@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    QtWorkbenchHost: the Qt backend of viz::WorkbenchHost, a WorkbenchWindow with its event loop (D43).
+ * @brief    QtWorkbenchHost: the Qt backend of viz::WorkbenchHost, a WorkbenchWindow with its event loop.
  */
 
 #ifndef VIZ_QT_QT_WORKBENCH_HOST_H
@@ -214,7 +214,7 @@ private:
 //=============================================================================================================
 /**
  * Makes the Qt host of an application window (`--backend qt`): the registration of the qt backend that
- * mne_add_application() compiles into every application built with Qt (D43, D49).
+ * mne_add_application() compiles into every application built with Qt.
  *
  * @param[in] options   Application name, title, size and icon of the main window.
  *

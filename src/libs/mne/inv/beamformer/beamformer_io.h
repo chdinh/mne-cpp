@@ -7,8 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    read_beamformer() and write_beamformer(): LCMV and DICS filters in MNE-Python's HDF5 format
- *           (TASK 29, T29.2).
+ * @brief    read_beamformer() and write_beamformer(): LCMV and DICS filters in MNE-Python's HDF5 format.
  */
 
 #ifndef INV_BEAMFORMER_IO_H

@@ -8,7 +8,7 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    read_raw_snirf() and write_raw_snirf(): fNIRS recordings in SNIRF files (HDF5), as MNE-Python's
- *           read_raw_snirf and MNE-NIRS's write_raw_snirf (TASK 29, T29.3).
+ *           read_raw_snirf and MNE-NIRS's write_raw_snirf.
  */
 
 #ifndef IO_SNIRF_SNIRF_READER_H

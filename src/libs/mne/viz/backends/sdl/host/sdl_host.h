@@ -417,7 +417,7 @@ private:
 //=============================================================================================================
 /**
  * Makes the SDL host of an application window (`--backend sdl`): the registration of the sdl backend that
- * mne_add_application() compiles into every application built with SDL3 (D43, D49).
+ * mne_add_application() compiles into every application built with SDL3.
  *
  * @param[in] options   Title and size of the main window.
  *

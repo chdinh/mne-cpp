@@ -10,7 +10,7 @@
  * @brief    UpdateChecker: whether a newer MNE-CPP is available in the channel of MNE Launcher, never while a device
  *           is open or a recording runs.
  *
- * T17.3, D63, LA-006. One vocabulary and one source of truth with MNE Launcher: the channels are the launcher's (stable,
+ * One vocabulary and one source of truth with MNE Launcher: the channels are the launcher's (stable,
  * beta, nightly, LauncherChannel), the channel followed is the launcher's (launcher.channel of the administrator's
  * policy or the person's settings.json), and the feed is the launcher's signed catalog of that channel
  * (launcher.manifest_url of the policy, else channel_manifest_url()), whose runtime component carries the version of
@@ -35,7 +35,7 @@
  * | settings.json of the person (user_settings_file()) | updates.check_at_startup (bool) | The switch of the preferences |
  * | | launcher.channel | The channel the person follows (MNE Launcher's; default: the installation's) |
  *
- * Default (D36): one check at startup for a program with a window (the frame starts it, a headless instance never
+ * Default: one check at startup for a program with a window (the frame starts it, a headless instance never
  * does), at most once a day (updates.last_check of settings.json), because a person should learn of fixes, and the
  * check is safe: it reads one file, never while a device is open or a recording runs (the lockout of the
  * application), shows nothing during acquisition and never changes the installation. On the stable channel a

@@ -9,7 +9,7 @@
  * @date     December 2026
  * @brief    ApplicationInstance and the instance files by which clients find running applications.
  *
- * Discovery (T15.6, D40): every application with an open control channel publishes an instance file
+ * Discovery: every application with an open control channel publishes an instance file
  * instances/\<application\>-\<pid\>.json in the per-user settings folder (user_settings_dir() of mne_base): the
  * application, its version, process id, address, port and token of the control channel, its devices and its setup.
  * A window finds its acquisition service, and the `mne mcp` gateway every running application, by reading these

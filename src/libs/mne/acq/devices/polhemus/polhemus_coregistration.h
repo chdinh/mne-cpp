@@ -37,7 +37,7 @@
  *           It is determined once by a pivot-calibration procedure and
  *           stored in the application settings.
  *
- *           The API is standard C++ (D9): positions and directions are
+ *           The API is standard C++: positions and directions are
  *           x, y, z in a std::array<float, 3>, orientations unit
  *           quaternions w, x, y, z in a std::array<float, 4> (the channel
  *           order of a polhemus:// stream), transforms homogeneous 4x4

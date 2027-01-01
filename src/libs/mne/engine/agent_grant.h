@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    What agents may do in an application: the grant of its operator, for the session or remembered (D67).
+ * @brief    What agents may do in an application: the grant of its operator, for the session or remembered.
  *
  * Agents on the control channel observe until the person at the application (the operator) grants them to act. The
  * grant is for the session, or remembered for the application across its instances ("Always allow agents to act in

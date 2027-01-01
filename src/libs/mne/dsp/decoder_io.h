@@ -8,7 +8,7 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    read_csp(), read_spoc(), read_ssd(), read_xdawn_transformer() and their writers: MNE-Python's decoder
- *           files (HDF5 through h5io, TASK 29, T29.2).
+ *           files (HDF5 through h5io).
  *
  * MNE-Python 1.12 saves its decoding transformers with h5io under the title "mnepython": the attributes of the
  * fitted object (its __getstate__()). These functions read them into MNE-CPP's CSP, SPoC and SSD (mne_ml) and

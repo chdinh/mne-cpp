@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    H5ioValue, read_h5io() and write_h5io(): the Python objects h5io stores in HDF5 (TASK 29, T29.2).
+ * @brief    H5ioValue, read_h5io() and write_h5io(): the Python objects h5io stores in HDF5.
  */
 
 #ifndef IO_HDF5_H5IO_H

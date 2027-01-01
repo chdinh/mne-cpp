@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    RecordingOutput: a sink that records its input to FIFF while the graph runs (D39, writetofile of 2.x).
+ * @brief    RecordingOutput: a sink that records its input to FIFF while the graph runs (writetofile of 2.x).
  *
  * The node copies every block of its input, in physical units, into a stream ring of its own; a FIFFRecorder of
  * mne_acq_fiff reads that ring on its own threads and writes the FIFF file (split into parts at the split size), so
@@ -17,7 +17,7 @@
  *
  * Pause and resume: the recorder replaces paused samples with zeros under BAD_ACQ_SKIP. Pause and resumption
  * are annotated at their respective boundaries without shortening the timeline. Text
- * annotations (markers, every change a client made, D40) are written into the file with the sample of the input they
+ * annotations (markers, every change a client made) are written into the file with the sample of the input they
  * refer to (annotate()). If the disk falls behind by more than the ring holds, the recorder stores the lost samples
  * as zeros under BAD_ACQ_SKIP annotations, so the file's sample axis stays that of the input.
  */

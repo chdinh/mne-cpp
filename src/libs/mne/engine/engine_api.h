@@ -154,8 +154,7 @@ struct ENGINESHARED_EXPORT CompiledSetup
  *
  * A setup document (EngineSetup, stored with a Project) is compiled with load_setup(): its sources, graph,
  * parameters, node policies, outputs and execution settings become a CompiledSetup that runs offline or in real
- * time. Commands run on the calling thread and return their result; jobs with progress and cancellation, setup
- * changes as patches (plan, apply) and the event stream follow with TASK 15.
+ * time. Commands run on the calling thread and return their result.
  *
  * @brief The engine API: named data handles, commands with history, streaming graphs.
  *

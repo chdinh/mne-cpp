@@ -10,7 +10,7 @@
  * @brief    LauncherAutostart: starts the background process of MNE Launcher when a person logs in, by the
  *           platform's own mechanism, for that person only.
  *
- * T28.4, D63. The background process is on by default; this registers it:
+ * The background process is on by default; this registers it:
  *
  * | Platform | Mechanism | Where |
  * |---|---|---|

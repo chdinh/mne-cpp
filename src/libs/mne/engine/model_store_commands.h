@@ -9,7 +9,7 @@
  * @date     December 2026
  * @brief    add_model_store(): the model store's commands in a CommandRegistry, for applications and agents.
  *
- * T20.4, D53. The entries "models.list", "models.install", "models.verify" and "models.remove" list the models of
+ * The entries "models.list", "models.install", "models.verify" and "models.remove" list the models of
  * the catalogue (the manifests an application knows) with what is installed, install a file, check the installed
  * files and remove a model. There is no entry that accepts a licence: a person accepts it in the Models panel or on
  * the command line (ModelStore::acceptLicence()), and the handlers run inside an UnattendedScope, so even code that

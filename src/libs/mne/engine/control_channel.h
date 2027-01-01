@@ -10,7 +10,7 @@
  * @brief    ControlServer and ControlClient: the control channel of a running application, JSON-RPC 2.0 over loopback
  *           TCP, generated from its CommandRegistry.
  *
- * T15.6, D40. A running application (the acquisition service mne_scan --headless, later MNE Analyze and Browse)
+ * A running application (the acquisition service mne_scan --headless, later MNE Analyze and Browse)
  * opens a control channel on request (--control); it is off otherwise. The channel serves the application's
  * CommandRegistry: every entry is a JSON-RPC method of the same id ("scan.start", "pipeline/average/averages"), its
  * parameters the entry's parameter object, its result the entry's result. Windows, scripts and the `mne mcp`
@@ -43,7 +43,7 @@
  * parse error, -32600 invalid request, -32601 unknown method, -32602 invalid parameters, -32000 the command failed,
  * -32001 unauthorized (no or a wrong control.hello), -32003 forbidden (an agent without act access).
  *
- * Agent safety (D40, D67). Agents are observe-only by default: they may call only entries whose effects are observe,
+ * Agent safety. Agents are observe-only by default: they may call only entries whose effects are observe,
  * and nothing while the policy or the consent switch refuses agents. A refusal detected on a request, reply or
  * notification lasts until the server restarts, including for existing subscribers. An operator grants act for the session
  * (control.grant), or the application does (grant_agents()), or the grant is remembered for the application

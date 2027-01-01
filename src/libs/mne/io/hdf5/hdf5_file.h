@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    HDF5File, HDF5Group, HDF5Dataset and HDF5Attribute: reading HDF5 files without libhdf5 (TASK 29, D66).
+ * @brief    HDF5File, HDF5Group, HDF5Dataset and HDF5Attribute: reading HDF5 files without libhdf5.
  */
 
 #ifndef IO_HDF5_FILE_H

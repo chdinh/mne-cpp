@@ -8,7 +8,7 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    MATLABValue, read_mat_v73(), read_mat_v5() and read_mat(): the variables of MATLAB MAT-files, those of
- *           v7.3 (HDF5 files, TASK 29, T29.3) and of level 5 (MATLAB v5 to v7).
+ *           v7.3 (HDF5 files) and of level 5 (MATLAB v5 to v7).
  */
 
 #ifndef IO_MATLAB_MATLAB_FILE_H

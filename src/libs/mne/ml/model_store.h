@@ -10,7 +10,7 @@
  * @brief    ModelStore: the per-user store of model files, with download and resume, SHA-256 checks, licence
  *           acceptance records, offline use and removal.
  *
- * T20.4, D52, D53. The store keeps the files of the models a person installed under user_settings_dir()/models (the
+ * The store keeps the files of the models a person installed under user_settings_dir()/models (the
  * variable MNE_CPP_SETTINGS_DIR moves it), one folder per model with the files and installed.json (the model's
  * manifest entry, its licence and the files with their SHA-256), so installed models run offline. A file is
  * downloaded or copied into \<file\>.part, resumed from there after an interruption, and kept only if its size and

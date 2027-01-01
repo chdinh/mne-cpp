@@ -10,7 +10,7 @@
  * @brief    The background process of MNE Launcher as data: its settings, its schedule of update checks, the state
  *           it leaves in a file, the network it may use, and the launcher.background.* commands that switch it.
  *
- * T28.4, D63. One background process per person (on by default) checks for updates at most once a day, backing off
+ * One background process per person (on by default) checks for updates at most once a day, backing off
  * after a failure, downloads updates without installing them (not on a metered connection unless allowed), tells
  * through its tray icon, and hosts the launcher's side of the MCP gateway while agents are allowed. It writes what it
  * knows into \<state\>/background.json, which the window, mne_launcher and the commands read:

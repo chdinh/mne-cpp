@@ -7,8 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    read_eog_regression() and write_eog_regression(): EOG regression models in MNE-Python's HDF5 format
- *           (TASK 29, T29.2).
+ * @brief    read_eog_regression() and write_eog_regression(): EOG regression models in MNE-Python's HDF5 format.
  */
 
 #ifndef DSP_EOG_REGRESSION_IO_H

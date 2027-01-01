@@ -10,7 +10,7 @@
  * @brief    InstallLayout: where MNE Launcher puts the components of a scope (one person, or everyone on the
  *           computer) and its own records.
  *
- * T28.1, D63. Every component has a folder of its own with a folder per installed version:
+ * Every component has a folder of its own with a folder per installed version:
  *
  *     \<components\>/\<id\>/\<version\>/...     what the archive holds, and the exports of its dependencies
  *     \<components\>/\<id\>/component.json    the record: the current and the previous version (the atomic switch)
@@ -66,7 +66,7 @@ namespace mne
  */
 enum class InstallScope
 {
-    User,    /**< The person who installs, without administrator rights; the default (D36). */
+    User,    /**< The person who installs, without administrator rights; the default. */
     AllUsers /**< Everyone on the computer; needs administrator rights. */
 };
 

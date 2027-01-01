@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    Private, opt-in windowed artifact subspace reconstruction for EEG (T32.2).
+ * @brief    Private, opt-in windowed artifact subspace reconstruction for EEG.
  */
 
 #ifndef DSP_ASR_P_H

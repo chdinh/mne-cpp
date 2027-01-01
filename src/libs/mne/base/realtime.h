@@ -9,7 +9,7 @@
  * @date     December 2026
  * @brief    MNE_NONBLOCKING marks a function that runs on a real-time thread; the effect-analysis policy.
  *
- * The real-time standard of MNE-CPP (T14.2) splits a streaming API into prepare(), which allocates and may fail,
+ * The real-time standard of MNE-CPP splits a streaming API into prepare(), which allocates and may fail,
  * and a per-block function, which is noexcept, allocates nothing, takes no lock, does not block and returns its
  * errors as values. MNE_NONBLOCKING marks such a per-block function. It expands to [[clang::nonblocking]] where
  * the compiler has it (Clang 20 and later), so Clang's function effect analysis (-Wfunction-effects) rejects

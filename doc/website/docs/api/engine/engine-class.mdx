@@ -21,7 +21,7 @@ Every frontend (application, tool, control channel, agent gateway) uses one engi
 
 It holds named data handles, runs commands of the [`OperationRegistry`](/docs/api/engine/operation-registry) on them and records every invocation, so the history can be saved as an MNA graph and replayed by the [`GraphExecutor`](/docs/api/engine/graph-executor). It compiles streaming MNA graphs with the [`NodeRegistry`](/docs/api/engine/node-registry) into graphs that a [`BlockExecutor`](/docs/api/engine/block-executor) runs offline or in real time.
 
-A setup document ([`EngineSetup`](/docs/api/mna/engine-setup), stored with a [`Project`](/docs/api/mna/project)) is compiled with `load_setup()`: its sources, graph, parameters, node policies, outputs and execution settings become a [`CompiledSetup`](/docs/api/engine/compiled-setup) that runs offline or in real time. Commands run on the calling thread and return their result; jobs with progress and cancellation, setup changes as patches (plan, apply) and the event stream follow with TASK 15.
+A setup document ([`EngineSetup`](/docs/api/mna/engine-setup), stored with a [`Project`](/docs/api/mna/project)) is compiled with `load_setup()`: its sources, graph, parameters, node policies, outputs and execution settings become a [`CompiledSetup`](/docs/api/engine/compiled-setup) that runs offline or in real time. Commands run on the calling thread and return their result.
 
 The engine API: named data handles, commands with history, streaming graphs.
 

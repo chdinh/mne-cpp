@@ -8,7 +8,7 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    make_tray_icon() of mne_viz_qt: the Qt backend offers no tray icon (MNE Launcher's background process,
- *           the only user, is built with the SDL backend, D63).
+ *           the only user, is built with the SDL backend).
  */
 
 #ifndef VIZ_QT_QT_TRAY_H

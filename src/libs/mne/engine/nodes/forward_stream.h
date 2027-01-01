@@ -12,7 +12,7 @@
  * @date     December 2026
  * @brief    ForwardStream: a forward solution that follows the head position, recomputed on a side thread.
  *
- * The engine node that replaces the MNE Scan 2.x rtfwd plugin (T4.2, D39). It computes the forward solution of the
+ * The engine node that replaces the MNE Scan 2.x rtfwd plugin. It computes the forward solution of the
  * measurement's sensors with mne_fwd's ForwardSolver and, observing the head position a HeadPositionStream publishes,
  * computes it again for the new head position when the head moved more than a threshold. The computation runs on a
  * thread of the node, never on the real-time thread; the newest solution is published as "forward" for the nodes

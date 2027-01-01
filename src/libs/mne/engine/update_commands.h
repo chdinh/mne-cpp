@@ -9,7 +9,7 @@
  * @date     December 2026
  * @brief    add_update_check(): the update check's commands in a CommandRegistry, for every application and agents.
  *
- * T17.3. "app.update.status" reports the last check, the installation and the policy, and whether the application
+ * "app.update.status" reports the last check, the installation and the policy, and whether the application
  * may show its update notice now; "app.update.check" checks again in the background (refused with the code
  * "locked_out" while a device is open or a recording runs, and "disabled" when the administrator switched checks off);
  * "app.update.settings" reads and changes the check at startup and the channel in the person's settings ("managed"

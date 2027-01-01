@@ -8,7 +8,7 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    SimulatedDigitizer: a digitizer stylus and head reference sensor around a head of known points, for tests,
- *           documentation and headless runs of a HeadDigitization (T25.1).
+ *           documentation and headless runs of a HeadDigitization.
  */
 
 #ifndef ACQ_FIFF_SIMULATED_DIGITIZER_H

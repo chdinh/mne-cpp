@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    The host services of mne_viz_sdl in the browser (WebAssembly, D51): files through the browser's file
+ * @brief    The host services of mne_viz_sdl in the browser (WebAssembly): files through the browser's file
  *           picker, saved files as downloads, the clipboard and the end of the application.
  *
  * The files never leave the browser: a chosen file or folder is copied into Emscripten's in-memory file system

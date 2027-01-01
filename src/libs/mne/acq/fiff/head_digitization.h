@@ -9,7 +9,7 @@
  * @date     December 2026
  * @brief    HeadDigitization: the points of a head taken with a digitizer stylus relative to a head reference sensor,
  *           in the order fiducials, HPI coils, EEG electrodes of a montage and head shape points, in head
- *           coordinates from the fiducials, with checks, and saved as -dig.fif and BIDS (T25.1, D59).
+ *           coordinates from the fiducials, with checks, and saved as -dig.fif and BIDS.
  */
 
 #ifndef ACQ_FIFF_HEAD_DIGITIZATION_H

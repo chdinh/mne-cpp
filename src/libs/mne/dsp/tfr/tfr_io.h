@@ -8,7 +8,7 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    read_tfrs(), read_spectrum(), read_csd() and their writers: time-frequency power, spectra and
- *           cross-spectral densities in MNE-Python's HDF5 format (TASK 29, T29.2).
+ *           cross-spectral densities in MNE-Python's HDF5 format.
  */
 
 #ifndef DSP_TFR_IO_H

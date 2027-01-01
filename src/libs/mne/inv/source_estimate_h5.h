@@ -8,7 +8,7 @@
  * @since    3.0.0
  * @date     December 2026
  * @brief    read_source_estimate_h5() and write_source_estimate_h5(): source estimates in MNE-Python's HDF5
- *           format (stc.save(fname, ftype="h5"), TASK 29, T29.2).
+ *           format (stc.save(fname, ftype="h5")).
  */
 
 #ifndef INV_SOURCE_ESTIMATE_H5_H

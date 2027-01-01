@@ -7,7 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    ApplicationSession: the project and session document of an application (D49): the workspace layout,
+ * @brief    ApplicationSession: the project and session document of an application: the workspace layout,
  *           the theme and a section per application, read and written as JSON, with the recent files.
  */
 

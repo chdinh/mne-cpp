@@ -10,8 +10,8 @@
  * @brief    Launcher: installs, updates, removes, repairs and rolls back the components of MNE-CPP from a signed
  *           manifest, finds what native packages installed, and updates itself (MNE Launcher's core).
  *
- * T28.1, D63. The core of MNE Launcher, shared by the headless mne_launcher, the registry commands launcher.* and
- * the launcher window (T28.3):
+ * The core of MNE Launcher, shared by the headless mne_launcher, the registry commands launcher.* and
+ * the launcher window:
  *
  * - **Manifest.** The channel's manifest.json and its signature are fetched (https through the system's curl, as
  *   UpdateChecker does; file URLs and paths directly), the signature is checked against the trusted keys before the
@@ -25,7 +25,7 @@
  *   rollback, older ones are removed.
  * - **Never while it runs.** A component whose program runs (an instance file of an application on the shared
  *   frame, or any process whose executable lies in its folder) is not replaced, removed or rolled back, and nothing
- *   is changed while MNE Scan has a device open (the acquisition lockout of T17.3): the operation waits up to
+ *   is changed while MNE Scan has a device open (the acquisition lockout): the operation waits up to
  *   LauncherTask::wait and then refuses with "application_running" or "locked_out".
  * - **Scopes.** For the person (default) or for everyone (administrator rights): an operation on a folder this
  *   process cannot write goes to the elevation hand-off (set_elevation(); without one it fails with

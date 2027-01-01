@@ -7,8 +7,7 @@
  * @author   Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    3.0.0
  * @date     December 2026
- * @brief    read_source_morph() and write_source_morph(): source morphs in MNE-Python's HDF5 format (TASK 29,
- *           T29.2).
+ * @brief    read_source_morph() and write_source_morph(): source morphs in MNE-Python's HDF5 format.
  */
 
 #ifndef INV_SOURCE_MORPH_IO_H
