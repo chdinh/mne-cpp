@@ -23,6 +23,7 @@ set(SOURCES
   decoding/spatial_power_p.h
   decoding/csp.cpp
   decoding/riemannian_mdm.cpp
+  decoding/ridge_classifier.cpp
   decoding/spoc.cpp
   decoding/ssd.cpp
   decoding/ica_label.cpp
@@ -45,6 +46,7 @@ set(HEADERS
   universal_brain_encoder.h
   decoding/csp.h
   decoding/riemannian_mdm.h
+  decoding/ridge_classifier.h
   decoding/spoc.h
   decoding/ssd.h
   decoding/ica_label.h

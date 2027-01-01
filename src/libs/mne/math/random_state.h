@@ -32,6 +32,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <random>
+#include <span>
 #include <vector>
 
 //=============================================================================================================
@@ -91,6 +92,16 @@ public:
      * @return The permutation of 0..n-1 of mne.utils.random_permutation: the indices that sort n uniform draws.
      */
     std::vector<std::ptrdiff_t> random_permutation(std::size_t n);
+
+    //=========================================================================================================
+    /**
+     * Shuffles in place as RandomState.shuffle(x), e.g. to divide trials into the folds of scikit-learn.
+     *
+     * @param[in, out] values   The values.
+     *
+     * @since 3.0.0
+     */
+    void shuffle(std::span<int> values);
 
 private:
     std::mt19937 m_engine;   /**< MT19937 seeded by init_genrand, as numpy's legacy seeding. */

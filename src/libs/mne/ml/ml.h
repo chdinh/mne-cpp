@@ -17,6 +17,7 @@
  * inference runtime.
  *
  * Opt-in, included directly where they are used: Riemannian covariance classification (<mne/ml/decoding/riemannian_mdm.h>),
+ * the cross-validated ridge classifier (<mne/ml/decoding/ridge_classifier.h>),
  * the Universal Brain Model encoder (<mne/ml/universal_brain_encoder.h>)
  * and the model bundles and per-user model store (<mne/ml/model_manifest.h>, <mne/ml/model_store.h>).
  */

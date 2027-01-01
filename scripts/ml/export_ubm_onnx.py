@@ -20,7 +20,8 @@ Weights and licence (D53)
 
 Shapes
     Batch 1, ``channels`` (EEG 129, MEG 306: the channel counts of pretraining, ``feature_specs`` of the release),
-    1600 samples (8 s at 200 Hz, the pretraining window). The reference code computes the patch indices and every
+    1600 samples (8 s at 200 Hz, the pretraining window; ``--seconds 1`` for the one-second windows of the
+    ``eeg_meg_decoding`` tutorial, any multiple of 0.5 s). The reference code computes the patch indices and every
     reshape of its tokenizer from Python integers, so ``torch.export`` specialises batch, channels and samples; a
     dynamic axis would need the tokenizer rewritten. Fewer channels are padded: a channel whose features are all
     -0.1 (NeuralSet's INVALID_VALUE) and whose samples are 0 gives no valid token, takes no part in attention and
@@ -69,6 +70,7 @@ SIZES = tuple(LOCK["configs"])
 DEVICES = ("eeg", "meg")
 INVALID = -0.1
 TOKEN_SAMPLES = 100
+SAMPLE_RATE = 200
 PROBE_CHANNELS = {"eeg": 60, "meg": 204}
 PROBE_TOLERANCE = 1e-4
 
@@ -133,10 +135,12 @@ def build_encoder(size: str, device: str, weights: Path | None = None, seed: int
     return model.eval()
 
 
-def file_name(size: str, device: str, weights: Path | None = None, seed: int = LOCK["export"]["seed"]) -> str:
+def file_name(size: str, device: str, weights: Path | None = None, seed: int = LOCK["export"]["seed"],
+              samples: int = LOCK["export"]["samples"]) -> str:
     """@return The ONNX file name: universal-brain-<size>-<device>-fp32.onnx for the release's weights, with
-    -seed<seed> for the random initialisation."""
-    stem = f"universal-brain-{size}-{device}-fp32"
+    -seed<seed> for the random initialisation and the window length before fp32 if it is not that of pretraining."""
+    window = "" if samples == LOCK["export"]["samples"] else f"-{samples / SAMPLE_RATE:g}s"
+    stem = f"universal-brain-{size}-{device}{window}-fp32"
     return f"{stem}.onnx" if weights is not None else f"{stem}-seed{seed}.onnx"
 
 
@@ -228,7 +232,7 @@ def probe(device: str, channels: int, samples: int):
 
 
 def export_one(size: str, device: str, out: Path, weights: Path | None = None, seed: int = LOCK["export"]["seed"],
-               channels: int | None = None) -> dict:
+               channels: int | None = None, samples: int | None = None) -> dict:
     """Exports the encoder of @p device of @p size to @p out; @return the record written beside it."""
     import numpy as np
     import onnx
@@ -237,7 +241,7 @@ def export_one(size: str, device: str, out: Path, weights: Path | None = None, s
 
     settings = LOCK["export"]
     channels = channels or settings["channels"][device]
-    samples = settings["samples"]
+    samples = samples or settings["samples"]
     features = settings["features"][device]
     encoder = build_encoder(size, device, weights, seed)
     module = wrapper(encoder)
@@ -254,7 +258,7 @@ def export_one(size: str, device: str, out: Path, weights: Path | None = None, s
         raise SystemExit(f"{size} {device}: the patched, padded encoder differs by {patched_error:g} (padding {padding_max:g})")
 
     out.mkdir(parents=True, exist_ok=True)
-    path = out / file_name(size, device, weights, seed)
+    path = out / file_name(size, device, weights, seed, samples)
     started = time.perf_counter()
     with export_patches(), warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -328,19 +332,24 @@ def main() -> None:
     parser.add_argument("--sizes", nargs="+", choices=SIZES, default=list(SIZES))
     parser.add_argument("--devices", nargs="+", choices=DEVICES, default=list(DEVICES))
     parser.add_argument("--out", type=Path, required=True, help="output folder (not in the source tree)")
+    parser.add_argument("--seconds", type=float, default=LOCK["export"]["samples"] / SAMPLE_RATE,
+                        help="window length, a multiple of 0.5 s up to that of pretraining (default: 8)")
     parser.add_argument("--seed", type=int, default=LOCK["export"]["seed"], help="seed of the random initialisation")
     parser.add_argument("--weights", type=Path, help="folder with config.json and model.safetensors of ONE size, "
                         "downloaded by a person who accepted their licence (CC-BY-NC-4.0)")
     parser.add_argument("--allow-other-versions", action="store_true", help="export with versions other than the lock")
     args = parser.parse_args()
     check_environment(strict=not args.allow_other_versions)
+    samples = round(args.seconds * SAMPLE_RATE)
+    if samples != args.seconds * SAMPLE_RATE or samples % TOKEN_SAMPLES or not 0 < samples <= LOCK["export"]["samples"]:
+        raise SystemExit("--seconds takes a multiple of 0.5 from 0.5 to 8")
     if args.weights is not None and len(args.sizes) != 1:
         raise SystemExit("--weights belongs to one size: pass --sizes <size>")
     if shutil.disk_usage(args.out.parent if args.out.parent.exists() else Path.cwd()).free < 2 << 30:
         raise SystemExit("less than 2 GiB free for the exported files")
     for size in args.sizes:
         for device in args.devices:
-            record = export_one(size, device, args.out, args.weights, args.seed)
+            record = export_one(size, device, args.out, args.weights, args.seed, samples=samples)
             probe_result = record["probe"]
             print(f"{record['file']}: {record['bytes'] / 2**20:.1f} MiB, {record['parameters']} parameters, "
                   f"ONNX Runtime vs PyTorch max abs {probe_result['onnxruntime_vs_pytorch_max_abs']:.3g}, "

@@ -21,8 +21,10 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <numeric>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -105,4 +107,19 @@ std::vector<std::ptrdiff_t> RandomState::random_permutation(std::size_t n)
     std::iota(order.begin(), order.end(), std::ptrdiff_t{0});
     std::ranges::sort(order, [&keys](std::size_t a, std::size_t b) { return keys[a] < keys[b]; });
     return order;
+}
+
+//=============================================================================================================
+
+void RandomState::shuffle(std::span<int> values)
+{
+    for (std::size_t i = values.size(); i-- > 1;) {
+        // numpy's random_interval(i): draws of as many bits as i has, until one is not larger
+        const auto mask = static_cast<std::uint32_t>(std::bit_ceil(i + 1) - 1);
+        std::uint32_t j = 0;
+        do {
+            j = static_cast<std::uint32_t>(m_engine()) & mask;
+        } while (j > i);
+        std::swap(values[i], values[j]);
+    }
 }
