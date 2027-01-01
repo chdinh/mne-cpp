@@ -1296,8 +1296,9 @@ void TestMneMcp::configuresClients()
     // Refusing agents removes the entry, refuses new ones and stops the gateway from serving
     done = run({"--agents", "refuse"});
     MNE_COMPARE(done.exit_code, 0);
-    MNE_VERIFY(!JSONDocument::from_json(read_text_file(cursor).value_or("")).object()["mcpServers"].to_object().contains("mne"));
-    MNE_VERIFY(std::filesystem::exists(path_from_utf8(utf8_from_path(cursor) + ".mne-cpp.bak")));
+    // The file was made by --add-to; removing its only entry takes it away again, with no copy left behind
+    MNE_VERIFY(!std::filesystem::exists(cursor));
+    MNE_VERIFY(!std::filesystem::exists(path_from_utf8(utf8_from_path(cursor) + ".mne-cpp.bak")));
     done = run({"--add-to", "cursor"});
     MNE_COMPARE(done.exit_code, 1);
     MNE_VERIFY(done.err.find("--agents allow") != std::string::npos);

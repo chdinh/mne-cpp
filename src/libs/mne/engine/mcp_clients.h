@@ -156,6 +156,21 @@ inline constexpr std::string_view kMcpServerName = "mne";
 
 //=============================================================================================================
 /**
+ * @brief Which server entry a gateway owns: its name in the client's servers, and the program that entry starts.
+ *
+ * MNE-CPP's is {"mne", "mne_mcp"} (the dispatcher "mne mcp" counts as mne_mcp); a product that builds its own gateway on
+ * MNE-CPP's, e.g. ZEISS Intent's zi_mcp, names its own, so each adds and removes only its entry.
+ *
+ * @since 3.0.0
+ */
+struct ENGINESHARED_EXPORT McpServerIdentity
+{
+    std::string name{kMcpServerName}; /**< Key under the client's servers, e.g. "mne". */
+    std::string program{"mne_mcp"};   /**< Stem of the executable the entry starts, e.g. "mne_mcp". */
+};
+
+//=============================================================================================================
+/**
  * What adding or removing the server "mne" changes in a client's configuration file.
  *
  * @since 3.0.0
@@ -211,7 +226,7 @@ ENGINESHARED_EXPORT std::filesystem::path mcp_client_config_file(McpClient clien
  *
  * @since 3.0.0
  */
-ENGINESHARED_EXPORT McpClientState mcp_client_state(McpClient client, const McpClientHome& home);
+ENGINESHARED_EXPORT McpClientState mcp_client_state(McpClient client, const McpClientHome& home, const McpServerIdentity& identity = {});
 
 //=============================================================================================================
 /**
@@ -223,7 +238,7 @@ ENGINESHARED_EXPORT McpClientState mcp_client_state(McpClient client, const McpC
  *
  * @since 3.0.0
  */
-ENGINESHARED_EXPORT JSONObject mcp_client_snippet(McpClient client, const McpServerCommand& command);
+ENGINESHARED_EXPORT JSONObject mcp_client_snippet(McpClient client, const McpServerCommand& command, const McpServerIdentity& identity = {});
 
 //=============================================================================================================
 /**
@@ -242,11 +257,13 @@ ENGINESHARED_EXPORT JSONObject mcp_client_snippet(McpClient client, const McpSer
  * @since 3.0.0
  */
 ENGINESHARED_EXPORT Expected<McpClientEdit> add_mcp_client_entry(McpClient client, const McpClientHome& home, const McpServerCommand& command,
-                                                                 bool dry_run = false);
+                                                                 bool dry_run = false, const McpServerIdentity& identity = {});
 
 //=============================================================================================================
 /**
- * Removes the server "mne" from the client's configuration file if it starts mne_mcp; everything else is kept.
+ * Removes the server "mne" from the client's configuration file if it starts mne_mcp; everything else is kept. If
+ * the file is then what it was before the first add, its original bytes come back (the backup is used up), and a
+ * file that add created is removed: add then remove leaves the file as it was.
  *
  * @param[in] client    A client.
  * @param[in] home      The folders of the user.
@@ -256,7 +273,8 @@ ENGINESHARED_EXPORT Expected<McpClientEdit> add_mcp_client_entry(McpClient clien
  *
  * @since 3.0.0
  */
-ENGINESHARED_EXPORT Expected<McpClientEdit> remove_mcp_client_entry(McpClient client, const McpClientHome& home, bool dry_run = false);
+ENGINESHARED_EXPORT Expected<McpClientEdit> remove_mcp_client_entry(McpClient client, const McpClientHome& home, bool dry_run = false,
+                                                                    const McpServerIdentity& identity = {});
 
 //=============================================================================================================
 /**
