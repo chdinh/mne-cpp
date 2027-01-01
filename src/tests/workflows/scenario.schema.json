@@ -240,6 +240,7 @@
         "min": {"type": "number"},
         "max": {"type": "number"},
         "contains": {"type": "string"},
+        "not_contains": {"type": "string", "minLength": 1},
         "length": {"type": "integer", "minimum": 0}
       }
     },
