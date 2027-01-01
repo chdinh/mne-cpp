@@ -4,6 +4,9 @@ All notable changes to MNE-CPP will be documented in this file.
 
 ## [Unreleased]
 
+- FIFF files with both an explicit device-to-head transform and an HPI fit use the explicit one, as
+  MNE-Python does. The HPI fit only fills in a missing transform. Head-to-device transforms (BabyMEG)
+  are inverted from the stored matrix, and saving a recording keeps its current head position.
 - `scripts/build/dev.py` builds, tests and runs CI's static gates with short output: one OK line, or the
   first distinct errors with file and line. It also names skipped test functions. `AGENTS.md` is shorter
   and lists these commands and where the code is.

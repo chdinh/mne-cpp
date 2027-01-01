@@ -22,6 +22,7 @@
 #include <mne/base/log.h>
 #include <mne/io/io.h>
 #include <mne/core/transform_set.h>
+#include <mne/core/transform.h>
 #include <mne/core/dig_point_set.h>
 #include <mne/fwd/forward.h>
 #include <mne/base/byte_stream.h>
@@ -145,6 +146,7 @@ public:
     void compareData();
     void compareTimes();
     void compareInfo();
+    void readsDeviceFrames();
     void tagsRewriteByteIdentical_data();
     void tagsRewriteByteIdentical();
     void readsFromAByteStream();
@@ -596,6 +598,94 @@ void TestFiffRWR::opensAndStartsFilesByPath()
 
 //=============================================================================================================
 
+void TestFiffRWR::readsDeviceFrames()
+{
+    // BabyMEG can carry the reverse transform. In head-to-device coordinates
+    // this is a 90 degree rotation about Z followed by [20, -10, 30] mm.
+    mne::Transform reverse;
+    reverse.from = FIFFV_COORD_HEAD;
+    reverse.to = FIFFV_COORD_DEVICE;
+    reverse.trans << 0, -1, 0, 0.02f, 1, 0, 0, -0.01f, 0, 0, 1, 0.03f, 0, 0, 0, 1;
+    // Leave the cached inverse stale to ensure we invert the actual measurement transform.
+    mne::Transform fit;
+    fit.from = FIFFV_COORD_DEVICE;
+    fit.to = FIFFV_COORD_HEAD;
+    fit.trans(0, 3) = 0.3f;
+    fit.invtrans(0, 3) = -0.3f;
+    auto ctf = fit;
+    ctf.from = FIFFV_MNE_COORD_CTF_HEAD;
+    const auto writeExample = [&](const std::filesystem::path& path, const mne::Transform& measurement) {
+        auto file = FIFFStream::start_file(path);
+        if (!file) {
+            return false;
+        }
+        file->start_block(FIFFB_MEAS);
+        file->start_block(FIFFB_MEAS_INFO);
+        file->start_block(FIFFB_HPI_RESULT);
+        file->write_coord_trans(fit);
+        file->write_coord_trans(ctf);
+        auto later = fit;
+        later.trans(0, 3) = 0.6f;
+        later.invtrans(0, 3) = -0.6f;
+        file->write_coord_trans(later);
+        file->end_block(FIFFB_HPI_RESULT);
+        file->write_coord_trans(measurement);
+        const fiff_int_t count = 1;
+        const float rate = 1000;
+        file->write_int(FIFF_NCHAN, &count);
+        file->write_float(FIFF_SFREQ, &rate);
+        file->write_ch_info(rawFirstInRaw.info.chs.front());
+        file->end_block(FIFFB_MEAS_INFO);
+        file->start_block(FIFFB_RAW_DATA);
+        const float samples[] = {1, 2, 3, 4};
+        file->write_float(FIFF_DATA_BUFFER, samples, 4);
+        file->end_block(FIFFB_RAW_DATA);
+        file->end_block(FIFFB_MEAS);
+        file->end_file();
+        file->close();
+        return true;
+    };
+    const auto path = m_tempDir.file_path("reversed_raw.fif");
+    MNE_VERIFY(writeExample(path, reverse));
+    auto raw = read_raw_fif(path);
+    MNE_VERIFY(raw);
+    const auto& device = raw->info.dev_head_t;
+    MNE_COMPARE(device.from, FIFFV_COORD_DEVICE);
+    MNE_COMPARE(device.to, FIFFV_COORD_HEAD);
+    MNE_COMPARE(device.trans(0, 1), 1.0f);
+    MNE_COMPARE(device.trans(1, 0), -1.0f);
+    MNE_COMPARE(device.trans(0, 3), 0.01f);
+    MNE_COMPARE(device.trans(1, 3), 0.02f);
+    MNE_COMPARE(device.trans(2, 3), -0.03f);
+    MNE_VERIFY(device.invtrans == reverse.trans);
+    MNE_VERIFY(raw->info.ctf_head_t.trans == ctf.trans);
+
+    // Rewriting the original HPI block must not undo the current head placement.
+    const auto copy = m_tempDir.file_path("reversed_copy_raw.fif");
+    MNE_VERIFY(write_raw_fif(copy, *raw));
+    const auto saved = read_raw_fif(copy);
+    MNE_VERIFY(saved);
+    MNE_VERIFY(saved->info.dev_head_t.trans == device.trans);
+    MNE_VERIFY(saved->info.ctf_head_t.trans == ctf.trans);
+
+    auto explicitCtf = ctf;
+    explicitCtf.trans(0, 3) = 0.02f;
+    explicitCtf.invtrans(0, 3) = -0.02f;
+    const auto fallback = m_tempDir.file_path("fallback_raw.fif");
+    MNE_VERIFY(writeExample(fallback, explicitCtf));
+    const auto first = read_raw_fif(fallback);
+    MNE_VERIFY(first);
+    MNE_VERIFY(first->info.dev_head_t.trans == fit.trans);
+    MNE_VERIFY(first->info.ctf_head_t.trans == explicitCtf.trans);
+
+    reverse.trans.row(0).setZero();
+    const auto invalid = m_tempDir.file_path("singular_raw.fif");
+    MNE_VERIFY(writeExample(invalid, reverse));
+    MNE_VERIFY(!read_raw_fif(invalid));
+}
+
+//=============================================================================================================
+
 void TestFiffRWR::writersStable_data()
 {
     mne::test::add_column<std::string>("writer");
@@ -608,8 +698,8 @@ void TestFiffRWR::writersStable_data()
     mne::test::new_row("transform") << "trans" << std::uint64_t(0x9199331869f76d3eULL) << std::int64_t(212) << false;
     mne::test::new_row("digitizer") << "dig" << std::uint64_t(0xc59bdb7c1024cdc8ULL) << std::int64_t(5468) << false;
     mne::test::new_row("forward") << "fwd" << std::uint64_t(0x176c6bb765acd4afULL) << std::int64_t(55425088) << true;
-    mne::test::new_row("measurement info") << "info" << std::uint64_t(0x5d3deef37a523e66ULL) << std::int64_t(53605) << false;
-    mne::test::new_row("measurement info base") << "info-base" << std::uint64_t(0x877fb1235c26f1f1ULL) << std::int64_t(42535) << false;
+    mne::test::new_row("measurement info") << "info" << std::uint64_t(0xdfdc70f0a813ad7cULL) << std::int64_t(53605) << false;
+    mne::test::new_row("measurement info base") << "info-base" << std::uint64_t(0xd6aedd0c99f7f953ULL) << std::int64_t(42535) << false;
     mne::test::new_row("projectors") << "proj" << std::uint64_t(0xbc9768556b2fef88ULL) << std::int64_t(5645) << false;
     mne::test::new_row("ctf compensation") << "ctf-comp" << std::uint64_t(0x16fc963a65138333ULL) << std::int64_t(416) << false;
     mne::test::new_row("transform set") << "trans-set" << std::uint64_t(0x449b0ff7e89ecc01ULL) << std::int64_t(212) << false;
@@ -857,4 +947,4 @@ void TestFiffRWR::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestFiffRWR, MNE_TEST(compareData), MNE_TEST(compareTimes), MNE_TEST(compareInfo), MNE_TEST_DATA(tagsRewriteByteIdentical), MNE_TEST(readsFromAByteStream), MNE_TEST(opensAndStartsFilesByPath), MNE_TEST(readsRawByPathAndStream), MNE_TEST(replacesBadChannelsInPlace), MNE_TEST(readsASegmentStartingOnTheLastSampleOfABuffer), MNE_TEST_DATA(writersStable), MNE_TEST_DATA(textWritersStable))
+MNE_TEST_MAIN(TestFiffRWR, MNE_TEST(compareData), MNE_TEST(compareTimes), MNE_TEST(compareInfo), MNE_TEST(readsDeviceFrames), MNE_TEST_DATA(tagsRewriteByteIdentical), MNE_TEST(readsFromAByteStream), MNE_TEST(opensAndStartsFilesByPath), MNE_TEST(readsRawByPathAndStream), MNE_TEST(replacesBadChannelsInPlace), MNE_TEST(readsASegmentStartingOnTheLastSampleOfABuffer), MNE_TEST_DATA(writersStable), MNE_TEST_DATA(textWritersStable))

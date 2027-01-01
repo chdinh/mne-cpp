@@ -1012,6 +1012,55 @@ mne::Expected<DigitizerData> FIFFStream::read_digitizer_data(const std::shared_p
 
 //=============================================================================================================
 
+namespace
+{
+/** A BabyMEG measurement can store head to device. Invert the forward matrix:
+ * the cached inverse in the file is redundant and may be stale. */
+bool measurement_transform(const mne::Transform& candidate, mne::Transform& device, mne::Transform& ctf)
+{
+    if (candidate.from == FIFFV_COORD_DEVICE && candidate.to == FIFFV_COORD_HEAD) {
+        device = candidate;
+    } else if (candidate.from == FIFFV_COORD_HEAD && candidate.to == FIFFV_COORD_DEVICE) {
+        const auto inverse = candidate.trans.cast<double>().inverse().eval();
+        if (!candidate.trans.allFinite() || !inverse.allFinite() || !inverse.cast<float>().allFinite()) {
+            Log::warning("{} Cannot invert the head-to-device transformation", mne::placement_issue_tag(mne::PlacementIssue::MissingTransform));
+            return false;
+        }
+        device = candidate.inverted();
+        device.trans = inverse.cast<float>();
+    } else if (candidate.from == FIFFV_MNE_COORD_CTF_HEAD && candidate.to == FIFFV_COORD_HEAD) {
+        ctf = candidate;
+    }
+    return true;
+}
+
+/** HPI fits supply missing transforms only. As in MNE-Python, use the first fit
+ * for each missing frame pair in a single result block. */
+bool hpi_transforms(FIFFStream& source, const FIFFDirNode& node, mne::Transform& device, mne::Transform& ctf)
+{
+    for (const auto& entry : node.dir) {
+        if (entry.kind != FIFF_COORD_TRANS) {
+            continue;
+        }
+        const auto tag = source.read_tag(entry.pos);
+        if (!tag) {
+            return false;
+        }
+        const auto candidate = tag->to_coord_trans();
+        if (candidate.to == FIFFV_COORD_HEAD) {
+            if (device.empty() && candidate.from == FIFFV_COORD_DEVICE) {
+                device = candidate;
+            } else if (ctf.empty() && candidate.from == FIFFV_MNE_COORD_CTF_HEAD) {
+                ctf = candidate;
+            }
+        }
+    }
+    return true;
+}
+} // namespace
+
+//=============================================================================================================
+
 bool FIFFStream::read_meas_info_base(const std::shared_ptr<FIFFDirNode>& p_Node, InfoBase& p_InfoForward)
 {
     p_InfoForward.clear();
@@ -1029,7 +1078,6 @@ bool FIFFStream::read_meas_info_base(const std::shared_ptr<FIFFDirNode>& p_Node,
     std::optional<FIFFTag> t_pTag;
 
     std::vector<ChannelInfo> chs;
-    mne::Transform cand;
     fiff_int_t kind = -1;
     fiff_int_t pos = -1;
 
@@ -1039,6 +1087,11 @@ bool FIFFStream::read_meas_info_base(const std::shared_ptr<FIFFDirNode>& p_Node,
         if (kind == FIFF_CH_INFO) {
             if (t_pTag = this->read_tag(pos); t_pTag) {
                 chs.push_back(t_pTag->to_ch_info());
+            }
+        } else if (kind == FIFF_COORD_TRANS) {
+            const auto tag = read_tag(pos);
+            if (!tag || !measurement_transform(tag->to_coord_trans(), p_InfoForward.dev_head_t, p_InfoForward.ctf_head_t)) {
+                return false;
             }
         }
     }
@@ -1054,18 +1107,11 @@ bool FIFFStream::read_meas_info_base(const std::shared_ptr<FIFFDirNode>& p_Node,
     p_InfoForward.nchan = static_cast<int>(chs.size());
 
     //
-    //   Get the MEG device <-> head coordinate transformation
+    //   A parent measurement can carry both device and CTF transforms in either order.
     //
-    if (t_pTag = parent_meg[0]->find_tag(*this, FIFF_COORD_TRANS); t_pTag) {
-        cand = t_pTag->to_coord_trans();
-        if (cand.from == FIFFV_COORD_DEVICE && cand.to == FIFFV_COORD_HEAD)
-            p_InfoForward.dev_head_t = cand;
-        else if (cand.from == FIFFV_MNE_COORD_CTF_HEAD && cand.to == FIFFV_COORD_HEAD)
-            p_InfoForward.ctf_head_t = cand;
-        else
-            Log::warning("{} MEG device/head coordinate transformation not found", mne::placement_issue_tag(mne::PlacementIssue::MissingTransform));
-    } else
-        Log::warning("{} MEG/head coordinate transformation not found.\n", mne::placement_issue_tag(mne::PlacementIssue::MissingTransform));
+    if (p_InfoForward.dev_head_t.empty() && p_InfoForward.ctf_head_t.empty()) {
+        Log::warning("{} MEG/head coordinate transformation not found.", mne::placement_issue_tag(mne::PlacementIssue::MissingTransform));
+    }
 
     //
     //   Load the bad channel list
@@ -1173,10 +1219,9 @@ bool FIFFStream::read_meas_info(const std::shared_ptr<FIFFDirNode>& p_Node, Info
                 }
                 cand = t_pTag->to_coord_trans();
                 all_coord_trans.push_back(cand);
-                if (cand.from == FIFFV_COORD_DEVICE && cand.to == FIFFV_COORD_HEAD)
-                    dev_head_t = cand;
-                else if (cand.from == FIFFV_MNE_COORD_CTF_HEAD && cand.to == FIFFV_COORD_HEAD)
-                    ctf_head_t = cand;
+                if (!measurement_transform(cand, dev_head_t, ctf_head_t)) {
+                    return false;
+                }
                 break;
             case FIFF_PROJ_ID:
                 proj_id = fiff_int_of(this->read_tag(pos)).value_or(0);
@@ -1246,20 +1291,8 @@ bool FIFFStream::read_meas_info(const std::shared_ptr<FIFFDirNode>& p_Node, Info
 
     if (dev_head_t.empty() || ctf_head_t.empty()) {
         std::vector<std::shared_ptr<FIFFDirNode>> hpi_result = meas_info[0]->dir_tree_find(FIFFB_HPI_RESULT);
-        if (hpi_result.size() == 1) {
-            for (std::int32_t k = 0; k < hpi_result[0]->nent(); ++k) {
-                kind = hpi_result[0]->dir[k].kind;
-                pos = hpi_result[0]->dir[k].pos;
-                if (kind == FIFF_COORD_TRANS) {
-                    if (t_pTag = this->read_tag(pos); t_pTag) {
-                        cand = t_pTag->to_coord_trans();
-                    }
-                    if (cand.from == FIFFV_COORD_DEVICE && cand.to == FIFFV_COORD_HEAD)
-                        dev_head_t = cand;
-                    else if (cand.from == FIFFV_MNE_COORD_CTF_HEAD && cand.to == FIFFV_COORD_HEAD)
-                        ctf_head_t = cand;
-                }
-            }
+        if (hpi_result.size() == 1 && !hpi_transforms(*this, *hpi_result.front(), dev_head_t, ctf_head_t)) {
+            return false;
         }
     }
     //
@@ -1890,7 +1923,7 @@ std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(std::unique_ptr<FIFFSt
     //    Blocks from the original
     //
     std::vector<fiff_int_t> blocks{FIFFB_SUBJECT, FIFFB_HPI_MEAS, FIFFB_HPI_RESULT, FIFFB_HPI_SUBSYSTEM, FIFFB_ISOTRAK, FIFFB_PROCESSING_HISTORY, FIFFB_DACQ_PARS, FIFFB_EVENTS};
-    bool have_hpi_result = false;
+    mne::Transform hpiDevice, hpiCtf;
     bool have_isotrak = false;
     if (blocks.size() > 0 && !info.filename.empty()) {
         FIFFStream source(mne::path_from_utf8(info.filename));
@@ -1902,9 +1935,12 @@ std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(std::unique_ptr<FIFFSt
 
         for (const fiff_int_t block : blocks) {
             std::vector<std::shared_ptr<FIFFDirNode>> nodes = source.dirtree()->dir_tree_find(block);
-            FIFFDirNode::copy_tree(source, source.dirtree()->id, nodes, *t_pStream);
-            if (block == FIFFB_HPI_RESULT && nodes.size() > 0)
-                have_hpi_result = true;
+            if (!nodes.empty() && !FIFFDirNode::copy_tree(source, source.dirtree()->id, nodes, *t_pStream)) {
+                return nullptr;
+            }
+            if (block == FIFFB_HPI_RESULT && nodes.size() == 1 && !hpi_transforms(source, *nodes.front(), hpiDevice, hpiCtf)) {
+                return nullptr;
+            }
 
             if (block == FIFFB_ISOTRAK && nodes.size() > 0)
                 have_isotrak = true;
@@ -1927,14 +1963,14 @@ std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(std::unique_ptr<FIFFSt
     t_pStream->write_device_info(info.device_info);
 
     //
-    //    Coordinate transformations if the HPI result block was not there
+    // Keep an explicit measurement transform whenever the copied HPI block
+    // would otherwise lose or replace it. Omit only exact duplicates.
     //
-    if (!have_hpi_result) {
-        if (!info.dev_head_t.empty())
-            t_pStream->write_coord_trans(info.dev_head_t);
-
-        if (!info.ctf_head_t.empty())
-            t_pStream->write_coord_trans(info.ctf_head_t);
+    if (!info.dev_head_t.empty() && (hpiDevice.empty() || info.dev_head_t.trans != hpiDevice.trans)) {
+        t_pStream->write_coord_trans(info.dev_head_t);
+    }
+    if (!info.ctf_head_t.empty() && (hpiCtf.empty() || info.ctf_head_t.trans != hpiCtf.trans)) {
+        t_pStream->write_coord_trans(info.ctf_head_t);
     }
     //
     //    Polhemus data
