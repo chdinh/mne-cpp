@@ -28,6 +28,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -90,6 +91,9 @@ public:
     /** @param[in] theme   The window's theme, for the colour of a flagged point. */
     void set_theme(const viz::Theme& theme);
 
+    /** Colour measured EEG points by FIFF electrode ident, never by order. Empty colours restore the ordinary scene. */
+    void set_electrode_colors(std::map<int, viz::Color> colors, std::vector<viz::BrainViewOverlay::LegendEntry> legend = {});
+
     //=========================================================================================================
     /**
      * Shows the MEG helmet around the head where an HPI fit placed it (MNE Scan's Digitize step), or hides it.
@@ -116,6 +120,8 @@ private:
     int m_headNode = -1;
     std::optional<DigitizeHelmet> m_helmet;
     std::vector<double> m_scaleShown;
+    std::map<int, viz::Color> m_electrodeColors;
+    std::vector<viz::BrainViewOverlay::LegendEntry> m_electrodeLegend;
     std::vector<viz::BrainMarker> m_markers;
     std::vector<viz::BrainMarker> m_live;
 };

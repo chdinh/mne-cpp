@@ -169,6 +169,14 @@ public:
         MNE_VERIFY(inspected["scaled_to_fiducials"].to_bool());
         MNE_COMPARE(inspected["points_shown"].to_integer(), std::int64_t(session.digitization().points().size() + 1)); // and the ring of the nasion
         MNE_VERIFY(inspected.contains("stylus_mm"));
+        const auto point = std::ranges::find(session.digitization().points(), FIFFV_POINT_EEG, &DigitizationPoint::kind);
+        MNE_VERIFY(point != session.digitization().points().end());
+        const auto before = scene.view().snapshot(640, 480);
+        scene.set_electrode_colors({{point->ident, viz::Color{255, 0, 0}}});
+        const auto changed = scene.view().snapshot(640, 480);
+        MNE_VERIFY(before.rgba != changed.rgba);
+        scene.set_electrode_colors({});
+        MNE_VERIFY(scene.view().snapshot(640, 480).rgba == before.rgba);
         for (const char* direction : {"left", "right", "top", "back", "front"}) {
             MNE_VERIFY(session.set_view(direction).has_value());
             scene.update(DigitizeSession::Change::View);

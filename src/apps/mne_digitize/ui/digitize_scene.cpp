@@ -141,6 +141,18 @@ void DigitizeScene::set_theme(const Theme& theme)
 
 //=============================================================================================================
 
+void DigitizeScene::set_electrode_colors(std::map<int, Color> colors, std::vector<BrainViewOverlay::LegendEntry> legend)
+{
+    if (colors == m_electrodeColors && legend == m_electrodeLegend) {
+        return;
+    }
+    m_electrodeColors = std::move(colors);
+    m_electrodeLegend = std::move(legend);
+    place_points();
+}
+
+//=============================================================================================================
+
 void DigitizeScene::update(DigitizeSession::Change change)
 {
     switch (change) {
@@ -151,6 +163,8 @@ void DigitizeScene::update(DigitizeSession::Change change)
             place_live();
             break;
         case DigitizeSession::Change::Points:
+            m_electrodeColors.clear();
+            m_electrodeLegend.clear();
             rebuild_surface();
             place_points();
             place_live();
@@ -278,6 +292,11 @@ void DigitizeScene::place_points()
         BrainMarker marker;
         marker.position = position->cast<float>();
         marker.color = digitize_point_color(point);
+        if (point.kind == FIFFV_POINT_EEG) {
+            if (const auto it = m_electrodeColors.find(point.ident); it != m_electrodeColors.end()) {
+                marker.color = it->second;
+            }
+        }
         marker.radius = point.kind == FIFFV_POINT_CARDINAL ? 0.008F : (point.kind == FIFFV_POINT_HPI ? 0.0045F : (point.kind == FIFFV_POINT_EEG ? 0.0038F : 0.0026F));
         m_markers.push_back(marker);
         // A point a check found is ringed in the negative colour of the theme
@@ -299,7 +318,11 @@ void DigitizeScene::place_points()
     legend.push_back({"Nasion", Color{40, 170, 70}, false, 0.9});
     legend.push_back({"RPA", Color{40, 100, 220}, false, 0.9});
     legend.push_back({"HPI coil", Color{240, 170, 30}, false, 0.75});
-    legend.push_back({"EEG electrode", kElectrode, false, 0.65});
+    if (m_electrodeColors.empty() || m_electrodeLegend.empty()) {
+        legend.push_back({"EEG electrode", kElectrode, false, 0.65});
+    } else {
+        legend.insert(legend.end(), m_electrodeLegend.begin(), m_electrodeLegend.end());
+    }
     legend.push_back({"Head shape point", Color{150, 150, 150}, false, 0.45});
     legend.push_back({"Next point", with_alpha(m_theme.accent, 120), true, 1.0});
     legend.push_back({"Stylus", Color{255, 255, 255}, false, 0.55});
