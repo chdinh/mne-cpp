@@ -259,6 +259,8 @@ void RenderSurfaceView::setClient(viz::RenderSurfaceClient* client)
     if (m_impl->client) {
         m_impl->client->set_text_metrics(nullptr);
         m_impl->client->attach(nullptr);
+        // Resource handles and revisions are local to a client. Its replacement can reuse both for different pixels.
+        m_impl->renderer.releaseResources();
     }
     m_impl->client = client;
     if (client) {

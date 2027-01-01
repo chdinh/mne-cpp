@@ -226,12 +226,25 @@ struct PixelTarget
     /** Draws a frame with @p renderer and reads the target back. */
     Image frame(RhiFrameRenderer& renderer, RenderSurfaceClient& client)
     {
+        return draw([&](QRhiCommandBuffer* cb) {
+            const GPUFrame frame = client.frame(RhiFrameRenderer::frameTarget(rhi.get(), target.get(), 2.0));
+            renderer.render(rhi.get(), target.get(), cb, frame, client.resources());
+        });
+    }
+
+    Image frame(RenderSurfaceView& view)
+    {
+        return draw([&](QRhiCommandBuffer* cb) { view.renderFrame(rhi.get(), target.get(), cb); });
+    }
+
+    template<class Draw>
+    Image draw(Draw render)
+    {
         QRhiCommandBuffer* cb = nullptr;
         if (rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess) {
             return {};
         }
-        const GPUFrame frame = client.frame(RhiFrameRenderer::frameTarget(rhi.get(), target.get(), 2.0));
-        renderer.render(rhi.get(), target.get(), cb, frame, client.resources());
+        render(cb);
         QRhiReadbackResult result;
         QRhiResourceUpdateBatch* batch = rhi->nextResourceUpdateBatch();
         batch->readBackTexture(QRhiReadbackDescription(color.get()), &result);
@@ -323,6 +336,7 @@ private slots:
     void initTestCase();
     void view_forwardsSizeAndInput();
     void view_rendersFrames();
+    void view_replacesClientTextures();
     void view_knowsTheThemeFonts();
     void view_offersHostServices();
     void window_buildsNativeMenus();
@@ -418,6 +432,32 @@ void TestVizQtSurfaceView::view_knowsTheThemeFonts()
     const Theme theme = Theme::light();
     QVERIFY(families.contains(QString::fromStdString(theme.font_family)));
     QVERIFY(families.contains(QString::fromStdString(theme.mono_font_family)));
+}
+
+//=============================================================================================================
+
+void TestVizQtSurfaceView::view_replacesClientTextures()
+{
+    PixelTarget target(QSize(1280, 800));
+    if (!target.rhi) {
+        QSKIP("No offscreen QRhi with pixels");
+    }
+    Workbench first(m_buffer), second(m_buffer), reference(m_buffer);
+    first.shell.set_identity("EEG", "Alpha", "Left");
+    second.shell.set_identity("fNIRS", "HbR", "Right");
+    reference.shell.set_identity("fNIRS", "HbR", "Right");
+    RenderSurfaceView reused, fresh;
+    reused.resize(640, 400);
+    fresh.resize(640, 400);
+    reused.setClient(&first.shell);
+    const Image before = target.frame(reused);
+    reused.setClient(&second.shell);
+    const Image after = target.frame(reused);
+    fresh.setClient(&reference.shell);
+    const Image expected = target.frame(fresh);
+    QVERIFY(!expected.rgba.empty());
+    QVERIFY(before.rgba != expected.rgba);
+    QVERIFY(after.rgba == expected.rgba);
 }
 
 //=============================================================================================================
