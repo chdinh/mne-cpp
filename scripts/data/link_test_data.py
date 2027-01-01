@@ -39,6 +39,22 @@ def recorded_commit():
     return entry.split()[1] if entry else None
 
 
+def is_link(path):
+    """Whether ``path`` is a symbolic link or, on Windows, a junction."""
+    return path.is_symlink() or getattr(os.path, "isjunction", lambda _: False)(path)
+
+
+def make_link(clone, path):
+    """Link ``path`` to ``clone``. Windows needs a privilege for symbolic links but none for junctions."""
+    try:
+        os.symlink(clone, path, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        import _winapi
+        _winapi.CreateJunction(str(clone), str(path))
+
+
 def check():
     path = REPO / SUBMODULE
     if not (path / PROBE).is_file():
@@ -47,7 +63,7 @@ def check():
               f"Run 'python3 scripts/data/link_test_data.py' or "
               f"'git submodule update --init {SUBMODULE}'.", file=sys.stderr)
         return 1
-    if path.is_symlink() and "S " not in git("ls-files", "-v", SUBMODULE)[:2]:
+    if is_link(path) and "S " not in git("ls-files", "-v", SUBMODULE)[:2]:
         print(f"{SUBMODULE} is a link but not marked skip-worktree; "
               f"'git reset --hard' would replace it with an empty directory. "
               f"Run 'python3 scripts/data/link_test_data.py'.", file=sys.stderr)
@@ -62,14 +78,19 @@ def link(clone):
         print(f"{clone} does not look like a clone of mne-cpp-test-data (no {PROBE}).", file=sys.stderr)
         return 1
     path = REPO / SUBMODULE
-    if path.is_symlink():
+    if is_link(path):
         path.unlink()
     elif path.is_dir():
         if any(path.iterdir()):
             print(f"{path} is a populated directory; remove or deinit it first.", file=sys.stderr)
             return 1
         path.rmdir()
-    os.symlink(clone, path, target_is_directory=True)
+    try:
+        make_link(clone, path)
+    except OSError as error:
+        path.mkdir()  # as it was, so that git sees no change
+        print(f"Cannot link {path} to {clone}: {error}", file=sys.stderr)
+        return 1
     git("update-index", "--skip-worktree", SUBMODULE)
     expected = recorded_commit()
     actual = git("rev-parse", "HEAD", cwd=clone)
