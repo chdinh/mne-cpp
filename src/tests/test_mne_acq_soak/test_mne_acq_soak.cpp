@@ -253,6 +253,7 @@ void TestMneAcqSoak::profilesBackend_data()
     session("unicorn", 17, 5, 4, 250.0);
     session("natus", 6, 32, 4, 512.0);
     session("neuromag", 7, 10, 4, 500.0);
+    session("ftbuffer", 7, 10, 4, 500.0);
     session("babymeg", 13, 50, 4, 500.0);
 }
 

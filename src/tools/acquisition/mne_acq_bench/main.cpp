@@ -1160,7 +1160,7 @@ int main(int argc, char* argv[])
     parser.add_option({{"backend"},
                        "Verify samples against a reference, then reopen each paced device for a separate --paced-seconds "
                        "run. Comma-separated sources: synthetic, fiff, lsl, brainflow (synthetic board -1 only, requires "
-                       "BrainFlow 5), or amplifier simulators brainamp, gusbamp, tmsi, eego, unicorn, natus, neuromag and babymeg. No physical "
+                       "BrainFlow 5), or amplifier simulators brainamp, gusbamp, tmsi, eego, unicorn, natus, neuromag, ftbuffer and babymeg. No physical "
                        "devices. Reports payload throughput, CPU, linked C++ allocations and time to reader wake "
                        "from the nominal block end, BrainFlow UTC timestamp or loopback LSL push. BrainFlow and LSL "
                        "read one sample per block. LSL process costs include the outlet. Simulator schedules start "
@@ -1278,7 +1278,7 @@ int main(int argc, char* argv[])
         soak.seconds = settings.pacedSeconds;
         soak.profile = profile;
         soak.sources = splitList(parser.value(profile ? "backend" : "soak"));
-        constexpr auto backendUsage = "--backend needs synthetic, fiff, brainflow or lsl, or an amplifier simulator: brainamp, gusbamp, tmsi, eego, unicorn, natus, neuromag, babymeg";
+        constexpr auto backendUsage = "--backend needs synthetic, fiff, brainflow or lsl, or an amplifier simulator: brainamp, gusbamp, tmsi, eego, unicorn, natus, neuromag, ftbuffer, babymeg";
         if (profile && (soak.sources.empty() || soak.sources == std::vector<std::string>{"all"}))
             return parser.fail("usage", backendUsage);
         if (soak.sources == std::vector<std::string>{"all"}) {

@@ -181,6 +181,7 @@ const Amplifier* amplifier(std::string_view scheme)
         {"unicorn", "unicorn://?simulate=1", register_unicorn_scheme, SampleFormat::Float32, 17, 8, 5, 250.0},
         {"natus", "natus://?simulate=1&channels=6&rate=512&block=32&seed=3", register_natus_scheme, SampleFormat::Float32, 6, 6, 32, 512.0},
         {"neuromag", "neuromag://?simulate=1&meg=4&eeg=2&rate=500&buffer=10&seed=3", register_neuromag_scheme, SampleFormat::Int32, 7, 6, 10, 500.0, 4},
+        {"ftbuffer", "ftbuffer://?simulate=1&meg=4&eeg=2&rate=500&block=10&seed=3", register_ftbuffer_scheme, SampleFormat::Float32, 7, 6, 10, 500.0, 4},
         {"babymeg", "babymeg://?simulate=1&meg=3&ref=1&rate=500&samples=50&seed=3", register_babymeg_scheme, SampleFormat::Float32, 13, 4, 50, 500.0, 4}};
     for (const auto& session : sessions) {
         if (scheme == session.scheme)
@@ -216,7 +217,7 @@ bool matches_layout(const Amplifier& amp, const StreamInfo& info)
             } else {
                 if (channel.fiff->coilType != 3024)
                     return false;
-                scale = static_cast<double>(1e-15F);
+                scale = amp.scheme == "ftbuffer" ? 1.0 : static_cast<double>(1e-15F);
             }
         } else if (amp.scheme == "babymeg") {
             kind = StreamChannelKind::Stim;
@@ -229,10 +230,10 @@ bool matches_layout(const Amplifier& amp, const StreamInfo& info)
                 offset = c < 12 ? 0.0 : 100e-6;
             } else if (amp.scheme == "brainamp" || amp.scheme == "natus") {
                 scale = 100e-9;
-            } else if (amp.scheme == "neuromag") {
+            } else if (amp.scheme == "neuromag" || amp.scheme == "ftbuffer") {
                 if (!channel.fiff || channel.fiff->coordFrame != 4)
                     return false;
-                scale = static_cast<double>(1e-8F);
+                scale = amp.scheme == "ftbuffer" ? 1.0 : static_cast<double>(1e-8F);
             } else if (amp.scheme != "eego") {
                 scale = 1e-6;
             }
@@ -273,17 +274,23 @@ double value_at(const std::byte* frame, std::size_t channel)
 /** Compare each native wire frame with the same seeded synthetic session in SI units, including trigger and ramp. */
 bool matches_frame(const Amplifier& amp, const std::byte* frame, const std::byte* reference, std::uint64_t sample)
 {
-    if (amp.scheme == "neuromag") {
+    if (amp.scheme == "neuromag" || amp.scheme == "ftbuffer") {
         // The generator writes EEG before MEG. Neuromag publishes MEG before EEG.
         for (std::size_t c = 0; c < amp.inputs; ++c) {
             const bool meg = c < amp.meg;
             const auto row = meg ? c + amp.inputs - amp.meg : c - amp.meg;
             const double step = static_cast<double>(meg ? 1e-15F : 1e-8F);
-            const double error = value_at<std::int32_t>(frame, c) * step - value_at<float>(reference, row);
-            if (!(std::abs(error) <= 0.5 * step + 1e-30))
+            const double expected = value_at<float>(reference, row);
+            if (amp.scheme == "ftbuffer") {
+                // neuromag2ft relays SI floats after the ADC has quantized each channel.
+                if (value_at<float>(frame, c) != static_cast<float>(std::nearbyint(expected / step) * step))
+                    return false;
+            } else if (!(std::abs(value_at<std::int32_t>(frame, c) * step - expected) <= 0.5 * step + 1e-30)) {
                 return false;
+            }
         }
-        return value_at<std::int32_t>(frame, amp.inputs) == value_at<float>(reference, amp.inputs);
+        const auto trigger = amp.scheme == "ftbuffer" ? value_at<float>(frame, amp.inputs) : value_at<std::int32_t>(frame, amp.inputs);
+        return trigger == value_at<float>(reference, amp.inputs);
     }
     if (amp.scheme == "babymeg") {
         for (std::size_t c = 0; c < amp.meg; ++c) {

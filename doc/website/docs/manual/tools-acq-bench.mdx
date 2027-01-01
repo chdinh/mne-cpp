@@ -113,7 +113,7 @@ payload throughput and the following times in microseconds.
 
 ```bash
 mne_acq_bench --backend brainamp,gusbamp,tmsi,eego,unicorn --machine-id workstation --paced-seconds 30 --report amplifiers.json
-mne_acq_bench --backend neuromag,babymeg,natus --machine-id workstation --paced-seconds 30 --report sensors.json
+mne_acq_bench --backend neuromag,ftbuffer,babymeg,natus --machine-id workstation --paced-seconds 30 --report sensors.json
 ```
 
 These names always select fixed software simulations. The command accepts no device URI, serial
@@ -128,6 +128,7 @@ needs separate measurements with each amplifier in the lab.
 | `eego` | 500 Hz | 5 | Eight EEG and two bipolar inputs in volts, trigger and sample counter |
 | `unicorn` | 250 Hz | 5 | Eight 10 Hz waveforms with distinct phases, acceleration, angular velocity, battery, 24-bit counter and validation flag |
 | `neuromag` | 500 Hz | 10 | Four MEG channels at 1 fT per count, two EEG channels at 10 nV per count, channel order and trigger |
+| `ftbuffer` | 500 Hz | 10 | FieldTrip relay of the same MEG and EEG channels, exact float32 SI values after quantization, trigger and clock |
 | `babymeg` | 500 Hz | 50 | Three magnetometers and one reference, sensor radii in device coordinates, eight analog trigger voltages and their digital mask |
 | `natus` | 512 Hz | 32 | Six EEG channels in units of 0.1 microvolts |
 

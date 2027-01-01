@@ -392,9 +392,13 @@ public:
 
     StreamError start() override
     {
+        if (StreamError e = m_transport->begin(); !e.ok()) {
+            return e;
+        }
         // Samples and events already in the buffer belong to the time before the stream
         auto counts = wait({kAll, kAll}, std::chrono::milliseconds(0));
         if (!counts) {
+            m_transport->end();
             return counts.error();
         }
         m_offset = m_next = counts->first;
@@ -402,18 +406,11 @@ public:
         m_next_event = counts->second;
         m_pending.clear();
         m_trigger.reset();
-        const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        ClockModel clock;
-        clock.sfreq = m_rate;
-        clock.anchorSample = m_origin;
-        clock.anchorHostNs = now;
-        clock.utcOffsetNs =
-            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - now;
-        clock.source = ClockSource::Nominal;
-        m_writer->setClock(clock);
+        m_anchor_ns = std::numeric_limits<std::int64_t>::max();
         m_stop.store(false, std::memory_order_relaxed);
         auto thread = start_thread(m_config.thread, [this] { run(); });
         if (!thread) {
+            m_transport->end();
             return thread.error();
         }
         m_thread = std::move(*thread);
@@ -426,6 +423,7 @@ public:
         if (m_thread.joinable()) {
             m_thread.join();
         }
+        m_transport->end();
     }
 
 private:
@@ -472,6 +470,32 @@ private:
             return StreamError(StreamErrorCode::DeviceIo, "the FieldTrip buffer refuses to wait for data; has its header gone?");
         }
         return std::pair{get<std::uint32_t>(answer->payload, 0), get<std::uint32_t>(answer->payload, 4)};
+    }
+
+    /**
+     * Anchors the nominal clock at the data as it arrives. A producer puts samples it has already acquired, so
+     * every arrival bounds the time of the first sample from above; the time of start() would place the first
+     * block up to its own duration after it was delivered. The clock keeps the smallest bound, that of the put
+     * with the least delay.
+     *
+     * @param[in] samples   Samples in the buffer now.
+     */
+    void anchor_clock(std::uint32_t samples)
+    {
+        using Ns = std::chrono::nanoseconds;
+        const auto now = std::chrono::duration_cast<Ns>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        const std::int64_t bound = now - std::llround(1e9 * (samples - m_offset) / m_rate);
+        if (bound >= m_anchor_ns) {
+            return;
+        }
+        m_anchor_ns = bound;
+        ClockModel clock;
+        clock.sfreq = m_rate;
+        clock.anchorSample = m_origin;
+        clock.anchorHostNs = bound;
+        clock.utcOffsetNs = std::chrono::duration_cast<Ns>(std::chrono::system_clock::now().time_since_epoch()).count() - now;
+        clock.source = ClockSource::Nominal;
+        m_writer->setClock(clock);
     }
 
     /** Fetches the events [m_next_event, @p count) into m_pending. */
@@ -605,6 +629,9 @@ private:
                 m_writer->finish(); // a new header: the measurement this stream describes is over
                 return;
             }
+            if (samples > m_next) {
+                anchor_clock(samples);
+            }
             if (events > m_next_event) {
                 if (StreamError e = fetch_events(events); !e.ok()) {
                     reportError(e);
@@ -632,6 +659,7 @@ private:
     // Owned by the acquisition thread while it runs
     std::uint32_t m_offset = 0;        // first buffer sample after start
     std::uint64_t m_origin = 0;        // matching sample in the local stream
+    std::int64_t m_anchor_ns = 0;      // latest possible time of sample m_origin
     std::uint32_t m_next = 0;          // next buffer sample to read
     std::uint32_t m_next_event = 0;    // next buffer event to read
     std::deque<StreamEvent> m_pending; // buffer events whose samples have not arrived

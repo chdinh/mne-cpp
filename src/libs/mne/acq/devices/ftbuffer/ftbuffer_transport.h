@@ -94,6 +94,22 @@ public:
     [[nodiscard]] virtual std::string description() const = 0;
 
     /**
+     * Called before the client reads its first sample. The producer of a real server runs on its own, so nothing
+     * happens there; a simulated producer starts its measurement.
+     *
+     * @return No error, or why the simulated producer cannot start.
+     */
+    [[nodiscard]] virtual StreamError begin()
+    {
+        return {};
+    }
+
+    /** Called when the client has stopped reading: a simulated producer ends its measurement. */
+    virtual void end()
+    {
+    }
+
+    /**
      * Sends a request and waits for its answer.
      *
      * @param[in] command   Request command, e.g. ft::kGetHdr.

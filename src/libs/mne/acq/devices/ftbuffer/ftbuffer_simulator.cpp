@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 #include <deque>
 
 //=============================================================================================================
@@ -82,14 +83,26 @@ public:
         return "simulated neuromag2ft";
     }
 
+    /** The measurement restarts at its first sample, as in the other simulators; the buffer counts on. */
+    StreamError begin() override
+    {
+        if (StreamError e = m_source->start(); !e.ok()) {
+            return e;
+        }
+        m_running = true;
+        m_ended = false;
+        return {};
+    }
+
+    void end() override
+    {
+        if (std::exchange(m_running, false)) {
+            m_source->stop();
+        }
+    }
+
     StreamExpected<FieldTripBufferMessage> request(std::uint16_t command, std::span<const std::byte> payload, std::chrono::milliseconds timeout) override
     {
-        if (!m_started) {
-            if (StreamError e = m_source->start(); !e.ok()) {
-                return e;
-            }
-            m_started = true;
-        }
         switch (command) {
             case ft::kGetHdr:
                 return header(timeout);
@@ -177,10 +190,27 @@ private:
 
     StreamExpected<FieldTripBufferMessage> header(std::chrono::milliseconds timeout)
     {
-        const auto deadline = Clock::now() + timeout;
-        while (m_header.empty() && Clock::now() < deadline) {
-            if (auto pumped = pump(kSlice); !pumped) {
-                return pumped.error();
+        // The header comes before the data: read it from a measurement that ends with it, so that a client that
+        // only looks at the header leaves no acquisition running and the samples begin with begin()
+        if (m_header.empty()) {
+            const bool probe = !m_running;
+            if (probe) {
+                if (StreamError e = begin(); !e.ok()) {
+                    return e;
+                }
+            }
+            const auto deadline = Clock::now() + timeout;
+            StreamError error;
+            while (m_header.empty() && error.ok() && Clock::now() < deadline) {
+                if (auto pumped = pump(kSlice); !pumped) {
+                    error = pumped.error();
+                }
+            }
+            if (probe) {
+                end();
+            }
+            if (!error.ok()) {
+                return error;
             }
         }
         if (m_header.empty()) {
@@ -241,7 +271,7 @@ private:
 
     std::unique_ptr<NeuromagTransport> m_source;
     std::size_t m_ring;
-    bool m_started = false;
+    bool m_running = false;
     bool m_ended = false;
     std::vector<NeuromagTag> m_tags; // the measurement's tags before its data
     std::vector<double> m_scales;    // calibration times range per channel
