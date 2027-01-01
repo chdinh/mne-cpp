@@ -106,12 +106,7 @@ void write_model_figure(const std::filesystem::path& bemPath, const mne::Transfo
     int magnetometers = 0;
     for (const ChannelInfo& ch : info.chs) {
         if (ch.kind == FIFFV_MEG_CH && ch.unit == FIFF_UNIT_T) {
-            Eigen::Matrix4f coil = Eigen::Matrix4f::Identity();
-            coil.block<3, 1>(0, 0) = ch.chpos.ex;
-            coil.block<3, 1>(0, 1) = ch.chpos.ey;
-            coil.block<3, 1>(0, 2) = ch.chpos.ez;
-            coil.block<3, 1>(0, 3) = ch.chpos.r0;
-            const Eigen::Matrix4f head = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()) * coil;
+            const Eigen::Matrix4f head = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()) * Eigen::Map<const Eigen::Matrix4f>(ch.coil_trans.data());
             snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), viz::MeshFactory::createPlate(head.block<3, 1>(0, 3), head, viz::Color{90, 110, 140}, 0.014f));
             placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
             ++magnetometers;
@@ -189,7 +184,7 @@ void write_field_figure(const Info& info, const std::vector<ChannelInfo>& meg, c
         if (meg[c].unit != FIFF_UNIT_T) {
             continue;
         }
-        sensors.push_back({meg[c].ch_name, viz::topomap_position(meg[c].chpos.r0.cast<double>() - center, {center.x(), center.y()})});
+        sensors.push_back({meg[c].ch_name, viz::topomap_position(Eigen::Map<const Eigen::Vector3f>(meg[c].chpos.r0.data()).cast<double>() - center, {center.x(), center.y()})});
         const double s = 1e7 * sphere(static_cast<Index>(c)); // T per A m -> fT for 10 nAm
         const double b = 1e7 * bem(static_cast<Index>(c));
         values[0].push_back(s);

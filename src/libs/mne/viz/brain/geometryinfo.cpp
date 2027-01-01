@@ -531,7 +531,8 @@ mne::Expected<PositionSet> GeometryInfo::channelPositionsInMri(const mne::Info& 
     for (std::size_t kind = 0; kind < rows.size(); ++kind) {
         Eigen::MatrixX3f group(std::ssize(rows[kind]), 3);
         for (Eigen::Index k = 0; k < group.rows(); ++k) {
-            group.row(k) = info.chs[static_cast<std::size_t>(channels[static_cast<std::size_t>(rows[kind][static_cast<std::size_t>(k)])])].chpos.r0.transpose();
+            const auto& channel = info.chs[static_cast<std::size_t>(channels[static_cast<std::size_t>(rows[kind][static_cast<std::size_t>(k)])])];
+            group.row(k) = Eigen::Map<const Eigen::Vector3f>(channel.chpos.r0.data()).transpose();
         }
         group = ((group.rowwise().homogeneous() * transforms[kind].transpose()).leftCols<3>()).eval();
         for (Eigen::Index k = 0; k < group.rows(); ++k) {

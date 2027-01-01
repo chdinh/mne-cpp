@@ -750,7 +750,7 @@ void TestStatsClusterPermutationTest::testTrisAdjacencyMatchesMne()
     for (const float x : {0.0f, 1.0f, 2.0f, 3.0f, 10.0f}) {
         mne::ChannelInfo ch;
         ch.ch_name = std::format("EEG{}", static_cast<int>(x));
-        ch.chpos.r0 = Eigen::Vector3f(x, 0.0f, 0.0f);
+        ch.chpos.r0 = {x, 0.0f, 0.0f};
         info.chs.push_back(ch);
     }
     MNE_COMPARE(mne::join(upperEdges(Adjacency::fromChannelPositions(info)), " "), std::string("0-1 0-2 0-3 1-2 1-3 2-3"));

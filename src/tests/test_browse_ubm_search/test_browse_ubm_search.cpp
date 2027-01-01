@@ -73,7 +73,7 @@ bool write_eeg_recording(const std::filesystem::path& path, const std::vector<fl
     info.chs.push_back(mne::detail::make_channel("Cz", "eeg", 0));
     // A known head-frame point. The command example carries its MNE-Python
     // fsaverage-trans.fif transform in MNI305 metres, rounded to 1e-8 m.
-    info.chs.front().chpos.r0.setZero();
+    info.chs.front().chpos.r0.fill(0.0F);
     info.chs.front().chpos.r0[2] = height;
     FIFFRawWriter writer;
     RawWriterOptions options;

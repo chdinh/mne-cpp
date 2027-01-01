@@ -174,10 +174,10 @@ void TestToolCheckEegLocations::testProblems()
         return raw.info.chs[k].ch_name;
     };
     // One electrode without a location, one on top of another, one 200 mm and one 30 mm from the origin
-    raw.info.chs[eeg[2]].chpos.r0.setZero();
+    raw.info.chs[eeg[2]].chpos.r0.fill(0.0F);
     raw.info.chs[eeg[10]].chpos.r0 = raw.info.chs[eeg[5]].chpos.r0;
-    raw.info.chs[eeg[20]].chpos.r0 = Eigen::Vector3f(0.0f, 0.0f, 0.2f);
-    raw.info.chs[eeg[30]].chpos.r0 = Eigen::Vector3f(0.0f, 0.03f, 0.0f);
+    raw.info.chs[eeg[20]].chpos.r0 = {0.0f, 0.0f, 0.2f};
+    raw.info.chs[eeg[30]].chpos.r0 = {0.0f, 0.03f, 0.0f};
     const std::string path = write(raw, eeg, "problems_raw.fif");
     MNE_VERIFY(!path.empty());
 

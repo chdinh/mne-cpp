@@ -122,10 +122,10 @@ BrainDataLoader::SensorLoadResult BrainDataLoader::loadSensors(const std::filesy
             if (ch.kind == FIFFV_MEG_CH) {
                 BrainDataLoader::SensorPlacement sensor;
                 sensor.name = ch.ch_name;
-                sensor.position = ch.chpos.r0;
-                sensor.orientation.topLeftCorner<3, 3>() = ch.coil_trans.topLeftCorner<3, 3>();
+                sensor.position = Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data());
+                sensor.orientation.topLeftCorner<3, 3>() = Eigen::Map<const Eigen::Matrix4f>(ch.coil_trans.data()).topLeftCorner<3, 3>();
                 if (hasDevHead) {
-                    const Eigen::Vector4f p = devHead * ch.chpos.r0.homogeneous();
+                    const Eigen::Vector4f p = devHead * sensor.position.homogeneous();
                     sensor.position = p.head<3>() / p.w();
                     sensor.orientation.topLeftCorner<3, 3>() = devHead.topLeftCorner<3, 3>() * sensor.orientation.topLeftCorner<3, 3>();
                 }
@@ -136,7 +136,7 @@ BrainDataLoader::SensorLoadResult BrainDataLoader::loadSensors(const std::filesy
                     result.megMag.push_back(std::move(sensor));
                 }
             } else if (ch.kind == FIFFV_EEG_CH) {
-                result.eeg.push_back({ch.ch_name, ch.chpos.r0, Eigen::Matrix4f::Identity()});
+                result.eeg.push_back({ch.ch_name, Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data()), Eigen::Matrix4f::Identity()});
             }
         }
 

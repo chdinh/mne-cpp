@@ -355,7 +355,7 @@ void TestBids::testElectrodesReadTsv()
         MNE_COMPARE(info.dig[1].coord_frame, frame);
         MNE_COMPARE(info.chs[1].coord_frame, frame);
         MNE_COMPARE(info.chs[1].chpos.r0[0], -0.0254f);
-        MNE_COMPARE(info.chs[1].eeg_loc(2, 0), 0.09f);
+        MNE_COMPARE(info.chs[1].eeg_loc[0][2], 0.09f);
         MNE_COMPARE(info.dig[1].r[1], 0.055f);
         MNE_VERIFY(std::isnan(info.chs[0].chpos.r0[0]));
     }
@@ -1268,7 +1268,7 @@ void TestBids::testWriteSidecarsPerDatatype()
     MNE_VERIFY(unknownCoords.contains("MEGCoordinateSystemDescription"));
 
     const BIDSPath eeg(dir.path(), "02", {}, "rest", "eeg", "eeg", ".edf");
-    info.chs[1].chpos.r0 = Eigen::Vector3f(0.01f, 0.02f, 0.03f);
+    info.chs[1].chpos.r0 = {0.01f, 0.02f, 0.03f};
     MNE_VERIFY(data.write(eeg, {}, opts) == eeg);
     const mne::JSONObject eegJson = sidecar(eeg.sidecar_json_path());
     for (const char* key : {"TaskName", "SamplingFrequency", "PowerLineFrequency", "SoftwareFilters", "EEGReference"}) {
@@ -1563,7 +1563,7 @@ void TestBids::testWriteFromInfoAndReadRejects()
     info.bads = {"EOG"};
     // E1 (1st electrode) from its digitizer point, G1 has a non-finite point and falls back to its position,
     // S1 and D1 have no position at all
-    info.chs[1].chpos.r0 = Eigen::Vector3f(0.25f, 0.5f, 0.125f);
+    info.chs[1].chpos.r0 = {0.25f, 0.5f, 0.125f};
     for (const auto& [ident, r] : {std::pair{1, Eigen::Vector3f(0.1f, 0.2f, 0.3f)}, std::pair{2, Eigen::Vector3f(NAN, 0.0f, 0.0f)}}) {
         mne::DigPoint dp;
         dp.kind = FIFFV_POINT_EEG;

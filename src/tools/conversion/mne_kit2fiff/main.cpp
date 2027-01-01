@@ -542,12 +542,12 @@ int main(int argc, char* argv[])
         }
 
         // Set coil position
-        ch.chpos.r0(0) = static_cast<float>(info.sensors[c].coil.position(0));
-        ch.chpos.r0(1) = static_cast<float>(info.sensors[c].coil.position(1));
-        ch.chpos.r0(2) = static_cast<float>(info.sensors[c].coil.position(2));
-        ch.chpos.ez(0) = static_cast<float>(info.sensors[c].coil.orientation(0));
-        ch.chpos.ez(1) = static_cast<float>(info.sensors[c].coil.orientation(1));
-        ch.chpos.ez(2) = static_cast<float>(info.sensors[c].coil.orientation(2));
+        ch.chpos.r0[0] = static_cast<float>(info.sensors[c].coil.position(0));
+        ch.chpos.r0[1] = static_cast<float>(info.sensors[c].coil.position(1));
+        ch.chpos.r0[2] = static_cast<float>(info.sensors[c].coil.position(2));
+        ch.chpos.ez[0] = static_cast<float>(info.sensors[c].coil.orientation(0));
+        ch.chpos.ez[1] = static_cast<float>(info.sensors[c].coil.orientation(1));
+        ch.chpos.ez[2] = static_cast<float>(info.sensors[c].coil.orientation(2));
 
         fiffInfo.chs.push_back(ch);
         fiffInfo.ch_names.push_back(ch.ch_name);

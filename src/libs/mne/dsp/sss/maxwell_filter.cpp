@@ -152,10 +152,10 @@ struct CoilFrame
 CoilFrame coil_frame(const ChannelInfo& ch)
 {
     CoilFrame frame;
-    frame.rotation.col(0) = ch.chpos.ex.cast<double>();
-    frame.rotation.col(1) = ch.chpos.ey.cast<double>();
-    frame.rotation.col(2) = ch.chpos.ez.cast<double>();
-    frame.origin = ch.chpos.r0.cast<double>();
+    frame.rotation.col(0) = Eigen::Map<const Eigen::Vector3f>(ch.chpos.ex.data()).cast<double>();
+    frame.rotation.col(1) = Eigen::Map<const Eigen::Vector3f>(ch.chpos.ey.data()).cast<double>();
+    frame.rotation.col(2) = Eigen::Map<const Eigen::Vector3f>(ch.chpos.ez.data()).cast<double>();
+    frame.origin = Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data()).cast<double>();
     return frame;
 }
 

@@ -36,11 +36,7 @@
 
 #include "core_global.h"
 
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/geometry.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -115,11 +111,11 @@ public:
     friend bool operator==(const ChannelPosition& a, const ChannelPosition& b);
 
 public:
-    std::int32_t coil_type; /**< What kind of coil. */
-    Eigen::Vector3f r0;     /**< Coil coordinate system origin. */
-    Eigen::Vector3f ex;     /**< Coil coordinate system x-axis unit vector. */
-    Eigen::Vector3f ey;     /**< Coil coordinate system y-axis unit vector. */
-    Eigen::Vector3f ez;     /**< Coil coordinate system z-axis unit vector. */
+    std::int32_t coil_type = 0; /**< What kind of coil. */
+    Vec3<float> r0{};           /**< Coil coordinate system origin. */
+    Vec3<float> ex{};           /**< Coil coordinate system x-axis unit vector. */
+    Vec3<float> ey{};           /**< Coil coordinate system y-axis unit vector. */
+    Vec3<float> ez{};           /**< Coil coordinate system z-axis unit vector. */
 };
 
 //=============================================================================================================
@@ -129,10 +125,10 @@ public:
 inline bool operator==(const ChannelPosition& a, const ChannelPosition& b)
 {
     return (a.coil_type == b.coil_type &&
-            a.r0.isApprox(b.r0, 0.0001f) &&
-            a.ex.isApprox(b.ex, 0.0001f) &&
-            a.ey.isApprox(b.ey, 0.0001f) &&
-            a.ez.isApprox(b.ez, 0.0001f));
+            is_approx(a.r0, b.r0, 0.0001f) &&
+            is_approx(a.ex, b.ex, 0.0001f) &&
+            is_approx(a.ey, b.ey, 0.0001f) &&
+            is_approx(a.ez, b.ez, 0.0001f));
 }
 } // NAMESPACE
 

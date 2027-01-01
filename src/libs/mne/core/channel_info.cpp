@@ -53,12 +53,8 @@ ChannelInfo::ChannelInfo()
 , unit(0)
 , unit_mul(0)
 , ch_name()
-, coil_trans()
-, eeg_loc()
 , coord_frame(FIFFV_COORD_UNKNOWN)
 {
-    coil_trans.setIdentity();
-    eeg_loc.setZero();
 }
 
 //=============================================================================================================
@@ -92,7 +88,7 @@ bool ChannelInfo::checkEegLocations(const std::vector<ChannelInfo>& chs, int nch
     const float close = 0.02f;
     for (int k = 0; k < nch; k++) {
         if (chs.at(k).kind == FIFFV_EEG_CH) {
-            if (chs.at(k).chpos.r0.norm() < close) {
+            if (norm(chs.at(k).chpos.r0) < close) {
                 mne::Log::critical("Some EEG channels do not have locations assigned.");
                 return false;
             }
@@ -106,5 +102,5 @@ bool ChannelInfo::checkEegLocations(const std::vector<ChannelInfo>& chs, int nch
 bool ChannelInfo::isValidEeg() const
 {
     constexpr float TOO_CLOSE = 1e-4f;
-    return kind == FIFFV_EEG_CH && chpos.r0.norm() >= TOO_CLOSE && chpos.coil_type != FIFFV_COIL_NONE;
+    return kind == FIFFV_EEG_CH && norm(chpos.r0) >= TOO_CLOSE && chpos.coil_type != FIFFV_COIL_NONE;
 }

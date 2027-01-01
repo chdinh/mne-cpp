@@ -143,9 +143,9 @@ int main(int argc, char* argv[])
         if (raw.info.chs[i].kind == FIFFV_EEG_CH) {
             EegCh ch;
             ch.name = raw.info.chs[i].ch_name;
-            ch.pos = Vector3f(raw.info.chs[i].chpos.r0(0),
-                              raw.info.chs[i].chpos.r0(1),
-                              raw.info.chs[i].chpos.r0(2));
+            ch.pos = Vector3f(raw.info.chs[i].chpos.r0[0],
+                              raw.info.chs[i].chpos.r0[1],
+                              raw.info.chs[i].chpos.r0[2]);
             if (!ch.pos.allFinite() || ch.pos.norm() < 1e-10f) {
                 return reject("invalid_position", "Undefined electrode position for " + ch.name + ".",
                               "Check the montage with mne_check_eeg_locations before generating a layout.");

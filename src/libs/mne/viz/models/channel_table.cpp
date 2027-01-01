@@ -193,7 +193,7 @@ std::array<double, 2> ChannelTable::position(int row) const
 
 Eigen::Vector3f ChannelTable::digitizer_cm(int row) const
 {
-    return m_info->chs.at(static_cast<std::size_t>(row)).chpos.r0 * 100.0f;
+    return Eigen::Map<const Eigen::Vector3f>(m_info->chs.at(static_cast<std::size_t>(row)).chpos.r0.data()) * 100.0f;
 }
 
 //=============================================================================================================

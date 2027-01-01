@@ -73,16 +73,16 @@ int g_failures = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables
 
 constexpr double sample_sfreq = 600.614990234375; // the MNE sample data
 
-ChannelInfo channel(const std::string& name, int kind, int unit, const Vector3f& r0, int frame)
+ChannelInfo channel(const std::string& name, int kind, int unit, const mne::Vec3<float>& r0, int frame)
 {
     ChannelInfo ch;
     ch.ch_name = name;
     ch.kind = kind;
     ch.unit = unit;
     ch.chpos.r0 = r0;
-    ch.chpos.ex = Vector3f(1.0f, 0.0f, 0.0f);
-    ch.chpos.ey = Vector3f(0.0f, 1.0f, 0.0f);
-    ch.chpos.ez = Vector3f(0.0f, 0.0f, 1.0f);
+    ch.chpos.ex = {1.0f, 0.0f, 0.0f};
+    ch.chpos.ey = {0.0f, 1.0f, 0.0f};
+    ch.chpos.ez = {0.0f, 0.0f, 1.0f};
     ch.coord_frame = frame;
     return ch;
 }
@@ -235,10 +235,10 @@ void test_notch_frequencies()
 void test_eeg()
 {
     // Three electrodes, one without a position, and a stimulus channel; 120 s at the sample data's rate
-    const std::vector<ChannelInfo> chs{channel("EEG 001", FIFFV_EEG_CH, FIFF_UNIT_V, Vector3f(0.0f, 0.0f, 0.09f), FIFFV_COORD_HEAD),
-                                       channel("EEG 002", FIFFV_EEG_CH, FIFF_UNIT_V, Vector3f(0.07f, 0.0f, 0.0f), FIFFV_COORD_HEAD),
-                                       channel("STI 014", FIFFV_STIM_CH, FIFF_UNIT_NONE, Vector3f::Zero(), FIFFV_COORD_UNKNOWN),
-                                       channel("EEG 003", FIFFV_EEG_CH, FIFF_UNIT_V, Vector3f::Zero(), FIFFV_COORD_HEAD)};
+    const std::vector<ChannelInfo> chs{channel("EEG 001", FIFFV_EEG_CH, FIFF_UNIT_V, {0.0f, 0.0f, 0.09f}, FIFFV_COORD_HEAD),
+                                       channel("EEG 002", FIFFV_EEG_CH, FIFF_UNIT_V, {0.07f, 0.0f, 0.0f}, FIFFV_COORD_HEAD),
+                                       channel("STI 014", FIFFV_STIM_CH, FIFF_UNIT_NONE, {}, FIFFV_COORD_UNKNOWN),
+                                       channel("EEG 003", FIFFV_EEG_CH, FIFF_UNIT_V, {}, FIFFV_COORD_HEAD)};
     const Info info = info_of(chs, sample_sfreq);
     const auto n = static_cast<Index>(120.0 * sample_sfreq);
     MatrixXd data(4, n);
@@ -302,8 +302,8 @@ void test_eeg()
 
     // No position at all: the unknown recording, every feature 0
     std::vector<ChannelInfo> unplaced = chs;
-    unplaced[0].chpos.r0.setZero();
-    unplaced[1].chpos.r0.setZero();
+    unplaced[0].chpos.r0.fill(0.0F);
+    unplaced[1].chpos.r0.fill(0.0F);
     auto unknown = preprocessor.channelFeatures(info_of(unplaced, sample_sfreq), toMni, unused);
     CHECK(unknown.has_value() && unknown->isZero(0.0f));
 }
@@ -311,10 +311,10 @@ void test_eeg()
 void test_meg()
 {
     // A magnetometer, a gradiometer, a sensor without a position and a reference magnetometer (not picked)
-    std::vector<ChannelInfo> chs{channel("MEG 0111", FIFFV_MEG_CH, FIFF_UNIT_T, Vector3f(0.0f, 0.0f, 0.12f), FIFFV_COORD_DEVICE),
-                                 channel("MEG 0112", FIFFV_MEG_CH, FIFF_UNIT_T_M, Vector3f(0.05f, 0.0f, 0.1f), FIFFV_COORD_DEVICE),
-                                 channel("MEG 0113", FIFFV_MEG_CH, FIFF_UNIT_T_M, Vector3f::Zero(), FIFFV_COORD_DEVICE),
-                                 channel("REF 001", FIFFV_REF_MEG_CH, FIFF_UNIT_T, Vector3f(0.0f, 0.0f, 0.3f), FIFFV_COORD_DEVICE)};
+    std::vector<ChannelInfo> chs{channel("MEG 0111", FIFFV_MEG_CH, FIFF_UNIT_T, {0.0f, 0.0f, 0.12f}, FIFFV_COORD_DEVICE),
+                                 channel("MEG 0112", FIFFV_MEG_CH, FIFF_UNIT_T_M, {0.05f, 0.0f, 0.1f}, FIFFV_COORD_DEVICE),
+                                 channel("MEG 0113", FIFFV_MEG_CH, FIFF_UNIT_T_M, {}, FIFFV_COORD_DEVICE),
+                                 channel("REF 001", FIFFV_REF_MEG_CH, FIFF_UNIT_T, {0.0f, 0.0f, 0.3f}, FIFFV_COORD_DEVICE)};
     Info info = info_of(chs, 1000.0);
     const Eigen::Matrix3f rotation = Eigen::AngleAxisf(static_cast<float>(std::numbers::pi / 2.0), Vector3f::UnitZ()).toRotationMatrix();
     info.dev_head_t = mne::test::rigid_transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, rotation, Vector3f(0.0f, 0.0f, -0.04f));

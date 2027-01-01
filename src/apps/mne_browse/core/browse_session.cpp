@@ -804,7 +804,7 @@ void BrowseSession::load_layout()
         if (ch.kind != FIFFV_EEG_CH) {
             continue;
         }
-        const Eigen::Vector3d r = ch.chpos.r0.cast<double>();
+        const Eigen::Vector3d r = Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data()).cast<double>();
         if (r.norm() <= 0.0) {
             continue;
         }

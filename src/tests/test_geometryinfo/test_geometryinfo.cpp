@@ -148,7 +148,7 @@ void TestGeometryInfo::testBadChannelFiltering()
     }
     MatrixX3f matMegSensors(std::ssize(megChannels), 3);
     for (int i = 0; i < std::ssize(megChannels); ++i) {
-        matMegSensors.row(i) = evoked.info.chs[static_cast<std::size_t>(megChannels[static_cast<std::size_t>(i)])].chpos.r0.transpose();
+        matMegSensors.row(i) = Eigen::Map<const Eigen::Vector3f>(evoked.info.chs[static_cast<std::size_t>(megChannels[static_cast<std::size_t>(i)])].chpos.r0.data()).transpose();
     }
     const PositionSet surface(realSurface.rr, realSurface.coord_frame);
     MNE_COMPARE(surface.frame(), FIFFV_COORD_MRI);

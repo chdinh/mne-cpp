@@ -27,6 +27,8 @@
 
 #include "core_global.h"
 
+#include <mne/math/geometry.h>
+
 //=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
@@ -89,8 +91,20 @@ public:
      *
      * @since 3.0.0
      */
-    Position(const Eigen::Vector3f& r, std::int32_t frame)
+    template<typename Derived>
+    Position(const Eigen::MatrixBase<Derived>& r, std::int32_t frame)
     : m_r(r)
+    , m_frame(frame)
+    {
+    }
+
+    //=========================================================================================================
+    /**
+     * @param[in] r         Coordinates in m.
+     * @param[in] frame     Coordinate frame (FIFFV_COORD_...).
+     */
+    Position(const Vec3<float>& r, std::int32_t frame)
+    : m_r(r[0], r[1], r[2])
     , m_frame(frame)
     {
     }

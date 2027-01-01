@@ -320,7 +320,7 @@ void write_dipole_field_figure(const Forward& fwd, const Info& info)
         values.reserve(panels[p].first->size());
         for (const Index row : *panels[p].first) {
             const ChannelInfo& ch = fwd.info.chs[static_cast<std::size_t>(row)];
-            sensors.push_back({ch.ch_name, viz::topomap_position(ch.chpos.r0.cast<double>() - center, {center.x(), center.y()})});
+            sensors.push_back({ch.ch_name, viz::topomap_position(Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data()).cast<double>() - center, {center.x(), center.y()})});
             values.push_back(field(row) * (meg ? 1e15 : 1e6)); // T -> fT, V -> uV
             const auto& [x, y] = sensors.back().position;
             placement.add(meg ? "magnetometer" : "electrode").at_channel(ch.ch_name).on_layout(x - center.x(), y - center.y()).with_value(values.back());

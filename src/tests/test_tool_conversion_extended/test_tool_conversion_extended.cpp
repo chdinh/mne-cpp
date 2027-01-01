@@ -201,17 +201,17 @@ void TestToolConversionExtended::testCtfChannelMappingAndData()
     MNE_COMPARE(channel.kind, FIFFV_MEG_CH);
     MNE_COMPARE(channel.chpos.coil_type, FIFFV_COIL_CTF_GRAD);
     MNE_COMPARE(channel.coord_frame, FIFFV_COORD_DEVICE);
-    MNE_COMPARE(channel.chpos.r0, Vector3f(-0.70710678f, 2.12132034f, 3.19f));
-    MNE_COMPARE(channel.chpos.ez, Vector3f(0, 0, -1));
+    MNE_COMPARE(channel.chpos.r0, (Vec3<float>{-0.70710678f, 2.12132034f, 3.19f}));
+    MNE_COMPARE(channel.chpos.ez, (Vec3<float>{0, 0, -1}));
 
     auto reference = sensor;
     reference.sensorType = CTF_SEN_TYPE_REF_GRAD;
     reference.coils[1] = {0.96, 2.0, 3.0, 0.0, 0.0, 1.0, 0.01};
     MNE_VERIFY(mapCtfToFiff(reference, channel));
     MNE_COMPARE(channel.chpos.coil_type, FIFFV_COIL_CTF_REF_GOFF);
-    MNE_COMPARE(channel.chpos.r0, Vector3f(-0.72124892f, 2.10717821f, 3.19f));
-    MNE_COMPARE(channel.chpos.ex, Vector3f(0.70710678f, 0.70710678f, 0));
-    MNE_COMPARE(channel.chpos.ey, Vector3f(0.70710678f, -0.70710678f, 0));
+    MNE_COMPARE(channel.chpos.r0, (Vec3<float>{-0.72124892f, 2.10717821f, 3.19f}));
+    MNE_COMPARE(channel.chpos.ex, (Vec3<float>{0.70710678f, 0.70710678f, 0}));
+    MNE_COMPARE(channel.chpos.ey, (Vec3<float>{0.70710678f, -0.70710678f, 0}));
     reference.coils[1] = reference.coils[0];
     MNE_VERIFY(!mapCtfToFiff(reference, channel));
     reference = sensor;
@@ -867,13 +867,13 @@ void TestToolConversionExtended::testCtf2FiffMatchesReadRawCtf()
             const auto normal = device(ez(c, 0), ez(c, 1), ez(c, 2));
             const double polarity = (c == 1 || c == 3) ? -1.0 : 1.0;
             MNE_COMPARE(ch.coord_frame, FIFFV_COORD_DEVICE);
-            MNE_VERIFY((ch.chpos.r0.cast<double>() - position).norm() < 1e-7);
-            MNE_VERIFY((ch.chpos.ez.cast<double>() - polarity * normal).norm() < 1e-7);
-            MNE_VERIFY((ch.chpos.ex.cast<double>() - device(1, 0, 0)).norm() < 1e-7);
-            MNE_VERIFY((ch.chpos.ey.cast<double>() - polarity * device(0, ez(c, 2), -ez(c, 1))).norm() < 1e-7);
+            MNE_VERIFY((Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data()).cast<double>() - position).norm() < 1e-7);
+            MNE_VERIFY((Eigen::Map<const Eigen::Vector3f>(ch.chpos.ez.data()).cast<double>() - polarity * normal).norm() < 1e-7);
+            MNE_VERIFY((Eigen::Map<const Eigen::Vector3f>(ch.chpos.ex.data()).cast<double>() - device(1, 0, 0)).norm() < 1e-7);
+            MNE_VERIFY((Eigen::Map<const Eigen::Vector3f>(ch.chpos.ey.data()).cast<double>() - polarity * device(0, ez(c, 2), -ez(c, 1))).norm() < 1e-7);
         } else {
-            MNE_VERIFY((ch.chpos.r0.cast<double>() - r0.row(c).transpose()).norm() < 1e-7);
-            MNE_VERIFY((ch.chpos.ez.cast<double>() - ez.row(c).transpose()).norm() < 1e-7);
+            MNE_VERIFY((Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data()).cast<double>() - r0.row(c).transpose()).norm() < 1e-7);
+            MNE_VERIFY((Eigen::Map<const Eigen::Vector3f>(ch.chpos.ez.data()).cast<double>() - ez.row(c).transpose()).norm() < 1e-7);
         }
     }
 
@@ -1069,8 +1069,8 @@ void TestToolConversionExtended::testKit2FiffMatchesOracle()
     for (auto it = sensors.begin(); it != sensors.end(); ++it) {
         const VectorXd expected = jsonVector(it->value());
         const ChannelInfo& ch = info.chs[static_cast<std::size_t>(mne::to_int(it->key()).value_or(0) - 1)];
-        MNE_VERIFY((ch.chpos.r0.cast<double>() - expected.head<3>()).norm() < 1e-7);
-        MNE_VERIFY((ch.chpos.ez.cast<double>() - expected.tail<3>()).norm() < 1e-7);
+        MNE_VERIFY((Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data()).cast<double>() - expected.head<3>()).norm() < 1e-7);
+        MNE_VERIFY((Eigen::Map<const Eigen::Vector3f>(ch.chpos.ez.data()).cast<double>() - expected.tail<3>()).norm() < 1e-7);
     }
 
     // The device-to-head transform of the HPI pairs is the one mne.coreg.fit_matched_points fits
@@ -1136,7 +1136,7 @@ void TestToolConversionExtended::testTufts2FiffMatchesOracle()
         const ChannelInfo& ch = info.chs[static_cast<std::size_t>(k)];
         MNE_COMPARE(ch.kind, FIFFV_EEG_CH);
         MNE_VERIFY(std::abs(ch.cal - cals(k)) <= 1e-6 * cals(k));
-        MNE_VERIFY((ch.chpos.r0.cast<double>() - positions.row(k).transpose()).norm() < 1e-7);
+        MNE_VERIFY((Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data()).cast<double>() - positions.row(k).transpose()).norm() < 1e-7);
         const DigPoint& dig = info.dig[static_cast<std::size_t>(k)];
         MNE_COMPARE(dig.kind, k < 3 ? FIFFV_POINT_CARDINAL : FIFFV_POINT_EEG);
         constexpr int ids[] = {FIFFV_POINT_NASION, FIFFV_POINT_LPA, FIFFV_POINT_RPA, 4};

@@ -66,10 +66,10 @@ static Info makeSyntheticMegInfo(int nSensors, double radius = 0.12)
         ch.kind = FIFFV_MEG_CH;
         ch.unit = FIFF_UNIT_T;
         ch.chpos.coil_type = FIFFV_COIL_POINT_MAGNETOMETER;
-        ch.chpos.r0 = pos;
-        ch.chpos.ex = ex;
-        ch.chpos.ey = ey;
-        ch.chpos.ez = ez;
+        Eigen::Map<Eigen::Vector3f>(ch.chpos.r0.data()) = pos;
+        Eigen::Map<Eigen::Vector3f>(ch.chpos.ex.data()) = ex;
+        Eigen::Map<Eigen::Vector3f>(ch.chpos.ey.data()) = ey;
+        Eigen::Map<Eigen::Vector3f>(ch.chpos.ez.data()) = ez;
         ch.ch_name = std::format("MEG{:04}", i + 1);
         info.chs[i] = ch;
         info.ch_names.push_back(ch.ch_name);
@@ -95,9 +95,9 @@ static VectorXd dipoleField(const Info& info, const Vector3d& dipolePos, const V
 {
     VectorXd field(info.nchan);
     for (int i = 0; i < info.nchan; ++i) {
-        const Vector3d r = info.chs[i].chpos.r0.cast<double>() - dipolePos;
+        const Vector3d r = Eigen::Map<const Eigen::Vector3f>(info.chs[i].chpos.r0.data()).cast<double>() - dipolePos;
         const double d = r.norm();
-        field(i) = info.chs[i].chpos.ez.cast<double>().dot((3.0 * r * r.dot(moment) / (d * d) - moment) / (d * d * d));
+        field(i) = Eigen::Map<const Eigen::Vector3f>(info.chs[i].chpos.ez.data()).cast<double>().dot((3.0 * r * r.dot(moment) / (d * d) - moment) / (d * d * d));
     }
     return field;
 }

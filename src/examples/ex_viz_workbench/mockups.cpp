@@ -296,7 +296,7 @@ bool read_sample_evoked(const std::filesystem::path& file, ScreenData& data)
             set.grad.push_back(std::move(row));
         } else {
             set.mag.push_back(std::move(row));
-            magPositions.push_back(ch.chpos.r0);
+            magPositions.emplace_back(ch.chpos.r0[0], ch.chpos.r0[1], ch.chpos.r0[2]);
         }
     }
     if (set.grad.empty() || set.mag.empty()) {

@@ -789,7 +789,7 @@ void test_sensors(const Info& info, const Transform& headMri)
     float largest = 0.0f;
     for (std::size_t i = 0; i < channels.size(); ++i) {
         const ChannelInfo& ch = info.chs[static_cast<std::size_t>(channels[i])];
-        Eigen::MatrixX3f r = ch.chpos.r0.transpose();
+        Eigen::MatrixX3f r = Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data()).transpose();
         if (ch.kind == FIFFV_MEG_CH) {
             r = Eigen::Map<const Eigen::MatrixX3f>(info.dev_head_t.apply_trans(mne::MatrixView<const float>(r.data(), r.rows(), 3)).data_handle(), r.rows(), 3);
         }
@@ -861,7 +861,7 @@ void test_frames(const Info& info, const Transform& headMri, const std::array<Fr
 
     // The scene takes sensors in head (moved by the view) or MRI coordinates, not MEG sensors still in device ones
     BrainSceneTree tree;
-    const std::vector<BrainSceneTree::Sensor> sensors{{"MEG 0111", {info.chs.front().chpos.r0, 0.01f, std::nullopt}, Color{100, 100, 100}}};
+    const std::vector<BrainSceneTree::Sensor> sensors{{"MEG 0111", {Eigen::Map<const Eigen::Vector3f>(info.chs.front().chpos.r0.data()), 0.01f, std::nullopt}, Color{100, 100, 100}}};
     CHECK(is_frame_mismatch(tree.addSensors("MEG/Grad", sensors, FIFFV_COORD_DEVICE)));
     CHECK(tree.addSensors("EEG", sensors, FIFFV_COORD_HEAD).has_value());
 

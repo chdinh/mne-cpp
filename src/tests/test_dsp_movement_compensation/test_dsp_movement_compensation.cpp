@@ -112,13 +112,15 @@ public:
             ch.kind = FIFFV_MEG_CH;
             ch.unit = FIFF_UNIT_T;
             ch.chpos.coil_type = FIFFV_COIL_POINT_MAGNETOMETER;
-            ch.chpos.r0 = Vector3f(static_cast<float>(0.12 * std::sin(theta) * std::cos(phi)), static_cast<float>(0.12 * std::sin(theta) * std::sin(phi)),
-                                   static_cast<float>(0.12 * std::cos(theta) + 0.04));
-            const Vector3f radial = (ch.chpos.r0 - Vector3f(0.0f, 0.0f, 0.04f)).normalized();
+            ch.chpos.r0 = {static_cast<float>(0.12 * std::sin(theta) * std::cos(phi)), static_cast<float>(0.12 * std::sin(theta) * std::sin(phi)),
+                           static_cast<float>(0.12 * std::cos(theta) + 0.04)};
+            const Vector3f radial = (Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data()) - Vector3f(0.0f, 0.0f, 0.04f)).normalized();
             Vector3f tangent = radial.cross(std::abs(radial.x()) < 0.9f ? Vector3f::UnitX() : Vector3f::UnitY()).normalized();
-            ch.chpos.ez = i % 3 == 0 ? radial : tangent;
-            ch.chpos.ex = i % 3 == 0 ? tangent : radial;
-            ch.chpos.ey = ch.chpos.ez.cross(ch.chpos.ex).normalized();
+            const Vector3f ez = i % 3 == 0 ? radial : tangent;
+            const Vector3f ex = i % 3 == 0 ? tangent : radial;
+            Eigen::Map<Eigen::Vector3f>(ch.chpos.ez.data()) = ez;
+            Eigen::Map<Eigen::Vector3f>(ch.chpos.ex.data()) = ex;
+            Eigen::Map<Eigen::Vector3f>(ch.chpos.ey.data()) = ez.cross(ex).normalized();
             ch.ch_name = std::format("MEG{:04}", i + 1);
             info.chs.push_back(ch);
             info.ch_names.push_back(ch.ch_name);

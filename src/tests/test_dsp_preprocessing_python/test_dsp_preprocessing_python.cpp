@@ -792,7 +792,7 @@ public:
             const auto positions = [&info, &origin](const std::vector<int>& picks) {
                 MatrixX3d rows(static_cast<Index>(picks.size()), 3);
                 for (std::size_t k = 0; k < picks.size(); ++k) {
-                    rows.row(static_cast<Index>(k)) = info.chs[static_cast<std::size_t>(picks[k])].chpos.r0.cast<double>().transpose() - origin.transpose();
+                    rows.row(static_cast<Index>(k)) = Eigen::Map<const Eigen::Vector3f>(info.chs[static_cast<std::size_t>(picks[k])].chpos.r0.data()).cast<double>().transpose() - origin.transpose();
                 }
                 return rows;
             };
@@ -827,12 +827,12 @@ public:
                 goods.push_back(k);
             }
         }
-        const Eigen::Vector3d bad = info.chs[static_cast<std::size_t>(info.channelIndex("EEG 053"))].chpos.r0.cast<double>();
+        const Eigen::Vector3d bad = Eigen::Map<const Eigen::Vector3f>(info.chs[static_cast<std::size_t>(info.channelIndex("EEG 053"))].chpos.r0.data()).cast<double>();
         MatrixX3d goodPositions(static_cast<Index>(goods.size()), 3);
         std::vector<std::pair<double, int>> byDistance;
         for (std::size_t k = 0; k < goods.size(); ++k) {
-            goodPositions.row(static_cast<Index>(k)) = info.chs[static_cast<std::size_t>(goods[k])].chpos.r0.cast<double>().transpose() - origin.transpose();
-            byDistance.emplace_back((info.chs[static_cast<std::size_t>(goods[k])].chpos.r0.cast<double>() - bad).norm(), static_cast<int>(k));
+            goodPositions.row(static_cast<Index>(k)) = Eigen::Map<const Eigen::Vector3f>(info.chs[static_cast<std::size_t>(goods[k])].chpos.r0.data()).cast<double>().transpose() - origin.transpose();
+            byDistance.emplace_back((Eigen::Map<const Eigen::Vector3f>(info.chs[static_cast<std::size_t>(goods[k])].chpos.r0.data()).cast<double>() - bad).norm(), static_cast<int>(k));
         }
         std::ranges::sort(byDistance);
         MatrixX3d badPosition(1, 3);

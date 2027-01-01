@@ -148,7 +148,7 @@ bool same_float(float mine, const JSONValue& expected)
 Eigen::Matrix<float, 12, 1> loc_of(const ChannelInfo& ch)
 {
     Eigen::Matrix<float, 12, 1> loc;
-    loc << ch.chpos.r0, ch.chpos.ex, ch.chpos.ey, ch.chpos.ez;
+    loc << Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data()), Eigen::Map<const Eigen::Vector3f>(ch.chpos.ex.data()), Eigen::Map<const Eigen::Vector3f>(ch.chpos.ey.data()), Eigen::Map<const Eigen::Vector3f>(ch.chpos.ez.data());
     return loc;
 }
 
@@ -449,7 +449,7 @@ void TestIoSnirfPython::readsCommittedFilesLikeMNEPython()
         const Raw hb = read_raw_snirf(kData / "kernel_hb.snirf").value();
         MNE_COMPARE(hb.info.dig[1].ident, 2);
         MNE_VERIFY(std::abs(hb.info.dig[1].r[1] - 0.086f) < 1e-7f);
-        MNE_VERIFY(hb.info.chs[0].chpos.ex.norm() < 0.12f);
+        MNE_VERIFY(mne::norm(hb.info.chs[0].chpos.ex) < 0.12f);
     } catch (const std::exception& e) {
         MNE_FAIL(e.what());
     }

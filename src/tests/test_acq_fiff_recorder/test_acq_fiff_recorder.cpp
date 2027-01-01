@@ -542,7 +542,7 @@ void TestFIFFRecorder::convertsInfo()
         ch.cal = 3e-13f * static_cast<float>(k + 1);
         ch.range = k == 2 ? 2.0f : 1.0f;
         ch.chpos.coil_type = k == 0 ? 3012 : 1;
-        ch.chpos.r0 = Eigen::Vector3f(0.01f * static_cast<float>(k), 0.02f, 0.03f);
+        ch.chpos.r0 = {0.01f * static_cast<float>(k), 0.02f, 0.03f};
         ch.coord_frame = FIFFV_COORD_DEVICE;
         fiff.chs.push_back(ch);
         fiff.ch_names.push_back(ch.ch_name);

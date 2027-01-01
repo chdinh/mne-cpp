@@ -299,8 +299,8 @@ void TestFwdBemFieldIntegrals::coilFrames()
     ChannelInfo channel;
     channel.kind = FIFFV_EEG_CH;
     channel.chpos.coil_type = FIFFV_COIL_EEG;
-    channel.chpos.r0 << 0.0017f, -0.004f, 0.0055f;
-    channel.chpos.ex << -0.0065f, 0.001f, -0.003f;
+    channel.chpos.r0 = {0.0017f, -0.004f, 0.0055f};
+    channel.chpos.ex = {-0.0065f, 0.001f, -0.003f};
     VectorXd contacts(model.nsol);
     if (linear)
         contacts << 0.2, -0.25, 0.3, -0.5, 0.5, -0.25;

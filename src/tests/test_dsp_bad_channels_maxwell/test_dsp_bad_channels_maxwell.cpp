@@ -63,16 +63,17 @@ static Info createSyntheticMegInfo(int nChannels = 102)
         const double theta = std::numbers::pi * 0.6 * (static_cast<double>(i) / nChannels);
         const double phi = 2.0 * std::numbers::pi * i * 0.618033988749895; // golden angle
         const double r = 0.12;
-        ch.chpos.r0 << static_cast<float>(r * std::sin(theta) * std::cos(phi)), static_cast<float>(r * std::sin(theta) * std::sin(phi)),
-            static_cast<float>(r * std::cos(theta) + 0.04);
+        ch.chpos.r0 = {static_cast<float>(r * std::sin(theta) * std::cos(phi)), static_cast<float>(r * std::sin(theta) * std::sin(phi)), static_cast<float>(r * std::cos(theta) + 0.04)};
         // Radial for every third coil, tangential otherwise (Neuromag-like triplets)
-        const Eigen::Vector3f radial = (ch.chpos.r0 - Eigen::Vector3f(0.0f, 0.0f, 0.04f)).normalized();
+        const Eigen::Vector3f radial = (Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data()) - Eigen::Vector3f(0.0f, 0.0f, 0.04f)).normalized();
         Eigen::Vector3f tangent = radial.cross(std::abs(radial.x()) < 0.9f ? Eigen::Vector3f::UnitX() : Eigen::Vector3f::UnitY()).normalized();
         if (i % 3 == 2)
             tangent = radial.cross(tangent).normalized();
-        ch.chpos.ez = (i % 3 == 0) ? radial : tangent;
-        ch.chpos.ex = (i % 3 == 0) ? tangent : radial;
-        ch.chpos.ey = ch.chpos.ez.cross(ch.chpos.ex).normalized();
+        const Eigen::Vector3f ez = (i % 3 == 0) ? radial : tangent;
+        const Eigen::Vector3f ex = (i % 3 == 0) ? tangent : radial;
+        Eigen::Map<Eigen::Vector3f>(ch.chpos.ez.data()) = ez;
+        Eigen::Map<Eigen::Vector3f>(ch.chpos.ex.data()) = ex;
+        Eigen::Map<Eigen::Vector3f>(ch.chpos.ey.data()) = ez.cross(ex).normalized();
         info.chs.push_back(ch);
         info.ch_names.push_back(ch.ch_name);
     }
@@ -91,10 +92,10 @@ static MatrixXd brainData(const Info& info, int nSamples, unsigned seed)
     for (int d = 0; d < 3; ++d) {
         VectorXd field(info.nchan);
         for (int i = 0; i < info.nchan; ++i) {
-            const Vector3d rr = info.chs[i].chpos.r0.cast<double>() - positions[d];
+            const Vector3d rr = Eigen::Map<const Eigen::Vector3f>(info.chs[i].chpos.r0.data()).cast<double>() - positions[d];
             const double dist = rr.norm();
             // mu0 / (4 pi) (3 r (r . m) / r^2 - m) / r^3: a few pT
-            field(i) = 1e-7 * info.chs[i].chpos.ez.cast<double>().dot((3.0 * rr * rr.dot(moments[d]) / (dist * dist) - moments[d]) / (dist * dist * dist));
+            field(i) = 1e-7 * Eigen::Map<const Eigen::Vector3f>(info.chs[i].chpos.ez.data()).cast<double>().dot((3.0 * rr * rr.dot(moments[d]) / (dist * dist) - moments[d]) / (dist * dist * dist));
         }
         RowVectorXd course(nSamples);
         for (int t = 0; t < nSamples; ++t) {

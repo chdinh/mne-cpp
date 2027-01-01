@@ -111,10 +111,10 @@ inline ChannelInfo make_channel(const std::string& name, std::string_view type, 
     ch.scanNo = index + 1;
     ch.logNo = index + 1;
     const float nan = std::numeric_limits<float>::quiet_NaN();
-    ch.chpos.r0.setConstant(nan);
-    ch.chpos.ex.setConstant(nan);
-    ch.chpos.ey.setConstant(nan);
-    ch.chpos.ez.setConstant(nan);
+    ch.chpos.r0.fill(nan);
+    ch.chpos.ex.fill(nan);
+    ch.chpos.ey.fill(nan);
+    ch.chpos.ez.fill(nan);
     return ch;
 }
 

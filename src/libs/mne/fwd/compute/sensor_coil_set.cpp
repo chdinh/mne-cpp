@@ -151,10 +151,10 @@ std::unique_ptr<SensorCoil> SensorCoilSet::create_meg_coil(const ChannelInfo& ch
     res->size = def->size;
     res->type = ch.chpos.coil_type;
 
-    res->r0 = ch.chpos.r0;
-    res->ex = ch.chpos.ex;
-    res->ey = ch.chpos.ey;
-    res->ez = ch.chpos.ez;
+    res->r0 = Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data());
+    res->ex = Eigen::Map<const Eigen::Vector3f>(ch.chpos.ex.data());
+    res->ey = Eigen::Map<const Eigen::Vector3f>(ch.chpos.ey.data());
+    res->ez = Eigen::Map<const Eigen::Vector3f>(ch.chpos.ez.data());
     /*
      * Apply a coordinate transformation if so desired
      */

@@ -316,9 +316,9 @@ Expected<Info> info_of(const EEGStruct& eeg, const EEGLABOptions& options, const
         }
         eegPoints.push_back(d);
         if (p.allFinite()) {
-            ch.chpos.r0 = p.cast<float>();
-            ch.chpos.ex.setZero();
-            ch.eeg_loc.col(0) = ch.chpos.r0;
+            ch.chpos.r0 = {static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
+            ch.chpos.ex.fill(0.0F);
+            ch.eeg_loc[0] = ch.chpos.r0;
             radius += p.norm();
             ++nRadius;
         }

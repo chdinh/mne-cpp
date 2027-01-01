@@ -39,30 +39,12 @@ using namespace mne;
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
-ChannelPosition::ChannelPosition()
-: coil_type(0)
-, r0(Eigen::Vector3f::Zero())
-, ex(Eigen::Vector3f::Zero())
-, ey(Eigen::Vector3f::Zero())
-, ez(Eigen::Vector3f::Zero())
-{
-}
+ChannelPosition::ChannelPosition() = default;
 
 //=============================================================================================================
 
-ChannelPosition::ChannelPosition(const ChannelPosition& p_ChannelPosition)
-: coil_type(p_ChannelPosition.coil_type)
-{
-    for (std::int32_t i = 0; i < 3; ++i) {
-        r0[i] = p_ChannelPosition.r0[i];
-        ex[i] = p_ChannelPosition.ex[i];
-        ey[i] = p_ChannelPosition.ey[i];
-        ez[i] = p_ChannelPosition.ez[i];
-    }
-}
+ChannelPosition::ChannelPosition(const ChannelPosition& p_ChannelPosition) = default;
 
 //=============================================================================================================
 
-ChannelPosition::~ChannelPosition()
-{
-}
+ChannelPosition::~ChannelPosition() = default;

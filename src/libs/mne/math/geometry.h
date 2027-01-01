@@ -140,6 +140,30 @@ template<std::floating_point T>
 }
 
 /**
+ * Compares two vectors or fixed matrices relative to their size: |a - b| <= tolerance * min(|a|, |b|). Zeros are only
+ * approximately equal to zeros, and nothing is to NaN.
+ *
+ * @param[in] a           A vector or matrix.
+ * @param[in] b           Another one of the same size, in the same unit and frame.
+ * @param[in] tolerance   Largest relative difference.
+ * @return Whether they agree.
+ * @since 3.0.0
+ */
+template<std::floating_point T, std::size_t N>
+[[nodiscard]] constexpr bool is_approx(const std::array<T, N>& a, const std::array<T, N>& b, T tolerance) noexcept
+{
+    T difference{};
+    T normA{};
+    T normB{};
+    for (std::size_t i = 0; i < N; ++i) {
+        difference += (a[i] - b[i]) * (a[i] - b[i]);
+        normA += a[i] * a[i];
+        normB += b[i] * b[i];
+    }
+    return difference <= tolerance * tolerance * (normA < normB ? normA : normB);
+}
+
+/**
  * @param[in] x        Image of the first axis.
  * @param[in] y        Image of the second axis.
  * @param[in] z        Image of the third axis.

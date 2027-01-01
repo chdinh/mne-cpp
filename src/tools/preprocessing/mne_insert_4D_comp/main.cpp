@@ -313,7 +313,7 @@ int main(int argc, char* argv[])
             return parser.fail("format", std::format("{} already exists in the source recording.", ch.ch_name));
         if (!refPosFile.empty()) {
             for (int axis = 0; axis < 3; ++axis)
-                ch.chpos.r0(axis) = refPos(k, axis);
+                ch.chpos.r0[axis] = refPos(k, axis);
             positions.append(JSONArray{refPos(k, 0), refPos(k, 1), refPos(k, 2)});
         }
         referenceNames += ch.ch_name;

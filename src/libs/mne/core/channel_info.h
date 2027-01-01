@@ -42,15 +42,10 @@
 #include "channel_position.h"
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <array>
 #include <string>
 #include <vector>
 #include <memory>
@@ -156,9 +151,9 @@ public:
     std::string ch_name;   /**< Descriptive name for the channel. */
 
     //Convenience members - MATLAB -
-    Eigen::Matrix<float, 4, 4, Eigen::DontAlign> coil_trans; /**< Coil coordinate system transformation. */
-    Eigen::Matrix<float, 3, 2, Eigen::DontAlign> eeg_loc;    /**< Channel location. */
-    std::int32_t coord_frame;                                /**< Coordinate Frame. */
+    Transform3D<float> coil_trans = identity_transform<float>(); /**< Coil to device coordinates, in m: columns ex, ey, ez and r0. */
+    std::array<Vec3<float>, 2> eeg_loc{};                        /**< EEG electrode and its reference in head coordinates, in m. */
+    std::int32_t coord_frame;                                    /**< Coordinate Frame. */
 };
 
 //=============================================================================================================
@@ -174,8 +169,9 @@ inline bool operator==(const ChannelInfo& a, const ChannelInfo& b)
             a.chpos == b.chpos &&
             a.unit == b.unit &&
             a.unit_mul == b.unit_mul &&
-            a.coil_trans.isApprox(b.coil_trans, 0.0001f) &&
-            a.eeg_loc.isApprox(b.eeg_loc, 0.0001f) &&
+            is_approx(a.coil_trans, b.coil_trans, 0.0001f) &&
+            is_approx(a.eeg_loc[0], b.eeg_loc[0], 0.0001f) &&
+            is_approx(a.eeg_loc[1], b.eeg_loc[1], 0.0001f) &&
             a.coord_frame == b.coord_frame);
 }
 } // NAMESPACE

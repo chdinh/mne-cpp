@@ -167,7 +167,7 @@ Expected<std::vector<std::string>> mne::interpolate_bads(Info& info, MatrixXd& d
     const auto positions = [&info, &center](const std::vector<int>& picks) {
         MatrixX3d rows(static_cast<Index>(picks.size()), 3);
         for (std::size_t k = 0; k < picks.size(); ++k) {
-            rows.row(static_cast<Index>(k)) = info.chs[static_cast<std::size_t>(picks[k])].chpos.r0.cast<double>().transpose() - center.transpose();
+            rows.row(static_cast<Index>(k)) = Eigen::Map<const Eigen::Vector3f>(info.chs[static_cast<std::size_t>(picks[k])].chpos.r0.data()).cast<double>().transpose() - center.transpose();
         }
         return rows;
     };

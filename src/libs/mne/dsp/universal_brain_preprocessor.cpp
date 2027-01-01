@@ -335,7 +335,7 @@ Expected<MatrixXf> UniversalBrainPreprocessor::channelFeatures(const Info& info,
     for (Index c = 0; c < nChannels; ++c) {
         const ChannelInfo& ch = info.chs[static_cast<std::size_t>(rows[static_cast<std::size_t>(c)])];
         const auto& location = ch.chpos.r0;
-        known[static_cast<std::size_t>(c)] = !location.isZero(0.0f);
+        known[static_cast<std::size_t>(c)] = location != Vec3<float>{};
         if (!known[static_cast<std::size_t>(c)]) {
             continue;
         }

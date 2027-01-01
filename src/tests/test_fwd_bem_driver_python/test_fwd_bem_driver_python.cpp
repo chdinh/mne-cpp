@@ -127,12 +127,13 @@ void TestFwdBemDriverPython::initTestCase()
         ch.ch_name = std::format("MEG{}", k);
         ch.kind = FIFFV_MEG_CH;
         ch.chpos.coil_type = FIFFV_COIL_POINT_MAGNETOMETER;
-        ch.chpos.r0 = geo.row(k).cast<float>().transpose();
+        Eigen::Map<Eigen::Vector3f>(ch.chpos.r0.data()) = geo.row(k).cast<float>().transpose();
         const Vector3f ez = geo.row(kNMeg + k).cast<float>().transpose();
         const Vector3f ref = std::abs(ez.y()) < 0.9f ? Vector3f::UnitY() : Vector3f::UnitX();
-        ch.chpos.ex = ref.cross(ez).normalized();
-        ch.chpos.ey = ez.cross(ch.chpos.ex);
-        ch.chpos.ez = ez;
+        const Vector3f ex = ref.cross(ez).normalized();
+        Eigen::Map<Eigen::Vector3f>(ch.chpos.ex.data()) = ex;
+        Eigen::Map<Eigen::Vector3f>(ch.chpos.ey.data()) = ez.cross(ex);
+        Eigen::Map<Eigen::Vector3f>(ch.chpos.ez.data()) = ez;
         meg.push_back(ch);
     }
     for (int k = 0; k < kNEeg; ++k) {
@@ -140,7 +141,7 @@ void TestFwdBemDriverPython::initTestCase()
         ch.ch_name = std::format("EEG{}", k);
         ch.kind = FIFFV_EEG_CH;
         ch.chpos.coil_type = FIFFV_COIL_EEG;
-        ch.chpos.r0 = geo.row(2 * kNMeg + k).cast<float>().transpose();
+        Eigen::Map<Eigen::Vector3f>(ch.chpos.r0.data()) = geo.row(2 * kNMeg + k).cast<float>().transpose();
         eeg.push_back(ch);
     }
     auto defs = SensorCoilSet::read_coil_defs((mne::utf8_from_path(mne::executable_dir()) + "/../resources/general/coilDefinitions/coil_def.dat"));

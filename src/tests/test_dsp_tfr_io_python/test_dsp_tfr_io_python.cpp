@@ -176,7 +176,7 @@ std::string check_info(const Info& info, const JSONObject& o)
         }
         const std::vector<double> loc = doubles_of(c["loc"]);
         Eigen::Matrix<float, 12, 1> mine;
-        mine << ch.chpos.r0, ch.chpos.ex, ch.chpos.ey, ch.chpos.ez;
+        mine << Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data()), Eigen::Map<const Eigen::Vector3f>(ch.chpos.ex.data()), Eigen::Map<const Eigen::Vector3f>(ch.chpos.ey.data()), Eigen::Map<const Eigen::Vector3f>(ch.chpos.ez.data());
         for (int k = 0; k < 12; ++k) {
             if (mine[k] != static_cast<float>(loc[static_cast<std::size_t>(k)]) && !(std::isnan(mine[k]) && std::isnan(loc[static_cast<std::size_t>(k)]))) {
                 return std::format("the location of {} differs", ch.ch_name);

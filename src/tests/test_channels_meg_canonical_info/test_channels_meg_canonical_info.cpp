@@ -112,14 +112,14 @@ void TestChannelsMegCanonicalInfo::testSystems()
                 ? 0
                 : 1;
             const JSONArray& loc = want["loc"].to_array();
-            const Eigen::Vector3f* parts[4] = {&channel.chpos.r0, &channel.chpos.ex, &channel.chpos.ey, &channel.chpos.ez};
+            const Vec3<float>* parts[4] = {&channel.chpos.r0, &channel.chpos.ex, &channel.chpos.ey, &channel.chpos.ez};
             for (std::size_t i = 0; i < 12; ++i) {
-                locError = std::max(locError, std::abs(static_cast<double>((*parts[i / 3])(static_cast<Eigen::Index>(i % 3))) - loc.at(i).to_double()));
+                locError = std::max(locError, std::abs(static_cast<double>((*parts[i / 3])[i % 3]) - loc.at(i).to_double()));
             }
-            const double radius = channel.chpos.r0.cast<double>().norm();
+            const double radius = Eigen::Map<const Eigen::Vector3f>(channel.chpos.r0.data()).cast<double>().norm();
             nearest = std::min(nearest, radius);
             farthest = std::max(farthest, radius);
-            inward += channel.chpos.r0.dot(channel.chpos.ez) > 0.0f ? 0 : 1;
+            inward += dot(channel.chpos.r0, channel.chpos.ez) > 0.0f ? 0 : 1;
         }
         std::printf("%s: %zu channels, %d with other fields, positions and orientations within %.1e, %.3f to %.3f m from the origin, %d normals inward\n",
                     system,

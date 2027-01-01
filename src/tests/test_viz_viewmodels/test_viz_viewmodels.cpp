@@ -61,7 +61,7 @@ std::shared_ptr<Info> make_info()
         ch.ch_name = name;
         ch.kind = kind;
         ch.unit = unit;
-        ch.chpos.r0 = Eigen::Vector3f(0.01f, -0.02f, 0.035f);
+        ch.chpos.r0 = {0.01f, -0.02f, 0.035f};
         info->chs.push_back(ch);
         info->ch_names.push_back(name);
     };

@@ -680,7 +680,7 @@ void TestToolForwardSurface::testEegPositions()
         MNE_VERIFY2(m_sLastStdOut.empty() && error["code"].to_string() == "invalid_position" && m_sLastOutput.contains(message), m_sLastOutput);
         MNE_COMPARE(mne::test::read_file(out), std::string("previous"));
     };
-    first.setZero();
+    first = {};
     reject("Undefined electrode position");
     first = channels[eeg[1]].chpos.r0;
     reject("coincident");
@@ -689,9 +689,9 @@ void TestToolForwardSurface::testEegPositions()
     constexpr int offsets[]{0, -3, -2, -1, 2, 4};
     for (std::size_t i = 0; i < eeg.size(); ++i) {
         auto& pos = channels[eeg[i]].chpos.r0;
-        pos(0) = static_cast<float>(offsets[i]) / 128.0f;
-        pos(1) = 0.0f;
-        pos(2) = 0.0625f;
+        pos[0] = static_cast<float>(offsets[i]) / 128.0f;
+        pos[1] = 0.0f;
+        pos[2] = 0.0625f;
     }
     reject("Cannot determine a projection direction");
     // A flat axis is valid if directions are defined. A symmetric x-z arc maps its y to 50.
@@ -699,8 +699,8 @@ void TestToolForwardSurface::testEegPositions()
     constexpr int z[]{8, 9, 10, 10, 9, 8};
     for (std::size_t i = 0; i < eeg.size(); ++i) {
         auto& pos = channels[eeg[i]].chpos.r0;
-        pos(0) = static_cast<float>(x[i]) / 128.0f;
-        pos(2) = static_cast<float>(z[i]) / 128.0f;
+        pos[0] = static_cast<float>(x[i]) / 128.0f;
+        pos[2] = static_cast<float>(z[i]) / 128.0f;
     }
     MNE_VERIFY(mne::write_raw_fif(path, *raw));
     auto collision = args;

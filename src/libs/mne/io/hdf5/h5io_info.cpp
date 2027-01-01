@@ -176,15 +176,11 @@ ChannelInfo channel_from_h5io(const H5ioValue& ch)
         info.chpos.ez[i] = static_cast<float>(loc[static_cast<std::size_t>(9 + i)]);
     }
     if (info.kind == FIFFV_MEG_CH || info.kind == FIFFV_REF_MEG_CH) {
-        info.coil_trans.setIdentity();
-        info.coil_trans.block<3, 1>(0, 0) = info.chpos.ex;
-        info.coil_trans.block<3, 1>(0, 1) = info.chpos.ey;
-        info.coil_trans.block<3, 1>(0, 2) = info.chpos.ez;
-        info.coil_trans.block<3, 1>(0, 3) = info.chpos.r0;
+        info.coil_trans = make_transform(info.chpos.ex, info.chpos.ey, info.chpos.ez, info.chpos.r0);
     } else if (info.kind == FIFFV_EEG_CH) {
-        info.eeg_loc.col(0) = info.chpos.r0;
-        if (info.chpos.ex.allFinite() && info.chpos.ex.norm() > 0) {
-            info.eeg_loc.col(1) = info.chpos.ex;
+        info.eeg_loc[0] = info.chpos.r0;
+        if (is_finite(info.chpos.ex) && norm(info.chpos.ex) > 0) {
+            info.eeg_loc[1] = info.chpos.ex;
         }
     }
     return info;
@@ -193,7 +189,12 @@ ChannelInfo channel_from_h5io(const H5ioValue& ch)
 H5ioValue h5io_from_channel(const ChannelInfo& ch)
 {
     Eigen::VectorXd loc(12);
-    loc << ch.chpos.r0.cast<double>(), ch.chpos.ex.cast<double>(), ch.chpos.ey.cast<double>(), ch.chpos.ez.cast<double>();
+    for (int i = 0; i < 3; ++i) {
+        loc[i] = static_cast<double>(ch.chpos.r0[i]);
+        loc[3 + i] = static_cast<double>(ch.chpos.ex[i]);
+        loc[6 + i] = static_cast<double>(ch.chpos.ey[i]);
+        loc[9 + i] = static_cast<double>(ch.chpos.ez[i]);
+    }
     H5ioValue dict = H5ioValue::dict();
     dict.insert("cal", H5ioValue::real(ch.cal));
     dict.insert("ch_name", H5ioValue::string(ch.ch_name));

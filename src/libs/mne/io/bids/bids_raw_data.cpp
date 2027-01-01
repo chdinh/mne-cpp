@@ -388,7 +388,7 @@ std::vector<BIDSElectrode> buildElectrodeRecords(const Info& info, double scale)
 
         if (!hasPosition) {
             const auto& r0 = ch.chpos.r0;
-            if (r0.squaredNorm() > 0.0f && std::isfinite(r0[0]) && std::isfinite(r0[1]) && std::isfinite(r0[2])) {
+            if (is_finite(r0) && norm(r0) > 0.0f) {
                 rec.x = coordinate(r0[0]);
                 rec.y = coordinate(r0[1]);
                 rec.z = coordinate(r0[2]);
@@ -810,14 +810,14 @@ Expected<void> BIDSRawData::apply_electrodes(Info& info, std::span<const BIDSEle
     for (auto* channel : channels) {
         channel->coord_frame = frame;
         for (int axis = 0; axis < 3; ++axis) {
-            channel->chpos.r0[axis] = channel->eeg_loc(axis, 0) = std::numeric_limits<float>::quiet_NaN();
+            channel->chpos.r0[axis] = channel->eeg_loc[0][axis] = std::numeric_limits<float>::quiet_NaN();
         }
     }
     for (const auto& point : points) {
         if (point.kind == FIFFV_POINT_EEG && point.ident > 0) {
             auto* channel = channels[static_cast<std::size_t>(point.ident - 1)];
             for (int axis = 0; axis < 3; ++axis) {
-                channel->chpos.r0[axis] = channel->eeg_loc(axis, 0) = point.r[axis];
+                channel->chpos.r0[axis] = channel->eeg_loc[0][axis] = point.r[axis];
             }
         }
     }

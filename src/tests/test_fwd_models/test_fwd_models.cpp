@@ -170,7 +170,7 @@ public:
         MNE_VERIFY(model->fwd_setup_eeg_sphere_model(0.09f, false, 0));
         MNE_VERIFY(std::abs(model->layers[0].rad - 0.07f) < 1e-6f);
         std::vector<mne::ChannelInfo> chs;
-        for (const Eigen::Vector3f& r : {Eigen::Vector3f(0.0f, 0.0f, 0.09f), Eigen::Vector3f(0.09f, 0.0f, 0.0f), Eigen::Vector3f(0.0f, -0.0636f, 0.0636f)}) {
+        for (const mne::Vec3<float>& r : {mne::Vec3<float>{0.0f, 0.0f, 0.09f}, mne::Vec3<float>{0.09f, 0.0f, 0.0f}, mne::Vec3<float>{0.0f, -0.0636f, 0.0636f}}) {
             mne::ChannelInfo ch;
             ch.ch_name = std::format("EEG{}", chs.size());
             ch.kind = FIFFV_EEG_CH;
@@ -185,7 +185,7 @@ public:
         MNE_COMPARE(EEGSphereModel::fwd_eeg_multi_spherepot_coil1(rd, Q, *els, coils, model.get()), 0);
         Eigen::Matrix<float, Eigen::Dynamic, 3, Eigen::RowMajor> points(3, 3);
         for (int k = 0; k < 3; ++k)
-            points.row(k) = chs[k].chpos.r0.transpose();
+            points.row(k) = Eigen::Map<const Eigen::Vector3f>(chs[k].chpos.r0.data()).transpose();
         Eigen::VectorXf direct(3);
         MNE_COMPARE(EEGSphereModel::fwd_eeg_multi_spherepot(rd, Q, points, 3, direct, model.get()), 0);
         MNE_VERIFY(direct.cwiseAbs().maxCoeff() > 0.0f);

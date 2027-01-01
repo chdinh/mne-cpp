@@ -225,7 +225,7 @@ public:
         alignas(ChannelPosition) unsigned char storage[sizeof(ChannelPosition)];
         std::memset(storage, 0xff, sizeof(storage));
         ChannelPosition* pos = new (storage) ChannelPosition;
-        MNE_VERIFY(pos->r0.isZero() && pos->ex.isZero() && pos->ey.isZero() && pos->ez.isZero());
+        MNE_VERIFY((pos->r0 == Vec3<float>{} && pos->ex == Vec3<float>{} && pos->ey == Vec3<float>{} && pos->ez == Vec3<float>{}));
         pos->~ChannelPosition();
     }
 

@@ -126,10 +126,10 @@ Eigen::SparseMatrix<int> Adjacency::fromChannelPositions(const Info& info, const
     // Extract 3D positions
     MatrixXd pos(nCh, 3);
     for (int i = 0; i < nCh; ++i) {
-        const Vector3f& r0 = info.chs[chIdx[i]].chpos.r0;
-        pos(i, 0) = static_cast<double>(r0(0));
-        pos(i, 1) = static_cast<double>(r0(1));
-        pos(i, 2) = static_cast<double>(r0(2));
+        const auto& r0 = info.chs[chIdx[i]].chpos.r0;
+        pos(i, 0) = static_cast<double>(r0[0]);
+        pos(i, 1) = static_cast<double>(r0[1]);
+        pos(i, 2) = static_cast<double>(r0[2]);
     }
 
     // Compute pairwise distances and find nearest-neighbor distance for each channel

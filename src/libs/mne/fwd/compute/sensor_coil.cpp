@@ -114,7 +114,7 @@ std::unique_ptr<SensorCoil> SensorCoil::create_eeg_el(const ChannelInfo& ch, con
     }
 
     std::unique_ptr<SensorCoil> res;
-    if (ch.chpos.ex.norm() < 1e-4)
+    if (mne::norm(ch.chpos.ex) < 1e-4)
         res = std::make_unique<SensorCoil>(1); /* No reference electrode */
     else
         res = std::make_unique<SensorCoil>(2); /* Reference electrode present */
@@ -124,8 +124,8 @@ std::unique_ptr<SensorCoil> SensorCoil::create_eeg_el(const ChannelInfo& ch, con
     res->coil_class = FWD_COILC_EEG;
     res->accuracy = FWD_COIL_ACCURACY_NORMAL;
     res->type = ch.chpos.coil_type;
-    res->r0 = ch.chpos.r0;
-    res->ex = ch.chpos.ex;
+    res->r0 = Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data());
+    res->ex = Eigen::Map<const Eigen::Vector3f>(ch.chpos.ex.data());
     /*
      * Optional coordinate transformation
      */

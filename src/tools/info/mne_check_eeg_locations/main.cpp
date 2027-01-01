@@ -111,7 +111,7 @@ int main(int argc, char* argv[])
             EegEntry e;
             e.index = k;
             e.name = ch.ch_name;
-            e.pos = ch.chpos.r0;
+            e.pos = Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data());
             eegChannels.push_back(e);
         }
     }

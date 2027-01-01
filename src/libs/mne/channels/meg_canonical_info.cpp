@@ -135,10 +135,10 @@ Expected<Info> mne::read_meg_canonical_info(std::string_view system)
         channel.unit_mul = 0;
         channel.coord_frame = FIFFV_COORD_DEVICE;
         channel.chpos.coil_type = coil;
-        channel.chpos.r0 = Eigen::Vector3f(loc[0], loc[1], loc[2]);
-        channel.chpos.ex = Eigen::Vector3f(loc[3], loc[4], loc[5]);
-        channel.chpos.ey = Eigen::Vector3f(loc[6], loc[7], loc[8]);
-        channel.chpos.ez = Eigen::Vector3f(loc[9], loc[10], loc[11]);
+        channel.chpos.r0 = {loc[0], loc[1], loc[2]};
+        channel.chpos.ex = {loc[3], loc[4], loc[5]};
+        channel.chpos.ey = {loc[6], loc[7], loc[8]};
+        channel.chpos.ez = {loc[9], loc[10], loc[11]};
         info.ch_names.push_back(channel.ch_name);
         info.chs.push_back(std::move(channel));
     }

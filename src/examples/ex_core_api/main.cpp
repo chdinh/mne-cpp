@@ -120,17 +120,12 @@ void write_sensor_figure(const Info& info)
     for (const ChannelInfo& ch : info.chs) {
         if (ch.kind == FIFFV_MEG_CH && ch.unit == FIFF_UNIT_T) {
             // One magnetometer per sensor location; its coil frame in head coordinates
-            Eigen::Matrix4f coil = Eigen::Matrix4f::Identity();
-            coil.block<3, 1>(0, 0) = ch.chpos.ex;
-            coil.block<3, 1>(0, 1) = ch.chpos.ey;
-            coil.block<3, 1>(0, 2) = ch.chpos.ez;
-            coil.block<3, 1>(0, 3) = ch.chpos.r0;
-            const Eigen::Matrix4f head = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()) * coil;
+            const Eigen::Matrix4f head = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()) * Eigen::Map<const Eigen::Matrix4f>(ch.coil_trans.data());
             snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), MeshFactory::createPlate(head.block<3, 1>(0, 3), head, megColor, 0.014f));
             ++magnetometers;
             placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
         } else if (ch.kind == FIFFV_EEG_CH) {
-            eeg.push_back(ch.chpos.r0); // EEG electrodes are in head coordinates already
+            eeg.emplace_back(ch.chpos.r0[0], ch.chpos.r0[1], ch.chpos.r0[2]); // EEG electrodes are in head coordinates already
             placement.add("electrode").at(Position(ch.chpos.r0, ch.coord_frame)).at_channel(ch.ch_name);
         }
     }
@@ -232,7 +227,7 @@ int main(int argc, char* argv[])
     ok &= expect(info.nchan == 376 && near(info.sfreq, 300.3074951171875) && info.bads == StringList{"MEG 2443", "EEG 053"} && info.projs.size() == 4 && megPicks.size() == 305 && raw.first_samp == 12900 && raw.last_samp == 18906,
                  "Info: 376 channels at 300.307 Hz, 2 bads, 4 projectors, 305 good MEG channels");
     // ch 0: MEG 0113, planar gradiometer 3012 at (-0.1066, 0.0464, -0.0604) m, cal 3.16e-9
-    ok &= expect(first.ch_name == "MEG 0113" && first.kind == FIFFV_MEG_CH && first.chpos.coil_type == FIFFV_COIL_VV_PLANAR_T1 && (first.chpos.r0 - Vector3f(-0.1066f, 0.0464f, -0.0604f)).norm() < 1e-6f && near(first.cal, 3.1600000394149674e-09),
+    ok &= expect(first.ch_name == "MEG 0113" && first.kind == FIFFV_MEG_CH && first.chpos.coil_type == FIFFV_COIL_VV_PLANAR_T1 && is_approx(first.chpos.r0, {-0.1066f, 0.0464f, -0.0604f}, 7e-6f) && near(first.cal, 3.1600000394149674e-09),
                  "ChannelInfo/ChannelPosition: MEG0113 is a 3012 planar gradiometer at (-0.1066, 0.0464, -0.0604) m");
 
     //! [fiff_dig_point_set_usage]

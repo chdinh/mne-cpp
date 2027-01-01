@@ -585,13 +585,15 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         ch.cal = static_cast<float>(*cal);
         const Eigen::Vector3d sp = position(src, s);
         const Eigen::Vector3d dp = position(det, d);
-        ch.chpos.ex = sp.cast<float>();
-        ch.chpos.ey = dp.cast<float>();
-        if (!ch.chpos.ex.allFinite() || !ch.chpos.ey.allFinite()) {
+        for (int axis = 0; axis < 3; ++axis) {
+            ch.chpos.r0[axis] = static_cast<float>((sp[axis] + dp[axis]) / 2.0);
+            ch.chpos.ex[axis] = static_cast<float>(sp[axis]);
+            ch.chpos.ey[axis] = static_cast<float>(dp[axis]);
+        }
+        if (!mne::is_finite(ch.chpos.ex) || !mne::is_finite(ch.chpos.ey)) {
             return damaged(path, std::format("{} has nonfinite optode coordinates", lists[c]));
         }
-        ch.chpos.r0 = ((sp + dp) / 2.0).cast<float>();
-        ch.chpos.ez = Eigen::Vector3f(static_cast<float>(loc9), static_cast<float>(loc10), std::numeric_limits<float>::quiet_NaN());
+        ch.chpos.ez = {static_cast<float>(loc9), static_cast<float>(loc10), std::numeric_limits<float>::quiet_NaN()};
         ch.coord_frame = frame;
         info.chs.push_back(ch);
         info.ch_names.push_back(name);
@@ -659,7 +661,7 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
             info.dig.push_back(d);
         }
         for (std::size_t i = 0; i < info.chs.size(); ++i) {
-            info.dig.push_back(dig_point(FIFFV_POINT_EEG, static_cast<std::int32_t>(i + 1), FIFFV_COORD_HEAD, info.chs[i].chpos.r0.cast<double>()));
+            info.dig.push_back(dig_point(FIFFV_POINT_EEG, static_cast<std::int32_t>(i + 1), FIFFV_COORD_HEAD, Eigen::Map<const Eigen::Vector3f>(info.chs[i].chpos.r0.data()).cast<double>()));
         }
     }
 
@@ -866,9 +868,8 @@ Expected<void> mne::detail::check_snirf_channels(const Info& info)
         for (const auto role : {'S', 'D'}) {
             const auto& pos = role == 'S' ? ch.chpos.ex : ch.chpos.ey;
             const auto index = role == 'S' ? source : detector;
-            const std::array<float, 3> xyz{pos[0], pos[1], pos[2]};
-            const auto [it, added] = optodes.emplace(std::pair{role, index}, xyz);
-            if (!pos.allFinite() || (!added && it->second != xyz)) {
+            const auto [it, added] = optodes.emplace(std::pair{role, index}, pos);
+            if (!is_finite(pos) || (!added && it->second != pos)) {
                 return fail(ErrorCode::InvalidArgument, "{} has an invalid or conflicting position for {}{}", ch.ch_name, role, index);
             }
         }
@@ -1004,11 +1005,11 @@ Expected<void> mne::write_raw_snirf(const std::filesystem::path& path, const Raw
     Eigen::MatrixXd detPos(static_cast<Eigen::Index>(detectors.size()), 3);
     for (std::size_t k = 0; k < sources.size(); ++k) {
         const auto i = static_cast<std::size_t>(std::ranges::find_if(parsed, [&](const auto& p) { return std::get<0>(p) == sources[k]; }) - parsed.begin());
-        srcPos.row(static_cast<Eigen::Index>(k)) = info.chs[i].chpos.ex.cast<double>().transpose();
+        srcPos.row(static_cast<Eigen::Index>(k)) = Eigen::Map<const Eigen::Vector3f>(info.chs[i].chpos.ex.data()).cast<double>().transpose();
     }
     for (std::size_t k = 0; k < detectors.size(); ++k) {
         const auto i = static_cast<std::size_t>(std::ranges::find_if(parsed, [&](const auto& p) { return std::get<1>(p) == detectors[k]; }) - parsed.begin());
-        detPos.row(static_cast<Eigen::Index>(k)) = info.chs[i].chpos.ey.cast<double>().transpose();
+        detPos.row(static_cast<Eigen::Index>(k)) = Eigen::Map<const Eigen::Vector3f>(info.chs[i].chpos.ey.data()).cast<double>().transpose();
     }
     probe.createDataset("sourcePos3D", HDF5Value::fromMatrix(srcPos));
     probe.createDataset("detectorPos3D", HDF5Value::fromMatrix(detPos));

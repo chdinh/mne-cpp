@@ -406,9 +406,9 @@ static bool ctf_meg_geometry(const CtfSensorInfo& sensor, ChannelInfo& channel)
     if (norm(origin) > std::numeric_limits<float>::max())
         return false;
     const auto rotate = [](const Axis& v, auto& out, double offset = 0) {
-        out(0) = static_cast<float>((v[0] - v[1]) / std::numbers::sqrt2);
-        out(1) = static_cast<float>((v[0] + v[1]) / std::numbers::sqrt2);
-        out(2) = static_cast<float>(v[2] + offset);
+        out[0] = static_cast<float>((v[0] - v[1]) / std::numbers::sqrt2);
+        out[1] = static_cast<float>((v[0] + v[1]) / std::numbers::sqrt2);
+        out[2] = static_cast<float>(v[2] + offset);
     };
     rotate(origin, channel.chpos.r0, 0.19);
     rotate(x, channel.chpos.ex);
@@ -416,7 +416,7 @@ static bool ctf_meg_geometry(const CtfSensorInfo& sensor, ChannelInfo& channel)
     rotate(z, channel.chpos.ez);
     channel.chpos.coil_type |= sensor.compensationGrade << 16;
     channel.coord_frame = FIFFV_COORD_DEVICE;
-    return channel.chpos.r0.allFinite();
+    return mne::is_finite(channel.chpos.r0);
 }
 
 //=============================================================================================================

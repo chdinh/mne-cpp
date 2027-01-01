@@ -125,7 +125,7 @@ BrowseTopomapSensors mne::browse_topomap_sensors(const Info& info, const std::st
             const ChannelInfo& first = info.chs[static_cast<std::size_t>(rows[0])];
             SensorLayout::Sensor sensor;
             sensor.name = first.ch_name;
-            sensor.position = map_position(first.chpos.r0.cast<double>(), origin);
+            sensor.position = map_position(Eigen::Map<const Eigen::Vector3f>(first.chpos.r0.data()).cast<double>(), origin);
             sensor.kind = first.kind;
             sensor.unit = first.unit;
             result.sensors.push_back(std::move(sensor));
@@ -135,12 +135,12 @@ BrowseTopomapSensors mne::browse_topomap_sensors(const Info& info, const std::st
     }
     for (int row = 0; row < info.nchan; ++row) {
         const ChannelInfo& channel = info.chs[static_cast<std::size_t>(row)];
-        if (analysis_type(channel) != type || !good(row) || channel.chpos.r0.norm() <= 0.0f) {
+        if (analysis_type(channel) != type || !good(row) || mne::norm(channel.chpos.r0) <= 0.0f) {
             continue;
         }
         SensorLayout::Sensor sensor;
         sensor.name = channel.ch_name;
-        sensor.position = map_position(channel.chpos.r0.cast<double>(), origin);
+        sensor.position = map_position(Eigen::Map<const Eigen::Vector3f>(channel.chpos.r0.data()).cast<double>(), origin);
         sensor.kind = channel.kind;
         sensor.unit = channel.unit;
         result.sensors.push_back(std::move(sensor));

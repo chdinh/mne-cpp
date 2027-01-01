@@ -532,7 +532,7 @@ void test_channel_selection_of_a_measurement()
 {
     // Two magnetometers, one bad, and three EEG electrodes on a cap of radius 9 cm that the layout file does not have
     auto info = std::make_shared<mne::Info>();
-    const auto add = [&info](const std::string& name, int kind, const Eigen::Vector3f& position) {
+    const auto add = [&info](const std::string& name, int kind, const mne::Vec3<float>& position) {
         mne::ChannelInfo ch;
         ch.ch_name = name;
         ch.kind = kind;

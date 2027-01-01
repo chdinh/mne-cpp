@@ -161,7 +161,7 @@ public:
             ch.kind = kinds[k];
             ch.coord_frame = frames[k];
             ch.ch_name = std::format("CH {}", k);
-            ch.chpos.r0 = Vector3f(k + 1.0f, 2.0f * k, -1.0f);
+            ch.chpos.r0 = {k + 1.0f, 2.0f * k, -1.0f};
             info.chs.push_back(ch);
         }
         // Without a device to head transform the MEG sensor cannot be placed, and the positions stay as they were

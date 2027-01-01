@@ -264,7 +264,7 @@ bool SensorFieldMapper::buildMapping(
         if (isBad(ch.ch_name))
             continue;
 
-        Eigen::Vector3f pos = ch.chpos.r0;
+        Eigen::Vector3f pos = Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data());
 
         if (ch.kind == FIFFV_MEG_CH) {
             if (hasDevHead)

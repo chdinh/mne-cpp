@@ -790,27 +790,13 @@ inline ChannelInfo FIFFTag::to_ch_info() const
         //   Convert loc into a more useful format
         //
         if (p_ChannelInfo.kind == FIFFV_MEG_CH || p_ChannelInfo.kind == FIFFV_REF_MEG_CH) {
-            p_ChannelInfo.coil_trans.setIdentity(4, 4);
-            // r0
-            for (r = 0; r < 3; ++r)
-                p_ChannelInfo.coil_trans(r, 3) = p_ChannelInfo.chpos.r0[r];
-            // ex
-            for (r = 0; r < 3; ++r)
-                p_ChannelInfo.coil_trans(r, 0) = p_ChannelInfo.chpos.ex[r];
-            // ey
-            for (r = 0; r < 3; ++r)
-                p_ChannelInfo.coil_trans(r, 1) = p_ChannelInfo.chpos.ey[r];
-            // ez
-            for (r = 0; r < 3; ++r)
-                p_ChannelInfo.coil_trans(r, 2) = p_ChannelInfo.chpos.ez[r];
-
+            const ChannelPosition& position = p_ChannelInfo.chpos;
+            p_ChannelInfo.coil_trans = make_transform(position.ex, position.ey, position.ez, position.r0);
             p_ChannelInfo.coord_frame = FIFFV_COORD_DEVICE;
         } else if (p_ChannelInfo.kind == FIFFV_EEG_CH) {
-            if (p_ChannelInfo.chpos.ex.norm() > 0) {
-                p_ChannelInfo.eeg_loc.block(0, 0, 3, 1) = p_ChannelInfo.chpos.r0.block(0, 0, 3, 1);
-                p_ChannelInfo.eeg_loc.block(0, 1, 3, 1) = p_ChannelInfo.chpos.ex.block(0, 0, 3, 1);
-            } else {
-                p_ChannelInfo.eeg_loc.block(0, 0, 3, 1) = p_ChannelInfo.chpos.r0.block(0, 0, 3, 1);
+            p_ChannelInfo.eeg_loc[0] = p_ChannelInfo.chpos.r0;
+            if (norm(p_ChannelInfo.chpos.ex) > 0) {
+                p_ChannelInfo.eeg_loc[1] = p_ChannelInfo.chpos.ex;
             }
             p_ChannelInfo.coord_frame = FIFFV_COORD_HEAD;
         }

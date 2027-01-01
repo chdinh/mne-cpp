@@ -572,7 +572,7 @@ public:
             const auto& channel = merged.info.chs[static_cast<std::size_t>(raw.info.nchan) + k];
             for (std::size_t axis = 0; axis < 3; ++axis) {
                 MNE_VERIFY(std::abs(result["device_positions_m"][k][axis].to_double() - expected[k][axis]) < 1e-7);
-                MNE_VERIFY(std::abs(static_cast<double>(channel.chpos.r0(static_cast<int>(axis))) - expected[k][axis]) < 1e-7);
+                MNE_VERIFY(std::abs(static_cast<double>(channel.chpos.r0[axis]) - expected[k][axis]) < 1e-7);
             }
         }
         Eigen::MatrixXd samples, times;
