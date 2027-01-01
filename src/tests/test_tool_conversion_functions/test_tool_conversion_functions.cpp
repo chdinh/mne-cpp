@@ -45,6 +45,7 @@
 
 #include <vector>
 #include <bit>
+#include <format>
 #include <fstream>
 #include <string>
 #include <cmath>
@@ -61,19 +62,15 @@ class TestToolConversionFunctions
 public:
     void initTestCase();
 
-    // --- BrainVision parser tests ---
-    void testParseBVHeaderBasic();
-    void testParseBVHeaderChannelInfo();
-    void testParseBVHeaderDefaults();
-    void testParseBVHeaderMissingChannels();
-    void testParseBVHeaderNonexistent();
-    void testParseBVMarkersBasic();
-    void testParseBVMarkersEmpty();
-    void testReadBVDataInt16Multiplexed();
-    void testReadBVDataFloat32Vectorized();
-    void testReadBVDataUint16();
-    void testReadBVDataWithRealFile();
-    void testBrainVisionRoundTrip();
+    // --- BrainVision conversion tests ---
+    void testConvertBrainVisionInt16Multiplexed();
+    void testConvertBrainVisionFloat32Vectorized();
+    void testConvertBrainVisionUint16();
+    void testBrainVisionHeaderFields();
+    void testBrainVisionHeaderDefaults();
+    void testBrainVisionMarkers();
+    void testConvertBrainVisionRejects();
+    void testConvertBrainVisionRealFile();
 
     // --- Digitizer conversion tests ---
     void testReadWriteHptsRoundTrip();
@@ -115,311 +112,215 @@ void TestToolConversionFunctions::initTestCase()
 }
 
 //=============================================================================================================
-// BrainVision parser tests
+// BrainVision conversion tests
 //=============================================================================================================
 
-void TestToolConversionFunctions::testParseBVHeaderBasic()
+namespace
 {
-    // Create a minimal .vhdr file
-    std::string vhdrPath = mne::utf8_from_path(m_tempDir.file_path("test.vhdr"));
-    std::ofstream out(mne::path_from_utf8(vhdrPath));
-    MNE_VERIFY(out.is_open());
-    out << "Brain Vision Data Exchange Header File Version 1.0\n"
-        << "; Test comment\n"
-        << "\n"
-        << "[Common Infos]\n"
-        << "DataFile=test.eeg\n"
-        << "MarkerFile=test.vmrk\n"
-        << "DataFormat=BINARY\n"
-        << "DataOrientation=MULTIPLEXED\n"
-        << "NumberOfChannels=3\n"
-        << "SamplingInterval=2000\n"
-        << "\n"
-        << "[Binary Infos]\n"
-        << "BinaryFormat=INT_16\n"
-        << "\n"
-        << "[Channel Infos]\n"
-        << "Ch1=Fp1,,0.5,µV\n"
-        << "Ch2=Fp2,,1.0,µV\n"
-        << "Ch3=Cz,,0.5,µV\n";
-    out.close();
 
-    BVHeader hdr;
-    MNE_VERIFY(parseBVHeader(vhdrPath, hdr));
-    MNE_COMPARE(hdr.dataFile, std::string("test.eeg"));
-    MNE_COMPARE(hdr.markerFile, std::string("test.vmrk"));
-    MNE_COMPARE(hdr.dataFormat, std::string("BINARY"));
-    MNE_COMPARE(hdr.dataOrientation, 0); // MULTIPLEXED
-    MNE_COMPARE(hdr.numberOfChannels, 3);
-    MNE_COMPARE(hdr.samplingInterval, 2000.0);
-    MNE_COMPARE(hdr.binaryFormat, std::string("INT_16"));
+/** Write <base>.vhdr, .vmrk (if any markers are given) and .eeg. @return The header's path. */
+template<typename Sample>
+std::filesystem::path write_brain_vision(const mne::TemporaryDirectory& dir, const std::string& base, const std::string& common, const std::string& format,
+                                         const std::string& channels, const std::string& markers, const std::vector<Sample>& samples)
+{
+    const auto header = dir.file_path(base + ".vhdr");
+    std::ofstream vhdr(header, std::ios::binary);
+    vhdr << "Brain Vision Data Exchange Header File Version 1.0\n; Test comment\n\n[Common Infos]\nDataFile=" << base << ".eeg\n";
+    if (!markers.empty()) {
+        vhdr << "MarkerFile=" << base << ".vmrk\n";
+        std::ofstream vmrk(dir.file_path(base + ".vmrk"), std::ios::binary);
+        vmrk << "Brain Vision Data Exchange Marker File, Version 1.0\n\n[Common Infos]\nDataFile=" << base << ".eeg\n\n[Marker Infos]\n"
+             << markers;
+    }
+    vhdr << common << "\n[Binary Infos]\nBinaryFormat=" << format << "\n";
+    if (!channels.empty()) {
+        vhdr << "\n[Channel Infos]\n"
+             << channels;
+    }
+    mne::test::BinaryFileWriter eeg(mne::utf8_from_path(dir.file_path(base + ".eeg")), std::endian::little, mne::test::BinaryFileWriter::Precision::Single);
+    for (const Sample value : samples) {
+        eeg << value;
+    }
+    eeg.close();
+    return header;
 }
 
-void TestToolConversionFunctions::testParseBVHeaderChannelInfo()
+/** Run mne_brain_vision2fiff in this process. @return Its exit code. */
+int convert_brain_vision(const std::filesystem::path& header, const std::filesystem::path& output)
 {
-    std::string vhdrPath = mne::utf8_from_path(m_tempDir.file_path("ch_test.vhdr"));
-    std::ofstream out(mne::path_from_utf8(vhdrPath));
-    MNE_VERIFY(out.is_open());
-    out << "[Common Infos]\n"
-        << "NumberOfChannels=3\n"
-        << "SamplingInterval=1000\n"
-        << "\n"
-        << "[Channel Infos]\n"
-        << "Ch1=EEG1,Ref,0.5,µV\n"
-        << "Ch2=EEG2,Ref,1.0,mV\n"
-        << "Ch3=EMG,,2.0,µV\n";
-    out.close();
-
-    BVHeader hdr;
-    MNE_VERIFY(parseBVHeader(vhdrPath, hdr));
-    MNE_COMPARE(std::ssize(hdr.channels), 3);
-    MNE_COMPARE(hdr.channels[0].name, std::string("EEG1"));
-    MNE_COMPARE(hdr.channels[0].refName, std::string("Ref"));
-    MNE_COMPARE(hdr.channels[0].resolution, 0.5);
-    MNE_COMPARE(hdr.channels[0].unit, std::string("µV"));
-    MNE_COMPARE(hdr.channels[1].resolution, 1.0);
-    MNE_COMPARE(hdr.channels[1].unit, std::string("mV"));
-    MNE_COMPARE(hdr.channels[2].name, std::string("EMG"));
+    std::vector<std::string> arguments{"mne_brain_vision2fiff", "--vhdr", mne::utf8_from_path(header), "--out", mne::utf8_from_path(output)};
+    std::vector<char*> argv;
+    for (std::string& argument : arguments) {
+        argv.push_back(argument.data());
+    }
+    argv.push_back(nullptr);
+    return _bv2fiff_main_unused(static_cast<int>(arguments.size()), argv.data());
 }
 
-void TestToolConversionFunctions::testParseBVHeaderDefaults()
+/** @return The samples of a raw FIFF file in SI units, empty if it cannot be read. */
+Eigen::MatrixXd read_si(const mne::Raw& raw)
 {
-    // Minimal header with very few fields - test defaults
-    std::string vhdrPath = mne::utf8_from_path(m_tempDir.file_path("default_test.vhdr"));
-    std::ofstream out(mne::path_from_utf8(vhdrPath));
-    MNE_VERIFY(out.is_open());
-    out << "[Common Infos]\n"
-        << "NumberOfChannels=2\n";
-    out.close();
-
-    BVHeader hdr;
-    MNE_VERIFY(parseBVHeader(vhdrPath, hdr));
-    MNE_COMPARE(hdr.dataOrientation, 0);                  // default: MULTIPLEXED
-    MNE_COMPARE(hdr.binaryFormat, std::string("INT_16")); // default
-    MNE_COMPARE(hdr.numberOfChannels, 2);
-    // Missing channels should be auto-filled
-    MNE_COMPARE(std::ssize(hdr.channels), 2);
-    MNE_COMPARE(hdr.channels[0].name, std::string("Ch1"));
-    MNE_COMPARE(hdr.channels[0].resolution, 1.0);
+    Eigen::MatrixXd data;
+    Eigen::MatrixXd times;
+    return raw.read_raw_segment(data, times, raw.first_samp, raw.last_samp) ? data : Eigen::MatrixXd();
 }
 
-void TestToolConversionFunctions::testParseBVHeaderMissingChannels()
-{
-    // NumberOfChannels > actual channel definitions
-    std::string vhdrPath = mne::utf8_from_path(m_tempDir.file_path("missing_ch.vhdr"));
-    std::ofstream out(mne::path_from_utf8(vhdrPath));
-    MNE_VERIFY(out.is_open());
-    out << "[Common Infos]\n"
-        << "NumberOfChannels=5\n"
-        << "[Channel Infos]\n"
-        << "Ch1=EEG1,,1.0,µV\n"
-        << "Ch2=EEG2,,1.0,µV\n";
-    out.close();
+} // namespace
 
-    BVHeader hdr;
-    MNE_VERIFY(parseBVHeader(vhdrPath, hdr));
-    MNE_COMPARE(std::ssize(hdr.channels), 5);
-    // First 2 from file, rest auto-generated
-    MNE_COMPARE(hdr.channels[0].name, std::string("EEG1"));
-    MNE_COMPARE(hdr.channels[2].name, std::string("Ch3"));
+//=============================================================================================================
+
+void TestToolConversionFunctions::testConvertBrainVisionInt16Multiplexed()
+{
+    // Counts times resolution times unit: 0.5 uV, 1 mV and 2 uV per count, channels interleaved
+    const std::vector<std::int16_t> counts{100, 200, -300, 300, 400, 500, 500, -600, 700, 700, 800, 32767};
+    const auto header = write_brain_vision(m_tempDir, "int16", "DataFormat=BINARY\nDataOrientation=MULTIPLEXED\nNumberOfChannels=3\nSamplingInterval=2000\n", "INT_16",
+                                           "Ch1=Fp1,,0.5,\xC2\xB5V\nCh2=Cz,,1.0,mV\nCh3=EMG,,2.0,\xC2\xB5V\n",
+                                           "Mk1=New Segment,,1,1,0,20260102030405000000\nMk2=Stimulus,S  1,2,1,0\nMk3=Stimulus,S  2,3,2,3\n", counts);
+    const auto output = m_tempDir.file_path("int16_raw.fif");
+    MNE_COMPARE(convert_brain_vision(header, output), 0);
+
+    const auto raw = mne::read_raw_fif(output);
+    MNE_VERIFY(raw.has_value());
+    MNE_COMPARE(raw->info.ch_names, (mne::StringList{"Fp1", "Cz", "EMG"}));
+    MNE_COMPARE(raw->info.sfreq, 500.0f);
+    MNE_COMPARE(raw->info.chs[0].kind, FIFFV_EEG_CH);
+    MNE_COMPARE(raw->info.chs[2].kind, FIFFV_EMG_CH);
+    const Eigen::MatrixXd data = read_si(*raw);
+    MNE_VERIFY(data.rows() == 3 && data.cols() == 4);
+    const std::vector<double> volts{0.5e-6, 1e-3, 2e-6};
+    for (Eigen::Index t = 0; t < 4; ++t) {
+        for (Eigen::Index c = 0; c < 3; ++c) {
+            const double expected = counts[static_cast<std::size_t>(3 * t + c)] * volts[static_cast<std::size_t>(c)];
+            MNE_VERIFY2(std::abs(data(c, t) - expected) <= 2e-7 * std::abs(expected), std::format("channel {} sample {}: {} V, not {} V", c, t, data(c, t), expected));
+        }
+    }
+    // 1-based marker positions become seconds from the first sample; the initial New Segment is the measurement date
+    MNE_COMPARE(std::ssize(raw->annotations), 2);
+    MNE_COMPARE(raw->annotations[0].description, std::string("Stimulus/S  1"));
+    MNE_VERIFY(std::abs(raw->annotations[0].onset - raw->first_samp / 500.0 - 0.002) < 1e-6);
+    MNE_VERIFY(std::abs(raw->annotations[1].onset - raw->first_samp / 500.0 - 0.004) < 1e-6);
+    MNE_VERIFY(std::abs(raw->annotations[1].duration - 0.004) < 1e-6);
+    MNE_COMPARE(raw->info.meas_date[0], 1767323045); // 2026-01-02 03:04:05 UTC
 }
 
-void TestToolConversionFunctions::testParseBVHeaderNonexistent()
+void TestToolConversionFunctions::testConvertBrainVisionFloat32Vectorized()
 {
-    BVHeader hdr;
-    MNE_VERIFY(!parseBVHeader("/nonexistent/path.vhdr", hdr));
+    // All samples of one channel, then all of the next
+    const auto header = write_brain_vision(m_tempDir, "float32", "DataOrientation=VECTORIZED\nNumberOfChannels=2\nSamplingInterval=500\n", "IEEE_FLOAT_32",
+                                           "Ch1=A,,2.0,V\nCh2=B,,1.0,V\n", {}, std::vector<float>{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f});
+    const auto output = m_tempDir.file_path("float32_raw.fif");
+    MNE_COMPARE(convert_brain_vision(header, output), 0);
+    const auto raw = mne::read_raw_fif(output);
+    MNE_VERIFY(raw.has_value());
+    MNE_COMPARE(raw->info.sfreq, 2000.0f);
+    Eigen::MatrixXd expected(2, 3);
+    expected << 2, 4, 6, 4, 5, 6;
+    MNE_COMPARE(read_si(*raw), expected);
 }
 
-void TestToolConversionFunctions::testParseBVMarkersBasic()
+void TestToolConversionFunctions::testConvertBrainVisionUint16()
 {
-    std::string vmrkPath = mne::utf8_from_path(m_tempDir.file_path("test.vmrk"));
-    std::ofstream out(mne::path_from_utf8(vmrkPath));
-    MNE_VERIFY(out.is_open());
-    out << "Brain Vision Data Exchange Marker File Version 1.0\n"
-        << "\n"
-        << "[Marker Infos]\n"
-        << "Mk1=Stimulus,S  1,100,1,0\n"
-        << "Mk2=Response,R  1,250,1,0\n"
-        << "Mk3=Stimulus,S  2,500,2,3\n";
-    out.close();
-
-    BVHeader hdr;
-    MNE_VERIFY(parseBVMarkers(vmrkPath, hdr));
-    MNE_COMPARE(std::ssize(hdr.markers), 3);
-    MNE_COMPARE(hdr.markers[0].type, std::string("Stimulus"));
-    MNE_COMPARE(hdr.markers[0].description, std::string("S  1"));
-    MNE_COMPARE(hdr.markers[0].position, 100);
-    MNE_COMPARE(hdr.markers[0].duration, 1);
-    MNE_COMPARE(hdr.markers[0].channel, 0);
-    MNE_COMPARE(hdr.markers[2].channel, 3);
+    // Counts above 32767 stay positive
+    const auto header = write_brain_vision(m_tempDir, "uint16", "NumberOfChannels=1\nSamplingInterval=1000\n", "UINT_16", "Ch1=A,,0.1,V\n", {},
+                                           std::vector<std::uint16_t>{1000, 2000, 65535});
+    const auto output = m_tempDir.file_path("uint16_raw.fif");
+    MNE_COMPARE(convert_brain_vision(header, output), 0);
+    const auto raw = mne::read_raw_fif(output);
+    MNE_VERIFY(raw.has_value());
+    const Eigen::MatrixXd data = read_si(*raw);
+    MNE_VERIFY(data.rows() == 1 && data.cols() == 3);
+    MNE_VERIFY(std::abs(data(0, 0) - 100.0) < 1e-4);
+    MNE_VERIFY(std::abs(data(0, 1) - 200.0) < 1e-4);
+    MNE_VERIFY(std::abs(data(0, 2) - 6553.5) < 1e-2);
 }
 
-void TestToolConversionFunctions::testParseBVMarkersEmpty()
+void TestToolConversionFunctions::testBrainVisionHeaderFields()
 {
-    BVHeader hdr;
-    MNE_VERIFY(!parseBVMarkers("/nonexistent/markers.vmrk", hdr));
+    const auto header = write_brain_vision(m_tempDir, "fields", "DataFormat=BINARY\nDataOrientation=VECTORIZED\nNumberOfChannels=4\nSamplingInterval=500\n", "IEEE_FLOAT_32",
+                                           "Ch1=EEG1,Ref,0.5,\xC2\xB5V\nCh2=EEG2,Ref,1.0,mV\nCh3=EOG,,2.0,\xC2\xB5V\nCh4=STI,,1.0,V\n", {}, std::vector<float>(8, 0.0f));
+    mne::BrainVisionReader reader;
+    MNE_VERIFY(reader.open(header));
+    MNE_COMPARE(reader.sfreq(), 2000.0f);
+    MNE_COMPARE(reader.sample_count(), 2L);
+    const auto& channels = reader.channel_infos();
+    MNE_COMPARE(std::ssize(channels), 4);
+    MNE_COMPARE(channels[0].name, std::string("EEG1"));
+    MNE_COMPARE(channels[0].reference, std::string("Ref"));
+    MNE_COMPARE(channels[0].resolution, 0.5f);
+    MNE_COMPARE(channels[0].unit, std::string("\xC2\xB5V"));
+    MNE_COMPARE(channels[1].unit, std::string("mV"));
+    MNE_COMPARE(channels[2].resolution, 2.0f);
+    MNE_COMPARE(channels[3].unit, std::string("V"));
 }
 
-void TestToolConversionFunctions::testReadBVDataInt16Multiplexed()
+void TestToolConversionFunctions::testBrainVisionHeaderDefaults()
 {
-    // Create binary INT_16 data: 2 channels, 4 samples, multiplexed
-    std::string dataPath = mne::utf8_from_path(m_tempDir.file_path("int16_mux.eeg"));
-    mne::test::BinaryFileWriter ds(dataPath, std::endian::little);
-    MNE_VERIFY(ds.is_open());
-    // Multiplexed: [ch0_s0, ch1_s0, ch0_s1, ch1_s1, ...]
-    std::int16_t values[] = {100, 200, 300, 400, 500, 600, 700, 800};
-    for (int i = 0; i < 8; i++)
-        ds << values[i];
-    ds.close();
-
-    BVHeader hdr;
-    hdr.numberOfChannels = 2;
-    hdr.binaryFormat = "INT_16";
-    hdr.dataOrientation = 0; // MULTIPLEXED
-    hdr.channels.clear();
-    BVChannelInfo ch1;
-    ch1.name = "A";
-    ch1.resolution = 0.5;
-    hdr.channels.push_back(ch1);
-    BVChannelInfo ch2;
-    ch2.name = "B";
-    ch2.resolution = 1.0;
-    hdr.channels.push_back(ch2);
-
-    MatrixXd data;
-    MNE_VERIFY(readBVData(dataPath, hdr, data));
-    MNE_COMPARE(data.rows(), 2);
-    MNE_COMPARE(data.cols(), (Eigen::Index)4);
-    // ch0: 100*0.5, 300*0.5, 500*0.5, 700*0.5
-    MNE_COMPARE(data(0, 0), 50.0);
-    MNE_COMPARE(data(0, 1), 150.0);
-    // ch1: 200*1.0, 400*1.0, 600*1.0, 800*1.0
-    MNE_COMPARE(data(1, 0), 200.0);
-    MNE_COMPARE(data(1, 3), 800.0);
+    // Without an orientation the samples are interleaved; channels without an entry are Ch<N> in microvolts
+    const auto header = write_brain_vision(m_tempDir, "defaults", "NumberOfChannels=3\nSamplingInterval=1000\n", "INT_16", "Ch1=EEG1,,1.0,\xC2\xB5V\n", {},
+                                           std::vector<std::int16_t>{1, 2, 3, 4, 5, 6});
+    mne::BrainVisionReader reader;
+    MNE_VERIFY(reader.open(header));
+    MNE_COMPARE(std::ssize(reader.channel_infos()), 3);
+    MNE_COMPARE(reader.channel_infos()[0].name, std::string("EEG1"));
+    MNE_COMPARE(reader.channel_infos()[2].name, std::string("Ch3"));
+    MNE_COMPARE(reader.channel_infos()[2].resolution, 1.0f);
+    Eigen::MatrixXf expected(3, 2);
+    expected << 1, 4, 2, 5, 3, 6;
+    MNE_VERIFY(reader.read_raw_segment(0, 2).isApprox(expected * 1e-6f));
 }
 
-void TestToolConversionFunctions::testReadBVDataFloat32Vectorized()
+void TestToolConversionFunctions::testBrainVisionMarkers()
 {
-    // Create binary IEEE_FLOAT_32 data: 2 channels, 3 samples, vectorized
-    std::string dataPath = mne::utf8_from_path(m_tempDir.file_path("float32_vec.eeg"));
-    mne::test::BinaryFileWriter ds(dataPath, std::endian::little, mne::test::BinaryFileWriter::Precision::Single);
-    MNE_VERIFY(ds.is_open());
-    // Vectorized: all ch0 samples, then all ch1 samples
-    float values[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
-    for (int i = 0; i < 6; i++)
-        ds << values[i];
-    ds.close();
-
-    BVHeader hdr;
-    hdr.numberOfChannels = 2;
-    hdr.binaryFormat = "IEEE_FLOAT_32";
-    hdr.dataOrientation = 1; // VECTORIZED
-    hdr.channels.clear();
-    BVChannelInfo ch1;
-    ch1.name = "A";
-    ch1.resolution = 2.0;
-    hdr.channels.push_back(ch1);
-    BVChannelInfo ch2;
-    ch2.name = "B";
-    ch2.resolution = 1.0;
-    hdr.channels.push_back(ch2);
-
-    MatrixXd data;
-    MNE_VERIFY(readBVData(dataPath, hdr, data));
-    MNE_COMPARE(data.rows(), 2);
-    MNE_COMPARE(data.cols(), (Eigen::Index)3);
-    MNE_COMPARE(data(0, 0), 2.0); // 1.0 * 2.0
-    MNE_COMPARE(data(0, 2), 6.0); // 3.0 * 2.0
-    MNE_COMPARE(data(1, 0), 4.0); // 4.0 * 1.0
+    const auto header = write_brain_vision(m_tempDir, "markers", "NumberOfChannels=3\nSamplingInterval=1000\n", "INT_16", {},
+                                           "Mk1=Stimulus,S  1,100,1,0\nMk2=Response,R  1,250,1,0\nMk3=Stimulus,S  2,499,2,3\n", std::vector<std::int16_t>(1500, 0));
+    mne::BrainVisionReader reader;
+    MNE_VERIFY(reader.open(header));
+    const auto& markers = reader.markers();
+    MNE_COMPARE(std::ssize(markers), 3);
+    MNE_COMPARE(markers[0].type, std::string("Stimulus"));
+    MNE_COMPARE(markers[0].description, std::string("S  1"));
+    MNE_COMPARE(markers[0].position, 99L); // 1-based in the file
+    MNE_COMPARE(markers[0].duration, 1L);
+    MNE_COMPARE(markers[0].channel, 0);
+    MNE_COMPARE(markers[1].type, std::string("Response"));
+    MNE_COMPARE(markers[2].position, 498L);
+    MNE_COMPARE(markers[2].channel, 3);
 }
 
-void TestToolConversionFunctions::testReadBVDataUint16()
+void TestToolConversionFunctions::testConvertBrainVisionRejects()
 {
-    std::string dataPath = mne::utf8_from_path(m_tempDir.file_path("uint16.eeg"));
-    mne::test::BinaryFileWriter ds(dataPath, std::endian::little);
-    MNE_VERIFY(ds.is_open());
-    std::uint16_t values[] = {1000, 2000};
-    for (int i = 0; i < 2; i++)
-        ds << values[i];
-    ds.close();
-
-    BVHeader hdr;
-    hdr.numberOfChannels = 1;
-    hdr.binaryFormat = "UINT_16";
-    hdr.dataOrientation = 0;
-    hdr.channels.clear();
-    BVChannelInfo ch;
-    ch.name = "A";
-    ch.resolution = 0.1;
-    hdr.channels.push_back(ch);
-
-    MatrixXd data;
-    MNE_VERIFY(readBVData(dataPath, hdr, data));
-    MNE_COMPARE(data.rows(), 1);
-    MNE_COMPARE(data.cols(), (Eigen::Index)2);
-    MNE_VERIFY(std::abs(data(0, 0) - 100.0) < 0.01); // 1000 * 0.1
-    MNE_VERIFY(std::abs(data(0, 1) - 200.0) < 0.01); // 2000 * 0.1
+    const auto output = m_tempDir.file_path("rejected_raw.fif");
+    MNE_VERIFY(convert_brain_vision(m_tempDir.file_path("nonexistent.vhdr"), output) != 0);
+    // A header that names a marker file which is missing, and a data file that ends inside a frame
+    const std::string common = "NumberOfChannels=2\nSamplingInterval=1000\n";
+    const auto noMarkers = write_brain_vision(m_tempDir, "nomarkers", common + "MarkerFile=absent.vmrk\n", "INT_16", {}, {}, std::vector<std::int16_t>{1, 2});
+    MNE_VERIFY(convert_brain_vision(noMarkers, output) != 0);
+    const auto partial = write_brain_vision(m_tempDir, "partial", common, "INT_16", {}, {}, std::vector<std::int16_t>{1, 2, 3});
+    MNE_VERIFY(convert_brain_vision(partial, output) != 0);
+    const auto noRate = write_brain_vision(m_tempDir, "norate", "NumberOfChannels=2\n", "INT_16", {}, {}, std::vector<std::int16_t>{1, 2});
+    MNE_VERIFY(convert_brain_vision(noRate, output) != 0);
+    MNE_VERIFY(!std::filesystem::exists(output));
 }
 
-void TestToolConversionFunctions::testReadBVDataWithRealFile()
+void TestToolConversionFunctions::testConvertBrainVisionRealFile()
 {
-    std::string vhdrPath = m_sResourcePath + "BIDS/sub-01/ses-01/ieeg/sub-01_ses-01_task-rest_ieeg.vhdr";
-    if (!std::filesystem::exists(mne::path_from_utf8(vhdrPath)))
+    const auto header = mne::path_from_utf8(m_sResourcePath + "BIDS/sub-01/ses-01/ieeg/sub-01_ses-01_task-rest_ieeg.vhdr");
+    if (!std::filesystem::exists(header)) {
         MNE_SKIP("BIDS BrainVision test data not available");
-
-    BVHeader hdr;
-    MNE_VERIFY(parseBVHeader(vhdrPath, hdr));
-    MNE_COMPARE(hdr.numberOfChannels, 32);
-    MNE_COMPARE(hdr.dataFormat, std::string("BINARY"));
-    MNE_COMPARE(hdr.binaryFormat, std::string("INT_16"));
-
-    // Parse markers
-    std::string vmrkPath = m_sResourcePath + "BIDS/sub-01/ses-01/ieeg/sub-01_ses-01_task-rest_ieeg.vmrk";
-    if (std::filesystem::exists(mne::path_from_utf8(vmrkPath))) {
-        MNE_VERIFY(parseBVMarkers(vmrkPath, hdr));
-        MNE_VERIFY(!hdr.markers.empty());
     }
+    mne::BrainVisionReader reader;
+    MNE_VERIFY(reader.open(header));
+    MNE_COMPARE(reader.channel_count(), 32);
+    MNE_VERIFY(!reader.markers().empty());
 
-    // Read actual data
-    std::string dataPath = mne::utf8_from_path(mne::path_from_utf8(vhdrPath).parent_path()) + "/" + hdr.dataFile;
-    if (std::filesystem::exists(mne::path_from_utf8(dataPath))) {
-        MatrixXd data;
-        MNE_VERIFY(readBVData(dataPath, hdr, data));
-        MNE_COMPARE(data.rows(), 32);
-        MNE_VERIFY(data.cols() > 0);
-    }
-}
-
-void TestToolConversionFunctions::testBrainVisionRoundTrip()
-{
-    // Write a BV header, parse it, verify all fields
-    std::string vhdrPath = mne::utf8_from_path(m_tempDir.file_path("roundtrip.vhdr"));
-    {
-        std::ofstream out(mne::path_from_utf8(vhdrPath));
-        MNE_VERIFY(out.is_open());
-        out << "[Common Infos]\n"
-            << "DataFile=roundtrip.eeg\n"
-            << "DataFormat=BINARY\n"
-            << "DataOrientation=VECTORIZED\n"
-            << "NumberOfChannels=4\n"
-            << "SamplingInterval=500\n"
-            << "[Binary Infos]\n"
-            << "BinaryFormat=IEEE_FLOAT_32\n"
-            << "[Channel Infos]\n"
-            << "Ch1=EEG1,,0.5,µV\n"
-            << "Ch2=EEG2,,1.0,µV\n"
-            << "Ch3=EOG,,2.0,µV\n"
-            << "Ch4=STI,,1.0,V\n";
-        out.close();
-    }
-
-    BVHeader hdr;
-    MNE_VERIFY(parseBVHeader(vhdrPath, hdr));
-    MNE_COMPARE(hdr.dataOrientation, 1); // VECTORIZED
-    MNE_COMPARE(hdr.binaryFormat, std::string("IEEE_FLOAT_32"));
-    MNE_COMPARE(hdr.samplingInterval, 500.0);
-    MNE_COMPARE(std::ssize(hdr.channels), 4);
-    MNE_COMPARE(hdr.channels[3].unit, std::string("V"));
+    const auto output = m_tempDir.file_path("ieeg_raw.fif");
+    MNE_COMPARE(convert_brain_vision(header, output), 0);
+    const auto raw = mne::read_raw_fif(output);
+    MNE_VERIFY(raw.has_value());
+    const Eigen::MatrixXd data = read_si(*raw);
+    const Eigen::MatrixXd expected = reader.read_raw_segment(0, reader.sample_count()).cast<double>();
+    MNE_VERIFY(data.rows() == 32 && data.cols() == expected.cols());
+    MNE_VERIFY((data - expected).cwiseAbs().maxCoeff() <= 1e-7 * expected.cwiseAbs().maxCoeff());
 }
 
 //=============================================================================================================
@@ -852,4 +753,4 @@ void TestToolConversionFunctions::cleanupTestCase()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestToolConversionFunctions, MNE_TEST(testParseBVHeaderBasic), MNE_TEST(testParseBVHeaderChannelInfo), MNE_TEST(testParseBVHeaderDefaults), MNE_TEST(testParseBVHeaderMissingChannels), MNE_TEST(testParseBVHeaderNonexistent), MNE_TEST(testParseBVMarkersBasic), MNE_TEST(testParseBVMarkersEmpty), MNE_TEST(testReadBVDataInt16Multiplexed), MNE_TEST(testReadBVDataFloat32Vectorized), MNE_TEST(testReadBVDataUint16), MNE_TEST(testReadBVDataWithRealFile), MNE_TEST(testBrainVisionRoundTrip), MNE_TEST(testReadWriteHptsRoundTrip), MNE_TEST(testReadHptsCategories), MNE_TEST(testReadHptsCoordinateConversion), MNE_TEST(testWriteHptsFormat), MNE_TEST(testReadWriteFifDigRoundTrip), MNE_TEST(testReadHptsEmpty), MNE_TEST(testReadHptsComments), MNE_TEST(testDetectFormatFif), MNE_TEST(testDetectFormatTri), MNE_TEST(testDetectFormatSmf), MNE_TEST(testDetectFormatFreeSurfer), MNE_TEST(testDetectFormatUnknown), MNE_TEST(testTriFileRoundTrip), MNE_TEST(testTriFileIndexing), MNE_TEST(testSmfFileRoundTrip), MNE_TEST(testFifSurfaceRoundTrip), MNE_TEST(testFifSurfaceWithRealBem), MNE_TEST(testConvertTriToSmf), MNE_TEST(testSurfaceWithLargeMesh))
+MNE_TEST_MAIN(TestToolConversionFunctions, MNE_TEST(testConvertBrainVisionInt16Multiplexed), MNE_TEST(testConvertBrainVisionFloat32Vectorized), MNE_TEST(testConvertBrainVisionUint16), MNE_TEST(testBrainVisionHeaderFields), MNE_TEST(testBrainVisionHeaderDefaults), MNE_TEST(testBrainVisionMarkers), MNE_TEST(testConvertBrainVisionRejects), MNE_TEST(testConvertBrainVisionRealFile), MNE_TEST(testReadWriteHptsRoundTrip), MNE_TEST(testReadHptsCategories), MNE_TEST(testReadHptsCoordinateConversion), MNE_TEST(testWriteHptsFormat), MNE_TEST(testReadWriteFifDigRoundTrip), MNE_TEST(testReadHptsEmpty), MNE_TEST(testReadHptsComments), MNE_TEST(testDetectFormatFif), MNE_TEST(testDetectFormatTri), MNE_TEST(testDetectFormatSmf), MNE_TEST(testDetectFormatFreeSurfer), MNE_TEST(testDetectFormatUnknown), MNE_TEST(testTriFileRoundTrip), MNE_TEST(testTriFileIndexing), MNE_TEST(testSmfFileRoundTrip), MNE_TEST(testFifSurfaceRoundTrip), MNE_TEST(testFifSurfaceWithRealBem), MNE_TEST(testConvertTriToSmf), MNE_TEST(testSurfaceWithLargeMesh))
