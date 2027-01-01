@@ -18,6 +18,7 @@
 
 #include <mne/base/base.h>
 #include <mne/fwd/fwd.h>
+#include <mne/math/math.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES

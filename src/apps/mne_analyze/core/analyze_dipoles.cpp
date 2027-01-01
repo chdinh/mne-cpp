@@ -27,6 +27,7 @@
 #include <mne/engine/engine.h>
 #include <mne/fwd/fwd.h>
 #include <mne/io/io.h>
+#include <mne/math/math.h>
 
 //=============================================================================================================
 // STL INCLUDES

@@ -21,6 +21,7 @@
 #include <mne/fwd/fwd.h>
 #include <mne/inv/inv.h>
 #include <mne/io/io.h>
+#include <mne/math/math.h>
 #include <mne/ml/model_store.h>
 #include <mne/viz/viz.h>
 

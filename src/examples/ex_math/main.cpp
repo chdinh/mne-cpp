@@ -380,7 +380,7 @@ int main()
     // Voxels of 1 mm with the axes left, down and forward; the transform applied first stands on the right
     const auto voxelToHead = make_transform<double>({-1, 0, 0}, {0, 0, -1}, {0, 1, 0}, {128, -128, 128}); // mm
     const Vec3<double> nasion = transform_point(voxelToHead, {128, 110, 220});
-    const auto headToVoxel = inverse(voxelToHead); // empty for a transform that maps the volume to a plane
+    const auto headToVoxel = mne::inverse(voxelToHead); // empty for a transform that maps the volume to a plane
     const Vec3<double> voxelOfNasion = transform_point(headToVoxel.value(), nasion);
     //! [geometry_usage]
     ok &= expect(nasion == Vec3<double>{0, 92, 18} && voxelOfNasion == Vec3<double>{128, 110, 220} && matmul(*headToVoxel, voxelToHead) == identity_transform<double>(),

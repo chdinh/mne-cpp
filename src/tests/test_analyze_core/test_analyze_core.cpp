@@ -49,6 +49,7 @@
 #include <mne/io/fiff/fiff_evoked_io.h>
 #include <mne/io/fiff/fiff_stream.h>
 #include <mne/io/fiff/fiff_trans_io.h>
+#include <mne/math/geometry.h>
 #include <mne/viz/app/application.h>
 #include <mne/viz/app/application_session.h>
 #include <mne/viz/brain/brainsurface.h>
@@ -609,9 +610,8 @@ void test_mri_planes()
     const std::optional<Eigen::Vector3i> voxel = planes.voxel_of(point);
     const auto surfaceToVoxel = inverse(matrix_cast<double>(volume->computeVox2RasTkr()));
     CHECK(surfaceToVoxel);
-    const Vec3<double> voxel = transform_point(*surfaceToVoxel, {point.x(), point.y(), point.z()});
-    const Eigen::Vector3d expected(voxel[0], voxel[1], voxel[2]);
-    CHECK(voxel && voxel->x() == std::lround(expected.x()) && voxel->y() == std::lround(expected.y()) && voxel->z() == std::lround(expected.z()));
+    const Vec3<double> expected = transform_point(*surfaceToVoxel, {point.x(), point.y(), point.z()});
+    CHECK(voxel && voxel->x() == std::lround(expected[0]) && voxel->y() == std::lround(expected[1]) && voxel->z() == std::lround(expected[2]));
     for (const AnalyzeMriPlanes::Plane plane : {AnalyzeMriPlanes::Plane::Axial, AnalyzeMriPlanes::Plane::Coronal, AnalyzeMriPlanes::Plane::Sagittal}) {
         const Eigen::Vector2d uv = planes.image_position(plane, point);
         CHECK((planes.point_at(plane, point, uv.x(), uv.y()) - point).norm() < 1e-9);

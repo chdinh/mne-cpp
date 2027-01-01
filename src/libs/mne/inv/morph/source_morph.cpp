@@ -53,7 +53,7 @@ using namespace Eigen;
 namespace
 {
 
-using RowSparse = SparseMatrix<double, RowMajor>;
+using RowSparse = Eigen::SparseMatrix<double, RowMajor>;
 
 /** @return The adjacency of the vertices of a triangulation with the vertices themselves (mesh_edges + identity). */
 RowSparse edges_with_self(const MatrixX3i& tris, Index n)
@@ -264,7 +264,7 @@ Expected<SourceMorph> SourceMorph::computeSurface(const std::array<std::vector<V
 SourceMorph SourceMorph::fromMatrix(SourceMorphSettings settings,
                                     const std::vector<std::vector<VertexIndex>>& verticesFrom,
                                     const std::vector<std::vector<VertexIndex>>& verticesTo,
-                                    SparseMatrix<double> matrix)
+                                    Eigen::SparseMatrix<double> matrix)
 {
     SourceMorph morph;
     std::vector<VertexIndex> from;
@@ -298,7 +298,7 @@ SourceMorph SourceMorph::fromMatrix(SourceMorphSettings settings,
 
 void SourceMorph::compute(const std::vector<VertexIndex>& verticesFrom,
                           const std::vector<VertexIndex>& verticesTo,
-                          const SparseMatrix<double>& morphMap)
+                          const Eigen::SparseMatrix<double>& morphMap)
 {
     if (verticesFrom.empty() || verticesTo.empty()) {
         mne::Log::warning("[SourceMorph::compute] Empty vertex vectors.");

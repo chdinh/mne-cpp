@@ -422,13 +422,13 @@ void TestMneLabelPython::assembleKernel_label()
     InverseOperator prepared = inv.prepare_inverse_operator(evoked.nave, 1.0f / 9.0f, dSPM, sLORETA);
 
     MatrixXd kFull;
-    SparseMatrix<double> nnFull;
+    Eigen::SparseMatrix<double> nnFull;
     std::vector<std::vector<VertexIndex>> vFull;
     MNE_VERIFY(prepared.assemble_kernel(Label(), method, false, kFull, nnFull, vFull));
 
     const Label l = label(name);
     MatrixXd kLabel;
-    SparseMatrix<double> nnLabel;
+    Eigen::SparseMatrix<double> nnLabel;
     std::vector<std::vector<VertexIndex>> vLabel;
     MNE_VERIFY(prepared.assemble_kernel(l, method, false, kLabel, nnLabel, vLabel));
 
@@ -504,7 +504,7 @@ void TestMneLabelPython::clusterKernel_invariants()
     InverseOperator inv = InverseOperator::make_inverse_operator(evoked.info, fwd, cov, 0.2f, 0.8f, false, true)
                               .prepare_inverse_operator(evoked.nave, 1.0f / 9.0f, false);
     MatrixXd K;
-    SparseMatrix<double> nn;
+    Eigen::SparseMatrix<double> nn;
     std::vector<std::vector<VertexIndex>> v;
     MNE_VERIFY(inv.assemble_kernel(Label(), "MNE", false, K, nn, v));
 

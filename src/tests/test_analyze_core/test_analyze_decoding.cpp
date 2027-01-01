@@ -207,7 +207,7 @@ struct VisualRecording
     /** Excludes [begin, end) in samples from the start of the recording. */
     void annotate(const char* description, double begin, double end, std::vector<std::string> names = {})
     {
-        annotations.push_back(Annotation{.onset = (first_sample + begin) / 100.0, .duration = (end - begin) / 100.0, .description = description, .ch_names = std::move(names)});
+        annotations.push_back(Annotation{.onset = (first_sample + begin) / 100.0, .duration = (end - begin) / 100.0, .description = description, .ch_names = std::move(names), .comment = {}, .extras = {}});
     }
 
     Expected<void> write(const std::filesystem::path& path) const

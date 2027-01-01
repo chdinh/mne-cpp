@@ -438,12 +438,12 @@ void TestMneSourceSpaceOpsPython::readsPythonVolumeSpace()
     MNE_COMPARE(v.MRI_volume, std::string("T1.mgz"));
 
     MNE_VERIFY(v.voxel_surf_RAS_t && !v.voxel_surf_RAS_t->empty());
-    Matrix<float, 3, 4> srcMri;
+    Eigen::Matrix<float, 3, 4> srcMri;
     srcMri << 0.025f, 0.0f, 0.0f, -0.075f, 0.0f, 0.025f, 0.0f, -0.1f, 0.0f, 0.0f, 0.025f, -0.05f;
     MNE_VERIFY((v.voxel_surf_RAS_t->trans.topRows<3>() - srcMri).cwiseAbs().maxCoeff() < 1e-7f);
 
     MNE_VERIFY(v.MRI_voxel_surf_RAS_t && !v.MRI_voxel_surf_RAS_t->empty());
-    Matrix<float, 3, 4> voxMri;
+    Eigen::Matrix<float, 3, 4> voxMri;
     voxMri << -0.001f, 0.0f, 0.0f, 0.128f, 0.0f, 0.0f, 0.001f, -0.128f, 0.0f, -0.001f, 0.0f, 0.128f;
     MNE_VERIFY((v.MRI_voxel_surf_RAS_t->trans.topRows<3>() - voxMri).cwiseAbs().maxCoeff() < 1e-7f);
 

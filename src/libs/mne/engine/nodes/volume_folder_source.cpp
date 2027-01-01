@@ -17,6 +17,7 @@
 #include "volume_folder_source.h"
 
 #include <mne/io/dicom/dicom_file.h>
+#include <mne/math/geometry.h>
 #include <mne/mri/mri_volume.h>
 #include <mne/mri/nifti_reader.h>
 

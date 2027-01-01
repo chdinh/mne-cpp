@@ -441,7 +441,7 @@ void TestFiffRWR::readsASegmentStartingOnTheLastSampleOfABuffer()
 
     MNE_VERIFY(raw.read_raw_segment(data, times, from, to));
     MNE_VERIFY(data == expected);
-    SparseMatrix<double> mult;
+    Eigen::SparseMatrix<double> mult;
     MNE_VERIFY(raw.read_raw_segment(data, times, mult, from, to));
     MNE_VERIFY(data == expected);
 }

@@ -17,6 +17,7 @@
 #include "analyze_views.h"
 
 #include <mne/base/base.h>
+#include <mne/math/math.h>
 
 //=============================================================================================================
 // STL INCLUDES

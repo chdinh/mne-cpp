@@ -22,6 +22,7 @@
 #include <mne/io/eeglab/eeglab_reader.h>
 #include <mne/io/hdf5/hdf5_file.h>
 #include <mne/io/io.h>
+#include <mne/math/math.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES

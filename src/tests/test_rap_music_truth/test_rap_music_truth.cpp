@@ -83,7 +83,7 @@ Forward makeForward(const MatrixXd& G)
 }
 
 // Data from one correlated pair per entry; pairs get independent time courses.
-MatrixXd makeData(const MatrixXd& G, const std::vector<std::pair<int, int>>& pairs, const std::vector<Matrix<double, 6, 1>>& ori)
+MatrixXd makeData(const MatrixXd& G, const std::vector<std::pair<int, int>>& pairs, const std::vector<Eigen::Matrix<double, 6, 1>>& ori)
 {
     MatrixXd data = MatrixXd::Zero(kChannels, kSamples);
     for (int p = 0; p < static_cast<int>(pairs.size()); ++p) {
@@ -140,7 +140,7 @@ void TestRAPMUSICTruth::recoversPairs()
     const MatrixXd G = makeLeadField();
     Forward fwd = makeForward(G);
 
-    Matrix<double, 6, 1> o1, o2;
+    Eigen::Matrix<double, 6, 1> o1, o2;
     o1 << 1.0, 0.2, -0.3, 0.0, 0.8, 0.5;
     o2 << -0.4, 0.9, 0.1, 0.6, 0.0, -0.7;
     const std::vector<std::pair<int, int>> truth{{2, 9}, {4, 7}};
@@ -165,8 +165,8 @@ void TestRAPMUSICTruth::recoversPairs()
         MNE_VERIFY2(std::fabs(d.m_vCorrelation - 1.0) < 1e-6, std::format("correlation {:.17g}", d.m_vCorrelation));
 
         // The orientation is the generating one up to sign and scale.
-        const Matrix<double, 6, 1>& o = truth[0] == got ? o1 : o2;
-        Matrix<double, 6, 1> phi;
+        const Eigen::Matrix<double, 6, 1>& o = truth[0] == got ? o1 : o2;
+        Eigen::Matrix<double, 6, 1> phi;
         if (d.m_iIdx1 == got.first) {
             phi << d.m_Dipole1.phi_x(), d.m_Dipole1.phi_y(), d.m_Dipole1.phi_z(), d.m_Dipole2.phi_x(), d.m_Dipole2.phi_y(), d.m_Dipole2.phi_z();
         } else {
@@ -187,7 +187,7 @@ void TestRAPMUSICTruth::stopsAtThreshold()
     // second, sub-threshold pair is recorded.
     const MatrixXd G = makeLeadField();
     Forward fwd = makeForward(G);
-    Matrix<double, 6, 1> o;
+    Eigen::Matrix<double, 6, 1> o;
     o << 0.5, -0.5, 0.2, 0.7, 0.1, -0.3;
     MatrixXd data = makeData(G, {{1, 10}}, {o});
     // A second, weaker component outside every pair subspace, so the rank exceeds one.
@@ -227,7 +227,7 @@ void TestRAPMUSICTruth::recoversPairsInWhitenedNoise()
 
     const MatrixXd G = makeLeadField();
     Forward fwd = makeForward(G);
-    Matrix<double, 6, 1> o1, o2;
+    Eigen::Matrix<double, 6, 1> o1, o2;
     o1 << 1.0, 0.2, -0.3, 0.0, 0.8, 0.5;
     o2 << -0.4, 0.9, 0.1, 0.6, 0.0, -0.7;
     const std::vector<std::pair<int, int>> truth{{2, 9}, {4, 7}};
@@ -275,7 +275,7 @@ void TestRAPMUSICTruth::isScaleInvariant()
     MNE_FETCH(bool, powell);
 
     const MatrixXd G = makeLeadField();
-    Matrix<double, 6, 1> o1, o2;
+    Eigen::Matrix<double, 6, 1> o1, o2;
     o1 << 1.0, 0.2, -0.3, 0.0, 0.8, 0.5;
     o2 << -0.4, 0.9, 0.1, 0.6, 0.0, -0.7;
     MatrixXd data = makeData(G, {{2, 9}, {4, 7}}, {o1, o2});
@@ -344,7 +344,7 @@ void TestRAPMUSICTruth::evokedEstimate()
         }
         fwd.src.append(hemi);
     }
-    Matrix<double, 6, 1> o;
+    Eigen::Matrix<double, 6, 1> o;
     o << 1.0, 0.2, -0.3, 0.0, 0.8, 0.5;
     Evoked evoked;
     evoked.data = makeData(makeLeadField(), {{2, 9}}, {o});
@@ -402,7 +402,7 @@ void TestRAPMUSICTruth::singleSourceSpace()
         volume.vertno.emplace_back(5 + 3 * k);
     }
     fwd.src.append(volume);
-    Matrix<double, 6, 1> o;
+    Eigen::Matrix<double, 6, 1> o;
     o << 1.0, 0.2, -0.3, 0.0, 0.8, 0.5;
     const MatrixXd data = makeData(makeLeadField(), {{2, 9}}, {o});
 

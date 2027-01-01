@@ -387,7 +387,7 @@ void TestToolSurfaceMath::testComputeMorphMapIdentity()
     MatrixX3i tris;
     buildTestIcosahedron(rr, tris);
 
-    SparseMatrix<double> M = MorphMap::compute(rr, tris, rr).toEigen();
+    Eigen::SparseMatrix<double> M = MorphMap::compute(rr, tris, rr).toEigen();
     MNE_COMPARE(M.rows(), (Eigen::Index)12);
     MNE_COMPARE(M.cols(), (Eigen::Index)12);
     MNE_VERIFY((MatrixXd(M) - MatrixXd::Identity(12, 12)).cwiseAbs().maxCoeff() < 1e-5);
@@ -431,7 +431,7 @@ void TestToolSurfaceMath::testComputeMorphMapRowSum()
         dst.row(i) = Vector3f(r * std::cos(phi), r * std::sin(phi), z);
     }
 
-    SparseMatrix<double> M = MorphMap::compute(rr, tris, dst).toEigen();
+    Eigen::SparseMatrix<double> M = MorphMap::compute(rr, tris, dst).toEigen();
     const VectorXd rowSums = M * VectorXd::Ones(12);
     MNE_VERIFY((rowSums.array() - 1.0).abs().maxCoeff() < 1e-5);
 

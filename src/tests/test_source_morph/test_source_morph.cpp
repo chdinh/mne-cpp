@@ -36,7 +36,7 @@ public:
             vertsTo(i) = i;
 
         // Identity sparse matrix
-        SparseMatrix<double> morphMap(nTo, nFrom);
+        Eigen::SparseMatrix<double> morphMap(nTo, nFrom);
         for (int i = 0; i < nTo; ++i)
             morphMap.insert(i, i) = 1.0;
         morphMap.makeCompressed();
@@ -71,7 +71,7 @@ public:
         for (int i = 0; i < nTo; ++i)
             vertsTo(i) = i;
 
-        SparseMatrix<double> morphMap(nTo, nFrom);
+        Eigen::SparseMatrix<double> morphMap(nTo, nFrom);
         for (int i = 0; i < nTo; ++i) {
             morphMap.insert(i, 2 * i) = 0.5;
             morphMap.insert(i, 2 * i + 1) = 0.5;
@@ -107,7 +107,7 @@ public:
         vertsFrom << 0, 1, 2;
         vertsTo << 0, 1;
 
-        SparseMatrix<double> morphMap(2, 3);
+        Eigen::SparseMatrix<double> morphMap(2, 3);
         morphMap.insert(0, 0) = 1.0;
         morphMap.insert(1, 1) = 1.0;
         morphMap.makeCompressed();
@@ -131,7 +131,7 @@ public:
         for (int i = 0; i < n; ++i)
             verts(i) = i;
 
-        SparseMatrix<double> morphMap(n, n);
+        Eigen::SparseMatrix<double> morphMap(n, n);
         for (int i = 0; i < n; ++i)
             morphMap.insert(i, i) = 1.0;
         morphMap.makeCompressed();
@@ -156,7 +156,7 @@ public:
     {
         VectorXi v(2);
         v << 0, 1;
-        SparseMatrix<double> m(2, 2);
+        Eigen::SparseMatrix<double> m(2, 2);
         m.insert(0, 0) = 1.0;
         m.insert(1, 1) = 1.0;
         m.makeCompressed();
