@@ -183,6 +183,52 @@ void test_add_and_remove(const std::filesystem::path& root, McpPlatform platform
     }
 }
 
+void test_another_gateway_leaves_no_trace(const std::filesystem::path& root)
+{
+    // A product's own gateway on MNE-CPP's: its own server name, beside "mne", and add then remove leaves no trace
+    const McpClientHome home = home_of(root, McpPlatform::MacOS);
+    const McpServerIdentity zeiss{.name = "zeiss-intent", .program = "zi_mcp"};
+    const McpServerCommand zi{.command = "/Applications/ZEISS Intent/bin/zi_mcp", .args = {}};
+    for (const McpClient client : mcp_clients()) {
+        const std::filesystem::path file = mcp_client_config_file(client, home);
+        const std::string key = client == McpClient::VSCode ? "servers" : "mcpServers";
+        const std::filesystem::path backup = path_from_utf8(utf8_from_path(file) + ".mne-cpp.bak");
+        const std::filesystem::path marker = path_from_utf8(utf8_from_path(file) + ".mne-cpp.new");
+
+        // No file before: add creates it, remove takes it away again
+        const auto created = add_mcp_client_entry(client, home, zi, false, zeiss);
+        CHECK(created.has_value() && created->change == McpEntryChange::Added);
+        CHECK(read_object(file)[key]["zeiss-intent"]["command"].to_string() == zi.command);
+        CHECK(mcp_client_state(client, home, zeiss).entry_is_ours && !mcp_client_state(client, home).has_entry);
+        CHECK(mcp_client_snippet(client, zi, zeiss)[key]["zeiss-intent"]["command"].to_string() == zi.command);
+        const auto gone = remove_mcp_client_entry(client, home, false, zeiss);
+        CHECK(gone.has_value() && gone->change == McpEntryChange::Removed);
+        CHECK(!std::filesystem::exists(file) && !std::filesystem::exists(marker) && !std::filesystem::exists(backup));
+
+        // A file of the user's, as the user wrote it, with MNE-CPP's server: byte-identical after add and remove
+        const std::string original = "{\n    \"" + key + "\": {\"mne\": {\"command\": \"/opt/MNE-CPP/bin/mne_mcp\"}},\n  \"theme\":\"dark\" }\n";
+        CHECK(write_text_file(file, original).has_value());
+        CHECK(add_mcp_client_entry(client, home, zi, false, zeiss).has_value());
+        CHECK(read_object(file)[key]["mne"]["command"].to_string() == "/opt/MNE-CPP/bin/mne_mcp");
+        // Removing MNE-CPP's server or ZEISS Intent's touches only that one
+        CHECK(remove_mcp_client_entry(client, home, true).has_value());
+        CHECK(read_object(file)[key]["zeiss-intent"].is_object());
+        const auto removed = remove_mcp_client_entry(client, home, false, zeiss);
+        CHECK(removed.has_value() && removed->change == McpEntryChange::Removed && removed->written);
+        CHECK(read_text_file(file).value_or("") == original);
+        CHECK(!std::filesystem::exists(backup) && !std::filesystem::exists(marker));
+
+        // A server "zeiss-intent" that starts something else is someone else's: neither replaced nor removed
+        const std::string foreign = "{\"" + key + "\": {\"zeiss-intent\": {\"command\": \"/usr/bin/other\"}}}";
+        CHECK(write_text_file(file, foreign).has_value());
+        CHECK(!add_mcp_client_entry(client, home, zi, false, zeiss).has_value());
+        const auto kept = remove_mcp_client_entry(client, home, false, zeiss);
+        CHECK(kept.has_value() && kept->change == McpEntryChange::Unchanged);
+        CHECK(read_text_file(file).value_or("") == foreign);
+        std::filesystem::remove(file);
+    }
+}
+
 void test_unreadable_files(const std::filesystem::path& root)
 {
     const McpClientHome home = home_of(root, McpPlatform::MacOS);
@@ -260,6 +306,7 @@ int main()
     test_add_and_remove(dir / "macos", McpPlatform::MacOS);
     test_add_and_remove(dir / "windows", McpPlatform::Windows);
     test_add_and_remove(dir / "linux", McpPlatform::Linux);
+    test_another_gateway_leaves_no_trace(dir / "zeiss");
     test_unreadable_files(dir / "unreadable");
     test_consent(dir / "consent");
 

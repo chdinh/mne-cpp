@@ -73,16 +73,16 @@ JSONObject server_entry(McpClient client, const McpServerCommand& command)
     return entry;
 }
 
-/** Whether a server entry starts the gateway: its command is mne_mcp, or the dispatcher "mne mcp". */
-bool starts_gateway(const JSONObject& entry)
+/** Whether a server entry starts the gateway of @p identity: its program, or for mne_mcp the dispatcher "mne mcp". */
+bool starts_gateway(const JSONObject& entry, const McpServerIdentity& identity)
 {
     const std::filesystem::path command = path_from_utf8(entry["command"].to_string());
     const std::string stem = utf8_from_path(command.stem());
-    if (stem == "mne_mcp") {
+    if (stem == identity.program) {
         return true;
     }
     const JSONArray& args = entry["args"].to_array();
-    return stem == "mne" && !args.empty() && args.at(0).to_string() == "mcp";
+    return identity.program == "mne_mcp" && stem == "mne" && !args.empty() && args.at(0).to_string() == "mcp";
 }
 
 /** The file's object; an empty object if it does not exist; Format if it is not plain JSON. */
@@ -113,12 +113,19 @@ std::filesystem::path backup_file(const std::filesystem::path& file)
     return path_from_utf8(utf8_from_path(file) + ".mne-cpp.bak");
 }
 
+/** Marks a client file that MNE-CPP created, so removing its last entry removes the file again. */
+std::filesystem::path created_marker(const std::filesystem::path& file)
+{
+    return path_from_utf8(utf8_from_path(file) + ".mne-cpp.new");
+}
+
 /** Keeps the original once (the copy is never replaced, so it stays the file before MNE-CPP's first change), then replaces the file. */
 Expected<void> write_client_file(McpClientEdit& edit, const JSONObject& object, bool dry_run)
 {
     std::error_code ec;
     const std::filesystem::path backup = backup_file(edit.config_file);
-    if (std::filesystem::exists(edit.config_file, ec)) {
+    const bool created = !std::filesystem::exists(edit.config_file, ec);
+    if (!created) {
         edit.backup = backup;
         if (!dry_run && !std::filesystem::exists(backup, ec)) {
             std::filesystem::copy_file(edit.config_file, backup, ec);
@@ -133,8 +140,52 @@ Expected<void> write_client_file(McpClientEdit& edit, const JSONObject& object, 
     if (auto written = write_json_object_file(edit.config_file, object); !written) {
         return written;
     }
+    if (created && !std::filesystem::exists(backup, ec)) {
+        static_cast<void>(write_text_file(created_marker(edit.config_file), ""));
+    }
     edit.written = true;
     return {};
+}
+
+/**
+ * After removing an entry: if the file is now what it was before MNE-CPP first changed it, put back its original bytes
+ * (or remove a file MNE-CPP created), so add then remove leaves no trace. @return Whether it was restored.
+ */
+Expected<bool> restore_original(McpClientEdit& edit, const JSONObject& object, std::string_view key)
+{
+    std::error_code ec;
+    JSONObject without = object;
+    if (object[key].to_object(JSONObject{}).is_empty()) {
+        without.remove(key);
+    }
+    const std::filesystem::path backup = backup_file(edit.config_file);
+    const std::filesystem::path marker = created_marker(edit.config_file);
+    if (std::filesystem::exists(backup, ec)) {
+        const auto original = read_text_file(backup);
+        if (!original) {
+            return false;
+        }
+        const JSONDocument document = JSONDocument::from_json(*original);
+        const JSONObject before = document.is_object() ? document.object() : JSONObject{};
+        if (!document.is_object() || (before != object && before != without)) {
+            return false;
+        }
+        if (auto written = write_text_file(edit.config_file, *original); !written) {
+            return std::unexpected(written.error());
+        }
+        std::filesystem::remove(backup, ec);
+        edit.backup.clear();
+        return true;
+    }
+    if (std::filesystem::exists(marker, ec) && without.is_empty()) {
+        std::filesystem::remove(edit.config_file, ec);
+        if (ec) {
+            return fail(ErrorCode::Io, "cannot remove {}: {}", utf8_from_path(edit.config_file), ec.message());
+        }
+        std::filesystem::remove(marker, ec);
+        return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -298,7 +349,7 @@ JSONObject McpClientState::to_json() const
 
 //=============================================================================================================
 
-McpClientState mne::mcp_client_state(McpClient client, const McpClientHome& home)
+McpClientState mne::mcp_client_state(McpClient client, const McpClientHome& home, const McpServerIdentity& identity)
 {
     McpClientState state;
     state.client = client;
@@ -306,10 +357,10 @@ McpClientState mne::mcp_client_state(McpClient client, const McpClientHome& home
     std::error_code ec;
     state.detected = std::filesystem::is_directory(client_folder(client, home), ec) || std::filesystem::exists(state.config_file, ec);
     if (const auto object = read_client_file(state.config_file); object) {
-        const JSONValue& entry = (*object)[servers_key(client)][kMcpServerName];
+        const JSONValue& entry = (*object)[servers_key(client)][identity.name];
         if (entry.is_object()) {
             state.has_entry = true;
-            state.entry_is_ours = starts_gateway(entry.to_object());
+            state.entry_is_ours = starts_gateway(entry.to_object(), identity);
             state.command = entry["command"].to_std_string();
         }
     }
@@ -318,15 +369,19 @@ McpClientState mne::mcp_client_state(McpClient client, const McpClientHome& home
 
 //=============================================================================================================
 
-JSONObject mne::mcp_client_snippet(McpClient client, const McpServerCommand& command)
+JSONObject mne::mcp_client_snippet(McpClient client, const McpServerCommand& command, const McpServerIdentity& identity)
 {
-    return JSONObject{{servers_key(client), JSONObject{{kMcpServerName, server_entry(client, command)}}}};
+    return JSONObject{{servers_key(client), JSONObject{{identity.name, server_entry(client, command)}}}};
 }
 
 //=============================================================================================================
 
-Expected<McpClientEdit> mne::add_mcp_client_entry(McpClient client, const McpClientHome& home, const McpServerCommand& command, bool dry_run)
+Expected<McpClientEdit> mne::add_mcp_client_entry(McpClient client, const McpClientHome& home, const McpServerCommand& command, bool dry_run,
+                                                  const McpServerIdentity& identity)
 {
+    if (identity.name.empty() || identity.program.empty()) {
+        return fail(ErrorCode::InvalidArgument, "the server needs a name and a program");
+    }
     if (command.command.empty()) {
         return fail(ErrorCode::InvalidArgument, "the server needs a command");
     }
@@ -344,17 +399,17 @@ Expected<McpClientEdit> mne::add_mcp_client_entry(McpClient client, const McpCli
         return fail(ErrorCode::Format, "\"{}\" of {} is no object; it is left as it is", key, utf8_from_path(edit.config_file));
     }
     JSONObject entries = servers.to_object(JSONObject{});
-    const JSONValue& existing = std::as_const(entries)[kMcpServerName];
-    if (existing.is_object() && !starts_gateway(existing.to_object())) {
-        return fail(ErrorCode::InvalidArgument, "{} has a server \"{}\" that does not start mne_mcp ({}); it is left as it is", utf8_from_path(edit.config_file),
-                    kMcpServerName, existing["command"].to_string());
+    const JSONValue& existing = std::as_const(entries)[identity.name];
+    if (existing.is_object() && !starts_gateway(existing.to_object(), identity)) {
+        return fail(ErrorCode::InvalidArgument, "{} has a server \"{}\" that does not start {} ({}); it is left as it is", utf8_from_path(edit.config_file),
+                    identity.name, identity.program, existing["command"].to_string());
     }
     if (existing.is_object() && existing.to_object() == edit.entry) {
         edit.change = McpEntryChange::Unchanged;
         return edit;
     }
     edit.change = existing.is_object() ? McpEntryChange::Updated : McpEntryChange::Added;
-    entries.insert(kMcpServerName, edit.entry);
+    entries.insert(identity.name, edit.entry);
     object->insert(key, entries);
     if (auto written = write_client_file(edit, *object, dry_run); !written) {
         return std::unexpected(written.error());
@@ -364,7 +419,7 @@ Expected<McpClientEdit> mne::add_mcp_client_entry(McpClient client, const McpCli
 
 //=============================================================================================================
 
-Expected<McpClientEdit> mne::remove_mcp_client_entry(McpClient client, const McpClientHome& home, bool dry_run)
+Expected<McpClientEdit> mne::remove_mcp_client_entry(McpClient client, const McpClientHome& home, bool dry_run, const McpServerIdentity& identity)
 {
     McpClientEdit edit;
     edit.client = client;
@@ -379,14 +434,25 @@ Expected<McpClientEdit> mne::remove_mcp_client_entry(McpClient client, const Mcp
     }
     const std::string_view key = servers_key(client);
     JSONObject entries = std::as_const(*object)[key].to_object(JSONObject{});
-    const JSONValue& existing = std::as_const(entries)[kMcpServerName];
-    if (!existing.is_object() || !starts_gateway(existing.to_object())) {
+    const JSONValue& existing = std::as_const(entries)[identity.name];
+    if (!existing.is_object() || !starts_gateway(existing.to_object(), identity)) {
         return edit;
     }
     edit.entry = existing.to_object();
     edit.change = McpEntryChange::Removed;
-    entries.remove(kMcpServerName);
+    entries.remove(identity.name);
     object->insert(key, entries);
+    if (dry_run) {
+        return edit;
+    }
+    auto restored = restore_original(edit, *object, key);
+    if (!restored) {
+        return std::unexpected(restored.error());
+    }
+    if (*restored) {
+        edit.written = true;
+        return edit;
+    }
     if (auto written = write_client_file(edit, *object, dry_run); !written) {
         return std::unexpected(written.error());
     }
