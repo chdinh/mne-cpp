@@ -393,7 +393,8 @@ void TestMneAcqTool::reportsJson()
         if (result.exitCode != exitCode) {
             return mne::JSONObject{{"command", std::format("exit code {}: {}", result.exitCode, result.err)}};
         }
-        return mne::JSONDocument::from_json(result.out).object();
+        // Results go to standard output, errors to standard error
+        return mne::JSONDocument::from_json(exitCode == 0 ? result.out : result.err).object();
     };
 
     const auto list = reply({"list", "--timeout", "0.2"});
