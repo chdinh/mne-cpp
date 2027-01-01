@@ -120,7 +120,7 @@ def build_report(output: str, code: int, limit: int, root: Path = REPO_ROOT) -> 
 # Results of CTest
 # --------------------------------------------------------------------------------------------------------
 
-_RESULT = re.compile(r"^\s*\d+/\d+ Test\s+#\d+: (?P<name>\S+) \.*\s*(?P<result>Passed|\*{3}.*?)\s+(?P<seconds>[\d.]+) sec")
+_RESULT = re.compile(r"^\s*\d+/\d+ Test\s+#\d+: (?P<name>\S+) \.*\s*(?P<result>Passed|[^*]*\*{3}.*?)\s+(?P<seconds>[\d.]+) sec")
 _DETAIL = re.compile(r"^(?:FAIL!|XPASS|QFATAL)|^\s*(?:Loc: \[|Actual|Expected)|\bAssertion\b.*failed|"
                      r"ERROR: (?:Address|Thread|Leak|Undefined)\w*Sanitizer|: runtime error: |^\w*(?:Error|Exception): |"
                      r"terminate called|what\(\): ")
@@ -141,7 +141,7 @@ def test_report(output: str, code: int, limit: int, log: str = "") -> list[str]:
             else:
                 failed += 1
                 details = 0
-                lines.append(f"{result['name']}: {result['result'].strip('* ')} after {result['seconds']} s")
+                lines.append(f"{result['name']}: {result['result'].replace('***', ' ').strip(' :')} after {result['seconds']} s")
         elif _DETAIL.search(line) and details < limit and failed:
             details += 1
             lines.append("  " + line.strip()[:MAX_WIDTH])

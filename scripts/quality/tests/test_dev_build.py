@@ -67,6 +67,13 @@ class BuildOutput(unittest.TestCase):
 
 class TestOutput(unittest.TestCase):
     PASSED = "1/2 Test #1: test_core_info ........   Passed    0.11 sec\n"
+    def test_a_crash_counts_as_a_failure(self) -> None:
+        for result in ("Exit code 0xc0000409***Exception:", "***Exception: SegFault", "Subprocess aborted***Exception:", "***Timeout"):
+            report = dev.test_report(f"1/1 Test #1: test_io_raw ........{result}   5.46 sec\n", 8, 5)
+            self.assertIn("TEST FAILED (0 passed, 1 failed, 0 test functions skipped)", report, result)
+            self.assertTrue(report[0].startswith("test_io_raw: "), report[0])
+            self.assertNotIn("*", report[0])
+
     FAILED = ("2/2 Test #2: test_io_raw .........***Failed    1.20 sec\nPASS   : TestIo::reads()\n"
               "FAIL!  : TestIo::writes() Compared values are not the same\n   Actual   (a): 1\n   Expected (b): 2\n"
               "   Loc: [../src/tests/test_io_raw.cpp(12)]\n")
