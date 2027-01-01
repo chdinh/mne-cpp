@@ -720,12 +720,16 @@ public:
             montage.electrodes.push_back(DigitizationElectrode{std::format("E{}", e), e, std::nullopt});
         }
         digitization.set_montage(montage);
-        for (int i = 0; i < 8; ++i) { // LPA, Nasion, RPA, E1...E3, Extra 1, Extra 2
+        MNE_VERIFY(digitization.set_hpi_count(0).has_value());
+        std::vector<std::string> order;
+        for (int i = 0; i < 8; ++i) {
             const DigitizationTarget target = digitization.next_target();
+            order.push_back(target.label);
             MNE_VERIFY(digitization.take(*digitizer.touch(target.kind, target.ident)).has_value());
         }
+        MNE_COMPARE(order, (std::vector<std::string>{"LPA", "Nasion", "RPA", "E1", "E2", "E3", "Extra 1", "Extra 2"}));
         const auto position = [&](std::string_view label) {
-            return digitization.points()[*digitization.find(label)].reference;
+            return digitization.points().at(digitization.find(label).value()).reference;
         };
 
         // LPA and RPA taken the wrong way round: they exchange types, the positions stay, the head frame mirrors
