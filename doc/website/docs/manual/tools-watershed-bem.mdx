@@ -27,7 +27,7 @@ mne_watershed_bem [options]
 | `--volume <name>` | MRI volume name (default: T1) |
 | `--reuse` | Rebuild the head FIFF from existing surface RAS meshes in bem/watershed without launching FreeSurfer or modifying the meshes. |
 | `--json` | Report the head FIFF, surface paths, missing layers and scalp bounds in MRI surface RAS (metres). |
-| `--overwrite` | Overwrite existing watershed files |
+| `--overwrite` | Replace existing watershed files and the head FIFF. They are kept until the new ones are complete. |
 | `--atlas` | Pass `--atlas` flag to `mri_watershed` |
 | `--gcaatlas` | Use subcortical atlas for `mri_watershed` |
 | `--preflood <number>` | Change preflood height for `mri_watershed` |

@@ -708,48 +708,91 @@ void AnalyzeCommands::register_anatomy_commands()
         if (params["atlas"].to_bool(false)) {
             args.emplace_back("-atlas");
         }
-        args.insert(args.end(), {"-useSRAS", "-surf", utf8_from_path(wsDir / subject), utf8_from_path(t1), utf8_from_path(wsDir / "ws.mgz")});
+        // Into a directory of its own, so a failed or cancelled run keeps the previous surfaces
+        const std::filesystem::path newDir = folder / "bem" / "watershed-new";
+        args.insert(args.end(), {"-useSRAS", "-surf", utf8_from_path(newDir / subject), utf8_from_path(t1), utf8_from_path(newDir / "ws.mgz")});
         viz::JobPlan plan;
         plan.label = std::format("Running the watershed of {}", subject);
-        plan.work = [subjectsDir = m_session.subject().subjects_dir, subject, freesurfer, args, wsDir, folder, overwrite](const viz::JobContext& job) -> Outcome {
+        plan.work = [subjectsDir = m_session.subject().subjects_dir, subject, freesurfer, args, wsDir, newDir, folder, overwrite](const viz::JobContext& job) -> Outcome {
             std::error_code fsError;
-            std::filesystem::remove_all(wsDir, fsError);
-            std::filesystem::create_directories(wsDir, fsError);
+            std::filesystem::remove_all(newDir, fsError);
+            std::filesystem::create_directories(newDir, fsError);
+            const auto refuse = [&newDir](CommandError why) -> Outcome {
+                std::error_code ignored;
+                std::filesystem::remove_all(newDir, ignored);
+                return std::unexpected(std::move(why));
+            };
             job.progress(0.05, "Running mri_watershed");
             Outcome ran = run_freesurfer(freesurfer, "mri_watershed", args, subjectsDir, job, [&job](std::string_view line) { job.progress(0.4, line); });
             if (!ran) {
-                return ran;
+                return refuse(ran.error());
+            }
+            constexpr std::array kSurfaces = {"brain", "inner_skull", "outer_skull", "outer_skin"};
+            const auto surface_file = [&subject](const std::filesystem::path& directory, const char* name) {
+                return directory / std::format("{}_{}_surface", subject, name);
+            };
+            std::unique_ptr<SourceSpace> skin;
+            for (const char* name : kSurfaces) {
+                const std::filesystem::path made = surface_file(newDir, name);
+                if (!std::filesystem::exists(made, fsError)) {
+                    return refuse(CommandError{"failed", std::format("mri_watershed made no {}", utf8_from_path(made.filename())), {}});
+                }
+                // The last one read is the outer skin
+                skin = SourceSpace::load_surface_geom(made, {}, false, false);
+                if (!skin || skin->np == 0 || skin->ntri == 0) {
+                    return refuse(CommandError{"failed", std::format("{} of mri_watershed is no surface", utf8_from_path(made.filename())), {}});
+                }
+            }
+            // Everything is there: the new directory takes the place of the previous one, which is deleted last
+            const std::filesystem::path previous = folder / "bem" / "watershed-previous";
+            const bool replaces = std::filesystem::exists(wsDir, fsError);
+            if (replaces) {
+                std::filesystem::remove_all(previous, fsError);
+                std::filesystem::rename(wsDir, previous, fsError);
+                if (fsError) {
+                    return refuse(CommandError{"io_error", std::format("cannot replace {}: {}", utf8_from_path(wsDir), fsError.message()), {}});
+                }
+            }
+            std::filesystem::rename(newDir, wsDir, fsError);
+            if (fsError) {
+                const std::string why = fsError.message();
+                if (replaces) {
+                    std::filesystem::rename(previous, wsDir, fsError);
+                }
+                return refuse(CommandError{"io_error", std::format("cannot write {}: {}", utf8_from_path(wsDir), why), {}});
+            }
+            if (replaces) {
+                std::filesystem::remove_all(previous, fsError);
             }
             JSONArray surfaces;
-            for (const char* name : {"brain", "inner_skull", "outer_skull", "outer_skin"}) {
-                const std::filesystem::path from = wsDir / std::format("{}_{}_surface", subject, name);
+            for (const char* name : kSurfaces) {
                 const std::filesystem::path to = folder / "bem" / std::format("{}.surf", name);
-                if (!std::filesystem::exists(from, fsError)) {
-                    return std::unexpected(CommandError{"failed", std::format("mri_watershed made no {}", utf8_from_path(from.filename())), {}});
-                }
                 if (overwrite || !std::filesystem::exists(to, fsError)) {
-                    std::filesystem::remove(to, fsError);
-                    std::filesystem::copy_file(from, to, std::filesystem::copy_options::overwrite_existing, fsError);
+                    std::filesystem::remove(to, fsError); // a link of an earlier run, not the file it refers to
+                    std::filesystem::copy_file(surface_file(wsDir, name), to, std::filesystem::copy_options::overwrite_existing, fsError);
+                    if (fsError) {
+                        return std::unexpected(CommandError{"io_error", std::format("cannot write {}: {}", utf8_from_path(to), fsError.message()),
+                                                            std::format("the new surfaces are in {}", utf8_from_path(wsDir))});
+                    }
                 }
                 surfaces.append(utf8_from_path(to));
             }
             job.progress(0.9, "Writing the head surface");
             const std::filesystem::path headFile = folder / "bem" / (subject + "-head.fif");
-            std::unique_ptr<SourceSpace> skin = SourceSpace::load_surface_geom(wsDir / std::format("{}_outer_skin_surface", subject), {}, false, false);
-            if (skin) {
-                BEMSurface surface;
-                surface.id = FIFFV_BEM_SURF_ID_HEAD;
-                surface.sigma = 1.0f;
-                surface.coord_frame = FIFFV_COORD_MRI;
-                surface.np = skin->np;
-                surface.ntri = skin->ntri;
-                surface.rr = skin->rr;
-                surface.itris = skin->itris;
-                surface.add_geometry_info();
-                surface.nn = surface_vertex_normals(skin->rr.cast<double>(), skin->itris).cast<float>();
-                BEMSurfaceSet set;
-                set.push_back(surface);
-                static_cast<void>(set.write(headFile));
+            BEMSurface surface;
+            surface.id = FIFFV_BEM_SURF_ID_HEAD;
+            surface.sigma = 1.0f;
+            surface.coord_frame = FIFFV_COORD_MRI;
+            surface.np = skin->np;
+            surface.ntri = skin->ntri;
+            surface.rr = skin->rr;
+            surface.itris = skin->itris;
+            surface.add_geometry_info();
+            surface.nn = surface_vertex_normals(skin->rr.cast<double>(), skin->itris).cast<float>();
+            BEMSurfaceSet set;
+            set.push_back(surface);
+            if (auto written = set.write(headFile); !written) {
+                return std::unexpected(error_of(written.error(), std::format("the new surfaces are in {}", utf8_from_path(wsDir))));
             }
             return JSONValue(JSONObject{{"surfaces", surfaces}, {"file", utf8_from_path(headFile)}});
         };

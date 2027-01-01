@@ -90,6 +90,44 @@ void removeFile(const std::string& path)
         std::filesystem::remove(path_from_utf8(path), ec);
 }
 
+void removeRecursively(const std::string& path)
+{
+    std::error_code ec;
+    std::filesystem::remove_all(path_from_utf8(path), ec);
+}
+
+bool isUsable(const Expected<FreeSurferSurface::Geometry>& surface)
+{
+    return surface && surface->rr.rows() > 0 && surface->tris.rows() > 0 && surface->rr.allFinite() && surface->tris.minCoeff() >= 0 &&
+        surface->tris.maxCoeff() < surface->rr.rows();
+}
+
+// Moves a complete new directory to its place. The previous one is deleted last, and put back if the move fails.
+bool replaceDirectory(const std::string& made, const std::string& target)
+{
+    const std::string previous = target + "-previous";
+    std::error_code ec;
+    const bool replaces = dirExists(target);
+    if (replaces) {
+        removeRecursively(previous);
+        std::filesystem::rename(path_from_utf8(target), path_from_utf8(previous), ec);
+        if (ec) {
+            Log::critical("Could not replace {}: {}", target, ec.message());
+            return false;
+        }
+    }
+    std::filesystem::rename(path_from_utf8(made), path_from_utf8(target), ec);
+    if (ec) {
+        Log::critical("Could not move {} to {}: {}", made, target, ec.message());
+        if (replaces)
+            std::filesystem::rename(path_from_utf8(previous), path_from_utf8(target), ec);
+        return false;
+    }
+    if (replaces)
+        removeRecursively(previous);
+    return true;
+}
+
 } // namespace
 
 //=============================================================================================================
@@ -170,11 +208,14 @@ int WatershedBem::run()
             return 1;
         }
     } else {
-        if (!dirExists(bemDir)) {
-            if (!makePath(bemDir)) {
-                Log::critical("Could not create the model directory {}", bemDir);
-                return 1;
-            }
+        // Files in the place of the directories are reported before the segmentation and kept
+        if (fileExists(bemDir) && !dirExists(bemDir)) {
+            Log::critical("Could not create the model directory {}: it is a file.", bemDir);
+            return 1;
+        }
+        if (fileExists(wsDir) && !dirExists(wsDir)) {
+            Log::critical("Could not create the destination directories: {} is a file.", wsDir);
+            return 1;
         }
 
         // Check that MRI data exists (directory or .mgz file)
@@ -187,17 +228,18 @@ int WatershedBem::run()
         }
 
         // Check for existing watershed directory
-        if (dirExists(wsDir)) {
-            if (!m_settings.overwrite()) {
-                Log::critical("{} already exists. Use the --overwrite option to recreate it.", wsDir);
+        if (dirExists(wsDir) && !m_settings.overwrite()) {
+            Log::critical("{} already exists. Use the --overwrite option to recreate it.", wsDir);
+            return 1;
+        }
+
+        // The segmentation takes minutes: an unreadable volume is reported before it starts
+        if (useMgz) {
+            MRIVolume input;
+            std::vector<mne::Transform> transforms;
+            if (!MGHReader::read(T1Mgz, input, transforms, mriDir, m_settings.verbose())) {
+                Log::critical("Failed to read MGH/MGZ file {}", T1Mgz);
                 return 1;
-            } else {
-                std::error_code ec;
-                std::filesystem::remove_all(path_from_utf8(wsDir), ec);
-                if (ec) {
-                    Log::critical("Could not remove {}", wsDir);
-                    return 1;
-                }
             }
         }
 
@@ -212,39 +254,27 @@ int WatershedBem::run()
         Log::info("Result dir   = {}", wsDir);
         Log::info("{}", "");
 
-        // Create output directory structure
-        std::string wsSubDir = wsDir + "/ws";
-        if (!makePath(wsSubDir)) {
-            Log::critical("Could not create the destination directories.");
+        // Segment into a directory of its own, so a failed or interrupted run keeps the previous surfaces
+        const std::string newDir = wsDir + "-new";
+        removeRecursively(newDir);
+        if (!makePath(newDir + "/ws")) {
+            Log::critical("Could not create the destination directory {}.", newDir);
             return 1;
         }
 
         //
-        // Step 1: Run mri_watershed
+        // Step 1: Run mri_watershed. With -useSRAS the vertices have surface RAS coordinates.
         //
-        std::string mriInput = useMgz ? T1Mgz : T1Dir;
-        if (!runMriWatershed(mriInput, wsDir)) {
+        const std::string mriInput = useMgz ? T1Mgz : T1Dir;
+        if (!runMriWatershed(mriInput, newDir) || !checkSurfaces(newDir) || !replaceDirectory(newDir, wsDir)) {
+            removeRecursively(newDir);
             return 1;
-        }
-
-        //
-        // Validate the input volume. With -useSRAS the vertices already have surface RAS coordinates.
-        if (useMgz) {
-            MRIVolume input;
-            std::vector<mne::Transform> transforms;
-            if (!MGHReader::read(T1Mgz, input, transforms, mriDir, m_settings.verbose())) {
-                Log::critical("Failed to read MGH/MGZ file {}", T1Mgz);
-                return 1;
-            }
         }
     }
     // Step 3: Create head surface FIFF BEM file
     //   Equivalent to:
     //     mne_surf2bem --surf $ws_dir/${SUBJECT}_outer_skin_surface --id 4 --fif $SUBJECT-head.fif
     //
-    if (!reuse)
-        removeFile(headFif);
-
     if (!createBemFif(outerSkinSurf, headFif)) {
         return 1;
     }
@@ -335,6 +365,21 @@ bool WatershedBem::runMriWatershed(const std::string& mriInput, const std::strin
 
 //=============================================================================================================
 
+bool WatershedBem::checkSurfaces(const std::string& wsDir) const
+{
+    for (const std::string part : {"brain", "inner_skull", "outer_skull", "outer_skin"}) {
+        const std::string path = std::format("{}/{}_{}_surface", wsDir, m_settings.subject(), part);
+        const bool needed = part == "outer_skin";
+        if ((needed || fileExists(path)) && !isUsable(FreeSurferSurface::read_geometry(path_from_utf8(path)))) {
+            Log::critical("Failed to read surface from {}", path);
+            return false;
+        }
+    }
+    return true;
+}
+
+//=============================================================================================================
+
 bool WatershedBem::createBemFif(const std::string& surfFile, const std::string& fifFile)
 {
     //
@@ -357,17 +402,14 @@ bool WatershedBem::createBemFif(const std::string& surfFile, const std::string& 
             missing += utf8_from_path(path);
             continue;
         }
-        const auto surface = FreeSurferSurface::read_geometry(path);
-        if (!surface || surface->rr.rows() == 0 || surface->tris.rows() == 0 || !surface->rr.allFinite() ||
-            surface->tris.minCoeff() < 0 || surface->tris.maxCoeff() >= surface->rr.rows()) {
+        if (!isUsable(FreeSurferSurface::read_geometry(path))) {
             Log::critical("Invalid watershed surface: {}", utf8_from_path(path));
             return false;
         }
         available += utf8_from_path(path);
     }
     const auto fsSurface = FreeSurferSurface::read_geometry(path_from_utf8(surfFile));
-
-    if (!fsSurface || fsSurface->rr.rows() == 0 || fsSurface->tris.rows() == 0 || !fsSurface->rr.allFinite() || fsSurface->tris.minCoeff() < 0 || fsSurface->tris.maxCoeff() >= fsSurface->rr.rows()) {
+    if (!isUsable(fsSurface)) {
         Log::critical("Failed to read surface from {}", surfFile);
         return false;
     }
@@ -384,7 +426,7 @@ bool WatershedBem::createBemFif(const std::string& surfFile, const std::string& 
     bemSurface.np = static_cast<int>(fsSurface->rr.rows());
     bemSurface.ntri = static_cast<int>(fsSurface->tris.rows());
     bemSurface.coord_frame = FIFFV_COORD_MRI;
-    bemSurface.sigma = 0.0f; // Default conductivity
+    bemSurface.sigma = 1.0f; // S/m, as mne.bem.make_watershed_bem writes it
 
     // Copy vertex coordinates and triangles
     bemSurface.rr = fsSurface->rr;
@@ -399,8 +441,17 @@ bool WatershedBem::createBemFif(const std::string& surfFile, const std::string& 
     BEMSurfaceSet bem;
     bem.push_back(bemSurface);
 
-    if (auto written = bem.write(path_from_utf8(fifFile)); !written) {
-        Log::critical("{}", written.error().what());
+    // Written and read back beside the final file, so a full disk keeps the previous head surface
+    const std::string newFif = fifFile + ".part";
+    std::error_code ec;
+    const auto written = bem.write(path_from_utf8(newFif));
+    const auto stored = BEMSurfaceSet::read(path_from_utf8(newFif));
+    const bool complete = written && stored && stored->size() == 1 && (*stored)[0].np == bemSurface.np && (*stored)[0].ntri == bemSurface.ntri;
+    if (complete)
+        std::filesystem::rename(path_from_utf8(newFif), path_from_utf8(fifFile), ec);
+    if (!complete || ec) {
+        removeFile(newFif);
+        Log::critical("Could not write {}. Use --reuse to try again without a new segmentation.", fifFile);
         return false;
     }
 

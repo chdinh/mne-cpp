@@ -94,12 +94,12 @@ private:
      *
      * @param[in] program    The program to execute.
      * @param[in] args       Command-line arguments.
-     * @param[in] workDir    Working directory for the process (empty = inherit).
+     * @param[in] output     The file the program makes, removed if it fails (empty = none).
      *
      * @return true on success (exit code 0), false on failure.
      */
     bool runCommand(const std::string& program, const mne::StringList& args,
-                    const std::string& workDir = {});
+                    const std::string& output = {});
 
     //=========================================================================================================
     /**
@@ -126,6 +126,21 @@ private:
      * @return true on success.
      */
     bool unwarpImages(const std::string& mriFlashDir);
+
+    //=========================================================================================================
+    /**
+     * Checks that the echoes this run needs are there, and clears the parameter maps and the flash-5 volume if they
+     * were made from other data: with or without flash30, or with another gradient unwarping.
+     *
+     * @param[in] mriFlashDir  Directory containing the echo MGZ files.
+     * @param[in] paramDir     Directory of the parameter maps.
+     *
+     * @return true on success.
+     */
+    bool prepareParameterMaps(const std::string& mriFlashDir, const std::string& paramDir);
+
+    /** The data the parameter maps and the flash-5 volume of this run are made from, as noted beside them. */
+    std::string dataNote() const;
 
     //=========================================================================================================
     /**

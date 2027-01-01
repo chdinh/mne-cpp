@@ -71,6 +71,9 @@ using namespace Eigen;
 namespace
 {
 
+// Hidden, so programs that look for volumes in parameter_maps do not take it for one
+constexpr const char* kNoteName = ".mne_flash_bem";
+
 bool fileExists(const std::string& path)
 {
     std::error_code ec;
@@ -246,6 +249,35 @@ bool readTriFile(const std::string& fileName, MatrixX3f& rr, MatrixX3i& tris)
     return true;
 }
 
+// The converted echoes of a flip angle ("05", "30"): the unwarped ones (mef05_001u.mgz) or those as acquired, never both
+StringList echoVolumes(const std::string& mriFlashDir, std::string_view angle, bool unwarped)
+{
+    StringList paths;
+    for (const std::string& name : listFiles(mriFlashDir, {std::format("mef{}*.mgz", angle)})) {
+        if (name.ends_with("u.mgz") == unwarped)
+            paths.push_back(mriFlashDir + "/" + name);
+    }
+    return paths;
+}
+
+// Removes the slices of a COR volume, and the directory if nothing else is in it
+void removeCorVolume(const std::string& dir)
+{
+    for (const std::string& slice : listFiles(dir, {"COR-*"}))
+        removeFile(dir + "/" + slice);
+    std::error_code ec;
+    std::filesystem::remove(path_from_utf8(dir), ec);
+}
+
+// The note in parameter_maps of the data its volumes were made from
+std::string readNote(const std::string& path)
+{
+    std::ifstream in(path_from_utf8(path));
+    std::string line;
+    std::getline(in, line);
+    return line;
+}
+
 // Runs a program with its output forwarded to this process's standard output and error
 ProcessResult runForwarded(const std::string& program, const StringList& args, ProcessOptions options)
 {
@@ -338,9 +370,16 @@ int FlashBem::run()
         return 1;
     }
 
-    int echosConverted = 0;
     if (!m_settings.noConvert()) {
-        if (!convertImages(flashDir, mriFlashDir, echosConverted)) {
+        int echosConverted = 0;
+        const bool converted = convertImages(flashDir, mriFlashDir, echosConverted);
+        // Maps of other echoes are of no use, also if a later step or echo fails
+        if (echosConverted > 0) {
+            removeRecursively(paramDir);
+            makePath(paramDir);
+            Log::info("Parameter maps directory cleared");
+        }
+        if (!converted) {
             return 1;
         }
     }
@@ -363,12 +402,10 @@ int FlashBem::run()
     }
 
     //
-    // Clear parameter maps if some data were reconverted
+    // Clear parameter maps made from other data
     //
-    if (echosConverted > 0) {
-        removeRecursively(paramDir);
-        makePath(paramDir);
-        Log::info("Parameter maps directory cleared");
+    if (!prepareParameterMaps(mriFlashDir, paramDir)) {
+        return 1;
     }
 
     //
@@ -384,6 +421,10 @@ int FlashBem::run()
     // Step 3: Synthesize or average flash-5 volume
     //
     if (!createFlash5Volume(mriFlashDir, paramDir)) {
+        return 1;
+    }
+    if (std::ofstream note(path_from_utf8(paramDir + "/" + kNoteName)); !(note << dataNote() << std::endl)) {
+        Log::critical("Could not write to {}", paramDir);
         return 1;
     }
 
@@ -434,7 +475,7 @@ int FlashBem::run()
 //=============================================================================================================
 
 bool FlashBem::runCommand(const std::string& program, const StringList& args,
-                          const std::string& workDir)
+                          const std::string& output)
 {
     // Print the command being run
     Log::info("Running: {} {}", program, join(args, " "));
@@ -445,11 +486,11 @@ bool FlashBem::runCommand(const std::string& program, const StringList& args,
                            {"SUBJECTS_DIR", m_settings.subjectsDir()},
                            {"SUBJECT", m_settings.subject()}};
 
-    if (!workDir.empty()) {
-        options.working_dir = path_from_utf8(workDir);
-    }
-
     const ProcessResult result = m_settings.commandLine().json_output() ? run_process(path_from_utf8(program), args, options) : runForwarded(program, args, options);
+
+    // An incomplete file would count as done in the next run
+    if (!output.empty() && !result.ok())
+        removeFile(output);
 
     if (!result.started) {
         Log::critical("Failed to start {} : {}", program, result.error);
@@ -547,7 +588,7 @@ bool FlashBem::convertImages(const std::string& flashDir, const std::string& mri
             }
 
             std::string sampleFile = dir + "/" + entries.front();
-            if (!runCommand(mriConvert, {sampleFile, destFile})) {
+            if (!runCommand(mriConvert, {sampleFile, destFile}, destFile)) {
                 return false;
             }
             echosConverted++;
@@ -575,13 +616,60 @@ bool FlashBem::unwarpImages(const std::string& mriFlashDir)
         std::string outFile = std::format("{}/{}u.mgz", mriFlashDir, baseName);
 
         if (!runCommand("grad_unwarp",
-                        {"-i", inFile, "-o", outFile, "-unwarp", m_settings.unwarp()})) {
+                        {"-i", inFile, "-o", outFile, "-unwarp", m_settings.unwarp()}, outFile)) {
             Log::critical("Could not unwarp with option {}", m_settings.unwarp());
             return false;
         }
     }
 
     return true;
+}
+
+//=============================================================================================================
+
+bool FlashBem::prepareParameterMaps(const std::string& mriFlashDir, const std::string& paramDir)
+{
+    const bool unwarped = !m_settings.unwarp().empty();
+    const bool hasMaps = fileExists(paramDir + "/T1.mgz") && fileExists(paramDir + "/PD.mgz");
+    const std::string made = readNote(paramDir + "/" + kNoteName);
+
+    // Without a note (MNE-C, MNE-Python, an earlier version) maps count as those of the echoes as acquired. A flash-5
+    // volume without maps is then an average of the flash-5 echoes, not the synthesized one.
+    const bool sameData = made.empty() ? !unwarped : made == dataNote();
+    const bool reuse = sameData && hasMaps != m_settings.noFlash30();
+    if (!m_settings.noFlash30()) {
+        // A flash-5 volume supplied without any echoes is the start of a run that only registers and segments it
+        const bool supplied = fileExists(paramDir + "/flash5.mgz") && listFiles(mriFlashDir, {"mef*.mgz"}).empty();
+        if (reuse || (sameData && supplied))
+            return true;
+    }
+
+    StringList angles = {"05"};
+    if (!m_settings.noFlash30())
+        angles.push_back("30");
+    for (const std::string& angle : angles) {
+        if (echoVolumes(mriFlashDir, angle, unwarped).empty()) {
+            Log::critical("No converted echoes mef{}*.mgz in {}.{}", angle, mriFlashDir,
+                          angle == "30" ? " Use --noflash30 if only 5-degree data were acquired." : " Run without --noconvert first.");
+            return false;
+        }
+    }
+    if (!reuse && !listFiles(paramDir).empty()) {
+        removeRecursively(paramDir);
+        Log::info("Parameter maps directory cleared: its volumes were made from other data");
+    }
+    if (!makePath(paramDir)) {
+        Log::critical("Could not create directory {}", paramDir);
+        return false;
+    }
+    return true;
+}
+
+//=============================================================================================================
+
+std::string FlashBem::dataNote() const
+{
+    return std::format("flash30={} unwarp={}", m_settings.noFlash30() ? "no" : "yes", m_settings.unwarp());
 }
 
 //=============================================================================================================
@@ -595,7 +683,7 @@ bool FlashBem::createParameterMaps(const std::string& mriFlashDir, const std::st
     //
     // Check if parameter maps already exist
     //
-    if (!listFiles(paramDir).empty()) {
+    if (fileExists(paramDir + "/flash5.mgz") || (fileExists(paramDir + "/T1.mgz") && fileExists(paramDir + "/PD.mgz"))) {
         Log::info("Parameter maps were already computed");
         return true;
     }
@@ -603,24 +691,20 @@ bool FlashBem::createParameterMaps(const std::string& mriFlashDir, const std::st
     //
     // Collect all echo files
     //
-    StringList pattern;
-    if (!m_settings.unwarp().empty()) {
-        pattern = {"mef05*u.mgz", "mef30*u.mgz"};
-    } else {
-        pattern = {"mef05*.mgz", "mef30*.mgz"};
-    }
-    const StringList files = listFiles(mriFlashDir, pattern);
-
-    StringList fullPaths;
-    for (const std::string& f : files) {
-        fullPaths.push_back(std::format("{}/{}", mriFlashDir, f));
+    const bool unwarped = !m_settings.unwarp().empty();
+    StringList args = echoVolumes(mriFlashDir, "05", unwarped);
+    for (const std::string& path : echoVolumes(mriFlashDir, "30", unwarped)) {
+        args.push_back(path);
     }
 
     // mri_ms_fitparms <files> <output_dir>
-    StringList args = fullPaths;
     args.push_back(paramDir);
 
-    return runCommand(m_settings.freeSurferHome() + "/bin/mri_ms_fitparms", args);
+    if (!runCommand(m_settings.freeSurferHome() + "/bin/mri_ms_fitparms", args)) {
+        removeRecursively(paramDir);
+        return false;
+    }
+    return true;
 }
 
 //=============================================================================================================
@@ -651,7 +735,8 @@ bool FlashBem::createFlash5Volume(const std::string& mriFlashDir, const std::str
                           {"20", "5", "5",
                            paramDir + "/T1.mgz",
                            paramDir + "/PD.mgz",
-                           flash5File});
+                           flash5File},
+                          flash5File);
     } else {
         //
         // Without flash30: average all flash-5 echoes
@@ -659,18 +744,16 @@ bool FlashBem::createFlash5Volume(const std::string& mriFlashDir, const std::str
         Log::info("{}", "");
         Log::info("Step {} : Averaging flash5 echoes...\n", m_step);
 
-        const StringList files = listFiles(mriFlashDir, {m_settings.unwarp().empty() ? "mef05*.mgz" : "mef05*u.mgz"});
-
         StringList args = {"-noconform"};
-        for (const std::string& f : files) {
-            args.push_back(std::format("{}/{}", mriFlashDir, f));
+        for (const std::string& path : echoVolumes(mriFlashDir, "05", !m_settings.unwarp().empty())) {
+            args.push_back(path);
         }
         args.push_back(flash5File);
 
         // Remove old registered version
         removeFile(paramDir + "/flash5_reg.mgz");
 
-        return runCommand(m_settings.freeSurferHome() + "/bin/mri_average", args);
+        return runCommand(m_settings.freeSurferHome() + "/bin/mri_average", args, flash5File);
     }
 }
 
@@ -702,7 +785,8 @@ bool FlashBem::registerWithMprage(const std::string& paramDir, const std::string
     return runCommand(m_settings.freeSurferHome() + "/bin/fsl_rigid_register",
                       {"-r", refVolume,
                        "-i", paramDir + "/flash5.mgz",
-                       "-o", flash5Reg});
+                       "-o", flash5Reg},
+                      flash5Reg);
 }
 
 //=============================================================================================================
@@ -760,6 +844,7 @@ bool FlashBem::convertToCor(const std::string& paramDir, const std::string& mriD
 
         makePath(t1Dir);
         if (!runCommand(mriConvert, {t1Mgz, t1Dir})) {
+            removeCorVolume(t1Dir); // incomplete slices would count as the volume in the next run
             Log::critical("T1 volume conversion to COR failed");
             return false;
         }
@@ -796,6 +881,7 @@ bool FlashBem::convertToCor(const std::string& paramDir, const std::string& mriD
 
         makePath(brainDir);
         if (!runCommand(mriConvert, {brainMgz, brainDir})) {
+            removeCorVolume(brainDir);
             Log::critical("brain volume conversion to COR failed");
             return false;
         }
@@ -857,6 +943,16 @@ bool FlashBem::convertTriToSurf(const std::string& bemDir, const std::string& pa
         }
     }
 
+    // All three are of this run: a surface of an earlier one in bem/flash is no replacement for a missing one
+    if (!reuse) {
+        for (const auto& layer : surfNames) {
+            if (!fileExists(std::format("{}/{}.tri", bemDir, layer))) {
+                Log::critical("Could not find {} .tri file", layer);
+                return false;
+            }
+        }
+    }
+
     for (const std::string& surfName : surfNames) {
         Log::info("\n{} ...\n", surfName);
 
@@ -864,7 +960,7 @@ bool FlashBem::convertTriToSurf(const std::string& bemDir, const std::string& pa
         std::string triSrc = std::format("{}/{}.tri", bemDir, surfName);
         std::string triDst = std::format("{}/{}.tri", flashBemDir, surfName);
 
-        if (!reuse && fileExists(triSrc)) {
+        if (!reuse) {
             // Remove existing destination if present
             removeFile(triDst);
             std::error_code ec;
@@ -873,9 +969,6 @@ bool FlashBem::convertTriToSurf(const std::string& bemDir, const std::string& pa
                 Log::critical("Could not move {} to {}", triSrc, triDst);
                 return false;
             }
-        } else if (!fileExists(triDst)) {
-            Log::critical("Could not find {} .tri file", surfName);
-            return false;
         }
 
         //
@@ -1020,11 +1113,11 @@ void FlashBem::cleanup(const std::string& bemDir, const std::string& mriDir,
 
     // Remove COR volumes created during this run
     if (convertedT1) {
-        removeRecursively(mriDir + "/T1");
+        removeCorVolume(mriDir + "/T1");
         Log::info("Deleted the T1 COR volume");
     }
     if (convertedBrain) {
-        removeRecursively(mriDir + "/brain");
+        removeCorVolume(mriDir + "/brain");
         Log::info("Deleted the brain COR volume");
     }
 

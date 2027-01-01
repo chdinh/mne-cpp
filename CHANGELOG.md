@@ -4,6 +4,16 @@ All notable changes to MNE-CPP will be documented in this file.
 
 ## [Unreleased]
 
+- The quick checks of MNE Inspect accept recordings with head position channels written by MNE-Python's
+  `maxwell_filter`, which were refused. They leave samples without a fitted head position out of the movement,
+  and count triggers on STI101 before STI 014, as the rest of MNE-CPP does.
+- `mne_flash_bem` recomputes the parameter maps and the flash-5 volume if they were made from other data. It took an
+  average of the 5-degree echoes for the volume synthesized from both flip angles, ignored `--unwarp` if maps existed,
+  and fitted each echo twice, as acquired and unwarped, in a run without `--unwarp` after one with it.
+- `mne_flash_bem` does not take the incomplete output of a failed step, or a surface of an earlier run, for a result.
+- `mne_watershed_bem --overwrite` and the watershed of MNE Analyze keep the previous surfaces and head surface until
+  the new ones are complete. They were deleted first, so a failed or cancelled run lost them. MNE Analyze also reports
+  surfaces it could not write.
 - Source spaces with the right hemisphere alone use the right surface and its regions. Connectivity nodes,
   clustered forward and inverse operators and regional sources took those of the left hemisphere before.
 - `mne_anonymize` ends with an error and names the files if the original recording could not be deleted. It

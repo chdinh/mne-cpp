@@ -1047,7 +1047,8 @@ void TestToolForwardSurface::testWatershedDestinations()
     MNE_VERIFY(std::filesystem::remove(fsPath(bem + "/watershed")));
     MNE_COMPARE(run("mne_watershed_bem", args, env), 1);
     MNE_VERIFY2(m_sLastOutput.contains("Failed to read MGH/MGZ file") && m_sLastOutput.contains("T1.mgz"), m_sLastOutput);
-    MNE_COMPARE(stub.calls().size(), 1u);
+    // Before the segmentation, which takes minutes
+    MNE_VERIFY(stub.calls().empty());
     MNE_VERIFY(!std::filesystem::exists(fsPath(bem + "/small-head.fif")));
 #else
     MNE_SKIP("FreeSurfer tools not built");

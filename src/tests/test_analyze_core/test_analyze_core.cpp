@@ -781,11 +781,14 @@ void test_anatomy(const std::filesystem::path& dir)
         std::filesystem::permissions(home / "bin" / name, std::filesystem::perms::owner_all);
     };
     // mri_watershed [-h n] [-atlas] -useSRAS -surf <prefix> T1.mgz ws.mgz
-    script("mri_watershed", "while [ \"$1\" != \"-surf\" ]; do shift; done\nprefix=\"$2\"\necho \"watershed of $prefix\"\n"
-                            "for s in inner_skull outer_skull outer_skin; do cp \"" +
-               sample + "/bem/$s.surf\" \"${prefix}_${s}_surface\"; done\n"
-                        "cp \"" +
-               sample + "/bem/inner_skull.surf\" \"${prefix}_brain_surface\"\n");
+    const auto watershed_script = [&](const std::string& ending) {
+        script("mri_watershed", "while [ \"$1\" != \"-surf\" ]; do shift; done\nprefix=\"$2\"\necho \"watershed of $prefix\"\n"
+                                "for s in inner_skull outer_skull outer_skin; do cp \"" +
+                   sample + "/bem/$s.surf\" \"${prefix}_${s}_surface\"; done\n"
+                            "cp \"" +
+                   sample + "/bem/inner_skull.surf\" \"${prefix}_brain_surface\"\n" + ending);
+    };
+    watershed_script("");
     script("mkheadsurf", "cp \"" + sample + "/surf/lh.seghead\" \"$SUBJECTS_DIR/$2/surf/lh.seghead\"\n");
     script("recon-all", "if [ \"$2\" = \"broken\" ]; then echo \"ERROR: no T1\" >&2; exit 3; fi\nmkdir -p \"$SUBJECTS_DIR/$2\"\n"
                         "echo \"#@# Motion Correction\"\necho \"#@# Surf\"\nln -s \"" +
@@ -811,6 +814,21 @@ void test_anatomy(const std::filesystem::path& dir)
     CHECK(watershed.state == viz::JobState::Done && watershed.result["surfaces"].to_array(JSONArray()).size() == 4);
     CHECK(std::filesystem::exists(own / "fake" / "bem" / "outer_skin.surf") && std::filesystem::exists(own / "fake" / "bem" / "fake-head.fif"));
     CHECK(application.run("analyze.anatomy.watershed").error().code == "exists");
+    // A new segmentation that fails, makes a damaged surface or leaves one out keeps the previous one
+    const std::filesystem::path bem = own / "fake" / "bem";
+    std::ofstream(bem / "watershed" / "edited") << "by hand";
+    const auto head_time = std::filesystem::last_write_time(bem / "fake-head.fif");
+    for (const char* ending : {"exit 3\n", "echo damaged > \"${prefix}_outer_skin_surface\"\n", "rm \"${prefix}_outer_skull_surface\"\n"}) {
+        watershed_script(ending);
+        CHECK(run_job(application, "analyze.anatomy.watershed", JSONObject{{"overwrite", true}}).state == viz::JobState::Failed);
+        CHECK(std::filesystem::exists(bem / "watershed" / "edited") && std::filesystem::exists(bem / "watershed" / "fake_outer_skin_surface"));
+        CHECK(std::filesystem::last_write_time(bem / "fake-head.fif") == head_time);
+        CHECK(!std::filesystem::exists(bem / "watershed-new"));
+    }
+    watershed_script("");
+    CHECK(run_job(application, "analyze.anatomy.watershed", JSONObject{{"overwrite", true}}).state == viz::JobState::Done);
+    CHECK(!std::filesystem::exists(bem / "watershed" / "edited") && std::filesystem::exists(bem / "watershed" / "fake_outer_skin_surface"));
+    CHECK(!std::filesystem::exists(bem / "watershed-previous"));
     // With the watershed's surfaces the model of the subject is made
     CHECK(run_job(application, "analyze.anatomy.bem_model", JSONObject{}).state == viz::JobState::Done);
     CHECK(std::filesystem::exists(own / "fake" / "bem" / "fake-5120-5120-5120-bem.fif"));

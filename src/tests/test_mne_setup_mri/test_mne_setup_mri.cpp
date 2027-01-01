@@ -24,6 +24,7 @@
 #include "../common/mne_test.h"
 #include "../common/test_files.h"
 #include <mne/base/process.h>
+#include <mne/base/json.h>
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 #include <mne/io/fiff/fiff_constants.h>
@@ -546,6 +547,13 @@ void TestMneSetupMri::testInputErrors()
     MNE_VERIFY(mne::test::make_path(mne::path_from_utf8(subjectsDir + "/small/mri")));
     MNE_VERIFY(mne::test::write_file(subjectsDir + "/small/mri/bad.mgz", "not a gzip-compressed MGH volume"));
 
+    MNE_VERIFY(mne::test::make_path(mne::path_from_utf8(subjectsDir + "/small/mri/empty")));
+    // The header of a time series: version 1, 2 x 2 x 2 voxels, 2 frames of unsigned bytes
+    std::string series(284 + 16, '\0');
+    for (const auto& [at, value] : {std::pair{3, 1}, {7, 2}, {11, 2}, {15, 2}, {19, 2}})
+        series[static_cast<std::size_t>(at)] = static_cast<char>(value);
+    MNE_VERIFY(mne::test::write_file(subjectsDir + "/small/mri/series.mgh", series));
+
     const std::vector<std::pair<mne::StringList, std::string>> cases = {
         {{"--subject", "small"}, "SUBJECTS_DIR"},
         {{"--subjects-dir", subjectsDir}, "The subject name is not set"},
@@ -553,11 +561,25 @@ void TestMneSetupMri::testInputErrors()
         {{"--subjects-dir", subjectsDir, "--subject", "nomri"}, "Could not find the MRI directory"},
         {{"--subjects-dir", subjectsDir, "--subject", "small", "--mri", "T2"}, "Could not find the MRI data for T2"},
         {{"--subjects-dir", subjectsDir, "--subject", "small", "--mri", "bad"}, "Failed to read MGZ/MGH file"},
+        {{"--subjects-dir", subjectsDir, "--subject", "../small"}, "Specify a subject name without directory components"},
+        {{"--subjects-dir", subjectsDir, "--subject", "small", "--mri", ".."}, "Expected a volume or COR directory name after --mri"},
+        {{"--subjects-dir", subjectsDir, "--subject", "small", "--mri", "series"}, "contains 2 frames. Select one anatomical volume"},
+        {{"--subjects-dir", subjectsDir, "--subject", "small", "--mri", "empty"}, "Failed to read COR slices"},
     };
     for (const auto& [args, message] : cases) {
         MNE_VERIFY2(run(args, env) != 0, mne::join(args, " "));
         MNE_VERIFY2(m_sLastOutput.contains(message), (mne::join(args, " ") + ": " + m_sLastOutput));
+        // With --json the same explanation is the message of the error
+        mne::StringList json = args;
+        json.emplace_back("--json");
+        MNE_VERIFY2(run(json, env) != 0, mne::join(json, " "));
+        const auto error = mne::JSONDocument::from_json(m_sLastOutput).object();
+        MNE_COMPARE(error["code"].to_std_string(), std::string("mri"));
+        MNE_VERIFY2(error["message"].to_std_string().contains(message), m_sLastOutput);
     }
+    // No refusal leaves an output directory behind
+    for (const auto& entry : std::filesystem::directory_iterator(mne::path_from_utf8(subjectsDir + "/small/mri")))
+        MNE_VERIFY(!mne::utf8_from_path(entry.path().filename()).contains("-neuromag"));
 }
 
 //=============================================================================================================

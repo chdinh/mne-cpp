@@ -30,6 +30,7 @@
 #include <mne/base/process.h>
 #include "../common/test_files.h"
 #include "../common/freesurfer_stub.h"
+#include <mne/base/json.h>
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 #include <mne/fs/freesurfer_surface.h>
@@ -47,6 +48,7 @@
 #include <cstdint>
 #include <system_error>
 #include <string_view>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -75,6 +77,7 @@ public:
     void testNonExistentSubjectDir();
     void testStubNoFlash30();
     void testStubConvertFlash30Unwarp();
+    void testStubOtherData();
     void testStubFailures();
     void testFullRun();
 
@@ -521,6 +524,87 @@ void TestMneFlashBem::testStubConvertFlash30Unwarp()
 
 //=============================================================================================================
 
+void TestMneFlashBem::testStubOtherData()
+{
+    if (!m_bAppAvailable) {
+        MNE_SKIP("mne_flash_bem executable not found");
+    }
+
+    FreeSurferStub stub(mne::utf8_from_path(m_tempDir.file_path("fs_other")), DATA_DIR);
+    MNE_VERIFY(stub.install(fsPrograms()));
+    const std::string subjectsDir = mne::utf8_from_path(m_tempDir.file_path("subjects_other"));
+    const std::string subjectDir = makeSubject(subjectsDir, "synthetic");
+    const std::string flashDir = subjectDir + "/mri/flash";
+    for (const char* echo : {"mef05_001", "mef05_002", "mef30_001", "mef30_002"})
+        MNE_VERIFY(mne::test::copy_file(DATA_DIR "/volume.mgz", std::format("{}/{}.mgz", flashDir, echo)));
+
+    // The programs that make the parameter maps and the flash-5 volume in a run with these options, and the echoes used
+    const auto volumes = [&](const mne::StringList& options, mne::StringList& echoes, const std::string& fail = {}) {
+        stub.clearCalls();
+        echoes.clear();
+        mne::StringList arguments = {"--noconvert"};
+        arguments.insert(arguments.end(), options.begin(), options.end());
+        mne::StringList names;
+        const int code = runStubbed(stub, subjectsDir, arguments, fail);
+        if ((code == 0) != fail.empty()) {
+            return mne::StringList{m_sLastOutput};
+        }
+        for (const mne::StringList& call : stub.calls()) {
+            if (call.front() == "mri_ms_fitparms" || call.front() == "mri_average" || call.front() == "mri_synthesize" || call.front() == "fsl_rigid_register")
+                names.push_back(call.front());
+            if (call.front() == "mri_ms_fitparms" || call.front() == "mri_average")
+                for (const std::string& argument : call)
+                    if (const auto at = argument.find("/mef"); at != std::string::npos)
+                        echoes.push_back(argument.substr(at + 1));
+        }
+        return names;
+    };
+    const mne::StringList average = {"mri_average", "fsl_rigid_register"};
+    const mne::StringList fit = {"mri_ms_fitparms", "mri_synthesize", "fsl_rigid_register"};
+    const mne::StringList acquired = {"mef05_001.mgz", "mef05_002.mgz", "mef30_001.mgz", "mef30_002.mgz"};
+    const mne::StringList unwarped = {"mef05_001u.mgz", "mef05_002u.mgz", "mef30_001u.mgz", "mef30_002u.mgz"};
+    mne::StringList echoes;
+
+    // The average of the flash-5 echoes is not taken for the volume synthesized from both flip angles
+    MNE_COMPARE(volumes({"--noflash30"}, echoes), average);
+    MNE_COMPARE(echoes, mne::StringList({"mef05_001.mgz", "mef05_002.mgz"}));
+    MNE_COMPARE(volumes({}, echoes), fit);
+    MNE_COMPARE(echoes, acquired);
+    MNE_COMPARE(volumes({}, echoes), mne::StringList());
+
+    // Maps of distorted images do not serve a run with --unwarp, nor those of one correction another
+    MNE_COMPARE(volumes({"--unwarp", "allegra"}, echoes), fit);
+    MNE_COMPARE(echoes, unwarped);
+    MNE_COMPARE(volumes({"--unwarp", "allegra"}, echoes), mne::StringList());
+    MNE_COMPARE(volumes({"--unwarp", "sonata"}, echoes), fit);
+
+    // Without it only the images as acquired are used, not both versions of each echo
+    MNE_COMPARE(volumes({}, echoes), fit);
+    MNE_COMPARE(echoes, acquired);
+    MNE_COMPARE(volumes({"--noflash30"}, echoes), average);
+    MNE_COMPARE(echoes, mne::StringList({"mef05_001.mgz", "mef05_002.mgz"}));
+
+    // The output of a step that failed is not taken for its result in the next run
+    const std::string mriDir = subjectDir + "/mri";
+    MNE_COMPARE(volumes({}, echoes, "mri_synthesize+"), mne::StringList({"mri_ms_fitparms", "mri_synthesize"}));
+    MNE_COMPARE(volumes({}, echoes, "fsl_rigid_register+"), mne::StringList({"mri_synthesize", "fsl_rigid_register"}));
+    MNE_COMPARE(volumes({}, echoes), mne::StringList({"fsl_rigid_register"}));
+    MNE_VERIFY(mne::test::make_path(mne::path_from_utf8(mriDir + "/T1")));
+    MNE_VERIFY(mne::test::write_file(mriDir + "/T1/notes.txt", "mine"));
+    std::filesystem::remove_all(mne::path_from_utf8(mriDir + "/flash5"));
+    MNE_COMPARE(volumes({}, echoes, "mri_convert+"), mne::StringList());
+    MNE_COMPARE(volumes({}, echoes), mne::StringList());
+    MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(mriDir + "/T1/COR-001")));
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(mriDir + "/T1/notes.txt")));
+
+    // A layer that mri_make_bem_surfaces did not make is not replaced by the one of an earlier run
+    MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(subjectDir + "/bem/flash/outer_skin.tri")));
+    MNE_VERIFY(runStubbed(stub, subjectsDir, {"--noconvert"}, std::string(), "outer_skin.tri") != 0);
+    MNE_VERIFY2(m_sLastOutput.contains("Could not find outer_skin .tri file"), m_sLastOutput);
+}
+
+//=============================================================================================================
+
 void TestMneFlashBem::testStubFailures()
 {
     if (!m_bAppAvailable) {
@@ -558,6 +642,11 @@ void TestMneFlashBem::testStubFailures()
     reset();
     MNE_VERIFY(runStubbed(stub, subjectsDir, {"--noflash30", "--noconvert", "--unwarp", "x"}, "grad_unwarp") != 0);
     MNE_VERIFY(m_sLastOutput.contains("Could not unwarp with option x"));
+    // Parameter maps need both flip angles
+    reset();
+    MNE_VERIFY(runStubbed(stub, subjectsDir, {"--noconvert"}) != 0);
+    MNE_VERIFY2(m_sLastOutput.contains("Use --noflash30 if only 5-degree data were acquired"), m_sLastOutput);
+    MNE_VERIFY(mne::test::copy_file(DATA_DIR "/volume.mgz", mriDir + "/flash/mef30_001.mgz"));
     reset();
     MNE_VERIFY(runStubbed(stub, subjectsDir, {"--noconvert"}, "mri_ms_fitparms") != 0);
     MNE_VERIFY(m_sLastOutput.contains("mri_ms_fitparms failed with exit code 3"));
@@ -566,6 +655,34 @@ void TestMneFlashBem::testStubFailures()
     reset();
     MNE_VERIFY(runStubbed(stub, subjectsDir, noConvert, std::string(), "outer_skin.tri") != 0);
     MNE_VERIFY(m_sLastOutput.contains("Could not find outer_skin .tri file"));
+
+    // Programs that crash or cannot be started are named
+    reset();
+    MNE_VERIFY(runStubbed(stub, subjectsDir, noConvert, "mri_average!") != 0);
+    MNE_VERIFY2(m_sLastOutput.contains("mri_average did not finish: Process crashed"), m_sLastOutput);
+    for (const char* suffix : {"", ".exe"})
+        std::filesystem::remove(mne::path_from_utf8(stub.binDir() + "/mri_average" + suffix));
+    MNE_VERIFY(runStubbed(stub, subjectsDir, noConvert) != 0);
+    MNE_VERIFY2(m_sLastOutput.contains("Failed to start") && m_sLastOutput.contains("mri_average"), m_sLastOutput);
+    MNE_VERIFY(stub.install({"mri_average"}));
+
+    // Options that exclude each other and subjects outside SUBJECTS_DIR; with --json the explanation is the error's message
+    const std::vector<std::pair<mne::StringList, std::string>> refusals = {
+        {{"--overwrite"}, "Use --overwrite with --reuse"},
+        {{"--subject", "../synthetic"}, "Specify a subject name without directory components"},
+        {{"--subject", "synthetic", "--reuse"}, "Cannot access the surface directory"},
+    };
+    reset();
+    for (const auto& [options, message] : refusals) {
+        MNE_VERIFY2(runStubbed(stub, subjectsDir, options) != 0, message);
+        MNE_VERIFY2(m_sLastOutput.contains(message), m_sLastOutput);
+        mne::StringList json = options;
+        json.emplace_back("--json");
+        MNE_VERIFY2(runStubbed(stub, subjectsDir, json) != 0, message);
+        const auto error = mne::JSONDocument::from_json(m_sLastOutput).object();
+        MNE_COMPARE(error["code"].to_std_string(), std::string("flash"));
+        MNE_VERIFY2(error["message"].to_std_string().contains(message), m_sLastOutput);
+    }
 
     // No registered flash-5 volume to read the conversion from
     reset();

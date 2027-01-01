@@ -115,7 +115,8 @@ public:
      * The options of a run of a tool: the test's environment with FREESURFER_HOME, the stub's settings and binDir()
      * first on PATH, without MNE_BIN_DIR and MNE_ROOT.
      *
-     * @param[in] fail   Comma-separated program names that exit with code 3.
+     * @param[in] fail   Comma-separated program names that exit with code 3: at once, after writing their output
+     *                   ("mri_convert+") or not at all because they crash ("mri_convert!").
      * @param[in] omit   Comma-separated output file names the stub does not write.
      */
     mne::ProcessOptions processOptions(const std::string& fail = std::string(), const std::string& omit = std::string()) const

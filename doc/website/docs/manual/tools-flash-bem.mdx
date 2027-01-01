@@ -52,6 +52,8 @@ The processing pipeline includes:
 4. **Registration** — Aligning flash volumes with the FreeSurfer reconstruction
 5. **Triangulation** — Creating triangulated surfaces for each compartment
 
+A new run reuses finished volumes in `mri/flash/parameter_maps/`, unless they were made from other data: with or without 30-degree echoes, or with another `--unwarp` option. Then it clears that directory and computes them again from the echoes. To start from your own registered volume, put `flash5.mgz` and `flash5_reg.mgz` there and use `--noconvert` without any echoes in `mri/flash/`.
+
 The resulting surfaces (inner skull, outer skull, and outer skin) are stored in the subject's `bem/flash/` directory.
 
 ## Example

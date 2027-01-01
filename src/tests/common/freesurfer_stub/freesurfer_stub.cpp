@@ -20,6 +20,19 @@
  */
 
 //=============================================================================================================
+// INCLUDES
+//=============================================================================================================
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <csignal>
+#endif
+
+//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -27,6 +40,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -163,7 +177,24 @@ int main(int argc, char* argv[])
         log << '\n';
     }
 
-    if (listed(envValue("FS_STUB_FAIL"), program))
+    // A line on each channel, as the real programs report their progress
+    std::cout << program << " runs\n"
+              << std::flush;
+    std::cerr << program << " warns\n";
+
+    const std::string fail = envValue("FS_STUB_FAIL");
+    if (listed(fail, program))
         return 3;
-    return run(program, args) ? 0 : 2;
+    if (listed(fail, program + "!")) {
+        // Ended as by a crash, but without the report of the system
+#ifdef _WIN32
+        TerminateProcess(GetCurrentProcess(), 0xC0000005U); // STATUS_ACCESS_VIOLATION
+#else
+        std::raise(SIGKILL);
+#endif
+    }
+    const bool made = run(program, args);
+    if (listed(fail, program + "+"))
+        return 3;
+    return made ? 0 : 2;
 }

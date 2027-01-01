@@ -104,6 +104,16 @@ private:
 
     //=========================================================================================================
     /**
+     * Checks the surfaces of a segmentation. The outer skin is required; the inner ones may be missing.
+     *
+     * @param[in] wsDir   The directory with the surfaces.
+     *
+     * @return Whether every surface found has vertices and triangles that refer to them.
+     */
+    bool checkSurfaces(const std::string& wsDir) const;
+
+    //=========================================================================================================
+    /**
      * Creates a FIFF BEM head surface file from the outer skin surface.
      * This replaces the original mne_surf2bem step.
      *

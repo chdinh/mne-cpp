@@ -26,6 +26,7 @@
 #include <mne/base/process.h>
 #include "../common/test_files.h"
 #include "../common/freesurfer_stub.h"
+#include <mne/base/json.h>
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 #include <mne/io/fiff/fiff_constants.h>
@@ -39,9 +40,12 @@
 #include <vector>
 #include <string>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <chrono>
 #include <cstdint>
 #include <system_error>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -387,11 +391,11 @@ void TestMneWatershedBem::testStubMgzRun()
 
     MNE_COMPARE(runStubbed(stub, {"--subject", "sample", "--subjects-dir", subjectsDir, "--atlas", "--preflood", "15", "--verbose"}), 0);
 
-    // The command line of the mne_watershed_bem script and of mne.bem.make_watershed_bem
+    // The command line of the mne_watershed_bem script and of mne.bem.make_watershed_bem, into a directory of its own
     const std::vector<mne::StringList> calls = stub.calls();
     MNE_COMPARE(calls.size(), 1);
-    const mne::StringList expected = {"mri_watershed", "-h", "15", "-atlas", "-useSRAS", "-surf", wsDir + "/sample",
-                                      subjectDir + "/mri/T1.mgz", wsDir + "/ws"};
+    const mne::StringList expected = {"mri_watershed", "-h", "15", "-atlas", "-useSRAS", "-surf", wsDir + "-new/sample",
+                                      subjectDir + "/mri/T1.mgz", wsDir + "-new/ws"};
     MNE_COMPARE(calls.front(), expected);
     for (const std::string& surface : mne::StringList{"brain", "inner_skull", "outer_skull", "outer_skin"})
         MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(wsDir + "/sample_" + surface + "_surface")));
@@ -414,6 +418,7 @@ void TestMneWatershedBem::testStubMgzRun()
     const mne::BEMSurface& ref = (*reference)[0];
     MNE_COMPARE(surf.id, FIFFV_BEM_SURF_ID_HEAD);
     MNE_COMPARE(surf.coord_frame, ref.coord_frame);
+    MNE_COMPARE(surf.sigma, ref.sigma);
     MNE_COMPARE(surf.np, ref.np);
     MNE_COMPARE(surf.ntri, ref.ntri);
     MNE_VERIFY(surf.itris == ref.itris);
@@ -440,7 +445,7 @@ void TestMneWatershedBem::testStubCorDirGcaAtlas()
     const mne::StringList expected = {"mri_watershed", "-atlas", "-T1", "-brain_atlas",
                                       stub.home() + "/average/RB_all_withskull_2007-08-08.gca",
                                       subjectDir + "/mri/transforms/talairach_with_skull.lta",
-                                      "-useSRAS", "-surf", wsDir + "/sample", subjectDir + "/mri/T1", wsDir + "/ws"};
+                                      "-useSRAS", "-surf", wsDir + "-new/sample", subjectDir + "/mri/T1", wsDir + "-new/ws"};
     MNE_COMPARE(stub.call(0), expected);
     MNE_VERIFY(m_sLastOutput.contains("Invalid preflood value"));
     MNE_VERIFY(static_cast<std::int64_t>(std::filesystem::file_size(mne::path_from_utf8(subjectDir + "/bem/sample-head.fif"))) > 0);
@@ -472,6 +477,49 @@ void TestMneWatershedBem::testStubExistingOutput()
     MNE_COMPARE(runStubbed(stub, (args + mne::StringList{"--overwrite"})), 0);
     MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(wsDir + "/stale")));
     MNE_COMPARE(stub.calls().size(), 1);
+    MNE_VERIFY(std::filesystem::is_directory(mne::path_from_utf8(wsDir + "/ws")));
+
+    // A run that cannot finish keeps the surfaces of the last one and its head surface, whatever stops it
+    const std::string headFif = subjectDir + "/bem/sample-head.fif";
+    const auto content = [](const std::string& path) {
+        std::ifstream in(mne::path_from_utf8(path), std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const std::string head = content(headFif);
+    MNE_VERIFY(!head.empty());
+    MNE_VERIFY(mne::test::write_file(wsDir + "/edited", "by hand"));
+    const auto keeps = [&](const std::string& fail, const std::string& omit, const std::string& message) {
+        MNE_VERIFY2(runStubbed(stub, args + mne::StringList{"--overwrite"}, fail, omit) != 0, message);
+        MNE_VERIFY2(m_sLastOutput.contains(message), m_sLastOutput);
+        MNE_COMPARE(content(wsDir + "/edited"), std::string("by hand"));
+        MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(wsDir + "/sample_outer_skin_surface")));
+        MNE_VERIFY(content(headFif) == head);
+        MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(wsDir + "-new")));
+        MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(wsDir + "-previous")));
+    };
+    keeps("mri_watershed", {}, "mri_watershed failed with exit code 3");
+    keeps("mri_watershed+", {}, "mri_watershed failed with exit code 3");
+    keeps("mri_watershed!", {}, "mri_watershed did not finish: Process crashed");
+    keeps({}, "sample_outer_skin_surface", "Failed to read surface");
+    const std::string program = stub.binDir() + "/mri_watershed";
+    std::filesystem::remove(mne::path_from_utf8(program));
+    std::filesystem::remove(mne::path_from_utf8(program + ".exe"));
+    keeps({}, {}, "Could not find mri_watershed");
+    MNE_VERIFY(mne::test::write_file(program, "no program"));
+    keeps({}, {}, "Failed to start mri_watershed");
+
+    // A volume that cannot be read is refused before the segmentation
+    MNE_VERIFY(stub.install({"mri_watershed"}));
+    stub.clearCalls();
+    MNE_VERIFY(mne::test::write_file(subjectDir + "/mri/T1.mgz", "no volume"));
+    keeps({}, {}, "Failed to read MGH/MGZ file");
+    MNE_VERIFY(stub.calls().empty());
+
+    // --reuse refuses a damaged inner surface and keeps the head surface
+    MNE_VERIFY(mne::test::write_file(wsDir + "/sample_brain_surface", "no surface"));
+    MNE_VERIFY(runStubbed(stub, args + mne::StringList{"--reuse", "--overwrite"}) != 0);
+    MNE_VERIFY2(m_sLastOutput.contains("Invalid watershed surface"), m_sLastOutput);
+    MNE_VERIFY(content(headFif) == head);
 }
 
 //=============================================================================================================
@@ -506,7 +554,25 @@ void TestMneWatershedBem::testStubFailures()
 
     MNE_VERIFY(runStubbed(stub, args, std::string(), "sample_outer_skin_surface") != 0);
     MNE_VERIFY(m_sLastOutput.contains("Failed to read surface"));
-    MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(headFif)));
+
+    // Names that lead out of the subject, and nothing to reuse
+    const std::string bare = mne::utf8_from_path(m_tempDir.file_path("subjects_bare"));
+    makeSubject(bare, true);
+    const std::vector<std::pair<mne::StringList, std::string>> refusals = {
+        {{"--subject", "../sample"}, "Specify a subject name without directory components"},
+        {{"--subject", "sample", "--volume", "../T1"}, "Specify an MRI volume name without directory components"},
+        {{"--subject", "sample", "--reuse"}, "Run segmentation first"},
+    };
+    for (const auto& [options, message] : refusals) {
+        MNE_VERIFY2(runStubbed(stub, mne::StringList{"--subjects-dir", bare} + options) != 0, message);
+        MNE_VERIFY2(m_sLastOutput.contains(message), m_sLastOutput);
+        // With --json the same explanation is the message of the error
+        MNE_VERIFY2(runStubbed(stub, mne::StringList{"--json", "--subjects-dir", bare} + options) != 0, message);
+        const auto error = mne::JSONDocument::from_json(m_sLastOutput).object();
+        MNE_COMPARE(error["code"].to_std_string(), std::string("watershed"));
+        MNE_VERIFY2(error["message"].to_std_string().contains(message), m_sLastOutput);
+    }
+    MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(bare + "/sample/bem")));
 
     // No MRI data in the subject
     const std::string emptySubjects = mne::utf8_from_path(m_tempDir.file_path("subjects_nomri"));
