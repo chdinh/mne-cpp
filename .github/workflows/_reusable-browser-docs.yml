@@ -312,7 +312,37 @@ jobs:
         if-no-files-found: error
         retention-days: 30
 
+    # The checks below compare with MNE-Python and refuse any other versions than those of the reference lock
+    # (scripts/parity/reference.py). Their Python stays apart from the one that builds the documentation.
+    - name: Read the reference lock
+      id: reference-lock
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: |
+        echo "python=$(jq -r .python scripts/parity/reference_lock.json)" >> "$GITHUB_OUTPUT"
+        echo "packages=$(jq -r '.packages | to_entries | map("\(.key)==\(.value)") | join(" ")' scripts/parity/reference_lock.json)" >> "$GITHUB_OUTPUT"
+
+    - name: Install the reference Python
+      id: reference-python
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{ steps.reference-lock.outputs.python }}
+        update-environment: false
+
+    - name: Install the reference environment
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      env:
+        PACKAGES: ${{ steps.reference-lock.outputs.packages }}
+        PYTHON: ${{ steps.reference-python.outputs.python-path }}
+      run: |
+        "$PYTHON" -m venv "$RUNNER_TEMP/reference"
+        # shellcheck disable=SC2086
+        "$RUNNER_TEMP/reference/bin/python" -m pip install --quiet $PACKAGES jsonschema==4.26.0
+        "$RUNNER_TEMP/reference/bin/python" scripts/parity/reference.py
+        echo "REFERENCE_PYTHON=$RUNNER_TEMP/reference/bin/python" >> "$GITHUB_ENV"
+
     - name: Verify the CMNE example against the MNE-Python sample and a NumPy inverse
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
       env:
         QT_QPA_PLATFORM: offscreen
         SDL_VIDEODRIVER: dummy
@@ -320,8 +350,8 @@ jobs:
       run: |
         export MNE_CPP_FIGURE_DIR="$RUNNER_TEMP/cmne-sample"
         mkdir -p "$MNE_CPP_FIGURE_DIR"
-        out/Release/bin/ex_inverse_cmne --data resources/data/mne-cpp-test-data --stcOut "$MNE_CPP_FIGURE_DIR/sample"
-        python3 scripts/parity/check_cmne_sample.py --prefix "$MNE_CPP_FIGURE_DIR/sample"
+        out/Release/examples/ex_inverse_cmne --data resources/data/mne-cpp-test-data --stcOut "$MNE_CPP_FIGURE_DIR/sample"
+        "$REFERENCE_PYTHON" scripts/parity/check_cmne_sample.py --prefix "$MNE_CPP_FIGURE_DIR/sample"
 
     # Gate G11, the expected anatomy (T19.4) and the placement warnings (T19.6) on every example; the figures go to the
     # website, not into the repository. T15.1: the command registry, exported by an example that fills it from every
@@ -395,9 +425,9 @@ jobs:
         MNE_CPP_UPDATE_CHECK: '0'
       run: |
         python3 scripts/workflows/run_scenarios.py --bin out/Release/bin --out "$RUNNER_TEMP/workflow-scenarios" --timeout 900
-        python3 src/tests/test_scan_replay/data/check_synthetic_controls.py --bin out/Release/bin
-        MNE_CPP_CONTROL_TRANSPORT=local python3 src/tests/test_scan_replay/data/check_synthetic_controls.py --bin out/Release/bin
-        python3 src/tests/test_scan_replay/data/make_scan_monitor_oracle.py \
+        "$REFERENCE_PYTHON" src/tests/test_scan_replay/data/check_synthetic_controls.py --bin out/Release/bin
+        MNE_CPP_CONTROL_TRANSPORT=local "$REFERENCE_PYTHON" src/tests/test_scan_replay/data/check_synthetic_controls.py --bin out/Release/bin
+        "$REFERENCE_PYTHON" src/tests/test_scan_replay/data/make_scan_monitor_oracle.py \
           --recording "$RUNNER_TEMP/workflow-scenarios/mne-scan/setup-and-monitor/monitored_raw.fif"
 
     - name: Upload the scenario report and screenshots
