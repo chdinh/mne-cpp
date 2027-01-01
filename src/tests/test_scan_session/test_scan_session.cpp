@@ -26,6 +26,7 @@
 #include "scan_session.h"
 #include "scan_simulated_export.h"
 #include <mne/acq/device_registry.h>
+#include <mne/acq/stream_info.h>
 #include <mne/base/cbor.h>
 #include <mne/base/json.h>
 #include <mne/base/process.h>
@@ -268,7 +269,15 @@ void TestScanSession::opensPresetsThroughMneAcq()
         const auto opened = session.open_preset(id, {});
         MNE_VERIFY2(opened, opened ? id : opened.error().message.c_str());
         MNE_COMPARE((*opened)["preset"].to_std_string(), std::string(id));
+        const auto inputs = session.input_streams(id);
+        MNE_VERIFY(!inputs.empty());
         MNE_VERIFY(session.close_device(id));
+        MNE_VERIFY(session.input_streams(id).empty());
+        if (std::string_view(id) == "sim_gnautilus_fnirs") {
+            MNE_COMPARE(inputs.size(), std::size_t{2});
+            MNE_COMPARE(inputs[1]->name, std::string("fnirs"));
+            MNE_COMPARE(inputs[1]->sfreq, 10.0);
+        }
     }
     // The presets that open in a simulated mode without network or hardware
     for (const char* id : {"synthetic", "brainamp", "gusbamp", "unicorn", "tmsi", "eego"}) {

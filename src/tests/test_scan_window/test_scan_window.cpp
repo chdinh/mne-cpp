@@ -382,6 +382,7 @@ public:
     void takesTheTriggersOfAStreamWithoutAStimulusChannel();
     void parsesTheCommandLine();
     void drawsTheViewsInBothThemes();
+    void scalesDepthAndHaemoglobinTraces();
     void sweepsTheLiveTracesInTheirDamage();
     void startsTheServiceAndShowsTheWelcome();
     void opensInItsHosts();
@@ -782,6 +783,33 @@ void TestScanWindow::drawsTheViewsInBothThemes()
         MNE_VERIFY(static_cast<ScanBlockAverageView*>(views[4].get())->blocks() >= 2);
         MNE_VERIFY(std::abs(static_cast<ScanHeadPositionView*>(views[8].get())->displacement() - 1.8) < 1e-9);
     }
+}
+
+//=============================================================================================================
+
+void TestScanWindow::scalesDepthAndHaemoglobinTraces()
+{
+    ScanStreamData stream;
+    const JSONArray channels{JSONObject{{"name", "contact"}, {"type", "seeg"}}, JSONObject{{"name", "sync"}, {"type", "stim"}},
+                             JSONObject{{"name", "oxygenated"}, {"type", "hbo"}}, JSONObject{{"name", "deoxygenated"}, {"type", "hbr"}}};
+    stream.configure("raw", JSONObject{{"sfreq", 100.0}, {"channels", channels}});
+    stream.append(Eigen::MatrixXd::Zero(4, 100));
+    const Theme theme = Theme::light();
+    ScanTraceView view(theme, stream);
+    view.set_channels({0});
+    view.set_gain(2.0);
+    MNE_COMPARE(view.pull(), std::int64_t{100});
+    const auto& sweep = view.browser().source();
+    MNE_COMPARE(sweep.channel(0)->type_label, std::string("SEEG"));
+    MNE_VERIFY(std::abs(sweep.channel(0)->amplitude_max - 50e-6) < 1e-11);
+    MNE_COMPARE(view.scale_text(), std::string("50 µV"));
+    view.set_channels({2});
+    MNE_COMPARE(sweep.channel(2)->type_label, std::string("HbO"));
+    MNE_COMPARE(sweep.channel(3)->type_label, std::string("HbR"));
+    MNE_VERIFY(std::abs(sweep.channel(2)->amplitude_max - 2e-6) < 1e-12);
+    MNE_COMPARE(view.scale_text(), std::string("2.0 µM"));
+    view.set_channels({3, 0});
+    MNE_VERIFY((view.traces().channels().rows() == std::vector<int>{3, 0}));
 }
 
 //=============================================================================================================
@@ -2218,4 +2246,4 @@ void TestScanWindow::filtersAListAsItIsTyped()
     MNE_VERIFY(!plain.handle_key(KeyEvent{}));
 }
 
-MNE_TEST_MAIN(TestScanWindow, MNE_TEST(generatesControlsFromTheRegistry), MNE_TEST(describesSetupsSourcesAndAxes), MNE_TEST(readsStreamsAndResults), MNE_TEST(takesTheTriggersOfAStreamWithoutAStimulusChannel), MNE_TEST(parsesTheCommandLine), MNE_TEST(drawsTheViewsInBothThemes), MNE_TEST(sweepsTheLiveTracesInTheirDamage), MNE_TEST(startsTheServiceAndShowsTheWelcome), MNE_TEST(opensInItsHosts), MNE_TEST(runsInAWorkbenchHost), MNE_TEST(followsAnAgentStartFromWelcome), MNE_TEST(monitorsAlphaFeedback), MNE_TEST(walksTheWorkflowOnTheSampleReplay), MNE_TEST(changesANodeParameterFromItsPanel), MNE_TEST(usesTheServicesOfItsHost), MNE_TEST(answersOnItsControlEndpoint), MNE_TEST(recordsReviewsAndAsksBeforeClosing), MNE_TEST(writesTheScreenshotsOfTheDocumentation), MNE_TEST(showsEveryModality), MNE_TEST(showsTheTaskBlocksOfFNIRSAndFUS), MNE_TEST(showsTheSourceEstimateOnTheCortex), MNE_TEST(digitizesTheHeadInItsStep), MNE_TEST(keepsTheResultsOfAFinishedRun), MNE_TEST(measuresTheImpedancesOfTheDevice), MNE_TEST(projectsAVolumeEstimate), MNE_TEST(filtersAListAsItIsTyped))
+MNE_TEST_MAIN(TestScanWindow, MNE_TEST(generatesControlsFromTheRegistry), MNE_TEST(describesSetupsSourcesAndAxes), MNE_TEST(readsStreamsAndResults), MNE_TEST(takesTheTriggersOfAStreamWithoutAStimulusChannel), MNE_TEST(parsesTheCommandLine), MNE_TEST(drawsTheViewsInBothThemes), MNE_TEST(scalesDepthAndHaemoglobinTraces), MNE_TEST(sweepsTheLiveTracesInTheirDamage), MNE_TEST(startsTheServiceAndShowsTheWelcome), MNE_TEST(opensInItsHosts), MNE_TEST(runsInAWorkbenchHost), MNE_TEST(followsAnAgentStartFromWelcome), MNE_TEST(monitorsAlphaFeedback), MNE_TEST(walksTheWorkflowOnTheSampleReplay), MNE_TEST(changesANodeParameterFromItsPanel), MNE_TEST(usesTheServicesOfItsHost), MNE_TEST(answersOnItsControlEndpoint), MNE_TEST(recordsReviewsAndAsksBeforeClosing), MNE_TEST(writesTheScreenshotsOfTheDocumentation), MNE_TEST(showsEveryModality), MNE_TEST(showsTheTaskBlocksOfFNIRSAndFUS), MNE_TEST(showsTheSourceEstimateOnTheCortex), MNE_TEST(digitizesTheHeadInItsStep), MNE_TEST(keepsTheResultsOfAFinishedRun), MNE_TEST(measuresTheImpedancesOfTheDevice), MNE_TEST(projectsAVolumeEstimate), MNE_TEST(filtersAListAsItIsTyped))

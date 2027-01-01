@@ -136,6 +136,7 @@ class AcquisitionDevice;
 class DigitizeSession;
 class HeadDigitization;
 class SampleStream;
+struct StreamInfo;
 class SourceSpaces;
 }
 
@@ -288,6 +289,9 @@ public:
 
     /** @return The devices: name, URI, preset, state, streams and counters. */
     [[nodiscard]] JSONArray devices() const;
+
+    /** @return Immutable input descriptors in device order, or none for an unknown device. No device is opened. */
+    [[nodiscard]] std::vector<std::shared_ptr<const StreamInfo>> input_streams(std::string_view device) const;
 
     //=========================================================================================================
     /**

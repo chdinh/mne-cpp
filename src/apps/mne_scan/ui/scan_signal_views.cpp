@@ -59,6 +59,7 @@ std::pair<double, const char*> display_unit(ScanChannelType type)
         case ScanChannelType::Mag:
             return {1e15, "fT"};
         case ScanChannelType::EEG:
+        case ScanChannelType::SEEG:
         case ScanChannelType::EOG:
         case ScanChannelType::ECG:
         case ScanChannelType::EMG:
@@ -107,7 +108,7 @@ constexpr double kNarrowTopography = 380.0;
 /** @return The name of a channel type in the legend of the traces, e.g. "MEG grad". */
 const char* legend_name(ScanChannelType type)
 {
-    static constexpr std::array<const char*, 12> kNames = {"MEG grad", "MEG mag", "EEG", "EOG", "ECG", "EMG", "Stim", "HbO", "HbR", "fNIRS", "Voxel", "Misc"};
+    static constexpr std::array<const char*, 13> kNames = {"MEG grad", "MEG mag", "EEG", "EOG", "ECG", "EMG", "Stim", "HbO", "HbR", "fNIRS", "Voxel", "Misc", "SEEG"};
     return kNames.at(static_cast<std::size_t>(type));
 }
 
@@ -225,6 +226,9 @@ void ScanTraceView::configure()
                 ch.kind = FIFFV_MEG_CH;
                 ch.unit = FIFF_UNIT_T;
                 break;
+            case ScanChannelType::SEEG:
+                ch.kind = FIFFV_SEEG_CH;
+                break;
             case ScanChannelType::EEG:
                 ch.kind = FIFFV_EEG_CH;
                 break;
@@ -243,6 +247,8 @@ void ScanTraceView::configure()
                 break;
             case ScanChannelType::HbO:
             case ScanChannelType::HbR:
+                ch.chpos.coil_type = channel.type == ScanChannelType::HbO ? FIFFV_COIL_FNIRS_HBO : FIFFV_COIL_FNIRS_HBR;
+                [[fallthrough]];
             case ScanChannelType::FNIRS:
                 ch.kind = FIFFV_FNIRS_CH;
                 ch.unit = FIFF_UNIT_MOL;
@@ -311,6 +317,7 @@ void ScanTraceView::apply_scale()
     m_browser.set_scale_map({{FIFF_UNIT_T_M, amplitude(ScanChannelType::Grad)},
                              {FIFF_UNIT_T, amplitude(ScanChannelType::Mag)},
                              {FIFFV_EEG_CH, amplitude(ScanChannelType::EEG)},
+                             {FIFFV_SEEG_CH, amplitude(ScanChannelType::SEEG)},
                              {FIFFV_EOG_CH, amplitude(ScanChannelType::EOG)},
                              {FIFFV_ECG_CH, amplitude(ScanChannelType::ECG)},
                              {FIFFV_EMG_CH, amplitude(ScanChannelType::EMG)},
@@ -326,12 +333,8 @@ void ScanTraceView::apply_rows()
     if (m_defaultRows) {
         m_rows = default_rows();
     }
-    std::vector<std::string> names;
-    names.reserve(m_rows.size());
-    for (const int row : m_rows) {
-        names.push_back(m_stream.channels().at(static_cast<std::size_t>(row)).name);
-    }
-    m_browser.show_channels(std::move(names));
+    // Names are labels, not identities. Keep the exact subset and order supplied by the caller.
+    m_browser.client().set_channel_order(m_rows);
     m_browser.set_zoom(std::min<double>(m_visible, std::max<std::size_t>(1, m_rows.size())));
 }
 
@@ -400,6 +403,7 @@ std::vector<int> ScanTraceView::default_rows() const
         pick(ScanChannelType::EEG, 6);
     } else {
         pick(ScanChannelType::EEG, 32);
+        pick(ScanChannelType::SEEG, 32);
         pick(ScanChannelType::HbO, 16);
         pick(ScanChannelType::HbR, 16);
         pick(ScanChannelType::FNIRS, 16);
@@ -423,6 +427,7 @@ std::vector<int> ScanTraceView::default_rows() const
 
 void ScanTraceView::set_channels(std::vector<int> channels)
 {
+    ++m_legendRevision;
     m_defaultRows = channels.empty();
     m_rows = std::move(channels);
     if (m_configured) {

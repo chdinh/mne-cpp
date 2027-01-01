@@ -67,7 +67,8 @@ enum class ScanChannelType
     HbR,   /**< fNIRS deoxygenated haemoglobin (M). */
     FNIRS, /**< Other fNIRS signals (optical density, amplitude). */
     Voxel, /**< A pixel or voxel of an image stream. */
-    Misc   /**< Anything else. */
+    Misc,  /**< Anything else. */
+    SEEG   /**< Depth electrodes (V). */
 };
 
 //=============================================================================================================

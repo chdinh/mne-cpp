@@ -111,7 +111,10 @@ std::string unit_for_type(std::string_view typeLabel)
     if (typeLabel == "MEG mag" || typeLabel == "MEG") {
         return "T";
     }
-    if (typeLabel == "EEG" || typeLabel == "EOG" || typeLabel == "ECG" || typeLabel == "EMG") {
+    if (typeLabel == "HbO" || typeLabel == "HbR") {
+        return "M";
+    }
+    if (typeLabel == "EEG" || typeLabel == "SEEG" || typeLabel == "EOG" || typeLabel == "ECG" || typeLabel == "EMG") {
         return "V";
     }
     return "AU";

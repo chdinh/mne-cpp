@@ -83,11 +83,11 @@ std::vector<std::string> strings_of(const CBORValue& value)
 
 ScanChannelType mne::scan_channel_type(std::string_view type)
 {
-    static constexpr std::array<std::pair<std::string_view, ScanChannelType>, 11> kTypes = {
+    static constexpr std::array<std::pair<std::string_view, ScanChannelType>, 12> kTypes = {
         std::pair{"grad", ScanChannelType::Grad}, std::pair{"mag", ScanChannelType::Mag}, std::pair{"eeg", ScanChannelType::EEG},
         std::pair{"eog", ScanChannelType::EOG}, std::pair{"ecg", ScanChannelType::ECG}, std::pair{"emg", ScanChannelType::EMG},
         std::pair{"stim", ScanChannelType::Stim}, std::pair{"hbo", ScanChannelType::HbO}, std::pair{"hbr", ScanChannelType::HbR},
-        std::pair{"fnirs", ScanChannelType::FNIRS}, std::pair{"voxel", ScanChannelType::Voxel}};
+        std::pair{"fnirs", ScanChannelType::FNIRS}, std::pair{"voxel", ScanChannelType::Voxel}, std::pair{"seeg", ScanChannelType::SEEG}};
     const auto it = std::ranges::find(kTypes, type, &std::pair<std::string_view, ScanChannelType>::first);
     return it == kTypes.end() ? ScanChannelType::Misc : it->second;
 }
@@ -102,6 +102,7 @@ viz::Theme::TraceType mne::scan_trace_type(ScanChannelType type)
         case ScanChannelType::Mag:
             return viz::Theme::TraceType::MEGMagnetometer;
         case ScanChannelType::EEG:
+        case ScanChannelType::SEEG:
             return viz::Theme::TraceType::EEG;
         case ScanChannelType::EOG:
             return viz::Theme::TraceType::EOG;
@@ -132,6 +133,8 @@ double mne::scan_default_scale(ScanChannelType type)
             return 6.0e-11;
         case ScanChannelType::Mag:
             return 2.5e-12;
+        case ScanChannelType::SEEG:
+            return 1.0e-4;
         case ScanChannelType::EEG:
             return 6.0e-5;
         case ScanChannelType::EOG:
@@ -162,6 +165,7 @@ std::string mne::scan_amplitude_text(ScanChannelType type, double value)
         case ScanChannelType::Mag:
             return value < 1e-12 ? std::format("{:.0f} fT", value * 1e15) : std::format("{:.1f} pT", value * 1e12);
         case ScanChannelType::EEG:
+        case ScanChannelType::SEEG:
         case ScanChannelType::EOG:
         case ScanChannelType::ECG:
         case ScanChannelType::EMG:

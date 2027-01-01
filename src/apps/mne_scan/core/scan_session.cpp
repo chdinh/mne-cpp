@@ -1627,6 +1627,22 @@ JSONArray ScanSession::devices() const
 
 //=============================================================================================================
 
+std::vector<std::shared_ptr<const StreamInfo>> ScanSession::input_streams(std::string_view device) const
+{
+    const std::lock_guard lock(m_mutex);
+    std::vector<std::shared_ptr<const StreamInfo>> inputs;
+    if (const auto found = m_devices.find(std::string(device)); found != m_devices.end()) {
+        for (const auto& stream : found->second.device->streams()) {
+            if (auto info = stream.info(); info && info->direction == StreamDirection::Input) {
+                inputs.push_back(std::move(info));
+            }
+        }
+    }
+    return inputs;
+}
+
+//=============================================================================================================
+
 JSONArray ScanSession::devices_locked(bool includeClock) const
 {
     JSONArray list;
@@ -2677,6 +2693,8 @@ EngineExpected<JSONObject> ScanSession::stream_info(std::string_view node) const
                 type = ch.unit == FIFF_UNIT_T_M ? "grad" : "mag";
             } else if (ch.kind == FIFFV_EEG_CH) {
                 type = "eeg";
+            } else if (ch.kind == FIFFV_SEEG_CH) {
+                type = "seeg";
             } else if (ch.kind == FIFFV_EOG_CH) {
                 type = "eog";
             } else if (ch.kind == FIFFV_ECG_CH) {
