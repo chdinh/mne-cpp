@@ -532,7 +532,9 @@ CommandOutcome MCPData::State::open(const JSONObject& params)
         auto reader = std::make_unique<BrainVisionReader>();
         bool denied = false;
         if (!reader->open_checked(file, [&](const fs::path& input) {
-                auto path = datasetRoot.empty() ? permitted(readable, input) : permitted({datasetRoot}, input);
+                // A header may name its files by the path of a granted link, as the caller may name the header
+                const auto requested = below_granted(granted, input);
+                auto path = datasetRoot.empty() ? permitted(readable, requested) : permitted({datasetRoot}, requested);
                 if (!recording.remember(path)) {
                     denied = true;
                     return fs::path{};

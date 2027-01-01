@@ -1091,6 +1091,14 @@ void TestMneMcp::readsLocalRecordings()
             MNE_VERIFY2(!answer["isError"].to_bool(true), text_of(answer).c_str());
         }
         MNE_COMPARE(error_code(through(named / "linked_raw.fif")), std::string("forbidden"));
+        // The same holds for the files a BrainVision header names by absolute path
+        for (const auto& [data, permitted] : {std::pair{named / "mnecpp_int16.eeg", true}, std::pair{named / ".." / "granted" / "mnecpp_int16.eeg", false}}) {
+            const auto start = fields.find("DataFile=");
+            fields.replace(start, fields.find('\n', start) - start, "DataFile=" + utf8_from_path(data));
+            std::ofstream(readable.file_path("named.vhdr")) << fields;
+            const auto answer = through(named / "named.vhdr");
+            MNE_VERIFY2(answer["isError"].to_bool(true) != permitted, text_of(answer).c_str());
+        }
         MNE_COMPARE(error_code(through(named / ".." / "granted" / "copy_raw.fif")), std::string("forbidden"));
         MNE_COMPARE(linked.finish(), 0);
     }
