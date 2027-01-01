@@ -214,6 +214,38 @@ This uses [`doc/Doxyfile.internal`](https://github.com/mne-tools/mne-cpp/blob/ma
 which adds `src/apps` to the input and enables `INTERNAL_DOCS`, keeping
 the published API surface limited to the libraries.
 
+## File Header
+
+New `.h` and `.cpp` files start with this header. The copyright holder is always `MNE-CPP Authors`; `@author` is the
+contributor who writes the file, `@since` the version in `src/CMakeLists.txt`:
+
+```cpp
+//=============================================================================================================
+/**
+ * SPDX-License-Identifier: BSD-3-Clause
+ * Copyright (c) <year> MNE-CPP Authors
+ *
+ * @file     <filename>
+ * @author   <contributor name> <contributor email>
+ * @since    <version>
+ * @date     <Month Year>
+ * @brief    <Short description of the file contents>.
+ */
+```
+
+Include guards follow `<MODULE>_<FILE>_H`, e.g. `BASE_XML_H`.
+
+## Building and Testing with Short Output
+
+`scripts/build/dev.py` builds, tests and checks a configured tree and prints only what you need to go on. The complete
+output stays in the build directory.
+
+```bash
+python3 scripts/build/dev.py build test_core_info  # BUILD OK, or the first distinct errors with file and line
+python3 scripts/build/dev.py test '^test_core_'    # TEST OK, or the failed checks; names skipped test functions
+python3 scripts/build/dev.py check                 # every static gate of CI, prints only what fails
+```
+
 ## MNE-CPP Class Templates
 
 MNE-CPP provides class templates under `resources/wizards/mnecpp/` that follow the project's coding conventions. These templates can help you quickly scaffold new classes that are consistent with the existing codebase.

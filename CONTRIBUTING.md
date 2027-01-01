@@ -30,7 +30,7 @@ Contributions written with coding agents are welcome on the same terms as any ot
 - **Open or reference an issue first** for anything beyond a small, self-evident fix, so the change can be discussed
   before you invest time in it.
 - Target the `staging` branch.
-- Run `python3 scripts/quality/check_format.py` and the affected tests locally.
+- Run `python3 scripts/build/dev.py check` and the affected tests (`dev.py test <regex>`) locally.
 
 ## Pull requests we close without review
 

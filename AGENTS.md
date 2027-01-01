@@ -1,149 +1,101 @@
 # Agent Instructions
 
-Guidance for coding agents working in this repository. The coding conventions are documented in
-[contr-style.mdx](doc/website/docs/development/contr-style.mdx); the rules below are the ones enforced by tooling.
+Guidance for coding agents working in this repository. [contr-style.mdx](doc/website/docs/development/contr-style.mdx)
+has the full conventions and templates; read the part you need, when you need it. The
+[3.0 requirements and decisions](doc/dev-notes/v3.0.0-requirements.md) are authoritative for 3.0: search that file for
+the task or decision (`T11.3`, `D45`), do not read it whole. Recheck the current SHA and evidence before claiming a
+gate has passed.
 
-## Continuing MNE-CPP 3.0
+## Commands
 
-The [3.0 requirements and decisions](doc/dev-notes/v3.0.0-requirements.md) remain authoritative. Recheck the current SHA and evidence before claiming a gate has passed.
-
-## Formatting
-
-- C/C++ under `src/` (excluding `src/3rdparty`) is formatted with the repository [.clang-format](.clang-format),
-  using the pinned clang-format version (`pip install clang-format==21.1.8`).
-- Check or fix changed files before committing:
-  ```bash
-  python3 scripts/quality/check_format.py          # files changed vs origin/staging
-  python3 scripts/quality/check_format.py --fix    # reformat them in place
-  ```
-- Do not fight the formatter by hand and avoid formatting-only changes to unrelated code.
-
-## Include sections
-
-Includes are grouped under banners in this order; a section without includes has no banner
-(checked and fixed by `check_format.py`, see [include_sections.py](scripts/quality/include_sections.py)):
-
-```cpp
-//=============================================================================================================
-// INCLUDES
-//=============================================================================================================
-
-#include "own_header.h"
-#include <mne/base/other_mne_cpp_header.h>
-
-//=============================================================================================================
-// QT INCLUDES
-//=============================================================================================================
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-//=============================================================================================================
-// STL INCLUDES
-//=============================================================================================================
+```bash
+./init.sh                                          # configure once, into build/developer-<linkage>
+python3 scripts/build/dev.py build test_core_info  # BUILD OK, or the first distinct errors with file and line
+python3 scripts/build/dev.py test '^test_core_'    # TEST OK, or the failed checks; names skipped test functions
+python3 scripts/quality/check_format.py --fix      # clang-format 21.1.8 and include sections of changed files
+python3 scripts/build/dev.py check                 # every static gate of CI, prints only what fails
 ```
 
-Keep `//====...` separator lines unchanged; do not wrap or shorten them.
+- Use `dev.py` instead of raw `cmake --build`, `ninja` or `ctest`: it removes progress, notes and template
+  backtraces and keeps the full log in the build directory. Search that log, do not print it.
+- While iterating, build and run only the affected targets. Run everything the change can affect before you finish.
+- One build at a time per build directory. Do not edit headers while a build of the same tree runs.
+- Warnings are errors to fix at their source, not to suppress. MSVC, GCC, Clang, Apple Clang and Emscripten all build
+  this code.
+- Search by symbol and read the header before the implementation. [.ignore](.ignore) hides generated pages, release
+  evidence and test oracles from `rg`; add `--no-ignore-dot` when you need them. Never print `.fif`, `.edf`, oracle
+  JSON or whole logs.
 
-## Library boundaries
+## Where things are
 
-Prefer an existing library or a subdirectory owned by it. Before adding or removing a library, review the dependency
-layers, installed SDK, ABI and build cost with the maintainer. Use native C++23 matrix views and owners, not
-consumer adapters. The Eigen bridge is private to math implementation files. Do not include it in other libraries,
-tools, examples or tests. Do not expose Eigen in new SDK headers or add transitive dependencies for convenience.
+| Path | Contents |
+|---|---|
+| `src/libs/mne/<lib>/` | Libraries: `base` `math` `core` `io` `fs` `mri` `channels` `dsp` `fwd` `inv` `connectivity` `stats` `ml` `acq` `engine` `network` `viz` `mna` `pybridge` |
+| `src/apps/`, `src/tools/<group>/`, `src/examples/` | Applications, command-line tools, examples |
+| `src/tests/test_<lib>_<unit>/` | One CTest target per directory, named like it |
+| `scripts/quality/`, `scripts/parity/` | Gates with their `*_policy.json`, comparison with MNE-Python |
+| `doc/website/docs/` | Website; `docs/api/` and the example pages are generated, never edit them |
 
-Choose types by what the data means at the call site. Prefer `Matrix` and `Vector` for owned mathematical
-objects and `MatrixView` and `VectorView` for borrowed mathematical operands. Prefer `std::span` for borrowed
-sequences of samples, indices or buffer elements. `VectorView<T>` is an alias for `std::span<T>`: choose the
-spelling that makes the operation clear, without adding wrappers, conversions or unnecessary dependencies.
-
-For offline formulas, prefer readable native expressions such as `y - A * x` and `X * X.T() / (n - 1)` for
-centred real samples. Use `.H()` when the transpose must conjugate. Use preallocated kernels in real-time paths.
-
-## Which header to include
-
-- Examples, tools and applications include one access header per library they use (`#include <mne/core/core.h>`),
-  not the header of a class (`check_headers.py`, rule `consumer`).
-- Library code includes the exact header of each class it uses, never another library's access header.
-- Tests include the exact headers of the unit they test.
-
-## File header
-
-For new code created in agent sessions, use only the requesting contributor's own name and email, including in
-scripts and build files. Check the Git author identity in the current worktree (`git -c user.useConfigOnly=true var GIT_AUTHOR_IDENT`).
-If it is missing or does not belong to the contributor, ask them rather than guessing or copying another author's details.
-Keep `MNE-CPP Authors` as the copyright holder, not the author. Preserve existing contributors' credits when editing their work.
-In project, application and release histories, credit contributors across generations. A file byline or the latest
-rewrite does not establish sole authorship of a product or method. Use the project's credits and the original papers.
-
-New `.h` and `.cpp` files start with the SPDX header:
-
-```cpp
-//=============================================================================================================
-/**
- * SPDX-License-Identifier: BSD-3-Clause
- * Copyright (c) <year> MNE-CPP Authors
- *
- * @file     <filename>
- * @author   <contributor name> <contributor email>
- * @since    <version>
- * @date     <Month Year>
- * @brief    <Short description of the file contents>.
- */
-```
-
-Include guards follow `<MODULE>_<FILE>_H`, e.g. `BASE_XML_H`.
-
-## Naming
-
-Classes `MyClass`, member functions `myFunction`, free functions `my_function` (snake case, checked by
-`check_free_functions.py`), member variables `m_typeMeaningfulName`. Document new APIs with Doxygen comments
-including `@since`.
-
-## Product and engineering priorities
-
-**User experience is the top product priority.** Make MNE-CPP beautiful and a pleasure to use, from the first
-website visit to the code people write every day. Treat clarity, visual quality and consistency as part of the work,
-not a polish pass before release. Review the actual task from the user's perspective:
-
-- Library: design expressive, idiomatic C++ that researchers familiar with Python, NumPy and MNE-Python can
-  read. Start with the call site. Use familiar scientific names, make units and shapes explicit, and let the
-  formula stand out without conversion boilerplate.
-- CLI: read the command and its output. Make defaults predictable, units explicit and errors actionable.
-- Website, docs and examples: follow the links, run the example and check that the result matches what the page promises.
-- Applications and figures: inspect the rendered result. Check hierarchy, typography, spacing, accessibility and the path
-  through loading, empty states, errors and recovery. Use the same scientific terms across all surfaces.
-
-For engineering trade-offs, use this order:
-
-1. Scientific correctness. Verify values, units, timing and placement independently.
-2. Runtime performance. Measure representative workloads, including allocations and latency on real-time paths.
-3. Compile time. Keep public headers small and benchmark changes without trading away numerical accuracy or runtime speed.
+After changing a public header, an example or a tool's options, regenerate what depends on it; `dev.py check` names the
+command.
 
 ## Scientific correctness
 
-Scientific correctness is a non-negotiable requirement, above features, schedules and every other gate: a change
-is not done until its results are verified, and a correctness defect preempts other work. Passing builds and tests are
-not enough (decision D45 in [v3.0.0-requirements.md](doc/dev-notes/v3.0.0-requirements.md)):
+Non-negotiable, above features, schedules and every other gate (D45). A change is not done until its results are
+verified, and a correctness defect preempts other work. Passing builds and tests are not enough:
 
 - Compare results with MNE-Python where it has a counterpart, including where they land (peak vertex, label, MRI
-  position), not only matrices; elsewhere use a closed form.
+  position), not only matrices; elsewhere use a closed form. Never loosen a tolerance or baseline to pass.
 - Look at every figure you produce and check it against the expected anatomy (auditory responses on the superior
   temporal gyrus, visual responses on the calcarine cortex, sensors over the helmet region of the scalp).
 - Treat warnings about placement as errors: sources off the mesh, empty clusters, missing or mismatched coordinate
   transforms.
 - Keep vertex indices, source indices and cluster or label ids apart, and know the coordinate frame (device, head,
   MRI) of every position you combine.
+- Tests that need data skip when `resources/data/mne-cpp-test-data` is empty. Run
+  `python3 scripts/data/link_test_data.py --check` before trusting a test run. A link made by that script is marked
+  skip-worktree; without the mark `git reset --hard`, `git checkout -- .` and `git stash` replace it with an empty
+  directory.
 
-## Test data
+## Priorities
 
-Tests that need data skip without a word when `resources/data/mne-cpp-test-data` is empty. Run
-`python3 scripts/data/link_test_data.py --check` before trusting a test run. A link to a local clone made by
-`link_test_data.py` is marked skip-worktree; without that mark `git reset --hard`, `git checkout -- .` and
-`git stash` replace the link with an empty directory.
+**User experience is the top product priority**: part of the work, not a polish pass before release. Review the task
+as its user:
+
+- Library: expressive, idiomatic C++ that researchers who know Python, NumPy and MNE-Python can read. Start with the
+  call site: familiar scientific names, explicit units and shapes, no conversion boilerplate around the formula.
+- CLI: predictable defaults, explicit units, actionable errors. Read the command and its output.
+- Website, docs, examples: follow the links, run the example, check that the result is what the page promises.
+- Applications and figures: inspect the rendered result for hierarchy, typography, spacing and accessibility, and the
+  path through loading, empty states, errors and recovery. Use the same scientific terms everywhere.
+
+Engineering trade-offs, in this order: scientific correctness (values, units, timing, placement), runtime performance
+(measure representative workloads, allocations and latency on real-time paths), compile time (small public headers).
+
+## Code rules
+
+- **Libraries:** prefer an existing library or a subdirectory of it. Adding or removing a library or a third-party
+  dependency needs the maintainer's agreement first.
+- **Linear algebra:** native C++23 `Matrix`/`Vector` own mathematical objects, `MatrixView`/`VectorView` borrow them,
+  `std::span` borrows samples, indices and buffers (`VectorView<T>` is an alias of it: choose the clearer spelling). No
+  consumer adapters. Eigen stays private to math implementation files: not in other libraries, tools, examples, tests or
+  new SDK headers. Write offline formulas as expressions (`y - A * x`, `X * X.T() / (n - 1)` for centred real samples,
+  `.H()` where the transpose must conjugate); use preallocated kernels on real-time paths, which neither allocate nor lock.
+- **Includes:** examples, tools and applications include one access header per library (`#include <mne/core/core.h>`);
+  library code includes the exact header of each class, never another library's access header; tests include the headers
+  of the unit they test. `check_format.py --fix` writes the section banners; keep `//====` lines as they are.
+- **Naming:** classes `MyClass`, member functions `myFunction`, free functions `my_function`, members
+  `m_typeMeaningfulName`, guards `<MODULE>_<FILE>_H`. Document new APIs with Doxygen including `@since` (the version in
+  `src/CMakeLists.txt`).
+- **New files** start with the SPDX header; copy it from a recent neighbour (`@file`, `@author`, `@since`, `@date`,
+  `@brief`; copyright holder `MNE-CPP Authors`). The author is the requesting contributor only, also in scripts and build
+  files: take it from `git -c user.useConfigOnly=true var GIT_AUTHOR_IDENT`, and ask if it is missing or someone else's.
+- **Credit:** keep existing contributors' credits when editing their work. In project, application and release histories,
+  credit contributors across generations from the project's credits and the original papers; a byline or the latest
+  rewrite does not establish sole authorship.
+- No formatting-only changes to unrelated code.
 
 ## Commits
 
-Prefix commit messages and PR titles with `FIX:`, `ENH:`, `MAINT:`, `DOC:`, `TEST:` or `CI:`.
-Use the same contributor's own Git identity for agent-session commits. Never append co-author trailers.
+Prefix commit messages and PR titles with `FIX:`, `ENH:`, `MAINT:`, `DOC:`, `TEST:` or `CI:`; target `staging`. Commit
+with the contributor's own Git identity. Never append co-author trailers.

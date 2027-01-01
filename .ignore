@@ -1,0 +1,11 @@
+# Hidden from ripgrep and the tools built on it (coding agents, VS Code's search), not from Git: generated or recorded
+# files that bury the source they come from. Search them with `rg --no-ignore-dot`.
+/doc/release/
+/doc/website/docs/api/
+/doc/website/package-lock.json
+/doc/website/static/
+/resources/data/
+/resources/general/sphara/
+/src/tests/*/data/
+*.gcov
+*.svg
