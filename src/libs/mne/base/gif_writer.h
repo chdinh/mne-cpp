@@ -56,6 +56,8 @@ class RasterImage;
  *
  * @brief Animated GIF, written frame by frame.
  *
+ * @snippet ex_base/main.cpp gif_writer_usage
+ *
  * @since 3.0.0
  */
 class BASESHARED_EXPORT GIFWriter
