@@ -88,13 +88,43 @@ T readValue(const std::byte* p, bool bigEndian)
     return bigEndian != (std::endian::native == std::endian::big) ? mne::byte_swap(v) : v;
 }
 
-// Decodes @p count values of type T from @p p and converts each one with @p convert into @p out
-template<mne::Swappable T, typename Out, typename Convert>
-void readValues(const std::byte*& p, bool bigEndian, std::vector<Out>& out, std::size_t count, Convert convert)
+// The physical value of a stored one, rounded to float last as nibabel does: slope * stored + inter
+struct Scaling
 {
-    out.resize(count);
-    for (std::size_t i = 0; i < count; ++i, p += sizeof(T))
-        out[i] = convert(readValue<T>(p, bigEndian));
+    double slope = 1.0;
+    double inter = 0.0;
+};
+
+// Decodes the next count values of type T at p. Whole numbers that need no scaling stay as stored in compact;
+// without compact all values become physical ones in slice.pixelsFloat.
+template<mne::Swappable T, typename Compact>
+void readPixels(const std::byte*& p, bool bigEndian, std::size_t count, const Scaling& scaling, std::vector<Compact>* compact, MRISlice& slice)
+{
+    if (compact != nullptr) {
+        compact->resize(count);
+        for (Compact& value : *compact) {
+            value = static_cast<Compact>(readValue<T>(p, bigEndian));
+            p += sizeof(T);
+        }
+        return;
+    }
+    slice.pixelFormat = FIFFV_MRI_PIXEL_FLOAT;
+    slice.pixelsFloat.resize(count);
+    for (float& value : slice.pixelsFloat) {
+        value = static_cast<float>(scaling.slope * static_cast<double>(readValue<T>(p, bigEndian)) + scaling.inter);
+        p += sizeof(T);
+    }
+}
+
+// Whether any of count values of the signed type T at p is negative: the compact pixel formats have no sign
+template<mne::Swappable T>
+bool anyNegative(const std::byte* p, bool bigEndian, std::size_t count)
+{
+    for (std::size_t i = 0; i < count; ++i) {
+        if (readValue<T>(p + i * sizeof(T), bigEndian) < T{0})
+            return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -116,6 +146,8 @@ bool NIfTIReader::decompress(const std::string& gzFile, std::vector<std::byte>& 
 
 bool NIfTIReader::read(const std::string& niiFile, MRIVolume& volData, bool verbose)
 {
+    // Nothing of a prior volume, such as its scan parameters, may remain
+    volData = MRIVolume();
     volData.fileName = niiFile;
 
     const bool compressed = mne::to_lower(niiFile).ends_with(".gz");
@@ -192,7 +224,7 @@ bool NIfTIReader::read(const std::string& niiFile, MRIVolume& volData, bool verb
         case DT_INT8:
             mriType = MRI_UCHAR;
             bpv = 1;
-            break; // promoted to unsigned, negatives clamped
+            break;
         case DT_INT16:
             mriType = MRI_SHORT;
             bpv = 2;
@@ -288,8 +320,10 @@ bool NIfTIReader::read(const std::string& niiFile, MRIVolume& volData, bool verb
     volData.y_ras = yRas;
     volData.z_ras = zRas;
     volData.c_ras = cRas4.head<3>();
-    volData.voxelSurfRasT = mne::Transform(
-        FIFFV_COORD_MRI_SLICE, FIFFV_COORD_MRI, volData.computeVox2Ras(), true);
+    // The MRI frame is surface RAS, which the voxel sizes and dimensions define. The affine of the header leads to
+    // scanner RAS, which differs by a shift and often by the directions of the axes: computeVox2Ras().
+    const Matrix4f vox2SurfaceRas = volData.computeVox2RasTkr();
+    volData.voxelSurfRasT = mne::Transform(FIFFV_MNE_COORD_MRI_VOXEL, FIFFV_COORD_MRI, vox2SurfaceRas, true);
 
     // Read voxel data starting at vox_offset (typically 352 for single-file).
     const std::size_t dataOff = static_cast<std::size_t>(voxOffset > 0.0f ? voxOffset : float(NIFTI_HDR_SIZE + 4));
@@ -304,8 +338,19 @@ bool NIfTIReader::read(const std::string& niiFile, MRIVolume& volData, bool verb
     const std::byte* voxels = bytes.data() + dataOff;
     volData.slices.resize(nslice);
 
-    const Matrix4f vox2rasFinal = volData.computeVox2Ras();
-    const bool useScale = (sclSlope != 0.0f) && !(sclSlope == 1.0f && sclInter == 0.0f);
+    // NIfTI-1: physical value = scl_slope * stored + scl_inter for every datatype, unless scl_slope is 0
+    const bool useScale = std::isfinite(sclSlope) && sclSlope != 0.0f && !(sclSlope == 1.0f && sclInter == 0.0f);
+    if (useScale && !std::isfinite(sclInter)) {
+        Log::critical("NIfTIReader::read - invalid scl_inter in {}", niiFile);
+        return false;
+    }
+    const Scaling scaling = useScale ? Scaling{sclSlope, sclInter} : Scaling{};
+    const bool negative = (datatype == DT_INT8 && anyNegative<std::int8_t>(voxels, bigEndian, nPixels * nslice)) ||
+        (datatype == DT_INT16 && anyNegative<std::int16_t>(voxels, bigEndian, nPixels * nslice));
+    const bool asStored = !useScale && !negative;
+    if (!asStored) {
+        volData.type = MRI_FLOAT;
+    }
 
     for (std::size_t k = 0; k < nslice; ++k) {
         MRISlice& slice = volData.slices[k];
@@ -315,52 +360,41 @@ bool NIfTIReader::read(const std::string& niiFile, MRIVolume& volData, bool verb
         slice.dimy = sy / 1000.0f;
         slice.scale = 1.0f;
 
-        switch (mriType) {
-            case MRI_UCHAR:
-                slice.pixelFormat = FIFFV_MRI_PIXEL_BYTE;
-                if (datatype == DT_INT8) {
-                    readValues<std::int8_t>(voxels, bigEndian, slice.pixels, nPixels, [](std::int8_t v) { return static_cast<unsigned char>(v < 0 ? 0 : v); });
-                } else {
-                    readValues<std::uint8_t>(voxels, bigEndian, slice.pixels, nPixels, [](std::uint8_t v) { return v; });
-                }
+        slice.pixelFormat = mriType == MRI_UCHAR ? FIFFV_MRI_PIXEL_BYTE : FIFFV_MRI_PIXEL_WORD;
+        std::vector<unsigned char>* const bytePixels = asStored ? &slice.pixels : nullptr;
+        std::vector<unsigned short>* const wordPixels = asStored ? &slice.pixelsWord : nullptr;
+        constexpr std::vector<float>* kAlwaysFloat = nullptr;
+        switch (datatype) {
+            case DT_UINT8:
+                readPixels<std::uint8_t>(voxels, bigEndian, nPixels, scaling, bytePixels, slice);
                 break;
-            case MRI_SHORT:
-                slice.pixelFormat = FIFFV_MRI_PIXEL_WORD;
-                if (datatype == DT_UINT16) {
-                    readValues<std::uint16_t>(voxels, bigEndian, slice.pixelsWord, nPixels, [](std::uint16_t v) { return v; });
-                } else {
-                    readValues<std::int16_t>(voxels, bigEndian, slice.pixelsWord, nPixels, [](std::int16_t v) { return static_cast<unsigned short>(v < 0 ? 0 : v); });
-                }
+            case DT_INT8:
+                readPixels<std::int8_t>(voxels, bigEndian, nPixels, scaling, bytePixels, slice);
                 break;
-            case MRI_INT:
-                slice.pixelFormat = FIFFV_MRI_PIXEL_FLOAT;
-                readValues<std::int32_t>(voxels, bigEndian, slice.pixelsFloat, nPixels, [](std::int32_t v) { return static_cast<float>(v); });
+            case DT_UINT16:
+                readPixels<std::uint16_t>(voxels, bigEndian, nPixels, scaling, wordPixels, slice);
                 break;
-            case MRI_FLOAT:
-                slice.pixelFormat = FIFFV_MRI_PIXEL_FLOAT;
-                readValues<float>(voxels, bigEndian, slice.pixelsFloat, nPixels, [](float v) { return v; });
+            case DT_INT16:
+                readPixels<std::int16_t>(voxels, bigEndian, nPixels, scaling, wordPixels, slice);
                 break;
-        }
-
-        // Apply scl_slope / scl_inter for floating-point output (the NIfTI spec
-        // states the transform produces the "physical" value; we only honour it
-        // for floats — integer outputs stay as-is to preserve label maps).
-        if (useScale && slice.pixelFormat == FIFFV_MRI_PIXEL_FLOAT) {
-            for (float& v : slice.pixelsFloat) {
-                v = v * sclSlope + sclInter;
-            }
+            case DT_INT32:
+                readPixels<std::int32_t>(voxels, bigEndian, nPixels, scaling, kAlwaysFloat, slice);
+                break;
+            default:
+                readPixels<float>(voxels, bigEndian, nPixels, scaling, kAlwaysFloat, slice);
+                break;
         }
 
         const float kf = static_cast<float>(k);
         Vector3f sliceOrigin;
-        sliceOrigin(0) = vox2rasFinal(0, 2) * kf + vox2rasFinal(0, 3);
-        sliceOrigin(1) = vox2rasFinal(1, 2) * kf + vox2rasFinal(1, 3);
-        sliceOrigin(2) = vox2rasFinal(2, 2) * kf + vox2rasFinal(2, 3);
+        sliceOrigin(0) = vox2SurfaceRas(0, 2) * kf + vox2SurfaceRas(0, 3);
+        sliceOrigin(1) = vox2SurfaceRas(1, 2) * kf + vox2SurfaceRas(1, 3);
+        sliceOrigin(2) = vox2SurfaceRas(2, 2) * kf + vox2SurfaceRas(2, 3);
 
         Matrix3f sliceRot;
-        sliceRot.col(0) = vox2rasFinal.block<3, 1>(0, 0);
-        sliceRot.col(1) = vox2rasFinal.block<3, 1>(0, 1);
-        sliceRot.col(2) = vox2rasFinal.block<3, 1>(0, 2);
+        sliceRot.col(0) = vox2SurfaceRas.block<3, 1>(0, 0);
+        sliceRot.col(1) = vox2SurfaceRas.block<3, 1>(0, 1);
+        sliceRot.col(2) = vox2SurfaceRas.block<3, 1>(0, 2);
 
         slice.trans = mne::Transform(FIFFV_COORD_MRI_SLICE, FIFFV_COORD_MRI, sliceRot, sliceOrigin);
     }

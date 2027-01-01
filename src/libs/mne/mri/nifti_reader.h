@@ -33,6 +33,12 @@
  * in @ref mne::NIfTIReader::read "NIfTIReader::read" so every caller gets the same RAS regardless
  * of how the source file was authored.
  *
+ * That transform leads to scanner RAS (@ref mne::MRIVolume::computeVox2Ras "computeVox2Ras"). The transforms of the
+ * slices and @c voxelSurfRasT lead to surface RAS, the MRI frame, as those of @ref mne::MGHReader do.
+ *
+ * Voxels are the physical values nibabel's @c get_fdata() returns, @c scl_slope times the stored value plus
+ * @c scl_inter, rounded to single precision.
+ *
  * Format reference: https://nifti.nimh.nih.gov/nifti-1
  */
 

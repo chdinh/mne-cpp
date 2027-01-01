@@ -267,6 +267,14 @@ bool MGHReader::readVoxelData(const std::vector<std::byte>& data, MRIVolume& vol
     mne::MemoryByteStream stream({data.begin() + MRI_MGH_DATA_OFFSET, data.begin() + std::ptrdiff_t(MRI_MGH_DATA_OFFSET + frameSize)});
     volData.slices.resize(nslice);
 
+    // The 16-bit pixel format has no sign: a volume with negative values, such as a CT, is stored as float
+    bool negative = false;
+    if (volData.type == MRI_SHORT) {
+        std::vector<std::int16_t> values(nPixels * nslice);
+        mne::MemoryByteStream look({data.begin() + MRI_MGH_DATA_OFFSET, data.begin() + std::ptrdiff_t(MRI_MGH_DATA_OFFSET + frameSize)});
+        negative = look.read_big_endian(values.data(), values.size()) && std::ranges::any_of(values, [](std::int16_t v) { return v < 0; });
+    }
+
     // Build the vox2ras transform for per-slice transforms
     Matrix4f vox2ras = volData.computeVox2RasTkr();
 
@@ -284,8 +292,13 @@ bool MGHReader::readVoxelData(const std::vector<std::byte>& data, MRIVolume& vol
                 readBigEndianInto<std::uint8_t>(stream, slice.pixels, nPixels, [](std::uint8_t v) { return v; });
                 break;
             case MRI_SHORT:
-                slice.pixelFormat = FIFFV_MRI_PIXEL_WORD;
-                readBigEndianInto<std::int16_t>(stream, slice.pixelsWord, nPixels, [](std::int16_t v) { return static_cast<unsigned short>(v < 0 ? 0 : v); });
+                if (negative) {
+                    slice.pixelFormat = FIFFV_MRI_PIXEL_FLOAT;
+                    readBigEndianInto<std::int16_t>(stream, slice.pixelsFloat, nPixels, [](std::int16_t v) { return static_cast<float>(v); });
+                } else {
+                    slice.pixelFormat = FIFFV_MRI_PIXEL_WORD;
+                    readBigEndianInto<std::int16_t>(stream, slice.pixelsWord, nPixels, [](std::int16_t v) { return static_cast<unsigned short>(v); });
+                }
                 break;
             case MRI_INT:
                 // Convert INT to FLOAT

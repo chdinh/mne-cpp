@@ -24,6 +24,7 @@
 //=============================================================================================================
 
 #include "../common/mne_test.h"
+#include <mne/base/endian.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 #include <mne/base/log.h>
@@ -760,6 +761,18 @@ void TestMriIO::testMghReadSyntheticShort()
     // Verify first pixel values
     MNE_COMPARE(static_cast<int>(vol.slices[0].pixelsWord[0]), 0);
     MNE_COMPARE(static_cast<int>(vol.slices[0].pixelsWord[1]), 1);
+
+    // Air in a CT has -1000 Hounsfield units: negative values keep their sign in every slice
+    const std::int16_t air = mne::to_big_endian(std::int16_t{-1000});
+    std::memcpy(mghData.data() + MRI_MGH_DATA_OFFSET + 2 * 20, &air, 2);
+    MNE_VERIFY(writeToFile(path, mghData));
+    MNE_VERIFY(MGHReader::read(path, vol, trans));
+    const std::vector<float> values = vol.voxelDataAsFloat();
+    MNE_COMPARE(values.size(), 32);
+    for (int i = 0; i < 32; ++i) {
+        MNE_COMPARE(values[static_cast<std::size_t>(i)], i == 20 ? -1000.0f : static_cast<float>(i));
+    }
+    MNE_COMPARE(vol.slices[0].pixelFormat, vol.slices[1].pixelFormat);
 }
 
 //=============================================================================================================

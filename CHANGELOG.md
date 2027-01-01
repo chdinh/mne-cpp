@@ -4,6 +4,11 @@ All notable changes to MNE-CPP will be documented in this file.
 
 ## [Unreleased]
 
+- NIfTI volumes have the physical values of their header: `scl_slope` and `scl_inter` apply to every datatype, not only
+  to 32-bit ones, and negative values keep their sign. This matters for functional MRI, where programs such as SPM
+  scale each volume by its own factor. MGH volumes of 16-bit integers keep negative values too, such as those of a CT.
+- The slice and voxel transforms of a NIfTI volume lead to surface RAS, the MRI frame, as those of MGH volumes do.
+  They led to scanner RAS before under the same name. `MRIVolume::computeVox2Ras()` still returns the scanner transform.
 - The quick checks of MNE Inspect accept recordings with head position channels written by MNE-Python's
   `maxwell_filter`, which were refused. They leave samples without a fitted head position out of the movement,
   and count triggers on STI101 before STI 014, as the rest of MNE-CPP does.

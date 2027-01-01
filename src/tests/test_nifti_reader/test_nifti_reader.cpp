@@ -298,6 +298,10 @@ void TestNIfTIReader::readsEveryDatatypeAndForm_data()
     mne::test::new_row("uint16") << 512 << 2 << false << true << 1.0f << 0.0f;
     mne::test::new_row("int32 scaled") << 8 << 4 << false << false << 2.0f << 1.0f;
     mne::test::new_row("float32 big-endian scaled") << 16 << 4 << true << true << 0.5f << -3.0f;
+    mne::test::new_row("int16 scaled") << 4 << 2 << false << false << 0.1f << -2.5f;
+    mne::test::new_row("int8 scaled") << 256 << 1 << false << false << 0.5f << 1.0f;
+    mne::test::new_row("uint8 scaled") << 2 << 1 << false << false << 3.0f << -7.0f;
+    mne::test::new_row("int16 with slope 0") << 4 << 2 << false << false << 0.0f << 5.0f;
 }
 
 void TestNIfTIReader::readsEveryDatatypeAndForm()
@@ -324,28 +328,36 @@ void TestNIfTIReader::readsEveryDatatypeAndForm()
     expected.topRows(3) /= 1000.0f;
     MNE_VERIFY2((vol.computeVox2Ras() - expected).cwiseAbs().maxCoeff() < 1e-6f, std::format("{}", (vol.computeVox2Ras() - expected).cwiseAbs().maxCoeff()));
 
-    // Integer data stay as stored, negative values of signed types clamp to zero, and only real values are scaled
-    for (const int i : {0, 29, 30, 119}) {
-        const MRISlice& slice = vol.slices[i / 20];
-        const int p = i % 20;
-        const int stored = i - 30;
-        switch (datatype) {
-            case 2:
-                MNE_COMPARE(int(slice.pixels[p]), stored & 0xff);
-                break;
-            case 256:
-                MNE_COMPARE(int(slice.pixels[p]), std::max(stored, 0));
-                break;
-            case 4:
-                MNE_COMPARE(int(slice.pixelsWord[p]), std::max(stored, 0));
-                break;
-            case 512:
-                MNE_COMPARE(int(slice.pixelsWord[p]), stored & 0xffff);
-                break;
-            default:
-                MNE_COMPARE(slice.pixelsFloat[p], stored * slope + inter);
-        }
+    // The values of nibabel's get_fdata(): signed values keep their sign, and every datatype is scaled
+    const std::vector<float> values = vol.voxelDataAsFloat();
+    MNE_COMPARE(values.size(), std::size_t{120});
+    for (int i = 0; i < 120; ++i) {
+        const int stored = datatype == 2 ? (i - 30) & 0xff : (datatype == 512 ? (i - 30) & 0xffff : i - 30);
+        const double physical = slope == 0.0f ? stored : static_cast<double>(slope) * stored + static_cast<double>(inter);
+        MNE_COMPARE(values[static_cast<std::size_t>(i)], static_cast<float>(physical));
     }
+    // Voxels 0, 29, 30 and 119 as nibabel 5.5.0 printed them
+    if (datatype == 4 && slope == 0.1f) {
+        MNE_COMPARE(values[0], -5.5f);
+        MNE_COMPARE(values[29], -2.5999999046325684f);
+        MNE_COMPARE(values[30], -2.5f);
+        MNE_COMPARE(values[119], 6.400000095367432f);
+    }
+
+    // Whole numbers without a sign keep the compact format of the file
+    const bool compact = (datatype == 2 || datatype == 512) && slope == 1.0f;
+    MNE_COMPARE(vol.slices[0].pixelFormat == FIFFV_MRI_PIXEL_FLOAT, !compact);
+
+    // The MRI frame is surface RAS: FreeSurfer's get_vox2ras_tkr() of 4 x 5 x 6 voxels of 1.5 x 1.25 x 2 mm. The
+    // header leads to scanner RAS instead.
+    Eigen::Matrix4f surface;
+    surface << -1.5f, 0, 0, 3.0f, 0, 0, 2.0f, -6.0f, 0, -1.25f, 0, 3.125f, 0, 0, 0, 1;
+    surface.topRows(3) /= 1000.0f;
+    MNE_COMPARE(vol.voxelSurfRasT.from, FIFFV_MNE_COORD_MRI_VOXEL);
+    MNE_COMPARE(vol.voxelSurfRasT.to, FIFFV_COORD_MRI);
+    MNE_VERIFY((vol.voxelSurfRasT.trans - surface).cwiseAbs().maxCoeff() < 1e-8f);
+    const Eigen::Vector4f corner = vol.slices[3].trans.trans * Eigen::Vector4f(1, 2, 0, 1);
+    MNE_VERIFY((corner - surface * Eigen::Vector4f(1, 2, 3, 1)).cwiseAbs().maxCoeff() < 1e-8f);
 }
 
 void TestNIfTIReader::rejectsBrokenFiles()
