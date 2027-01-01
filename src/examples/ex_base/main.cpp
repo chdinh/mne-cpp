@@ -362,15 +362,15 @@ int main()
     const TemporaryDirectory movies("ex_base");
     const std::filesystem::path movieFile = movies.file_path("movie.gif");
     auto movie = GIFWriter::create(movieFile, 64, 48, 100, "a moving dot");
-    bool written = movie.has_value();
-    for (int x = 4; written && x < 64; x += 8) {
+    bool animated = movie.has_value();
+    for (int x = 4; animated && x < 64; x += 8) {
         RasterImage picture(64, 48, {0, 0, 0});
         picture.set_pixel(x, 24, {255, 128, 0});
-        written = movie->add(picture).has_value();
+        animated = movie->add(picture).has_value();
     }
-    written = written && movie->finish().has_value(); // the file gets its name only now
+    animated = animated && movie->finish().has_value(); // the file gets its name only now
     //! [gif_writer_usage]
-    ok &= expect(written && std::filesystem::file_size(movieFile) > 800, "GIFWriter wrote an animation of eight frames");
+    ok &= expect(animated && std::filesystem::file_size(movieFile) > 800, "GIFWriter wrote an animation of eight frames");
 
     //! [process_usage]
     // Qt:   QProcess p; p.start("python3", {"--version"}); p.waitForFinished(5000); p.readAllStandardOutput();
