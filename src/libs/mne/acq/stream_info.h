@@ -234,9 +234,9 @@ struct StreamChannelInfo
     double offset = 0.0;                                        /**< See scale. */
     double rangeMin = std::numeric_limits<double>::quiet_NaN(); /**< Physical range, NaN if unknown. */
     double rangeMax = std::numeric_limits<double>::quiet_NaN(); /**< Physical range, NaN if unknown. */
-    std::optional<FIFFChannelExtension> fiff;                   /**< Present for FIFF-described channels. */
+    std::optional<FIFFChannelExtension> fiff{};                 /**< Present for FIFF-described channels. */
     std::uint8_t digitalBits = 0;                               /**< Integer formats: top bits of the word used by bitFields; the analog value is the remaining low bits. */
-    std::optional<StreamChannelLocation> location;              /**< Where the sensor is (an EEG electrode, an fNIRS channel and its optodes); none if unknown. @since 3.0.0 */
+    std::optional<StreamChannelLocation> location{};            /**< Where the sensor is (an EEG electrode, an fNIRS channel and its optodes); none if unknown. @since 3.0.0 */
     double wavelength = 0.0;                                    /**< fNIRS intensity and optical density channels: the light's wavelength in nm; 0 for other channels and haemoglobin concentrations. @since 3.0.0 */
 };
 
