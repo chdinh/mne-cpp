@@ -3,11 +3,19 @@
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
 #include "../common/mne_test.h"
+#include "../common/scoped_log_capture.h"
+#include "../common/surface_file.h"
 #include <Eigen/Dense>
 #include <mne/connectivity/compute_connectivity.h>
 #include <mne/connectivity/connectivity_data.h>
+#include <mne/fs/freesurfer_surface.h>
+#include <mne/fs/freesurfer_surface_set.h>
+#include <mne/fwd/forward.h>
+#include <mne/fwd/source_space/source_space_hemisphere.h>
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/base/error.h>
+#include <mne/base/log.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/core/info.h>
 #include <mne/core/position_set.h>
 #include <mne/core/transform.h>
@@ -22,6 +30,7 @@
 #include <cmath>
 #include <complex>
 #include <format>
+#include <initializer_list>
 #include <string_view>
 #include <random>
 #include <numbers>
@@ -170,6 +179,69 @@ public:
         info.chs[1].coord_frame = FIFFV_COORD_MRI;
         const auto inMri = settings.setNodePositions(info, RowVector3i(1, 0, 2));
         MNE_VERIFY(!inMri && std::string_view(inMri.error().what()).starts_with("[placement/frame-mismatch]"));
+    }
+
+    void testNodesOnTheCortex()
+    {
+        // Vertex v lies at (-v, v * v, 0) mm on the left surface and at (v, v * v, 0) mm on the right one, each moved
+        // by its own offset
+        mne::TemporaryDirectory dir;
+        MNE_VERIFY(dir.is_valid());
+        FreeSurferSurfaceSet surfaces;
+        for (int h = 0; h < 2; ++h) {
+            MatrixX3f vertices = MatrixX3f::Zero(5, 3);
+            for (int v = 0; v < 5; ++v) {
+                vertices(v, 0) = static_cast<float>(h == 0 ? -v : v);
+                vertices(v, 1) = static_cast<float>(v * v);
+            }
+            const auto file = dir.file_path(h == 0 ? "lh.white" : "rh.white");
+            MNE_VERIFY(mne::test::write_surface(file, vertices, (MatrixX3i(3, 3) << 0, 1, 2, 0, 2, 3, 0, 3, 4).finished()));
+            FreeSurferSurface surface;
+            MNE_VERIFY(FreeSurferSurface::read(file, surface, false));
+            surfaces.insert(surface);
+            surfaces[h].offset() = Vector3f(0.0f, 0.0f, h == 0 ? 0.01f : 0.02f);
+        }
+        const auto space = [](int id, std::initializer_list<int> vertices) {
+            SourceSpaceHemisphere hemi;
+            hemi.id = id;
+            hemi.np = 5;
+            hemi.nuse = static_cast<int>(vertices.size());
+            for (const int v : vertices) {
+                hemi.vertno.emplace_back(v);
+            }
+            return hemi;
+        };
+        ConnectivityData settings;
+        Forward both;
+        both.src.append(space(FIFFV_MNE_SURF_LEFT_HEMI, {1, 3}));
+        both.src.append(space(FIFFV_MNE_SURF_RIGHT_HEMI, {4}));
+        settings.setNodePositions(both, surfaces);
+        MatrixX3f expected(3, 3);
+        expected << -0.001f, 0.001f, -0.01f, -0.003f, 0.009f, -0.01f, 0.004f, 0.016f, -0.02f;
+        MNE_COMPARE(settings.getNodePositions().frame(), FIFFV_COORD_MRI);
+        MNE_VERIFY(settings.getNodePositions().rr().isApprox(expected));
+
+        // The right hemisphere alone is the first source space, but not the left surface
+        Forward right;
+        right.src.append(space(FIFFV_MNE_SURF_RIGHT_HEMI, {2, 4}));
+        settings.setNodePositions(right, surfaces);
+        MatrixX3f onTheRight(2, 3);
+        onTheRight << 0.002f, 0.004f, -0.02f, 0.004f, 0.016f, -0.02f;
+        MNE_VERIFY(settings.getNodePositions().rr().isApprox(onTheRight));
+
+        // Without its surface, or off it, a source has no position rather than a wrong one
+        ScopedLogCapture capture;
+        FreeSurferSurfaceSet leftOnly;
+        leftOnly[0] = surfaces[0];
+        settings.setNodePositions(right, leftOnly);
+        MNE_COMPARE(settings.getNodePositions().size(), 0);
+        MNE_VERIFY(capture.contains(Log::Level::Warning, "[placement/source-off-mesh]"));
+        capture.clear();
+        Forward off;
+        off.src.append(space(FIFFV_MNE_SURF_LEFT_HEMI, {1, 9}));
+        settings.setNodePositions(off, surfaces);
+        MNE_COMPARE(settings.getNodePositions().size(), 0);
+        MNE_VERIFY(capture.contains(Log::Level::Warning, "vertex 9 of source 1"));
     }
 
     void testConnectivitySettingsClearAll()
@@ -720,4 +792,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestConnectivityMetrics, MNE_TEST(testWeightedSpectra), MNE_TEST(testConnectivitySettingsCtor), MNE_TEST(testConnectivitySettingsAppendMatrix), MNE_TEST(testConnectivitySettingsAppendList), MNE_TEST(testConnectivitySettingsSFreq), MNE_TEST(testConnectivitySettingsFFTSize), MNE_TEST(testConnectivitySettingsWindowType), MNE_TEST(testConnectivitySettingsMethods), MNE_TEST(testConnectivitySettingsNodePositions), MNE_TEST(testConnectivitySettingsClearAll), MNE_TEST(testConnectivitySettingsClearIntermediate), MNE_TEST(testConnectivitySettingsRemoveFirst), MNE_TEST(testConnectivitySettingsRemoveLast), MNE_TEST(testMVARModel), MNE_TEST(testCalculateCorrelation), MNE_TEST(testCalculateCrossCorrelation), MNE_TEST(testCalculateCoherence), MNE_TEST(testCalculateImagCoherence), MNE_TEST(testCalculatePLI), MNE_TEST(testCalculatePLV), MNE_TEST(testCalculateWPLI), MNE_TEST(testCalculateUSPLI), MNE_TEST(testCalculateDSWPLI), MNE_TEST(testCalculateMultipleMethods), MNE_TEST(testEmptyTrialWindow), MNE_TEST(testEnableTrialRetention), MNE_TEST(testSpectralTrialCache), MNE_TEST(testDebiasedWpliFindsALaggedPairAndAccumulatesTrials), MNE_TEST(testCoherenceListsEdgesInNodeOrder))
+MNE_TEST_MAIN(TestConnectivityMetrics, MNE_TEST(testWeightedSpectra), MNE_TEST(testConnectivitySettingsCtor), MNE_TEST(testConnectivitySettingsAppendMatrix), MNE_TEST(testConnectivitySettingsAppendList), MNE_TEST(testConnectivitySettingsSFreq), MNE_TEST(testConnectivitySettingsFFTSize), MNE_TEST(testConnectivitySettingsWindowType), MNE_TEST(testConnectivitySettingsMethods), MNE_TEST(testConnectivitySettingsNodePositions), MNE_TEST(testNodesOnTheCortex), MNE_TEST(testConnectivitySettingsClearAll), MNE_TEST(testConnectivitySettingsClearIntermediate), MNE_TEST(testConnectivitySettingsRemoveFirst), MNE_TEST(testConnectivitySettingsRemoveLast), MNE_TEST(testMVARModel), MNE_TEST(testCalculateCorrelation), MNE_TEST(testCalculateCrossCorrelation), MNE_TEST(testCalculateCoherence), MNE_TEST(testCalculateImagCoherence), MNE_TEST(testCalculatePLI), MNE_TEST(testCalculatePLV), MNE_TEST(testCalculateWPLI), MNE_TEST(testCalculateUSPLI), MNE_TEST(testCalculateDSWPLI), MNE_TEST(testCalculateMultipleMethods), MNE_TEST(testEmptyTrialWindow), MNE_TEST(testEnableTrialRetention), MNE_TEST(testSpectralTrialCache), MNE_TEST(testDebiasedWpliFindsALaggedPairAndAccumulatesTrials), MNE_TEST(testCoherenceListsEdgesInNodeOrder))

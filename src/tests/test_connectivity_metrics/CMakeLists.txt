@@ -13,6 +13,8 @@ set(MNE_LIBS_REQUIRED
   mne_base
   mne_math
   mne_connectivity
+  mne_fs
+  mne_fwd
   mne_core
   mne_io
 )

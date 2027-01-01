@@ -382,7 +382,7 @@ SourceSpaces SourceSpaces::pick_regions(const std::vector<Label>& p_qListLabels)
 {
     SourceSpaces selectedSrc(*this);
 
-    for (std::int32_t h = 0; h < 2; ++h) {
+    for (std::int32_t h = 0; h < size(); ++h) {
         auto& srcSpace = *selectedSrc.m_sourceSpaces[h];
         const auto& origSpace = *this->m_sourceSpaces[h];
         auto* selHemi = dynamic_cast<SourceSpaceHemisphere*>(&srcSpace);
@@ -391,7 +391,7 @@ SourceSpaces SourceSpaces::pick_regions(const std::vector<Label>& p_qListLabels)
         const auto vertices = index_values<std::vector<int>>(origSpace.vertno);
         std::vector<int> selectedSources;
         for (const auto& label : p_qListLabels) {
-            if (label.hemi == h) {
+            if (label.hemi == hemiOf(h)) {
                 mne::Vector<int> currentSelection;
                 Linalg::intersect(vertices, {label.vertices.data(), static_cast<std::size_t>(label.vertices.size())}, currentSelection);
                 const auto sources = currentSelection.view();

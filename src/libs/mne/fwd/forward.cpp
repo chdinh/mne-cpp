@@ -510,12 +510,15 @@ Forward Forward::cluster_forward_solution(const FreeSurferAnnotationSet& p_Annot
             for (std::int32_t j = 0; j < h; ++j)
                 offset += this->src[j].nuse;
 
-        if (h == 0)
-            Log::info("Cluster Left Hemisphere");
-        else
-            Log::info("Cluster Right Hemisphere");
+        // Annotations are looked up by hemisphere. A source space of the right one alone is the first in its list.
+        const int hemi = this->src.hemiOf(h);
+        if (hemi < 0) {
+            Log::critical("{} Source space {} is no cortical hemisphere and has no regions to cluster.", placement_issue_tag(PlacementIssue::SourceOffMesh), h);
+            return *this;
+        }
+        Log::info("Cluster {} Hemisphere", hemi == 0 ? "Left" : "Right");
 
-        const FreeSurferAnnotation& annotation = p_AnnotationSet[h];
+        const FreeSurferAnnotation& annotation = p_AnnotationSet[hemi];
         FreeSurferColorTable t_CurrentColorTable = annotation.getColortable();
         VectorXi label_ids = t_CurrentColorTable.getLabelIds();
 
@@ -750,7 +753,7 @@ Forward Forward::cluster_forward_solution(const FreeSurferAnnotationSet& p_Annot
     // Cluster operator D (sources x clusters)
     //
     std::int32_t totalNumOfClust = 0;
-    for (std::int32_t h = 0; h < 2; ++h)
+    for (std::int32_t h = 0; h < this->src.size(); ++h)
         totalNumOfClust += static_cast<std::int32_t>(p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterVertnos.size());
 
     if (this->isFixedOrient())
@@ -759,7 +762,7 @@ Forward Forward::cluster_forward_solution(const FreeSurferAnnotationSet& p_Annot
         p_D = MatrixXd::Zero(this->sol.data.cols(), totalNumOfClust * 3);
 
     std::int32_t currentCluster = 0;
-    for (std::int32_t h = 0; h < 2; ++h) {
+    for (std::int32_t h = 0; h < this->src.size(); ++h) {
         const auto vertices = index_values<std::vector<int>>(this->src[h].vertno);
         const int hemiOffset = h == 0 ? 0 : static_cast<int>(this->src[0].vertno.size());
         for (const auto& cluster : p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterVertnos) {
@@ -1756,7 +1759,10 @@ MatrixX3f Forward::getSourcePositionsByLabel(const std::vector<Label>& lPickedLa
     // drawn at its centroid, else a source whose vertex is in the label
     const auto positionsOf = [&](int h) {
         MatrixX3f positions(0, 3);
-        const SourceSpaceHemisphere* hemi = this->src.hemisphereAt(h);
+        const SourceSpaceHemisphere* hemi = nullptr;
+        for (int k = 0; k < this->src.size() && !hemi; ++k) {
+            hemi = this->src.hemiOf(k) == h ? this->src.hemisphereAt(k) : nullptr;
+        }
         if (!hemi) {
             return positions;
         }

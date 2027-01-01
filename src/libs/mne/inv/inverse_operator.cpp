@@ -362,15 +362,18 @@ MatrixXd InverseOperator::cluster_kernel(const FreeSurferAnnotationSet& p_Annota
             for (std::int32_t j = 0; j < h; ++j)
                 offset += this->src[j].nuse;
 
-        if (h == 0)
-            Log::info("Cluster Left Hemisphere\n");
-        else
-            Log::info("Cluster Right Hemisphere\n");
+        // Annotations are looked up by hemisphere. A source space of the right one alone is the first in its list.
+        const int hemi = this->src.hemiOf(h);
+        if (hemi < 0) {
+            Log::critical("{} Source space {} is no cortical hemisphere and has no regions to cluster.", placement_issue_tag(PlacementIssue::SourceOffMesh), h);
+            return p_outMT;
+        }
+        Log::info("Cluster {} Hemisphere\n", hemi == 0 ? "Left" : "Right");
 
-        FreeSurferColorTable t_CurrentColorTable = p_AnnotationSet[h].getColortable();
+        FreeSurferColorTable t_CurrentColorTable = p_AnnotationSet[hemi].getColortable();
         VectorXi label_ids = t_CurrentColorTable.getLabelIds();
 
-        const auto vertexLabels = p_AnnotationSet[h].getLabelIds();
+        const auto vertexLabels = p_AnnotationSet[hemi].getLabelIds();
         VectorXi vertno_labeled(std::ssize(this->src[h].vertno));
         for (std::int32_t i = 0; i < vertno_labeled.rows(); ++i) {
             const auto vertex = this->src[h].vertno[static_cast<std::size_t>(i)].value();

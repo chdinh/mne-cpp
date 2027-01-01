@@ -16,7 +16,11 @@
 
 #include "../common/mne_test.h"
 #include "../common/scoped_log_capture.h"
+#include "../common/surface_file.h"
 #include <mne/fs/freesurfer_annotation_set.h>
+#include <mne/fs/freesurfer_surface.h>
+#include <mne/fs/freesurfer_surface_set.h>
+#include <mne/fs/label.h>
 #include <mne/fwd/forward.h>
 #include <mne/fwd/source_space/source_space_hemisphere.h>
 #include <mne/inv/inv_convenience.h>
@@ -308,6 +312,86 @@ public:
         MNE_VERIFY(!fwd.cluster_forward_solution(atlas, 4, D).isClustered());
         MNE_COMPARE(D.size(), 0);
         MNE_VERIFY(capture.contains(Log::Level::Warning, "No finite centroid candidate"));
+    }
+
+    void testRightHemisphereAlone()
+    {
+        // The right hemisphere is then the first and only source space. Regions and surfaces still have to come
+        // from the right one. Vertex v lies at v mm on the left surface and at 100 + v mm on the right one.
+        mne::TemporaryDirectory dir;
+        MNE_VERIFY(dir.is_valid());
+        FreeSurferAnnotationSet atlas;
+        FreeSurferSurfaceSet surfaces;
+        for (int h = 0; h < 2; ++h) {
+            const int region = h == 0 ? 7 : 23;
+            atlas[h].getLabelIds() = (VectorXi(5) << 11, region, region, region, region).finished();
+            auto& table = atlas[h].getColortable();
+            table.numEntries = 2;
+            table.struct_names = {"Medial_wall", h == 0 ? "left region" : "right region"};
+            table.table = MatrixXi::Zero(2, 5);
+            table.table.col(4) << 11, region;
+            MatrixX3f vertices = MatrixX3f::Zero(5, 3);
+            for (int v = 0; v < 5; ++v) {
+                vertices(v, 0) = static_cast<float>(100 * h + v);
+                vertices(v, 1) = static_cast<float>(v * v);
+            }
+            const auto file = dir.file_path(h == 0 ? "lh.white" : "rh.white");
+            MNE_VERIFY(mne::test::write_surface(file, vertices, (MatrixX3i(3, 3) << 0, 1, 2, 0, 2, 3, 0, 3, 4).finished()));
+            FreeSurferSurface surface;
+            MNE_VERIFY(FreeSurferSurface::read(file, surface, false));
+            surfaces.insert(surface);
+        }
+        Forward fwd;
+        fwd.source_ori = FIFFV_MNE_FREE_ORI;
+        fwd.nchan = 1;
+        fwd.nsource = 4;
+        fwd.sol.data = MatrixXd::Ones(1, 12);
+        fwd.sol.nrow = 1;
+        fwd.sol.ncol = 12;
+        SourceSpaceHemisphere right;
+        right.id = FIFFV_MNE_SURF_RIGHT_HEMI;
+        right.np = 5;
+        right.nuse = 4;
+        right.rr = surfaces[1].rr();
+        for (int v = 1; v <= 4; ++v) {
+            right.vertno.emplace_back(v);
+        }
+        fwd.source_rr = right.rr.bottomRows(4);
+        fwd.src.append(right);
+
+        MatrixXd D;
+        const Forward clustered = fwd.cluster_forward_solution(atlas, 2, D);
+        MNE_VERIFY(clustered.isClustered());
+        for (const auto id : clustered.src.hemisphereAt(0)->cluster_info.clusterLabelIds) {
+            MNE_COMPARE(id.value(), 23);
+        }
+        InverseOperator inv;
+        inv.source_ori = fwd.source_ori;
+        inv.src = fwd.src;
+        inv.getKernel() = fwd.sol.data.transpose();
+        ScopedLogCapture capture;
+        MNE_VERIFY(inv.cluster_kernel(atlas, 2, D).cols() > 0 && D.cols() > 0);
+        MNE_VERIFY(!capture.contains(Log::Level::Critical, "outside the annotation"));
+        // An annotation of the left hemisphere does not describe these sources
+        FreeSurferAnnotationSet leftOnly;
+        leftOnly[0] = atlas[0];
+        MNE_VERIFY(!fwd.cluster_forward_solution(leftOnly, 2, D).isClustered());
+        inv.cluster_kernel(leftOnly, 2, D);
+        MNE_COMPARE(D.size(), 0);
+
+        Label picked;
+        picked.hemi = 1;
+        picked.vertices = Vector2i(2, 4);
+        MatrixX3f expected(2, 3);
+        expected << 0.102f, 0.004f, 0, 0.104f, 0.016f, 0;
+        MNE_VERIFY(fwd.getSourcePositionsByLabel({picked}, surfaces).isApprox(expected));
+        const auto region = fwd.src.pick_regions({picked});
+        MNE_COMPARE(region.size(), 1);
+        MNE_COMPARE(region[0].nuse, 2);
+        MNE_COMPARE(region[0].vertno[1].value(), 4);
+        picked.hemi = 0;
+        MNE_COMPARE(fwd.getSourcePositionsByLabel({picked}, surfaces).rows(), 0);
+        MNE_COMPARE(fwd.src.pick_regions({picked})[0].nuse, 0);
     }
 
     //--- compute_source_psd tests ---
@@ -614,4 +698,4 @@ public:
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestInvConvenience, MNE_TEST(testWhitenerDimensions), MNE_TEST(testWhitenerIdentityCov), MNE_TEST(testWhitenerProducesIdentityCov), MNE_TEST(testWhitenerAutoRank), MNE_TEST(testWhitenerExplicitRank), MNE_TEST(testWhitenerEmptyCov), MNE_TEST(testApplyInverseEpochsEmpty), MNE_TEST(testRegionalClusteringIsAtomic), MNE_TEST(testSourcePsdDimensions), MNE_TEST(testSourcePsdSineWave), MNE_TEST(testSourcePsdFreqRange), MNE_TEST(testSourcePsdEmpty), MNE_TEST(testSourcePsdPositive), MNE_TEST(testBandPowerDimensions), MNE_TEST(testBandPowerPositive), MNE_TEST(testBandPowerSineConcentration), MNE_TEST(testBandPowerEmpty), MNE_TEST(testBeamformerFiltersCarryHemisphereSplit), MNE_TEST(testWriteHemispherePair), MNE_TEST(testWriteHemispherePairStripsSuffix), MNE_TEST(testWriteHemispherePairRejectsUnknownSplit))
+MNE_TEST_MAIN(TestInvConvenience, MNE_TEST(testWhitenerDimensions), MNE_TEST(testWhitenerIdentityCov), MNE_TEST(testWhitenerProducesIdentityCov), MNE_TEST(testWhitenerAutoRank), MNE_TEST(testWhitenerExplicitRank), MNE_TEST(testWhitenerEmptyCov), MNE_TEST(testApplyInverseEpochsEmpty), MNE_TEST(testRegionalClusteringIsAtomic), MNE_TEST(testRightHemisphereAlone), MNE_TEST(testSourcePsdDimensions), MNE_TEST(testSourcePsdSineWave), MNE_TEST(testSourcePsdFreqRange), MNE_TEST(testSourcePsdEmpty), MNE_TEST(testSourcePsdPositive), MNE_TEST(testBandPowerDimensions), MNE_TEST(testBandPowerPositive), MNE_TEST(testBandPowerSineConcentration), MNE_TEST(testBandPowerEmpty), MNE_TEST(testBeamformerFiltersCarryHemisphereSplit), MNE_TEST(testWriteHemispherePair), MNE_TEST(testWriteHemispherePairStripsSuffix), MNE_TEST(testWriteHemispherePairRejectsUnknownSplit))

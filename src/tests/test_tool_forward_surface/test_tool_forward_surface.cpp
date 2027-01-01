@@ -31,6 +31,7 @@
 #include <mne/base/byte_stream.h>
 #include <mne/base/json.h>
 #include <mne/base/process.h>
+#include "../common/surface_file.h"
 #include "../common/test_files.h"
 #include <mne/base/string_utils.h>
 #include <mne/core/transform.h>
@@ -87,25 +88,6 @@ std::string dataFile(const std::string& name)
 std::filesystem::path fsPath(const std::string& path)
 {
     return mne::path_from_utf8(path);
-}
-
-// Writes a FreeSurfer triangle surface with the vertices in mm
-bool writeSurface(const std::string& fileName, const Eigen::MatrixX3f& rrMm, const Eigen::MatrixX3i& tris)
-{
-    const std::unique_ptr<mne::FileByteStream> file = mne::FileByteStream::open(mne::path_from_utf8(fileName), mne::FileByteStream::Mode::Write);
-    if (!file)
-        return false;
-    // Big-endian 4-byte integers and floats
-    const std::string_view header = "\xff\xff\xfe"
-                                    "created by test_tool_forward_surface\n\n";
-    bool ok = file->write(header.data(), header.size()) == header.size();
-    ok = ok && file->write_big_endian(static_cast<std::int32_t>(rrMm.rows())) && file->write_big_endian(static_cast<std::int32_t>(tris.rows()));
-    for (Eigen::Index k = 0; k < rrMm.rows(); ++k)
-        ok = ok && file->write_big_endian(rrMm(k, 0)) && file->write_big_endian(rrMm(k, 1)) && file->write_big_endian(rrMm(k, 2));
-    for (Eigen::Index k = 0; k < tris.rows(); ++k)
-        ok = ok && file->write_big_endian(static_cast<std::int32_t>(tris(k, 0))) && file->write_big_endian(static_cast<std::int32_t>(tris(k, 1))) &&
-            file->write_big_endian(static_cast<std::int32_t>(tris(k, 2)));
-    return ok;
 }
 
 /** The environment of a tool run, as a QProcessEnvironment: the test's with these variables set and these removed. */
@@ -280,7 +262,7 @@ void TestToolForwardSurface::testFitSphereErrors()
     rr << 0, 0, 0, 10, 0, 0, 0, 10, 0;
     Eigen::MatrixX3i tris(1, 3);
     tris << 0, 1, 2;
-    MNE_VERIFY(writeSurface(tiny, rr, tris));
+    MNE_VERIFY(mne::test::write_surface(mne::path_from_utf8(tiny), rr, tris));
     MNE_VERIFY(run("mne_fit_sphere_to_surf", {"--surf", tiny, "--out", mne::utf8_from_path(m_tempDir.file_path("x.txt"))}) != 0);
     MNE_VERIFY(m_sLastOutput.contains("Need at least 4 vertices"));
 
@@ -524,7 +506,7 @@ void TestToolForwardSurface::testMorphPlacement()
     MNE_VERIFY(white);
     white->rr_mm.col(0) *= -1;
     white->tris.col(1).swap(white->tris.col(2));
-    MNE_VERIFY(writeSurface(dest, white->rr_mm.cast<float>(), white->tris));
+    MNE_VERIFY(mne::test::write_surface(mne::path_from_utf8(dest), white->rr_mm.cast<float>(), white->tris));
     const auto input = root + "/rh.zero.label";
     const auto out = root + "/mapped-rh.label";
     const std::string valid = "#!ascii label\n2\n0 12.5 -20 0 .25\n7 -1.25 30 55 -.5\n";
@@ -579,7 +561,7 @@ void TestToolForwardSurface::testMorphPlacement()
     reject(args, "format", "Cannot read label");
     MNE_VERIFY(mne::test::write_file(input, valid));
     const auto small = mne::FreeSurferSurface::read_geometry(fsPath(root + "/from/surf/rh.sphere.reg"));
-    MNE_VERIFY(small && writeSurface(dest, small->rr_mm.cast<float>(), small->tris));
+    MNE_VERIFY(small && mne::test::write_surface(mne::path_from_utf8(dest), small->rr_mm.cast<float>(), small->tris));
     reject(args, "format", "matching destination vertex counts");
 }
 

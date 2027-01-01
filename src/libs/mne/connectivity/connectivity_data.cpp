@@ -425,12 +425,14 @@ void ConnectivityData::setNodePositions(const Forward& forwardSolution, const Fr
     Eigen::Index row = 0;
     for (int h = 0; h < forwardSolution.src.size(); ++h) {
         const SourceSpaceHemisphere* hemisphere = forwardSolution.src.hemisphereAt(h);
-        if (!hemisphere || h >= surfSet.size()) {
+        // Surfaces are looked up by hemisphere. A source space of the right one alone is the first in its list.
+        const int hemi = forwardSolution.src.hemiOf(h);
+        if (!hemisphere || hemi < 0 || surfSet[hemi].rr().rows() == 0) {
             Log::warning("{} ConnectivityData: no surface for source space {}; the nodes have no positions", mne::placement_issue_tag(mne::PlacementIssue::SourceOffMesh), h);
             m_nodePositions = PositionSet(FIFFV_COORD_MRI);
             return;
         }
-        const FreeSurferSurface& surface = surfSet[h];
+        const FreeSurferSurface& surface = surfSet[hemi];
         for (int k = 0; k < std::ssize(hemisphere->vertno); ++k, ++row) {
             const auto vertex = hemisphere->sourceVertex(SourceIndex(k));
             if (!vertex) {
