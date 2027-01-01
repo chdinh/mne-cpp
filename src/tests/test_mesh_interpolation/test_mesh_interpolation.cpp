@@ -151,8 +151,8 @@ void TestInterpolation::testDimensionsForInterpolation()
     // create weight matrix from distance table
     std::shared_ptr<MatrixXd> pDistTable = GeometryInfo::scdc(smallSurface.rr, smallSurface.neighbor_vert, vSmallSubset);
     std::shared_ptr<Eigen::SparseMatrix<float>> pTestWeightMatrix = MeshInterpolation::createInterpolationMat(vSmallSubset,
-                                                                                                       pDistTable,
-                                                                                                       MeshInterpolation::linear);
+                                                                                                              pDistTable,
+                                                                                                              MeshInterpolation::linear);
 
     MNE_VERIFY(pTestWeightMatrix->rows() == pDistTable->rows());
     MNE_VERIFY(pTestWeightMatrix->cols() == pDistTable->cols());
@@ -189,9 +189,9 @@ void TestInterpolation::testSumOfRow()
 
     // weight matrix creation
     std::shared_ptr<Eigen::SparseMatrix<float>> pW = MeshInterpolation::createInterpolationMat(vMappedSubSet,
-                                                                                        pDistanceMatrix,
-                                                                                        MeshInterpolation::linear,
-                                                                                        0.20);
+                                                                                               pDistanceMatrix,
+                                                                                               MeshInterpolation::linear,
+                                                                                               0.20);
 
     std::int32_t n = pW->rows();
     std::int32_t m = pW->cols();
@@ -227,9 +227,9 @@ void TestInterpolation::testEmptyInputsForWeightMatrix()
     // ---------- empty distance table ----------
     std::shared_ptr<MatrixXd> pEmptypDistTable = std::make_shared<MatrixXd>();
     std::shared_ptr<Eigen::SparseMatrix<float>> pResultMat = MeshInterpolation::createInterpolationMat(vSmallSubset,
-                                                                                                pEmptypDistTable,
-                                                                                                MeshInterpolation::linear,
-                                                                                                0.03);
+                                                                                                       pEmptypDistTable,
+                                                                                                       MeshInterpolation::linear,
+                                                                                                       0.03);
 
     MNE_VERIFY((pResultMat->rows() == 0) && (pResultMat->cols() == 0));
 }

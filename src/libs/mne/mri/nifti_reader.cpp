@@ -90,8 +90,8 @@ struct Scaling
     double inter = 0.0;
 };
 
-// Decodes the next count values of type T at p. Whole numbers that need no scaling stay as stored in compact;
-// without compact all values become physical ones in slice.pixelsFloat.
+// Decodes the next count values of type T at p. Whole numbers that need no scaling stay as stored in compact.
+// Without compact all values become physical ones in slice.pixelsFloat.
 template<mne::Swappable T, typename Compact>
 void readPixels(const std::byte*& p, bool bigEndian, std::size_t count, const Scaling& scaling, std::vector<Compact>* compact, MRISlice& slice)
 {

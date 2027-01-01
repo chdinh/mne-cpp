@@ -1680,6 +1680,6 @@ MNE_TEST_MAIN(TestInspectLibrary,
               MNE_TEST(scansMetadataAsAJob),
               MNE_TEST(previewsInBackgroundAndCached),
               MNE_TEST(commands),
-              MNE_TEST(quickChecks),
+              MNE_TEST(quickChecks), MNE_TEST(checksHeadPosition), MNE_TEST(checksRefuseDamagedRecordings),
               MNE_TEST(libraryWindow),
               MNE_TEST(libraryWindowOfAFolder))

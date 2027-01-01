@@ -739,4 +739,4 @@ void TestMneFlashBem::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneFlashBem, MNE_TEST(testHelp), MNE_TEST(testVersion), MNE_TEST(testMissingFreeSurferHome), MNE_TEST(testMissingSubjectsDir), MNE_TEST(testMissingSubject), MNE_TEST(testNonExistentSubjectDir), MNE_TEST(testStubNoFlash30), MNE_TEST(testStubConvertFlash30Unwarp), MNE_TEST(testStubFailures), MNE_TEST(testFullRun))
+MNE_TEST_MAIN(TestMneFlashBem, MNE_TEST(testHelp), MNE_TEST(testVersion), MNE_TEST(testMissingFreeSurferHome), MNE_TEST(testMissingSubjectsDir), MNE_TEST(testMissingSubject), MNE_TEST(testNonExistentSubjectDir), MNE_TEST(testStubNoFlash30), MNE_TEST(testStubConvertFlash30Unwarp), MNE_TEST(testStubOtherData), MNE_TEST(testStubFailures), MNE_TEST(testFullRun))
