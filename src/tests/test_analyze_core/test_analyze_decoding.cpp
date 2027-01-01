@@ -20,7 +20,14 @@
 #include <mne/base/json.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
+#include <mne/core/annotations.h>
+#include <mne/core/channel_info.h>
+#include <mne/core/constants.h>
+#include <mne/core/info.h>
 #include <mne/engine/command_registry.h>
+#include <mne/io/fiff/fiff_raw_writer.h>
+#include <mne/io/raw_writer.h>
+#include <mne/math/matrix.h>
 #include <mne/viz/app/application.h>
 #include <mne/viz/app/application_job.h>
 
@@ -28,17 +35,22 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <numbers>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -68,11 +80,26 @@ public:
         return run(input, "analyze.decode.image_retrieval", JSONObject{{"k", 2}});
     }
 
+    viz::JobStatus visual_field(const std::filesystem::path& recording)
+    {
+        return run(recording, "analyze.decode.visual_field", {});
+    }
+
+    std::filesystem::path path(const char* name) const
+    {
+        return m_dir.path() / name;
+    }
+
 private:
     viz::JobStatus run(const JSONObject& input, const std::string& command, JSONObject params)
     {
         const auto file = m_dir.path() / "input.json";
         std::ofstream(file) << JSONDocument(input).to_json();
+        return run(file, command, std::move(params));
+    }
+
+    viz::JobStatus run(const std::filesystem::path& file, const std::string& command, JSONObject params)
+    {
         params.insert("file", utf8_from_path(file));
         const auto started = m_application.run(command, params);
         if (!started) {
@@ -98,6 +125,119 @@ private:
     AnalyzeSession m_session;
     viz::Application m_application{analyze_application_description(), m_dir.path() / "settings"};
     AnalyzeCommands m_commands{m_application, m_session};
+};
+
+/**
+ * 48 visual trials at 100 Hz on 48 occipital gradiometers, with a closed-form answer. The codes repeat left, left,
+ * right, right. 80 to 180 ms after onset the response is +5 pT/m on the first 24 sensors and -5 pT/m on the others for
+ * the left field, reversed for the right, on a constant offset of 20 pT/m that the baseline must remove.
+ * Samples 12 and 11 before onset lie in the pre-stimulus window only. Their sign is +, +, -, + over four trials.
+ */
+struct VisualRecording
+{
+    static constexpr int trials = 48;
+    static constexpr int first_sample = 1000;
+    static constexpr int spacing = 60;
+
+    std::vector<ChannelInfo> channels; /**< MEG 1642 to MEG 2543, then STI 014. */
+    std::vector<std::string> bads;
+    std::vector<Annotation> annotations; /**< Onsets in s of acquisition time. */
+    Matrix<double> data{49, spacing*(trials + 1)};
+
+    static int onset(int trial)
+    {
+        return spacing * (trial + 1);
+    }
+
+    static int code(int trial)
+    {
+        return trial % 4 < 2 ? 3 : 4;
+    }
+
+    VisualRecording()
+    {
+        // MNE-Python read_vectorview_selection(["Left-occipital", "Right-occipital"]), gradiometers
+        for (const int site : {164, 171, 172, 173, 174, 191, 192, 193, 194, 203, 204, 211, 212, 213, 214, 231, 232, 233, 234, 243, 251, 252, 253, 254}) {
+            for (const int coil : {2, 3}) {
+                add(std::format("MEG {}{}", site, coil), FIFFV_MEG_CH, FIFFV_COIL_VV_PLANAR_T1, FIFF_UNIT_T_M);
+            }
+        }
+        add("STI 014", FIFFV_STIM_CH, FIFFV_COIL_NONE, FIFF_UNIT_V);
+        for (std::size_t t = 0; t < data.extent(1); ++t) {
+            for (std::size_t c = 0; c < 48; ++c) {
+                data[c, t] = 20e-12;
+            }
+        }
+        for (int trial = 0; trial < trials; ++trial) {
+            const auto at = [&](int lag) {
+                return static_cast<std::size_t>(onset(trial) + lag);
+            };
+            for (int lag = 8; lag <= 18; ++lag) {
+                for (std::size_t c = 0; c < 48; ++c) {
+                    data[c, at(lag)] += (c < 24) == (code(trial) == 3) ? 5e-12 : -5e-12;
+                }
+            }
+            for (const int lag : {-12, -11}) {
+                data[0, at(lag)] += trial % 4 == 2 ? -11e-12 : 11e-12;
+            }
+            for (int lag = 0; lag < 5; ++lag) {
+                data[48, at(lag)] = code(trial);
+            }
+            if (code(trial) == 4) {
+                data[48, at(5)] = 3; // a falling code is no event, as in mne.find_events
+            }
+        }
+    }
+
+    void add(const std::string& name, int kind, int coil, int unit)
+    {
+        ChannelInfo channel;
+        channel.scanNo = static_cast<int>(channels.size()) + 1;
+        channel.logNo = channel.scanNo;
+        channel.ch_name = name;
+        channel.kind = kind;
+        channel.chpos.coil_type = coil;
+        channel.unit = unit;
+        channel.unit_mul = FIFF_UNITM_NONE;
+        channel.cal = 1.0f;
+        channel.range = 1.0f;
+        channels.push_back(channel);
+    }
+
+    /** Excludes [begin, end) in samples from the start of the recording. */
+    void annotate(const char* description, double begin, double end, std::vector<std::string> names = {})
+    {
+        annotations.push_back(Annotation{.onset = (first_sample + begin) / 100.0, .duration = (end - begin) / 100.0, .description = description, .ch_names = std::move(names)});
+    }
+
+    Expected<void> write(const std::filesystem::path& path) const
+    {
+        Info info;
+        info.sfreq = 100.0f;
+        info.lowpass = 50.0f;
+        info.nchan = static_cast<int>(channels.size());
+        info.chs = channels;
+        for (const auto& channel : channels) {
+            info.ch_names.push_back(channel.ch_name);
+        }
+        info.bads = bads;
+        info.meas_date[0] = 1;
+        FIFFRawWriter writer;
+        RawWriterOptions options;
+        options.firstSample = first_sample;
+        options.sampleType = RawSampleType::Float64;
+        if (auto begun = writer.begin(path, info, options); !begun) {
+            return begun;
+        }
+        const auto rows = static_cast<std::ptrdiff_t>(data.extent(0));
+        if (auto added = writer.append(0, RawBlockView(data.data_handle(), info.nchan, static_cast<std::ptrdiff_t>(data.extent(1)), 1, rows)); !added) {
+            return added;
+        }
+        if (auto noted = writer.annotate(annotations); !noted) {
+            return noted;
+        }
+        return writer.finish();
+    }
 };
 
 class TestAnalyzeDecoding
@@ -475,6 +615,140 @@ public:
         MNE_VERIFY(shortJob.result["lag_sign_control"]["status"].to_string() == "insufficient_support");
     }
 
+    void visualField()
+    {
+        VisualRecording recording;
+        // Neither touches a trial: one lies between two of them, the other is on a sensor that is not used
+        recording.annotate("BAD_between", VisualRecording::onset(3) + 19, VisualRecording::onset(4) - 30);
+        recording.add("MEG 0111", FIFFV_MEG_CH, FIFFV_COIL_VV_MAG_T1, FIFF_UNIT_T);
+        Matrix<double> wider(50, recording.data.extent(1));
+        for (std::size_t t = 0; t < wider.extent(1); ++t) {
+            for (std::size_t c = 0; c < 49; ++c) {
+                wider[c, t] = recording.data[c, t];
+            }
+        }
+        recording.data = std::move(wider);
+        recording.annotate("BAD_sensor", VisualRecording::onset(7), VisualRecording::onset(7) + 10, {"MEG 0111"});
+
+        Decoder decoder;
+        const auto file = decoder.path("visual_raw.fif");
+        MNE_VERIFY(recording.write(file).has_value());
+        const auto job = decoder.visual_field(file);
+        MNE_VERIFY2(job.state == viz::JobState::Done, job.error_message);
+        const auto& result = job.result;
+
+        // Original sample clock and codes
+        MNE_COMPARE(result["sfreq"].to_double(), 100.0);
+        MNE_COMPARE(result["first_sample"].to_int(), VisualRecording::first_sample);
+        MNE_COMPARE(result["samples"].to_int(), 60 * 49);
+        MNE_COMPARE(result["event_samples"].to_array().size(), std::size_t{VisualRecording::trials});
+        for (int trial = 0; trial < VisualRecording::trials; ++trial) {
+            const auto i = static_cast<std::size_t>(trial);
+            MNE_COMPARE(result["event_samples"][i].to_int(), VisualRecording::first_sample + VisualRecording::onset(trial));
+            MNE_COMPARE(result["event_codes"][i].to_int(), VisualRecording::code(trial));
+        }
+        // 100 ms baseline, 80 to 180 ms response, 200 ms earlier for the control, at 10 ms per sample
+        MNE_COMPARE(result["baseline_samples"].to_int(), 10);
+        MNE_COMPARE(result["first_lag"].to_int(), 8);
+        MNE_COMPARE(result["last_lag"].to_int(), 18);
+        MNE_COMPARE(result["control_shift"].to_int(), 20);
+        MNE_COMPARE(result["channels"].to_array().size(), std::size_t{48});
+        MNE_COMPARE(result["channels"][0].to_string(), std::string("MEG 1642"));
+        MNE_COMPARE(result["channels"][47].to_string(), std::string("MEG 2543"));
+
+        // The offset is removed and the response of the first held-out trial, a left one, stays: +-5 pT/m
+        MNE_COMPARE(result["training_trials"].to_int(), 32);
+        MNE_COMPARE(result["test_trials"].to_int(), 16);
+        for (std::size_t c = 0; c < 48; ++c) {
+            MNE_VERIFY(std::abs(result["first_test_pattern"][c].to_double() - (c < 24 ? 5e-12 : -5e-12)) < 1e-24);
+        }
+        // Counts LL, LR, RL, RR of actual and predicted field
+        MNE_VERIFY(result["response"]["confusion"].to_array() == (JSONArray{8, 0, 0, 8}));
+        MNE_COMPARE(result["response"]["balanced_accuracy"].to_double(), 1.0);
+        // The pre-stimulus centroids lie at +2 and 0 pT/m. Only the third of four trials, at -2, is then called right.
+        MNE_VERIFY(result["pre_stimulus"]["confusion"].to_array() == (JSONArray{8, 0, 4, 4}));
+        MNE_COMPARE(result["pre_stimulus"]["balanced_accuracy"].to_double(), 0.75);
+        // "The opposite of the last one" is right after each repetition and wrong before it
+        MNE_VERIFY(result["opposite_previous"]["confusion"].to_array() == (JSONArray{4, 4, 4, 4}));
+        MNE_COMPARE(result["opposite_previous"]["balanced_accuracy"].to_double(), 0.5);
+        MNE_VERIFY(result["training_transitions"].to_array() == (JSONArray{8, 8, 7, 8}));
+        MNE_VERIFY(result["test_transitions"].to_array() == (JSONArray{4, 4, 4, 4}));
+        MNE_COMPARE(result["reweighted_response"]["transition_balanced_accuracy"].to_double(), 1.0);
+        MNE_COMPARE(result["reweighted_pre_stimulus"]["balanced_accuracy"].to_double(), 0.75);
+
+        // Every block of four trials holds the same mixture, so leaving one out changes no score. 16 trials are two
+        // blocks of eight, too few for an estimate.
+        const auto estimates = result["uncertainty"]["estimates"].to_array();
+        MNE_COMPARE(estimates.size(), std::size_t{1});
+        MNE_COMPARE(estimates[0]["block_trials"].to_int(), 4);
+        MNE_COMPARE(estimates[0]["blocks"].to_int(), 4);
+        MNE_COMPARE(estimates[0]["response_minus_opposite_previous"]["estimate"].to_double(), 0.5);
+        MNE_COMPARE(estimates[0]["response_minus_pre_stimulus"]["estimate"].to_double(), 0.25);
+        MNE_COMPARE(estimates[0]["response_minus_opposite_previous"]["standard_error"].to_double(), 0.0);
+        MNE_VERIFY(result["summary"].to_string().contains("MEG 100.0%"));
+    }
+
+    void visualFieldRefusals()
+    {
+        Decoder decoder;
+        const auto file = decoder.path("refused_raw.fif");
+        const auto refuses = [&](const VisualRecording& recording, std::string_view reason) {
+            std::filesystem::remove(file);
+            MNE_VERIFY(recording.write(file).has_value());
+            const auto job = decoder.visual_field(file);
+            MNE_VERIFY2(job.state == viz::JobState::Failed && job.error == "invalid_params" && job.error_message.contains(reason),
+                        std::format("expected '{}', got '{}'", reason, job.error_message));
+        };
+        const VisualRecording valid;
+
+        auto bad = valid;
+        bad.bads = {"MEG 1713"};
+        refuses(bad, "gradiometer MEG 1713");
+        auto renamed = valid;
+        renamed.channels[47].ch_name = "MEG 2542x";
+        refuses(renamed, "gradiometer MEG 2543");
+        auto magnetometer = valid;
+        magnetometer.channels[0].unit = FIFF_UNIT_T;
+        refuses(magnetometer, "expected T/m");
+
+        auto noTrigger = valid;
+        noTrigger.channels[48].ch_name = "STI 101";
+        refuses(noTrigger, "usable STI 014");
+        auto badTrigger = valid;
+        badTrigger.bads = {"STI 014"};
+        refuses(badTrigger, "usable STI 014");
+        auto eegTrigger = valid;
+        eegTrigger.channels[48].kind = FIFFV_EEG_CH;
+        refuses(eegTrigger, "must be a stimulus channel");
+        auto fraction = valid;
+        fraction.data[48, 20] = 3.5;
+        refuses(fraction, "integer trigger codes");
+
+        // One sample inside the window from 300 ms before to 180 ms after onset is enough
+        auto edge = valid;
+        edge.annotate("edge boundary", VisualRecording::onset(5) + 18, VisualRecording::onset(5) + 18);
+        refuses(edge, "recording offset 360 samples");
+        auto sensor = valid;
+        sensor.annotate("BAD_sensor", VisualRecording::onset(0) - 31, VisualRecording::onset(0) - 29, {"MEG 2543"});
+        refuses(sensor, "recording offset 60 samples");
+
+        auto oneSided = valid;
+        for (std::size_t t = 0; t < oneSided.data.extent(1); ++t) {
+            oneSided.data[48, t] = std::min(oneSided.data[48, t], 3.0);
+        }
+        refuses(oneSided, "Both visual classes");
+        auto flat = valid;
+        for (std::size_t t = 0; t < flat.data.extent(1); ++t) {
+            for (std::size_t c = 0; c < 48; ++c) {
+                flat.data[c, t] = 0.0;
+            }
+        }
+        refuses(flat, "tied visual decision");
+
+        const auto missing = decoder.visual_field(decoder.path("missing_raw.fif"));
+        MNE_VERIFY(missing.state != viz::JobState::Done && !missing.error_message.empty());
+    }
+
     void attentionClock()
     {
         Decoder decoder;
@@ -513,4 +787,4 @@ public:
 };
 } // namespace
 
-MNE_TEST_MAIN(TestAnalyzeDecoding, MNE_TEST(eegImages), MNE_TEST(imageScores), MNE_TEST(utterances), MNE_TEST(speechEmbeddings), MNE_TEST(ssvepPhase), MNE_TEST(attentionLagSign), MNE_TEST(attentionClock))
+MNE_TEST_MAIN(TestAnalyzeDecoding, MNE_TEST(eegImages), MNE_TEST(imageScores), MNE_TEST(utterances), MNE_TEST(speechEmbeddings), MNE_TEST(ssvepPhase), MNE_TEST(attentionLagSign), MNE_TEST(attentionClock), MNE_TEST(visualField), MNE_TEST(visualFieldRefusals))
