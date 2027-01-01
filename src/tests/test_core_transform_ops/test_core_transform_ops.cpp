@@ -5,6 +5,7 @@
 #include "../common/mne_test.h"
 #include <Eigen/Dense>
 #include <cmath>
+#include <random>
 
 #include <mne/core/transform.h>
 #include <mne/io/fiff/fiff_constants.h>
@@ -276,6 +277,58 @@ public:
     }
 
     //=========================================================================
+    // Matching of points
+    //=========================================================================
+    void matching_neverMirrors()
+    {
+        // Three points, such as the fiducials, are always in a plane and fit their mirror image as well. The head must
+        // not be turned inside out: a fourth point, which is not fitted, tells the two apart.
+        std::mt19937 random(1);
+        std::normal_distribution<float> normal(0.0f, 1.0f);
+        for (int trial = 0; trial < 200; ++trial) {
+            const MatrixXf from = MatrixXf::NullaryExpr(3, 3, [&]() { return 0.08f * normal(random); });
+            const Quaternionf turn = Quaternionf(normal(random), normal(random), normal(random), normal(random)).normalized();
+            const Vector3f shift(0.01f * normal(random), 0.01f * normal(random), 0.01f * normal(random));
+            const MatrixXf to = (from * turn.toRotationMatrix().transpose()).rowwise() + shift.transpose();
+            const mne::Transform t = mne::Transform::procrustes_align(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, from, to, VectorXf(), 1e-3f);
+            MNE_VERIFY(!t.empty());
+            MNE_VERIFY(std::abs(t.trans.topLeftCorner<3, 3>().determinant() - 1.0f) < 1e-4f);
+            const Vector3f vertex(0.01f, 0.02f, 0.12f);
+            MNE_VERIFY((t.trans.topLeftCorner<3, 3>() * vertex + t.trans.topRightCorner<3, 1>() - (turn * vertex + shift)).norm() < 1e-4f);
+        }
+    }
+
+    void matching_weightsMatchPython()
+    {
+        // mne.transforms._fit_matched_points(p, x, weights=w) of MNE-Python 1.13.2, and the closed form in NumPy
+        MatrixXf from(5, 3), to(5, 3);
+        from << 0.025f, 0.079f, 0.055f, -0.055f, -0.04f, 0.075f, -0.099f, 0.064f, 0.059f, -0.006f, -0.039f, -0.044f, -0.049f, -0.011f, 0.001f;
+        to << -0.0472f, -0.01f, 0.1072f, 0.0232f, -0.1198f, 0.0506f, -0.0854f, -0.1136f, 0.0494f, 0.0413f, -0.0134f, -0.0274f, -0.001f, -0.0624f, 0.0048f;
+        VectorXf w(5);
+        w << 1.0f, 10.0f, 2.0f, 5.0f, 0.5f;
+        Matrix4f expected;
+        expected << 0.442856937f, -0.894597867f, 0.059769472f, 0.009202659f, 0.759020698f, 0.338587714f, -0.556098858f, -0.022638465f,
+            0.477247644f, 0.291638504f, 0.828964215f, 0.025948296f, 0, 0, 0, 1;
+        const mne::Transform t = mne::Transform::procrustes_align(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, from, to, w, 0.04f);
+        MNE_VERIFY((t.trans - expected).cwiseAbs().maxCoeff() < 1e-6f);
+        // Only the ratio of the weights counts
+        const mne::Transform scaled = mne::Transform::procrustes_align(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, from, to, 7.0f * w, 0.04f);
+        MNE_VERIFY((scaled.trans - expected).cwiseAbs().maxCoeff() < 1e-6f);
+
+        // No match: too far apart, on a line, too few points, a negative weight, and as many weights as columns
+        const auto refused = [](const MatrixXf& a, const MatrixXf& b, const VectorXf& weights, float limit) {
+            return mne::Transform::procrustes_align(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, a, b, weights, limit).empty();
+        };
+        MNE_VERIFY(refused(from, to, w, 1e-4f));
+        MatrixXf line(3, 3);
+        line << 0, 0, 0, 0.1f, 0.1f, 0.1f, 0.2f, 0.2f, 0.2f;
+        MNE_VERIFY(refused(line, line, VectorXf(), 1.0f));
+        MNE_VERIFY(refused(from.topRows(2), to.topRows(2), VectorXf(), 1.0f));
+        MNE_VERIFY(refused(from, to, -w, 1.0f));
+        MNE_VERIFY(refused(from, to, VectorXf::Ones(3), 1.0f));
+    }
+
+    //=========================================================================
     // FIFFId
     //=========================================================================
     void fiffId_newFileId()
@@ -285,4 +338,4 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestCoreTransformOps, MNE_TEST(coordTrans_defaultCtor), MNE_TEST(coordTrans_identity), MNE_TEST(coordTrans_fromMatrix4f), MNE_TEST(coordTrans_fromRotAndMove), MNE_TEST(coordTrans_invertTransform), MNE_TEST(coordTrans_inverted), MNE_TEST(coordTrans_applyTrans), MNE_TEST(coordTrans_applyInverseTrans), MNE_TEST(coordTrans_combine), MNE_TEST(coordTrans_frameName), MNE_TEST(coordTrans_angleTo), MNE_TEST(coordTrans_translationTo), MNE_TEST(coordTrans_equality), MNE_TEST(coordTrans_clear), MNE_TEST(coordTrans_fromCardinalPoints), MNE_TEST(fiffCov_pickChannels), MNE_TEST(fiffCov_equality), MNE_TEST(namedMatrix_defaultCtor), MNE_TEST(namedMatrix_transpose), MNE_TEST(fiffEvoked_aspectKindToString), MNE_TEST(fiffId_newFileId))
+MNE_TEST_MAIN(TestCoreTransformOps, MNE_TEST(coordTrans_defaultCtor), MNE_TEST(coordTrans_identity), MNE_TEST(coordTrans_fromMatrix4f), MNE_TEST(coordTrans_fromRotAndMove), MNE_TEST(coordTrans_invertTransform), MNE_TEST(coordTrans_inverted), MNE_TEST(coordTrans_applyTrans), MNE_TEST(coordTrans_applyInverseTrans), MNE_TEST(coordTrans_combine), MNE_TEST(coordTrans_frameName), MNE_TEST(coordTrans_angleTo), MNE_TEST(coordTrans_translationTo), MNE_TEST(coordTrans_equality), MNE_TEST(coordTrans_clear), MNE_TEST(coordTrans_fromCardinalPoints), MNE_TEST(fiffCov_pickChannels), MNE_TEST(fiffCov_equality), MNE_TEST(namedMatrix_defaultCtor), MNE_TEST(namedMatrix_transpose), MNE_TEST(fiffEvoked_aspectKindToString), MNE_TEST(fiffId_newFileId), MNE_TEST(matching_neverMirrors), MNE_TEST(matching_weightsMatchPython))

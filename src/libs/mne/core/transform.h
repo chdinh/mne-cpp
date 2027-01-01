@@ -440,13 +440,15 @@ public:
 
     //========================================================================================================
     /**
-     * Performs a Procrustes alignment between two sets of corresponding 3D points.
+     * Performs a Procrustes alignment between two sets of corresponding 3D points: the rotation and translation with
+     * the smallest weighted sum of squared distances. Three points suffice if they are not on a line. The result is
+     * never a mirror image.
      *
      * @param[in] from_frame   Source coordinate frame ID.
      * @param[in] to_frame     Destination coordinate frame ID.
      * @param[in] fromp        Point locations in the source frame (np×3 matrix).
      * @param[in] top          Point locations in the destination frame (np×3 matrix).
-     * @param[in] w            Weights (np elements), or empty vector for equal weight.
+     * @param[in] w            Weights (np elements, none negative), or empty vector for equal weight.
      * @param[in] max_diff     Maximum allowed difference between transformed and target.
      *
      * @return The alignment transform, or an empty transform on failure.

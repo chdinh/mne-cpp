@@ -218,6 +218,7 @@ public:
     void liveTracking_stationsMirrorTipAndGimbalGuard();
     void liveCapture_fiducialsHeadShapeVertexAndButton();
     void headFrameFallback_buildsFrameFromCapturedFiducials();
+    void registration_refusesExchangedEars();
     void pivotCalibration_recoversTipOffset();
     void pivotCalibration_rejectsTooFewOrSingleAxisSamples();
     void opticalCalibration_recoversAxis_data();
@@ -738,6 +739,44 @@ void TestPolhemusCoregistration::headFrameFallback_buildsFrameFromCapturedFiduci
 
 //=============================================================================================================
 
+void TestPolhemusCoregistration::registration_refusesExchangedEars()
+{
+    // The head in the model, and the same head turned by 35 degrees and moved in front of the transmitter
+    const Vec3 lpa(-0.075f, 0.0f, 0.0f), nas(0.005f, 0.095f, 0.0f), rpa(0.075f, 0.0f, 0.0f), vertex(0.0f, 0.02f, 0.12f);
+    const Quat turn = from_axis_and_angle(Vec3(0.2f, 0.3f, 1.0f).normalized(), 35.0f);
+    const auto placed = [&turn](const Vec3& p) {
+        return Vec3(rotated(turn, p) + Vec3(0.2f, -0.1f, 0.05f));
+    };
+    const auto register_head = [&](PolhemusCoregistration& coreg, const Vec3& left, const Vec3& right) {
+        for (const auto& [id, pos] : std::vector<std::pair<FiducialId, Vec3>>{{FiducialId::LPA, lpa}, {FiducialId::NAS, nas}, {FiducialId::RPA, rpa}}) {
+            coreg.set_model_fiducial(id, {pos.x(), pos.y(), pos.z()});
+        }
+        coreg.set_model_vertex({vertex.x(), vertex.y(), vertex.z()});
+        for (const auto& [id, pos] : std::vector<std::pair<FiducialId, Vec3>>{{FiducialId::LPA, placed(left)}, {FiducialId::NAS, placed(nas)}, {FiducialId::RPA, placed(right)}}) {
+            coreg.on_pose(1, {pos.x(), pos.y(), pos.z()}, kIdentity);
+            MNE_VERIFY(coreg.capture_current_pen_position_as_fiducial(id));
+        }
+        const Vec3 top = placed(vertex);
+        coreg.on_pose(1, {top.x(), top.y(), top.z()}, kIdentity);
+        MNE_VERIFY(coreg.capture_current_pen_position_as_vertex());
+    };
+    PolhemusCoregistration right;
+    register_head(right, lpa, rpa);
+    MNE_VERIFY(right.compute_registration());
+    const Mat4 worldToModel(right.world_to_model().data());
+    for (const Vec3& p : {lpa, nas, rpa, vertex}) {
+        MNE_VERIFY((map_point(worldToModel, placed(p)) - p).norm() < 1e-5f);
+    }
+
+    // The ears exchanged: only a mirror image of the head would fit, with left and right exchanged in every result
+    PolhemusCoregistration wrong;
+    register_head(wrong, rpa, lpa);
+    MNE_VERIFY(!wrong.compute_registration());
+    MNE_VERIFY(!wrong.registration_valid());
+}
+
+//=============================================================================================================
+
 void TestPolhemusCoregistration::pivotCalibration_recoversTipOffset()
 {
     PolhemusCoregistration coreg;
@@ -1047,4 +1086,4 @@ void TestPolhemusCoregistration::digitizer_reportsAMissingPort()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestPolhemusCoregistration, MNE_TEST(defaultsAndConfiguration), MNE_TEST(liveDataOperationsRequireSamples), MNE_TEST(pivotAndRegistrationReset), MNE_TEST_DATA(registration_recoversKnownTransform), MNE_TEST_DATA(registration_rejectsDegenerateFiducials), MNE_TEST(registration_requiresAllFiducials), MNE_TEST(sessionState_roundTrip), MNE_TEST(sessionState_keepsTheStations), MNE_TEST(sessionState_namesTheFiducials), MNE_TEST(liveTracking_stationsMirrorTipAndGimbalGuard), MNE_TEST(liveCapture_fiducialsHeadShapeVertexAndButton), MNE_TEST(headFrameFallback_buildsFrameFromCapturedFiducials), MNE_TEST(pivotCalibration_recoversTipOffset), MNE_TEST(pivotCalibration_rejectsTooFewOrSingleAxisSamples), MNE_TEST_DATA(opticalCalibration_recoversAxis), MNE_TEST(opticalSession_roundTripAndRestoreReplacesFiducials), MNE_TEST(digitizer_feedsTheSimulatedStylusAndTracker), MNE_TEST(digitizer_reportsAMissingPort))
+MNE_TEST_MAIN(TestPolhemusCoregistration, MNE_TEST(defaultsAndConfiguration), MNE_TEST(liveDataOperationsRequireSamples), MNE_TEST(pivotAndRegistrationReset), MNE_TEST_DATA(registration_recoversKnownTransform), MNE_TEST_DATA(registration_rejectsDegenerateFiducials), MNE_TEST(registration_requiresAllFiducials), MNE_TEST(sessionState_roundTrip), MNE_TEST(sessionState_keepsTheStations), MNE_TEST(sessionState_namesTheFiducials), MNE_TEST(liveTracking_stationsMirrorTipAndGimbalGuard), MNE_TEST(liveCapture_fiducialsHeadShapeVertexAndButton), MNE_TEST(headFrameFallback_buildsFrameFromCapturedFiducials), MNE_TEST(registration_refusesExchangedEars), MNE_TEST(pivotCalibration_recoversTipOffset), MNE_TEST(pivotCalibration_rejectsTooFewOrSingleAxisSamples), MNE_TEST_DATA(opticalCalibration_recoversAxis), MNE_TEST(opticalSession_roundTripAndRestoreReplacesFiducials), MNE_TEST(digitizer_feedsTheSimulatedStylusAndTracker), MNE_TEST(digitizer_reportsAMissingPort))

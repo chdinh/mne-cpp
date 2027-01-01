@@ -424,40 +424,25 @@ bool PolhemusCoregistration::Impl::compute_registration()
         const double d = (V * U.transpose()).determinant();
         Eigen::Matrix3d D = Eigen::Matrix3d::Identity();
         D(2, 2) = (d > 0.0) ? 1.0 : -1.0;
-        Eigen::Matrix3d R = V * D * U.transpose();
+        const Eigen::Matrix3d R = V * D * U.transpose();
 
         // 6. Translation
-        Eigen::Vector3d t = modC - R * penC;
+        const Eigen::Vector3d t = modC - R * penC;
 
-        // 6b. Vertex disambiguation for coplanar degeneracy.
-        //
-        // With only 3 coplanar fiducials the SVD's 3rd singular value
-        // is ~0, leaving the out-of-plane rotation direction ambiguous.
-        // The det(V*Uᵀ) sign heuristic picks one direction but may
-        // choose wrong, inverting superior ↔ inferior.
-        //
-        // Fix: if a pen vertex (CZ) and model vertex are available,
-        // test both candidate rotations (D₃₃ = +1 and D₃₃ = -1) and
-        // keep whichever maps pen CZ closer to model CZ.
+        // 6b. The fiducials fit their mirror image equally well, since they lie in a plane. The vertex does not: if it is
+        // on the other side of that plane, the ears were exchanged or an axis is mirrored the wrong way. The mirrored
+        // transform would exchange left and right, so there is no registration.
         if (m_hasPenVertex && m_hasModelVertex) {
             const Eigen::Vector3d penCZ = m_penVertex.cast<double>();
             const Eigen::Vector3d modCZ = m_modelVertex.cast<double>();
-
-            const Eigen::Vector3d mappedCZ = R * penCZ + t;
-            const double errCurrent = (mappedCZ - modCZ).norm();
-
-            // Try the alternative sign
-            Eigen::Matrix3d D_alt = D;
-            D_alt(2, 2) = -D(2, 2);
-            const Eigen::Matrix3d R_alt = V * D_alt * U.transpose();
-            const Eigen::Vector3d t_alt = modC - R_alt * penC;
-            const Eigen::Vector3d mappedCZ_alt = R_alt * penCZ + t_alt;
-            const double errAlt = (mappedCZ_alt - modCZ).norm();
-
-            if (errAlt < errCurrent) {
-                R = R_alt;
-                t = t_alt;
-                D = D_alt;
+            Eigen::Matrix3d mirror = D;
+            mirror(2, 2) = -D(2, 2);
+            const Eigen::Matrix3d mirrored = V * mirror * U.transpose();
+            const double error = (R * (penCZ - penC) + modC - modCZ).norm();
+            const double mirroredError = (mirrored * (penCZ - penC) + modC - modCZ).norm();
+            if (mirroredError < error) {
+                mne::Log::warning("No registration: the vertex is on the wrong side of the fiducials. Check that LPA is the left ear and RPA the right one, and the mirrored axes.");
+                return false;
             }
         }
 

@@ -4,6 +4,12 @@ All notable changes to MNE-CPP will be documented in this file.
 
 ## [Unreleased]
 
+- `Transform::procrustes_align()` never returns a mirror image. With three points, such as the fiducials, half the
+  results exchanged left and right, though the points themselves matched. Weights count in the centroids too, as in
+  MNE-Python, so a heavier nasion is fitted correctly in the alignment of head and MRI.
+- `Coregistration::performIcp()` returns the inverse of its result with it, and stops if a step has no solution.
+- The Polhemus registration refuses a vertex on the wrong side of the fiducials and says what to check (exchanged
+  ears, mirrored axes) instead of mirroring the head.
 - The MRI library no longer exposes Eigen. `MRIVolume` and `MRISlicer` take and return `Transform3D<float>`,
   `Vec3<float>` and `Matrix<float>`, and `deface_mri()` takes the three landmarks as an array of points.
   `<mne/math/geometry.h>` has the functions for them: `transform_point()`, `matmul()`, `inverse()` and others.

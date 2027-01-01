@@ -431,34 +431,42 @@ mne::Transform mne::Transform::procrustes_align(int from_frame,
                                                 const Eigen::VectorXf& w,
                                                 float max_diff)
 {
-    int np = fromPts.rows();
-
-    /* Calculate centroids and subtract */
-    Eigen::Vector3f from0 = fromPts.colwise().mean();
-    Eigen::Vector3f to0 = toPts.colwise().mean();
-
-    Eigen::MatrixXf fromC = fromPts.rowwise() - from0.transpose();
-    Eigen::MatrixXf toC = toPts.rowwise() - to0.transpose();
-
-    /* Compute the cross-covariance matrix S */
-    Eigen::Matrix3f S;
-    if (w.size() > 0) {
-        S = fromC.transpose() * w.asDiagonal() * toC;
-    } else {
-        S = fromC.transpose() * toC;
+    const Index np = fromPts.rows();
+    if (np < 3 || fromPts.cols() != 3 || toPts.rows() != np || toPts.cols() != 3 || (w.size() > 0 && w.size() != np)) {
+        mne::Log::warning("Matching needs at least three pairs of points, and one weight for each pair if any.");
+        return mne::Transform();
     }
+    // The pairs count by their weights everywhere, in the centroids too: only then is the weighted error the smallest
+    VectorXd weights = w.size() > 0 ? VectorXd(w.cast<double>()) : VectorXd::Ones(np);
+    if (!weights.allFinite() || weights.minCoeff() < 0.0 || !(weights.sum() > 0.0) || !fromPts.allFinite() || !toPts.allFinite()) {
+        mne::Log::warning("Matching needs finite points and weights that are not negative.");
+        return mne::Transform();
+    }
+    weights /= weights.sum();
+    const MatrixXd source = fromPts.cast<double>();
+    const MatrixXd target = toPts.cast<double>();
+    const Vector3d from0 = source.transpose() * weights;
+    const Vector3d to0 = target.transpose() * weights;
+    const Matrix3d S = (source.rowwise() - from0.transpose()).transpose() * weights.asDiagonal() * (target.rowwise() - to0.transpose());
 
     /* SVD of S to solve the orthogonal Procrustes problem */
-    Eigen::JacobiSVD<Eigen::Matrix3f> svd(S, Eigen::ComputeFullU | Eigen::ComputeFullV);
-    Eigen::Matrix3f R = svd.matrixV() * svd.matrixU().transpose();
-
-    /* Translation */
-    Eigen::Vector3f moveVec = to0 - R * from0;
+    const Eigen::JacobiSVD<Matrix3d> svd(S, Eigen::ComputeFullU | Eigen::ComputeFullV);
+    if (!(svd.singularValues()(1) > 1e-9 * svd.singularValues()(0))) {
+        mne::Log::warning("Points on a line do not determine a rotation.");
+        return mne::Transform();
+    }
+    // V U' is a mirror image in half the cases if the points are in a plane, as the three fiducials always are: the
+    // direction of the smallest singular value is then arbitrary. Turning it makes the determinant +1.
+    Matrix3d proper = Matrix3d::Identity();
+    proper(2, 2) = (svd.matrixV() * svd.matrixU().transpose()).determinant() < 0.0 ? -1.0 : 1.0;
+    const Matrix3d rotation = svd.matrixV() * proper * svd.matrixU().transpose();
+    const Matrix3f R = rotation.cast<float>();
+    const Vector3f moveVec = (to0 - rotation * from0).cast<float>();
 
     /* Test the transformation */
-    for (int p = 0; p < np; ++p) {
-        Eigen::Vector3f rr = R * fromPts.row(p).transpose() + moveVec;
-        float diff = (toPts.row(p).transpose() - rr).norm();
+    for (Index p = 0; p < np; ++p) {
+        const Vector3f rr = R * fromPts.row(p).transpose() + moveVec;
+        const float diff = (toPts.row(p).transpose() - rr).norm();
         if (diff > max_diff) {
             mne::Log::warning("Too large difference in matching : {:7.1f} > {:7.1f} mm", 1000.0f * diff, 1000.0f * max_diff);
             return mne::Transform();

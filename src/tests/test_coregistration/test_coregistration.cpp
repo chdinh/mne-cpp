@@ -184,6 +184,8 @@ void TestCoregistration::compareFitMatchedPoints()
 void TestCoregistration::comparePerformIcp()
 {
     MNE_VERIFY(transPerformICPRef == transPerformICP);
+    // The inverse is that of the result, not of the transform the iterations started from
+    MNE_VERIFY((transPerformICP.trans * transPerformICP.invtrans - Matrix4f::Identity()).cwiseAbs().maxCoeff() < 1e-5f);
 }
 
 //=============================================================================================================

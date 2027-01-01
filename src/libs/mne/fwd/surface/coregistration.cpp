@@ -130,10 +130,11 @@ bool Coregistration::performIcp(const std::shared_ptr<SurfaceProjector>& mneSurf
         // Step b: compute the registration; eq 30
         if (!fitMatchedPoints(matP0, matYk, matTrans, fScale, bScale, vecWeights)) {
             mne::Log::warning("[mne::icp] point cloud registration not successful");
+            return false;
         }
 
         // Step c: apply registration
-        transICP.trans = matTrans;
+        transICP = mne::Transform(transICP.from, transICP.to, matTrans); // with its inverse
         matPk = transICP.apply_trans(matP0);
 
         // step d: compute mean-square-error and terminate if below fTol
