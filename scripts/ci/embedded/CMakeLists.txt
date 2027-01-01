@@ -13,6 +13,7 @@ project(mne_embedded LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(BUILD_SHARED_LIBS OFF)
+set(MNE_ACQ_BOARD_SHIM OFF) # BoardShim throws, as BrainFlow's does; AcquisitionDevice returns its errors
 
 if(MSVC)
     add_compile_options(/EHs-c- /GR- /D_HAS_EXCEPTIONS=0)

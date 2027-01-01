@@ -21,6 +21,9 @@ if(PROJECT_IS_TOP_LEVEL)
     add_subdirectory(../network network)
 endif()
 
+# compat/board_shim.cpp reports errors with exceptions, as BrainFlow's BoardShim does
+option(MNE_ACQ_BOARD_SHIM "Build the BoardShim compatibility class of mne_acq, which needs C++ exceptions" ON)
+
 set(SOURCES
   acq_global.cpp
   stream_error.cpp
@@ -40,7 +43,6 @@ set(SOURCES
   backends/simulated_audio_backend.cpp
   backends/synthetic_backend.cpp
   devices/device_schemes.cpp
-  compat/board_shim.cpp
   devices/serial_port.cpp
   devices/brainamp/brainamp_backend.cpp
   devices/brainamp/brainamp_simulator.cpp
@@ -171,6 +173,10 @@ set(_brainamp_hardware OFF)
 if(WIN32 AND EXISTS "${MNE_BRAINAMP_SDK_DIR}/BrainAmpIoCtl.h")
   set(_brainamp_hardware ON)
   list(APPEND SOURCES devices/brainamp/brainamp_driver_win32.cpp)
+endif()
+
+if(MNE_ACQ_BOARD_SHIM)
+  list(APPEND SOURCES compat/board_shim.cpp)
 endif()
 
 # The TMSi SDK and the g.USBamp API are system DLLs, loaded at run time

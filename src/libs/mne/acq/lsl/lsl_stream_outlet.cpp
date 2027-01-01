@@ -229,15 +229,20 @@ private:
         // Join before the local service socket is destroyed and only read the published stream info.
         std::jthread clockWorker;
         if (service) {
+            const auto answerProbes = [this, &service] {
+                while (m_bRunning) {
+                    answerQueries(*service, true, std::chrono::milliseconds(20));
+                }
+            };
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
             try {
-                clockWorker = std::jthread([this, &service] {
-                    while (m_bRunning) {
-                        answerQueries(*service, true, std::chrono::milliseconds(20));
-                    }
-                });
+                clockWorker = std::jthread(answerProbes);
             } catch (const std::system_error& error) {
                 mne::Log::warning("[lsl::LSLStreamOutlet] Polling clock requests on the data worker: {}", error.what());
             }
+#else
+            clockWorker = std::jthread(answerProbes); // the embedded build has no exceptions: a failure ends the program
+#endif
         }
         m_listening.set_value();
 

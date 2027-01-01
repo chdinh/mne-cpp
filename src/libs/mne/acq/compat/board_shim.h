@@ -162,7 +162,7 @@ public:
     /**
      * Start a fresh buffer. Once full, new samples displace the oldest unread ones.
      * @param[in] buffer_size Maximum retained samples per row.
-     * @param[in] streamer_params Optional BrainFlow destination, e.g. file://recording.csv:w.
+     * @param[in] streamer_params Optional BrainFlow destination, e.g. `file://recording.csv:w`.
      *                            Empty by default. Applies only to this start on a BrainFlow board.
      * @since 3.0.0
      */

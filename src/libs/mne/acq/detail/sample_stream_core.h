@@ -413,6 +413,9 @@ public:
 
 private:
     SampleStreamCore() = default;
+
+    /** create() without the translation of std::bad_alloc into StreamErrorCode::OutOfMemory. */
+    [[nodiscard]] static StreamExpected<std::shared_ptr<SampleStreamCore>> allocate(StreamInfo info, const SampleStreamOptions& options);
 };
 
 //=============================================================================================================

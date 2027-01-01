@@ -210,7 +210,23 @@ void mne::detail::cpuRelax() noexcept
 //=============================================================================================================
 
 StreamExpected<std::shared_ptr<SampleStreamCore>> SampleStreamCore::create(StreamInfo info, const SampleStreamOptions& options)
-try {
+{
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+    try {
+        return allocate(std::move(info), options);
+    } catch (const std::bad_alloc&) {
+        return StreamErrorCode::OutOfMemory;
+    }
+#else
+    // The embedded build has no exceptions: operator new ends the program when memory runs out.
+    return allocate(std::move(info), options);
+#endif
+}
+
+//=============================================================================================================
+
+StreamExpected<std::shared_ptr<SampleStreamCore>> SampleStreamCore::allocate(StreamInfo info, const SampleStreamOptions& options)
+{
     const std::size_t bps = mne::bytes_per_sample(info.format);
     if (bps == 0 || (info.layout != SampleLayout::Interleaved && info.layout != SampleLayout::Planar)) {
         return StreamErrorCode::UnsupportedFormat;
@@ -352,8 +368,6 @@ try {
         }
     }
     return core;
-} catch (const std::bad_alloc&) {
-    return StreamErrorCode::OutOfMemory;
 }
 
 //=============================================================================================================
