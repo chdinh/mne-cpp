@@ -572,12 +572,9 @@ void ScanWindow::measure_impedances()
 {
     const std::vector<std::string> devices = m_commands.device_names();
     call("device.impedances", JSONObject{{"name", m_openedDevice.empty() && !devices.empty() ? devices.front() : m_openedDevice}}, [this](const JSONValue& result) {
-        std::vector<ScanImpedanceView::Electrode> electrodes;
+        std::vector<ScanImpedanceView::Electrode> electrodes = ScanImpedanceView::read(result["electrodes"].to_array());
         const ScanStreamData* stream = main_stream();
-        for (const JSONValue& e : result["electrodes"].to_array()) {
-            ScanImpedanceView::Electrode electrode;
-            electrode.name = std::string(e["name"].to_string());
-            electrode.kohm = e["ohms"].to_double(0.0) / 1000.0;
+        for (ScanImpedanceView::Electrode& electrode : electrodes) {
             if (stream != nullptr) {
                 const int c = stream->index_of(electrode.name);
                 if (c >= 0 && stream->channels()[static_cast<std::size_t>(c)].has_position) {
@@ -585,7 +582,6 @@ void ScanWindow::measure_impedances()
                     electrode.position = stream->channels()[static_cast<std::size_t>(c)].position;
                 }
             }
-            electrodes.push_back(std::move(electrode));
         }
         if (!m_impedanceView) {
             m_impedanceView = std::make_unique<ScanImpedanceView>(m_theme);

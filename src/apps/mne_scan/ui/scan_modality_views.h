@@ -28,6 +28,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -432,14 +433,23 @@ public:
     /** @brief The impedance of one electrode. */
     struct Electrode
     {
-        std::string name;                                   /**< Channel name. */
-        double kohm = 0.0;                                  /**< Impedance in kOhm. */
-        bool has_position = false;                          /**< Whether its position is known. */
-        Eigen::Vector3f position = Eigen::Vector3f::Zero(); /**< Position in metres. */
+        std::string name;                                       /**< Channel name. */
+        double kohm = std::numeric_limits<double>::quiet_NaN(); /**< Impedance in kOhm, NaN if there is no reading. */
+        bool has_position = false;                              /**< Whether its position is known. */
+        Eigen::Vector3f position = Eigen::Vector3f::Zero();     /**< Position in metres. */
     };
 
     /** @param[in] theme     The window's theme. @since 3.0.0 */
     explicit ScanImpedanceView(const viz::Theme& theme);
+
+    /**
+     * @param[in] rows  The "electrodes" of the command device.impedances. "ohms" is null without a reading.
+     *
+     * @return The electrodes in the same order, without positions.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] static std::vector<Electrode> read(const JSONArray& rows);
 
     /** @param[in] electrodes    The electrodes. @since 3.0.0 */
     void set_electrodes(std::vector<Electrode> electrodes);
@@ -452,6 +462,9 @@ public:
 
     /** @return Electrodes at or below the threshold. @since 3.0.0 */
     [[nodiscard]] int good() const;
+
+    /** @return Electrodes without a reading. They are never good. @since 3.0.0 */
+    [[nodiscard]] int unavailable() const;
 
     /** @return Electrodes. @since 3.0.0 */
     [[nodiscard]] int count() const

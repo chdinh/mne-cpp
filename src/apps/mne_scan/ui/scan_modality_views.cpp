@@ -1430,6 +1430,22 @@ ScanImpedanceView::ScanImpedanceView(const Theme& theme)
 
 //=============================================================================================================
 
+std::vector<ScanImpedanceView::Electrode> ScanImpedanceView::read(const JSONArray& rows)
+{
+    std::vector<Electrode> electrodes;
+    electrodes.reserve(rows.size());
+    for (const JSONValue& row : rows) {
+        Electrode& electrode = electrodes.emplace_back();
+        electrode.name = std::string(row["name"].to_string());
+        if (row["ohms"].is_number()) {
+            electrode.kohm = row["ohms"].to_double() / 1000.0;
+        }
+    }
+    return electrodes;
+}
+
+//=============================================================================================================
+
 void ScanImpedanceView::set_electrodes(std::vector<Electrode> electrodes)
 {
     m_electrodes = std::move(electrodes);
@@ -1461,8 +1477,18 @@ int ScanImpedanceView::good() const
 
 //=============================================================================================================
 
+int ScanImpedanceView::unavailable() const
+{
+    return static_cast<int>(std::ranges::count_if(m_electrodes, [](const Electrode& e) { return !std::isfinite(e.kohm); }));
+}
+
+//=============================================================================================================
+
 StatusSeverity ScanImpedanceView::severity_of(double kohm) const
 {
+    if (!std::isfinite(kohm)) {
+        return StatusSeverity::Neutral;
+    }
     return kohm <= m_threshold ? StatusSeverity::Positive : (kohm <= 2.0 * m_threshold ? StatusSeverity::AlarmMedium : StatusSeverity::AlarmHigh);
 }
 
@@ -1480,6 +1506,7 @@ JSONObject ScanImpedanceView::inspect() const
     JSONObject json = ScanView::inspect();
     json.insert("electrodes", count());
     json.insert("good", good());
+    json.insert("unavailable", unavailable());
     json.insert("threshold_kohm", m_threshold);
     return json;
 }
@@ -1494,10 +1521,13 @@ void ScanImpedanceView::paint(Canvas& canvas, const Rect& area, const ChromePain
         return;
     }
     // The legend stays at the top: toasts appear in the bottom-right corner of the window
-    const std::array<std::pair<std::string, StatusSeverity>, 3> legend = {
+    std::vector<std::pair<std::string, StatusSeverity>> legend = {
         std::pair{std::format("\xE2\x89\xA4 {:.0f} k\xCE\xA9", m_threshold), StatusSeverity::Positive},
         std::pair{std::format("{:.0f}\xE2\x80\x93{:.0f} k\xCE\xA9", m_threshold, 2.0 * m_threshold), StatusSeverity::AlarmMedium},
         std::pair{std::format("> {:.0f} k\xCE\xA9", 2.0 * m_threshold), StatusSeverity::AlarmHigh}};
+    if (unavailable() > 0) {
+        legend.emplace_back("n/a: no reading", StatusSeverity::Neutral);
+    }
     scan_draw_legend(painter, Point{area.x + 16.0, area.y + 14.0}, legend);
     const Rect content{area.x, area.y + 44.0, area.width, area.height - 44.0};
     if (m_list) {
@@ -1514,7 +1544,7 @@ void ScanImpedanceView::paint(Canvas& canvas, const Rect& area, const ChromePain
             }
             painter.status_mark({x + 6.0, y + 10.0}, 8.0, severity_of(e.kohm));
             painter.text(Rect{x + 18.0, y, 80.0, 20.0}, e.name, t.font(t.font_size), t.text);
-            painter.text(Rect{x + 18.0, y, columnWidth - 40.0, 20.0}, std::format("{:.1f} k\xCE\xA9", e.kohm), t.mono_font(t.font_size), t.muted_text, Align::Right | Align::VCenter);
+            painter.text(Rect{x + 18.0, y, columnWidth - 40.0, 20.0}, std::isfinite(e.kohm) ? std::format("{:.1f} k\xCE\xA9", e.kohm) : std::string("n/a"), t.mono_font(t.font_size), t.muted_text, Align::Right | Align::VCenter);
             y += 24.0;
         }
         return;
@@ -1557,14 +1587,15 @@ void ScanImpedanceView::paint(Canvas& canvas, const Rect& area, const ChromePain
     const double dot = std::clamp(r / 11.0, 12.0, 21.0);
     for (std::size_t k = 0; k < placed.size(); ++k) {
         const Electrode& e = m_electrodes[placed[k]];
+        const bool measured = std::isfinite(e.kohm);
         const StatusSeverity severity = severity_of(e.kohm);
         const Color fill = severity == StatusSeverity::Positive ? t.positive : (severity == StatusSeverity::AlarmMedium ? t.alarm_medium : t.alarm_high);
-        const Color ink = severity == StatusSeverity::AlarmMedium ? t.alarm_medium_text : Color::white();
-        canvas.set_pen(Pen{t.surface, 1.5});
-        canvas.set_brush(Brush::solid(fill));
+        const Color ink = !measured ? t.text : (severity == StatusSeverity::AlarmMedium ? t.alarm_medium_text : Color::white());
+        canvas.set_pen(Pen{measured ? t.surface : t.border_strong, 1.5});
+        canvas.set_brush(Brush::solid(measured ? fill : t.surface)); // an empty circle: no reading
         canvas.draw_ellipse(plane[k], dot, dot);
         painter.text(Rect{plane[k].x - dot, plane[k].y - dot * 0.62, 2.0 * dot, dot * 0.7}, e.name, t.font(9.0, true), ink, Align::Center);
-        painter.text(Rect{plane[k].x - dot, plane[k].y + dot * 0.02, 2.0 * dot, dot * 0.6}, std::format("{:.0f}", e.kohm), t.font(8.0), ink, Align::Center);
+        painter.text(Rect{plane[k].x - dot, plane[k].y + dot * 0.02, 2.0 * dot, dot * 0.6}, measured ? std::format("{:.0f}", e.kohm) : std::string("n/a"), t.font(8.0), ink, Align::Center);
     }
 }
 

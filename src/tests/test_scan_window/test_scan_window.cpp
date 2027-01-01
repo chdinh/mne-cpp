@@ -382,6 +382,7 @@ public:
     void takesTheTriggersOfAStreamWithoutAStimulusChannel();
     void parsesTheCommandLine();
     void drawsTheViewsInBothThemes();
+    void marksImpedancesWithoutAReading();
     void scalesDepthAndHaemoglobinTraces();
     void sweepsTheLiveTracesInTheirDamage();
     void startsTheServiceAndShowsTheWelcome();
@@ -783,6 +784,29 @@ void TestScanWindow::drawsTheViewsInBothThemes()
         MNE_VERIFY(static_cast<ScanBlockAverageView*>(views[4].get())->blocks() >= 2);
         MNE_VERIFY(std::abs(static_cast<ScanHeadPositionView*>(views[8].get())->displacement() - 1.8) < 1e-9);
     }
+}
+
+//=============================================================================================================
+
+void TestScanWindow::marksImpedancesWithoutAReading()
+{
+    // The engine answers null where the amplifier gave no usable value: that is not 0 kOhm, the best contact there is
+    const JSONArray rows = JSONDocument::from_json(R"([{"name": "Fp1", "ohms": 4000.0}, {"name": "Fp2", "ohms": null}, {"name": "Cz", "ohms": 30000.0}, {"name": "Oz"}, {"name": "Pz", "ohms": 0.0}])").array();
+    const std::vector<ScanImpedanceView::Electrode> electrodes = ScanImpedanceView::read(rows);
+    MNE_COMPARE(electrodes.size(), std::size_t{5});
+    MNE_COMPARE(electrodes[0].kohm, 4.0);
+    MNE_VERIFY(std::isnan(electrodes[1].kohm));
+    MNE_COMPARE(electrodes[2].kohm, 30.0);
+    MNE_VERIFY(std::isnan(electrodes[3].kohm));
+    MNE_COMPARE(electrodes[4].kohm, 0.0); // a measured zero stays one
+
+    const Theme theme = Theme::light(); // the view keeps a reference to it
+    ScanImpedanceView view(theme);
+    view.set_electrodes(electrodes);
+    MNE_COMPARE(view.good(), 2);
+    MNE_COMPARE(view.unavailable(), 2);
+    MNE_COMPARE(view.inspect()["good"].to_integer(), std::int64_t{2});
+    MNE_COMPARE(view.inspect()["unavailable"].to_integer(), std::int64_t{2});
 }
 
 //=============================================================================================================
@@ -2246,4 +2270,4 @@ void TestScanWindow::filtersAListAsItIsTyped()
     MNE_VERIFY(!plain.handle_key(KeyEvent{}));
 }
 
-MNE_TEST_MAIN(TestScanWindow, MNE_TEST(generatesControlsFromTheRegistry), MNE_TEST(describesSetupsSourcesAndAxes), MNE_TEST(readsStreamsAndResults), MNE_TEST(takesTheTriggersOfAStreamWithoutAStimulusChannel), MNE_TEST(parsesTheCommandLine), MNE_TEST(drawsTheViewsInBothThemes), MNE_TEST(scalesDepthAndHaemoglobinTraces), MNE_TEST(sweepsTheLiveTracesInTheirDamage), MNE_TEST(startsTheServiceAndShowsTheWelcome), MNE_TEST(opensInItsHosts), MNE_TEST(runsInAWorkbenchHost), MNE_TEST(followsAnAgentStartFromWelcome), MNE_TEST(monitorsAlphaFeedback), MNE_TEST(walksTheWorkflowOnTheSampleReplay), MNE_TEST(changesANodeParameterFromItsPanel), MNE_TEST(usesTheServicesOfItsHost), MNE_TEST(answersOnItsControlEndpoint), MNE_TEST(recordsReviewsAndAsksBeforeClosing), MNE_TEST(writesTheScreenshotsOfTheDocumentation), MNE_TEST(showsEveryModality), MNE_TEST(showsTheTaskBlocksOfFNIRSAndFUS), MNE_TEST(showsTheSourceEstimateOnTheCortex), MNE_TEST(digitizesTheHeadInItsStep), MNE_TEST(keepsTheResultsOfAFinishedRun), MNE_TEST(measuresTheImpedancesOfTheDevice), MNE_TEST(projectsAVolumeEstimate), MNE_TEST(filtersAListAsItIsTyped))
+MNE_TEST_MAIN(TestScanWindow, MNE_TEST(generatesControlsFromTheRegistry), MNE_TEST(describesSetupsSourcesAndAxes), MNE_TEST(readsStreamsAndResults), MNE_TEST(takesTheTriggersOfAStreamWithoutAStimulusChannel), MNE_TEST(parsesTheCommandLine), MNE_TEST(drawsTheViewsInBothThemes), MNE_TEST(marksImpedancesWithoutAReading), MNE_TEST(scalesDepthAndHaemoglobinTraces), MNE_TEST(sweepsTheLiveTracesInTheirDamage), MNE_TEST(startsTheServiceAndShowsTheWelcome), MNE_TEST(opensInItsHosts), MNE_TEST(runsInAWorkbenchHost), MNE_TEST(followsAnAgentStartFromWelcome), MNE_TEST(monitorsAlphaFeedback), MNE_TEST(walksTheWorkflowOnTheSampleReplay), MNE_TEST(changesANodeParameterFromItsPanel), MNE_TEST(usesTheServicesOfItsHost), MNE_TEST(answersOnItsControlEndpoint), MNE_TEST(recordsReviewsAndAsksBeforeClosing), MNE_TEST(writesTheScreenshotsOfTheDocumentation), MNE_TEST(showsEveryModality), MNE_TEST(showsTheTaskBlocksOfFNIRSAndFUS), MNE_TEST(showsTheSourceEstimateOnTheCortex), MNE_TEST(digitizesTheHeadInItsStep), MNE_TEST(keepsTheResultsOfAFinishedRun), MNE_TEST(measuresTheImpedancesOfTheDevice), MNE_TEST(projectsAVolumeEstimate), MNE_TEST(filtersAListAsItIsTyped))
