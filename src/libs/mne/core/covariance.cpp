@@ -519,14 +519,32 @@ Covariance Covariance::compute_grand_average(const std::vector<Covariance>& covs
     int totalNfree = grandCov.nfree;
 
     for (int k = 1; k < std::ssize(covs); ++k) {
-        if (covs[k].dim != grandCov.dim) {
-            Log::warning("[Covariance::compute_grand_average] Dimension mismatch.");
+        // As in MNE-Python, each element must stand for the same pair of channels behind the same projectors
+        const auto sameProjector = [](const Projection& a, const Projection& b) {
+            return a.desc == b.desc && a.active == b.active && a.data.nrow == b.data.nrow;
+        };
+        if (covs[k].dim != grandCov.dim || covs[k].diag != grandCov.diag || covs[k].names != grandCov.names) {
+            Log::warning("[Covariance::compute_grand_average] Covariance {} has other channels, or another order of them, than the first.", k + 1);
             return Covariance();
+        }
+        if (!std::ranges::equal(covs[k].projs, grandCov.projs, sameProjector)) {
+            Log::warning("[Covariance::compute_grand_average] Covariance {} has other SSP projectors than the first.", k + 1);
+            return Covariance();
+        }
+        // A channel that is bad in one run is bad in the combination
+        for (const std::string& bad : covs[k].bads) {
+            if (!mne::has_channel(grandCov.bads, bad)) {
+                grandCov.bads.push_back(bad);
+            }
         }
         sumCov += covs[k].data * static_cast<double>(covs[k].nfree);
         totalNfree += covs[k].nfree;
     }
 
+    if (totalNfree <= 0) {
+        Log::warning("[Covariance::compute_grand_average] The covariances state no degrees of freedom to weight them by.");
+        return Covariance();
+    }
     grandCov.data = sumCov / static_cast<double>(totalNfree);
     grandCov.nfree = totalNfree;
 

@@ -195,8 +195,9 @@ public:
      * Compute a weighted grand-average covariance from multiple covariance matrices,
      * weighting each by its degrees of freedom (nfree).
      *
-     * @param[in] covs      List of covariance matrices to combine.
-     * @return The grand-average covariance matrix, or empty Covariance if covs is empty.
+     * @param[in] covs      List of covariance matrices of the same channels in the same order and the same projectors.
+     * @return The grand-average covariance matrix with the bad channels of all, or an empty Covariance if covs is
+     *         empty, if their channels or projectors differ or if they state no degrees of freedom.
      */
     static Covariance compute_grand_average(const std::vector<Covariance>& covs);
 

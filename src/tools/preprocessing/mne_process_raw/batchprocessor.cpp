@@ -839,7 +839,7 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
             Log::info("\n--- Computing grand average covariance ---");
             Covariance grandCov = Covariance::compute_grand_average(allCovariances);
             if (grandCov.dim <= 0) {
-                Log::critical("Cannot combine covariance runs.");
+                Log::critical("Cannot combine the covariances of the runs. Every recording needs the same channels in the same order and the same SSP projectors.");
                 return 1;
             }
             if (grandCov.dim > 0) {

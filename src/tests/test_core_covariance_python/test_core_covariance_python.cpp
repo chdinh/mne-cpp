@@ -58,6 +58,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <utility>
 #include <string>
 #include <filesystem>
 
@@ -242,6 +243,28 @@ void TestCoreCovariancePython::data_isSymmetric()
     MNE_COMPARE(Covariance::compute_grand_average({}).dim, -1);
     Covariance smaller = m_cov.pick_channels(StringList(m_cov.names.begin() + 0, m_cov.names.begin() + 0 + 3));
     MNE_COMPARE(Covariance::compute_grand_average({m_cov, smaller}).dim, -1);
+
+    // The same size is not enough. Other channels, or the same ones in another order, would be mixed with each other.
+    Covariance swapped = m_cov;
+    std::swap(swapped.names[0], swapped.names[1]);
+    MNE_COMPARE(Covariance::compute_grand_average({m_cov, swapped}).dim, -1);
+    Covariance renamed = m_cov;
+    renamed.names.back() = "EEG 999";
+    MNE_COMPARE(Covariance::compute_grand_average({m_cov, renamed}).dim, -1);
+    // MNE-Python 1.13.2 means to refuse other projectors as well, but compares those of the first with themselves
+    MNE_VERIFY(!m_cov.projs.empty());
+    Covariance unprojected = m_cov;
+    unprojected.projs.pop_back();
+    MNE_COMPARE(Covariance::compute_grand_average({m_cov, unprojected}).dim, -1);
+    // Bad in one of them is bad in the result, as in MNE-Python's cov1 + cov2
+    Covariance first = m_cov;
+    Covariance second = m_cov;
+    first.bads = {m_cov.names[2]};
+    second.bads = {m_cov.names[5], m_cov.names[2]};
+    MNE_COMPARE(Covariance::compute_grand_average({first, second}).bads, (StringList{m_cov.names[2], m_cov.names[5]}));
+    // Without degrees of freedom there is no weight, rather than a division by zero
+    first.nfree = second.nfree = 0;
+    MNE_COMPARE(Covariance::compute_grand_average({first, second}).dim, -1);
     MNE_COMPARE(write_cov({}, m_cov).error().code, mne::ErrorCode::Io);
 }
 
