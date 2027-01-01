@@ -39,18 +39,18 @@ using namespace Eigen;
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
-std::shared_ptr<SparseMatrix<float>> MeshInterpolation::createInterpolationMat(const std::vector<VertexIndex>& vecProjectedSensors,
-                                                                               const std::shared_ptr<MatrixXd>& matDistanceTable,
-                                                                               double (*interpolationFunction)(double),
-                                                                               const double dCancelDist,
-                                                                               const VectorXi& vecExcludeIndex)
+std::shared_ptr<Eigen::SparseMatrix<float>> MeshInterpolation::createInterpolationMat(const std::vector<VertexIndex>& vecProjectedSensors,
+                                                                                      const std::shared_ptr<MatrixXd>& matDistanceTable,
+                                                                                      double (*interpolationFunction)(double),
+                                                                                      const double dCancelDist,
+                                                                                      const VectorXi& vecExcludeIndex)
 {
     if (matDistanceTable->rows() == 0 && matDistanceTable->cols() == 0) {
         mne::Log::warning("MeshInterpolation::createInterpolationMat - received an empty distance table.");
-        return std::make_shared<SparseMatrix<float>>();
+        return std::make_shared<Eigen::SparseMatrix<float>>();
     }
 
-    std::shared_ptr<Eigen::SparseMatrix<float>> matInterpolationMatrix = std::make_shared<SparseMatrix<float>>(matDistanceTable->rows(), static_cast<int>(vecProjectedSensors.size()));
+    std::shared_ptr<Eigen::SparseMatrix<float>> matInterpolationMatrix = std::make_shared<Eigen::SparseMatrix<float>>(matDistanceTable->rows(), static_cast<int>(vecProjectedSensors.size()));
 
     std::vector<Triplet<float>> vecNonZeroEntries;
     const auto iRows = static_cast<std::int32_t>(matInterpolationMatrix->rows());
@@ -108,7 +108,7 @@ std::shared_ptr<SparseMatrix<float>> MeshInterpolation::createInterpolationMat(c
 
 //=============================================================================================================
 
-VectorXf MeshInterpolation::interpolateSignal(const std::shared_ptr<SparseMatrix<float>>& matInterpolationMatrix,
+VectorXf MeshInterpolation::interpolateSignal(const std::shared_ptr<Eigen::SparseMatrix<float>>& matInterpolationMatrix,
                                               const std::shared_ptr<VectorXf>& vecMeasurementData)
 {
     if (matInterpolationMatrix->cols() != vecMeasurementData->rows()) {
@@ -122,7 +122,7 @@ VectorXf MeshInterpolation::interpolateSignal(const std::shared_ptr<SparseMatrix
 
 //=============================================================================================================
 
-VectorXf MeshInterpolation::interpolateSignal(const SparseMatrix<float>& matInterpolationMatrix,
+VectorXf MeshInterpolation::interpolateSignal(const Eigen::SparseMatrix<float>& matInterpolationMatrix,
                                               const VectorXf& vecMeasurementData)
 {
     if (matInterpolationMatrix.cols() != vecMeasurementData.rows()) {

@@ -41,7 +41,7 @@ void DisplayCorrection::reset(int channels)
     m_compActive = false;
     m_proj.resize(0, 0);
     m_comp.resize(0, 0);
-    m_sparseProj = SparseMatrix<double>(channels, channels);
+    m_sparseProj = Eigen::SparseMatrix<double>(channels, channels);
     m_sparseProj.setIdentity();
     m_sparseComp = m_sparseProj;
     m_sparseProjComp = m_sparseProj;

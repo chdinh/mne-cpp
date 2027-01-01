@@ -288,7 +288,7 @@ MorphMap MorphMap::compute(const MatrixX3f& fromRr, const MatrixX3i& fromTris, c
         weights.emplace_back(row, fromTris(bestTri, 1), static_cast<float>(bestP));
         weights.emplace_back(row, fromTris(bestTri, 2), static_cast<float>(bestQ));
     }
-    SparseMatrix<float> matrix(to.rows(), from.rows());
+    Eigen::SparseMatrix<float> matrix(to.rows(), from.rows());
     matrix.setFromTriplets(weights.begin(), weights.end());
     result.map = std::make_unique<FIFFSparseMatrix>(std::move(matrix));
     return result;
@@ -359,7 +359,7 @@ bool MorphMap::write(const std::filesystem::path& path, const std::vector<const 
 
 //=============================================================================================================
 
-SparseMatrix<double> MorphMap::toEigen() const
+Eigen::SparseMatrix<double> MorphMap::toEigen() const
 {
-    return map ? map->eigen().cast<double>() : SparseMatrix<double>();
+    return map ? map->eigen().cast<double>() : Eigen::SparseMatrix<double>();
 }

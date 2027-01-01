@@ -69,7 +69,7 @@ using namespace Eigen;
 ClusterPermutationTest ClusterPermutationTest::permutationTest(
     const std::vector<MatrixXd>& dataA,
     const std::vector<MatrixXd>& dataB,
-    const SparseMatrix<int>& adjacency,
+    const Eigen::SparseMatrix<int>& adjacency,
     int nPermutations,
     double clusterAlpha,
     double pThreshold,
@@ -169,7 +169,7 @@ MatrixXd ClusterPermutationTest::computeTMap(const std::vector<MatrixXd>& dataA,
 std::pair<MatrixXi, std::vector<double>> ClusterPermutationTest::findClusters(
     const MatrixXd& tMap,
     double threshold,
-    const SparseMatrix<int>& adjacency,
+    const Eigen::SparseMatrix<int>& adjacency,
     TestTail tail)
 {
     const int nChannels = static_cast<int>(tMap.rows());
@@ -220,7 +220,7 @@ std::pair<MatrixXi, std::vector<double>> ClusterPermutationTest::findClusters(
                     }
 
                     // Spatial neighbors at the same time point
-                    for (SparseMatrix<int>::InnerIterator it(adjacency, curCh); it; ++it) {
+                    for (Eigen::SparseMatrix<int>::InnerIterator it(adjacency, curCh); it; ++it) {
                         int nCh = static_cast<int>(it.row());
                         double nval = tMap(nCh, curT);
                         bool nSupra = positive ? (nval > threshold) : (nval < -threshold);
@@ -251,7 +251,7 @@ std::pair<MatrixXi, std::vector<double>> ClusterPermutationTest::findClusters(
 double ClusterPermutationTest::permuteOnce(
     const std::vector<MatrixXd>& allData,
     int nA,
-    const SparseMatrix<int>& adjacency,
+    const Eigen::SparseMatrix<int>& adjacency,
     double threshold,
     TestTail tail)
 {
@@ -407,7 +407,7 @@ MatrixXd ClusterPermutationTest::computeFMap(const std::vector<std::vector<Matri
 std::pair<MatrixXi, std::vector<double>> ClusterPermutationTest::findClustersFlat(
     const MatrixXd& statMap,
     double threshold,
-    const SparseMatrix<int>& adjacency,
+    const Eigen::SparseMatrix<int>& adjacency,
     bool positiveOnly)
 {
     const int nVertices = static_cast<int>(statMap.rows());
@@ -447,7 +447,7 @@ std::pair<MatrixXi, std::vector<double>> ClusterPermutationTest::findClustersFla
             clusterSum += statMap(curV, curT);
 
             // Iterate over adjacency neighbors
-            for (SparseMatrix<int>::InnerIterator it(adjacency, curIdx); it; ++it) {
+            for (Eigen::SparseMatrix<int>::InnerIterator it(adjacency, curIdx); it; ++it) {
                 int nIdx = static_cast<int>(it.row());
                 if (visited[nIdx])
                     continue;
@@ -472,7 +472,7 @@ std::pair<MatrixXi, std::vector<double>> ClusterPermutationTest::findClustersFla
 
 double ClusterPermutationTest::permuteOnceOneSample(
     const std::vector<MatrixXd>& data,
-    const SparseMatrix<int>& adjacency,
+    const Eigen::SparseMatrix<int>& adjacency,
     double threshold,
     TestTail tail)
 {
@@ -519,7 +519,7 @@ double ClusterPermutationTest::permuteOnceOneSample(
 double ClusterPermutationTest::permuteOnceFTest(
     const std::vector<MatrixXd>& allData,
     const std::vector<int>& groupSizes,
-    const SparseMatrix<int>& adjacency,
+    const Eigen::SparseMatrix<int>& adjacency,
     double threshold)
 {
     const int nTotal = static_cast<int>(allData.size());
@@ -563,7 +563,7 @@ double ClusterPermutationTest::permuteOnceFTest(
 
 ClusterPermutationTest ClusterPermutationTest::oneSamplePermutationTest(
     const std::vector<MatrixXd>& data,
-    const SparseMatrix<int>& adjacency,
+    const Eigen::SparseMatrix<int>& adjacency,
     double threshold,
     int nPermutations,
     TestTail tail)
@@ -631,7 +631,7 @@ ClusterPermutationTest ClusterPermutationTest::oneSamplePermutationTest(
 
 ClusterPermutationTest ClusterPermutationTest::fTestPermutationTest(
     const std::vector<std::vector<MatrixXd>>& conditions,
-    const SparseMatrix<int>& adjacency,
+    const Eigen::SparseMatrix<int>& adjacency,
     double threshold,
     int nPermutations)
 {
@@ -689,7 +689,7 @@ ClusterPermutationTest ClusterPermutationTest::fTestPermutationTest(
 
 MatrixXd ClusterPermutationTest::tfce(
     const MatrixXd& statMap,
-    const SparseMatrix<int>& adjacency,
+    const Eigen::SparseMatrix<int>& adjacency,
     double E,
     double H,
     int nSteps)
@@ -731,7 +731,7 @@ MatrixXd ClusterPermutationTest::tfce(
                     queue.pop();
                     cluster.push_back(curIdx);
 
-                    for (SparseMatrix<int>::InnerIterator it(adjacency, curIdx); it; ++it) {
+                    for (Eigen::SparseMatrix<int>::InnerIterator it(adjacency, curIdx); it; ++it) {
                         int nIdx = static_cast<int>(it.row());
                         if (visited[nIdx])
                             continue;

@@ -271,7 +271,7 @@ void TestIoReadRaw::testSelectionAndProjection()
     MNE_VERIFY(raw.has_value());
     MatrixXd all;
     MatrixXd times;
-    SparseMatrix<double> mult;
+    Eigen::SparseMatrix<double> mult;
     MNE_VERIFY(raw->read_raw_segment(all, times, mult, 10, 59));
     MNE_COMPARE(mult.rows(), Index(25));
     MNE_COMPARE(MatrixXd(mult), MatrixXd(MatrixXd::Identity(25, 25)));

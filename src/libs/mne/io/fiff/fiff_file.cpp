@@ -189,7 +189,7 @@ bool FIFFFile::write_raw(const std::filesystem::path& path, fiff_int_t idx) cons
 
     // Read and write in 30 s chunks
     const fiff_int_t quantum = static_cast<fiff_int_t>(std::ceil(30.0 * data.info.sfreq));
-    SparseMatrix<double> mult;
+    Eigen::SparseMatrix<double> mult;
     RowVectorXi sel;
     MatrixXd buffer;
     MatrixXd times;

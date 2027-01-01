@@ -48,7 +48,7 @@ using namespace Eigen;
 
 //=============================================================================================================
 
-SparseMatrix<int> Adjacency::chain(int n)
+Eigen::SparseMatrix<int> Adjacency::chain(int n)
 {
     std::vector<Triplet<int>> triplets;
     triplets.reserve(2 * static_cast<std::size_t>(std::max(n - 1, 0)));
@@ -56,18 +56,18 @@ SparseMatrix<int> Adjacency::chain(int n)
         triplets.emplace_back(i, i + 1, 1);
         triplets.emplace_back(i + 1, i, 1);
     }
-    SparseMatrix<int> adjacency(std::max(n, 0), std::max(n, 0));
+    Eigen::SparseMatrix<int> adjacency(std::max(n, 0), std::max(n, 0));
     adjacency.setFromTriplets(triplets.begin(), triplets.end());
     return adjacency;
 }
 
 //=============================================================================================================
 
-SparseMatrix<int> Adjacency::combine(const std::vector<SparseMatrix<int>>& dims)
+Eigen::SparseMatrix<int> Adjacency::combine(const std::vector<Eigen::SparseMatrix<int>>& dims)
 {
     // Adapted from mne.stats.combine_adjacency (MNE-Python, BSD-3-Clause).
     Index total = 1;
-    for (const SparseMatrix<int>& dim : dims)
+    for (const Eigen::SparseMatrix<int>& dim : dims)
         total *= dim.rows();
     std::vector<Triplet<int>> triplets;
     triplets.reserve(static_cast<std::size_t>(total));
@@ -76,12 +76,12 @@ SparseMatrix<int> Adjacency::combine(const std::vector<SparseMatrix<int>>& dims)
 
     // stride of dimension d = product of the sizes after it
     Index stride = total;
-    for (const SparseMatrix<int>& dim : dims) {
+    for (const Eigen::SparseMatrix<int>& dim : dims) {
         const Index n = dim.rows();
         stride /= n;
         const Index outer = total / (n * stride);
         for (int c = 0; c < dim.outerSize(); ++c) {
-            for (SparseMatrix<int>::InnerIterator it(dim, c); it; ++it) {
+            for (Eigen::SparseMatrix<int>::InnerIterator it(dim, c); it; ++it) {
                 if (it.row() == it.col() || it.value() == 0)
                     continue;
                 for (Index o = 0; o < outer; ++o) {
@@ -93,7 +93,7 @@ SparseMatrix<int> Adjacency::combine(const std::vector<SparseMatrix<int>>& dims)
             }
         }
     }
-    SparseMatrix<int> combined(total, total);
+    Eigen::SparseMatrix<int> combined(total, total);
     combined.setFromTriplets(triplets.begin(), triplets.end(), [](int a, int) { return a; });
     return combined;
 }
@@ -102,7 +102,7 @@ SparseMatrix<int> Adjacency::combine(const std::vector<SparseMatrix<int>>& dims)
 // DEFINE METHODS
 //=============================================================================================================
 
-SparseMatrix<int> Adjacency::fromChannelPositions(const Info& info, const std::vector<std::string>& picks)
+Eigen::SparseMatrix<int> Adjacency::fromChannelPositions(const Info& info, const std::vector<std::string>& picks)
 {
     // Gather channel indices and 3D positions
     std::vector<int> chIdx;
@@ -120,7 +120,7 @@ SparseMatrix<int> Adjacency::fromChannelPositions(const Info& info, const std::v
 
     const int nCh = static_cast<int>(chIdx.size());
     if (nCh == 0) {
-        return SparseMatrix<int>(0, 0);
+        return Eigen::SparseMatrix<int>(0, 0);
     }
 
     // Extract 3D positions
@@ -171,14 +171,14 @@ SparseMatrix<int> Adjacency::fromChannelPositions(const Info& info, const std::v
         }
     }
 
-    SparseMatrix<int> adj(nCh, nCh);
+    Eigen::SparseMatrix<int> adj(nCh, nCh);
     adj.setFromTriplets(triplets.begin(), triplets.end());
     return adj;
 }
 
 //=============================================================================================================
 
-SparseMatrix<int> Adjacency::fromSourceSpace(const MatrixX3i& tris, int nVertices)
+Eigen::SparseMatrix<int> Adjacency::fromSourceSpace(const MatrixX3i& tris, int nVertices)
 {
     std::vector<Triplet<int>> triplets;
 
@@ -196,18 +196,18 @@ SparseMatrix<int> Adjacency::fromSourceSpace(const MatrixX3i& tris, int nVertice
         triplets.emplace_back(v2, v1, 1);
     }
 
-    SparseMatrix<int> adj(nVertices, nVertices);
+    Eigen::SparseMatrix<int> adj(nVertices, nVertices);
     adj.setFromTriplets(triplets.begin(), triplets.end());
     return adj;
 }
 
 //=============================================================================================================
 
-SparseMatrix<int> Adjacency::fromSourceSpaceTemporal(
+Eigen::SparseMatrix<int> Adjacency::fromSourceSpaceTemporal(
     const MatrixX3i& tris, int nVertices, int nTimes)
 {
     // Build spatial adjacency first
-    SparseMatrix<int> spatialAdj = fromSourceSpace(tris, nVertices);
+    Eigen::SparseMatrix<int> spatialAdj = fromSourceSpace(tris, nVertices);
 
     const int nTotal = nVertices * nTimes;
     std::vector<Triplet<int>> triplets;
@@ -219,7 +219,7 @@ SparseMatrix<int> Adjacency::fromSourceSpaceTemporal(
     // Linear index: v * nTimes + t
     for (int t = 0; t < nTimes; ++t) {
         for (int k = 0; k < spatialAdj.outerSize(); ++k) {
-            for (SparseMatrix<int>::InnerIterator it(spatialAdj, k); it; ++it) {
+            for (Eigen::SparseMatrix<int>::InnerIterator it(spatialAdj, k); it; ++it) {
                 int row = static_cast<int>(it.row()) * nTimes + t;
                 int col = static_cast<int>(it.col()) * nTimes + t;
                 triplets.emplace_back(row, col, 1);
@@ -237,7 +237,7 @@ SparseMatrix<int> Adjacency::fromSourceSpaceTemporal(
         }
     }
 
-    SparseMatrix<int> adj(nTotal, nTotal);
+    Eigen::SparseMatrix<int> adj(nTotal, nTotal);
     adj.setFromTriplets(triplets.begin(), triplets.end());
     return adj;
 }

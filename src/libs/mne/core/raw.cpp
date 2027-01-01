@@ -132,7 +132,7 @@ bool Raw::read_raw_segment(MatrixXd& data,
         mne::Log::warning("No data in this range {} ... {}  =  {:9.3f} ... {:9.3f} secs...", from, to, (static_cast<float>(from)) / this->info.sfreq, (static_cast<float>(to)) / this->info.sfreq);
         return false;
     }
-    SparseMatrix<double> multSegment;
+    Eigen::SparseMatrix<double> multSegment;
     return read_raw_segment(data, times, multSegment, from, to, sel, do_debug);
 }
 
@@ -140,7 +140,7 @@ bool Raw::read_raw_segment(MatrixXd& data,
 
 bool Raw::read_raw_segment(MatrixXd& data,
                            MatrixXd& times,
-                           SparseMatrix<double>& multSegment,
+                           Eigen::SparseMatrix<double>& multSegment,
                            std::int32_t from,
                            std::int32_t to,
                            const RowVectorXi& sel,
