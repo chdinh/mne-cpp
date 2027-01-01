@@ -15,6 +15,7 @@
 //=============================================================================================================
 
 #include "scan_session.h"
+
 #include "scan_alpha.h"
 #include "scan_alpha_replay.h"
 #include "scan_frame_correlation.h"
@@ -22,7 +23,6 @@
 #include "scan_p300_replay.h"
 #include "scan_result_summary.h"
 #include "scan_ubm_replay.h"
-#include <set>
 #include <digitize_commands.h>
 #include <digitize_session.h>
 #include <mne/acq/acq.h>
@@ -37,6 +37,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <set>
 #include <span>
 #include <algorithm>
 #include <array>
