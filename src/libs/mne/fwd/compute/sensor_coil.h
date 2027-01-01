@@ -121,10 +121,10 @@ public:
     /**
      * Create an electrode definition. Transform coordinate frame if so desired.
      *
-     * @param[in] ch     Channel information to use.
+     * @param[in] ch     Channel information to use. A reference position of zeros or NaN is none.
      * @param[in] t      Transform the points using this.
      *
-     * @return   The created coil.
+     * @return   The created coil, or null if the channel is no EEG channel or has no position.
      */
     static std::unique_ptr<SensorCoil> create_eeg_el(const mne::ChannelInfo& ch,
                                                      const mne::Transform& t = mne::Transform());

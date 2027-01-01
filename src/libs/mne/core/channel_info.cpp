@@ -88,8 +88,10 @@ bool ChannelInfo::checkEegLocations(const std::vector<ChannelInfo>& chs, int nch
     const float close = 0.02f;
     for (int k = 0; k < nch; k++) {
         if (chs.at(k).kind == FIFFV_EEG_CH) {
-            if (norm(chs.at(k).chpos.r0) < close) {
-                mne::Log::critical("Some EEG channels do not have locations assigned.");
+            // MNE-Python stores an unknown position as NaN, other programs as zeros
+            const auto& position = chs.at(k).chpos.r0;
+            if (!is_finite(position) || norm(position) < close) {
+                mne::Log::critical("{} has no electrode position. Assign a montage to the recording first.", chs.at(k).ch_name);
                 return false;
             }
         }

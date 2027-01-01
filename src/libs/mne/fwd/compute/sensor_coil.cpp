@@ -113,11 +113,14 @@ std::unique_ptr<SensorCoil> SensorCoil::create_eeg_el(const ChannelInfo& ch, con
         return nullptr;
     }
 
-    std::unique_ptr<SensorCoil> res;
-    if (mne::norm(ch.chpos.ex) < 1e-4)
-        res = std::make_unique<SensorCoil>(1); /* No reference electrode */
-    else
-        res = std::make_unique<SensorCoil>(2); /* Reference electrode present */
+    if (!is_finite(ch.chpos.r0)) {
+        mne::Log::warning("{} has no electrode position. Cannot create an electrode definition.", ch.ch_name);
+        return nullptr;
+    }
+
+    // Files store an unknown reference as zeros or as not a number: both mean potentials without a reference electrode
+    const bool hasReference = is_finite(ch.chpos.ex) && norm(ch.chpos.ex) >= 1e-4F;
+    auto res = std::make_unique<SensorCoil>(hasReference ? 2 : 1);
 
     res->chname = ch.ch_name;
     res->desc = "EEG electrode";
@@ -125,7 +128,7 @@ std::unique_ptr<SensorCoil> SensorCoil::create_eeg_el(const ChannelInfo& ch, con
     res->accuracy = FWD_COIL_ACCURACY_NORMAL;
     res->type = ch.chpos.coil_type;
     res->r0 = Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data());
-    res->ex = Eigen::Map<const Eigen::Vector3f>(ch.chpos.ex.data());
+    res->ex = hasReference ? Eigen::Vector3f(Eigen::Map<const Eigen::Vector3f>(ch.chpos.ex.data())) : Eigen::Vector3f::Zero();
     /*
      * Optional coordinate transformation
      */

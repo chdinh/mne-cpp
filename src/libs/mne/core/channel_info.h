@@ -108,7 +108,7 @@ public:
 
     //=========================================================================================================
     /**
-     * Check that all EEG channels in the list have reasonable (non-origin) locations.
+     * Check that all EEG channels in the list have locations: finite and not at the origin. Logs the first without one.
      * Formerly mne_check_chinfo (MNE C).
      *
      * @param[in] chs  The list of channel info structures to check.

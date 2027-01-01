@@ -22,6 +22,7 @@
 #include <mne/io/fiff/fiff_constants.h>
 #include <mne/base/string_utils.h>
 #include <format>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -263,6 +264,43 @@ public:
         MNE_COMPARE(el->coil_class, FWD_COILC_EEG);
     }
 
+    void fwdCoil_unknownPositions()
+    {
+        constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+        ChannelInfo ch;
+        ch.ch_name = "EEG 001";
+        ch.kind = FIFFV_EEG_CH;
+        ch.chpos.r0 = {0.05f, 0.05f, 0.09f};
+        ch.chpos.coil_type = FIFFV_COIL_EEG;
+        MNE_VERIFY(ChannelInfo::checkEegLocations({ch}, 1));
+
+        // The rule of MNE-Python (_loc_to_eeg_loc): a reference of zeros or NaN is none, with one the weights are 1 and -1
+        for (const Vec3<float>& unknown : {Vec3<float>{0.0f, 0.0f, 0.0f}, Vec3<float>{nan, nan, nan}, Vec3<float>{0.1f, nan, 0.0f}}) {
+            ch.chpos.ex = unknown;
+            const std::unique_ptr<SensorCoil> el = SensorCoil::create_eeg_el(ch);
+            MNE_VERIFY(el != nullptr);
+            MNE_COMPARE(el->np, 1);
+            MNE_VERIFY(el->rmag.allFinite() && el->cosmag.allFinite() && el->ex.allFinite());
+            MNE_COMPARE(el->w[0], 1.0f);
+        }
+        ch.chpos.ex = {0.0f, 0.1f, 0.0f};
+        const std::unique_ptr<SensorCoil> referenced = SensorCoil::create_eeg_el(ch);
+        MNE_VERIFY(referenced != nullptr);
+        MNE_COMPARE(referenced->np, 2);
+        MNE_COMPARE(referenced->w[1], -1.0f);
+
+        // An electrode without a position has no potential to compute
+        for (const float missing : {nan, std::numeric_limits<float>::infinity()}) {
+            ch.chpos.r0[1] = missing;
+            MNE_VERIFY(SensorCoil::create_eeg_el(ch) == nullptr);
+            MNE_VERIFY(SensorCoilSet::create_eeg_els({ch}, 1) == nullptr);
+        }
+        for (const Vec3<float>& missing : {Vec3<float>{0.0f, 0.0f, 0.0f}, Vec3<float>{nan, nan, nan}, Vec3<float>{0.0f, std::numeric_limits<float>::infinity(), 0.0f}}) {
+            ch.chpos.r0 = missing;
+            MNE_VERIFY(!ChannelInfo::checkEegLocations({ch}, 1));
+        }
+    }
+
     //=========================================================================
     // SensorCoilSet
     //=========================================================================
@@ -497,6 +535,6 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestFwdSphereSettings, MNE_TEST(layer_defaultCtor), MNE_TEST(layer_compLayers), MNE_TEST(layer_dataMembers), MNE_TEST(sphereModel_defaultCtor), MNE_TEST(sphereModel_createAndSetup), MNE_TEST(sphereModel_copyCtor), MNE_TEST(sphereModel_getCoeff), MNE_TEST(sphereModel_nextLegen), MNE_TEST(sphereModel_calcPotComponents), MNE_TEST(sphereModel_bergScherg), MNE_TEST(sphereModelSet_defaultCtor), MNE_TEST(sphereModelSet_addDefault), MNE_TEST(sphereModelSet_addCustom), MNE_TEST(fwdCoil_ctor), MNE_TEST(fwdCoil_copyCtor), MNE_TEST(fwdCoil_isEeg), MNE_TEST(fwdCoil_isMag), MNE_TEST(fwdCoil_isPlanar), MNE_TEST(fwdCoil_createEegEl), MNE_TEST(fwdCoilSet_defaultCtor), MNE_TEST(fwdCoilSet_createEegEls), MNE_TEST(fwdBem_defaultCtor), MNE_TEST(fwdBem_explainSurface), MNE_TEST(fwdBem_explainMethod), MNE_TEST(fwdBem_makeSolName), MNE_TEST(fwdBem_infField), MNE_TEST(fwdBem_infPot), MNE_TEST(fwdBem_calcBetaGamma), MNE_TEST(fwdBem_findSurfaceEmpty), MNE_TEST(fwdBem_freeSolution), MNE_TEST(fwdBem_setHeadMri), MNE_TEST(fwdBemSolution_defaultCtor), MNE_TEST(settings_defaults), MNE_TEST(settings_r0Default), MNE_TEST(settings_eegSphereRad), MNE_TEST(settings_boolDefaults), MNE_TEST(settings_setFields), MNE_TEST(settings_checkIntegrity), MNE_TEST(sphereModel_spherepot))
+MNE_TEST_MAIN(TestFwdSphereSettings, MNE_TEST(layer_defaultCtor), MNE_TEST(layer_compLayers), MNE_TEST(layer_dataMembers), MNE_TEST(sphereModel_defaultCtor), MNE_TEST(sphereModel_createAndSetup), MNE_TEST(sphereModel_copyCtor), MNE_TEST(sphereModel_getCoeff), MNE_TEST(sphereModel_nextLegen), MNE_TEST(sphereModel_calcPotComponents), MNE_TEST(sphereModel_bergScherg), MNE_TEST(sphereModelSet_defaultCtor), MNE_TEST(sphereModelSet_addDefault), MNE_TEST(sphereModelSet_addCustom), MNE_TEST(fwdCoil_ctor), MNE_TEST(fwdCoil_copyCtor), MNE_TEST(fwdCoil_isEeg), MNE_TEST(fwdCoil_isMag), MNE_TEST(fwdCoil_isPlanar), MNE_TEST(fwdCoil_createEegEl), MNE_TEST(fwdCoil_unknownPositions), MNE_TEST(fwdCoilSet_defaultCtor), MNE_TEST(fwdCoilSet_createEegEls), MNE_TEST(fwdBem_defaultCtor), MNE_TEST(fwdBem_explainSurface), MNE_TEST(fwdBem_explainMethod), MNE_TEST(fwdBem_makeSolName), MNE_TEST(fwdBem_infField), MNE_TEST(fwdBem_infPot), MNE_TEST(fwdBem_calcBetaGamma), MNE_TEST(fwdBem_findSurfaceEmpty), MNE_TEST(fwdBem_freeSolution), MNE_TEST(fwdBem_setHeadMri), MNE_TEST(fwdBemSolution_defaultCtor), MNE_TEST(settings_defaults), MNE_TEST(settings_r0Default), MNE_TEST(settings_eegSphereRad), MNE_TEST(settings_boolDefaults), MNE_TEST(settings_setFields), MNE_TEST(settings_checkIntegrity), MNE_TEST(sphereModel_spherepot))
 
 #include <vector>
