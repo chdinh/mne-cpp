@@ -241,7 +241,7 @@ application) tests the agent interface as a user meets it: the application runs 
 through `mne_mcp`, and the user decides what the agent may do. The replay runner
 
 1. starts the application as a user does, with its window and `--control`, without a grant
-   (`application.options` may name the file the user opens, e.g. `${out}/sample_audvis_raw.fif`; MNE Scan: its
+   (`application.options` may name the file the user opens, e.g. `${out}/sample_audvis_raw.fif`, or with `${scenario:<path>}` a file beside the scenario, such as a product's fixture; MNE Scan: its
    service with `--headless --control --window`);
 2. runs the **consent phase** (`consent`): `mne_instances` lists the instance with access `observe`; the
    `consent.observe` commands work and their values are checked; `consent.refused`, a command that changes something,

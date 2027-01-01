@@ -334,12 +334,17 @@ class ScenarioReport:
         return any(step.failures for step in self.steps)
 
 
-def substitute(value: Any, data: Dict[str, str], out: Path, file_ids: Optional[Dict[str, str]] = None) -> Any:
+def substitute(value: Any, data: Dict[str, str], out: Path, file_ids: Optional[Dict[str, str]] = None, here: Optional[Path] = None) -> Any:
+    """Expands ${out}, ${data:<name>}, ${file_id:<step>} and ${scenario:<path>}, a file beside the scenario (a product's own fixtures)."""
     if isinstance(value, str):
         def replace(match: "re.Match[str]") -> str:
             name = match.group(1)
             if name == "out":
                 return str(out)
+            if name.startswith("scenario:"):
+                if here is None:
+                    raise RunnerError(f"{value}: ${{scenario:...}} is only known in application.options")
+                return str((here / name.partition(":")[2]).resolve())
             if name.startswith("file_id:"):
                 source = name.partition(":")[2]
                 if match.group(0) != value or not file_ids or source not in file_ids:
@@ -353,9 +358,9 @@ def substitute(value: Any, data: Dict[str, str], out: Path, file_ids: Optional[D
             return str(Path(expanded))
         return expanded
     if isinstance(value, dict):
-        return {key: substitute(item, data, out, file_ids) for key, item in value.items()}
+        return {key: substitute(item, data, out, file_ids, here) for key, item in value.items()}
     if isinstance(value, list):
-        return [substitute(item, data, out, file_ids) for item in value]
+        return [substitute(item, data, out, file_ids, here) for item in value]
     return value
 
 
@@ -414,6 +419,11 @@ def check_value(expectation: Dict[str, Any], result: Any, oracles: Dict[str, Any
         text = got if isinstance(got, str) else json.dumps(got)
         if not contains_text(text, expectation["contains"]):
             failures.append(f"{pointer} does not contain '{expectation['contains']}'")
+    if "not_contains" in expectation:
+        # What must never be in a result, e.g. participant data an agent may not see
+        text = got if isinstance(got, str) else json.dumps(got)
+        if contains_text(text, expectation["not_contains"]):
+            failures.append(f"{pointer} contains '{expectation['not_contains']}', which it must not")
     if "length" in expectation and (not isinstance(got, (list, str, dict)) or len(got) != expectation["length"]):
         count = len(got) if isinstance(got, (list, str, dict)) else "no"
         failures.append(f"{pointer} has {count} entries, expected {expectation['length']}")
@@ -542,6 +552,7 @@ class ScenarioRun:
 
     def __init__(self, scenario: Dict[str, Any], session: McpSession, out: Path, out_root: Path) -> None:
         self.scenario = scenario
+        self.here: Optional[Path] = None  # the scenario's folder, for ${scenario:<path>}
         self.session = session
         self.out = out
         self.out_root = out_root
@@ -1048,6 +1059,7 @@ def run_scenario(path: Path, mcp: Path, out_root: Path, timeout_s: float) -> Sce
     variables = substitute(scenario["application"].get("environment", {}), scenario.get("data", {}).get("files", {}), out)
     session = McpSession(mcp, work, out, timeout_s, variables)
     run = ScenarioRun(scenario, session, out, out_root)
+    run.here = path.parent
     service: Optional[Service] = None
     if user_window:
         assert program is not None
@@ -1062,7 +1074,8 @@ def run_scenario(path: Path, mcp: Path, out_root: Path, timeout_s: float) -> Sce
         return report
     try:
         if program is not None:
-            options = [*SERVICE_OPTIONS[application], "--output", str(out), *scenario["application"].get("options", [])]
+            options = [*SERVICE_OPTIONS[application], "--output", str(out),
+                       *substitute(scenario["application"].get("options", []), scenario.get("data", {}).get("files", {}), out, here=path.parent)]
             try:
                 service = Service(program, options, session, application, variables, 120.0)
                 # The runner is the operator of the service it starts, for the steps only the operator runs
@@ -1095,7 +1108,7 @@ def run_user_window(run: ScenarioRun, program: Path, variables: Dict[str, str], 
         options += ["--output", str(run.out)]
     elif run.theme == "dark":
         options.append("--dark")
-    options += substitute(run.scenario["application"].get("options", []), run.data, run.out)
+    options += substitute(run.scenario["application"].get("options", []), run.data, run.out, here=run.here)
     window = UserWindow(run, program, options, INSTANCE_NAMES.get(application, application), variables)
     try:
         try:
