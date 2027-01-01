@@ -19,6 +19,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _spec = importlib.util.spec_from_file_location("doxy2mdx_t115", _REPO_ROOT / "scripts" / "doxy2mdx" / "doxy2mdx.py")
@@ -124,6 +125,19 @@ class TestClassIndices(unittest.TestCase):
             self.assertIn("**read** `[fn]` in [Child](/docs/api/core/child)", members)
             self.assertIn("`mne.Base(x)`", members)
             self.assertNotIn("hidden", members)
+
+
+class TestLinks(unittest.TestCase):
+    def render(self, xml: str) -> str:
+        return doxy2mdx.text_of(ElementTree.fromstring(xml))
+
+    def test_only_web_addresses_are_links(self) -> None:
+        uri = "file://recording.csv:w"
+        link = f'<ulink url="{uri}">{uri}</ulink>'
+        self.assertEqual(self.render(f"<para>e.g. {link}.</para>"), f"e.g. `{uri}`.")
+        self.assertEqual(self.render(f"<para><computeroutput>{link}</computeroutput></para>"), f"`{uri}`")
+        self.assertEqual(self.render('<para><ulink url="https://mne.tools">MNE</ulink></para>'), "[MNE](https://mne.tools)")
+        self.assertEqual(self.render('<para><ulink url="https://mne.tools">https://mne.tools</ulink></para>'), "[https://mne.tools](https://mne.tools)")
 
 
 if __name__ == "__main__":

@@ -322,7 +322,13 @@ def _inline(child, parent_tag: str) -> str:
                 parts.append(f"`{ref_text}`")
     elif tag == "ulink":
         url = child.get("url", "")
-        parts.append(f"[{text_of(child)}]({url})")
+        text = text_of(child)
+        if text.strip("`") == url and not url.startswith(("http://", "https://", "mailto:")):
+            # Doxygen links every "scheme://..." it meets. A device or file URI is no address a browser can open, and
+            # MDX refuses one that does not parse (file://recording.csv:w). <computeroutput> adds its own backticks.
+            parts.append(url if parent_tag == "computeroutput" else f"`{url}`")
+        else:
+            parts.append(f"[{text}]({url})")
     elif tag == "formula":
         formula = text_of(child).strip()
         # Doxygen: @f[...]@f] => display math; @f$...@f$ => inline.
