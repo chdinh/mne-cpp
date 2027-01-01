@@ -4,6 +4,8 @@ All notable changes to MNE-CPP will be documented in this file.
 
 ## [Unreleased]
 
+- A run of fixed length in MNE Scan decides only on its own samples. The UBM observer could use samples the source
+  delivered after the end of the run, so the final decision depended on the speed of the computer.
 - `Transform::procrustes_align()` never returns a mirror image. With three points, such as the fiducials, half the
   results exchanged left and right, though the points themselves matched. Weights count in the centroids too, as in
   MNE-Python, so a heavier nasion is fitted correctly in the alignment of head and MRI.

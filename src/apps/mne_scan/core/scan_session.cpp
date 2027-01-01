@@ -1720,6 +1720,17 @@ EngineExpected<JSONObject> ScanSession::start_with_ubm(std::string_view source, 
     if (!observer) {
         return engine_error(EngineErrorCode::InvalidParameter, observer.error().what());
     }
+    // A run of fixed length ends by the samples of its reference source. The devices deliver more until they stop, which
+    // must not reach the final decision: it would then depend on the speed of the computer.
+    if (const std::uint64_t blocks = m_compiled->run_options.max_blocks; blocks > 0) {
+        const std::uint64_t samples = blocks * static_cast<std::uint64_t>(m_compiled->graph->block_size());
+        const auto* reference = dynamic_cast<const SessionStreamSource*>(&m_compiled->graph->source());
+        const auto observed = input->m_stream.info();
+        const auto clock = reference != nullptr ? reference->m_stream.info() : nullptr;
+        if (observed && clock && clock->sfreq > 0.0) {
+            (*observer)->end_after(static_cast<std::uint64_t>(std::floor(static_cast<double>(samples) * observed->sfreq / clock->sfreq)));
+        }
+    }
     return run_locked(std::move(*observer));
 }
 

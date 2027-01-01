@@ -202,6 +202,14 @@ public:
     static Expected<std::unique_ptr<ScanUBMStream>> attach(const SampleStream& source, std::vector<Channel> channels, int stride,
                                                            std::string_view probeJson, Encoder encoder);
 
+    /**
+     * Ends the observation with the run: samples of the stream from this index on are read but not used. The source may
+     * deliver more than a run of fixed length processes, and how much more depends on the speed of the computer.
+     * @param[in] samples   Length of the run in samples of the observed stream.
+     * @since 3.0.0
+     */
+    void end_after(std::uint64_t samples) noexcept;
+
     /** Consume up to 200 samples without waiting, skipping any training prefix. Return the number consumed (zero if idle). @since 3.0.0 */
     [[nodiscard]] StreamExpected<std::size_t> poll() noexcept;
 

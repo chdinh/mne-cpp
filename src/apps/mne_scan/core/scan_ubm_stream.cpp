@@ -146,6 +146,7 @@ struct ScanUBMStream::State
     const std::uint64_t validFrom;
     const std::int64_t offset;
     const std::int64_t trainingEnd;
+    std::uint64_t runEnd = std::numeric_limits<std::uint64_t>::max(); // stream index, exclusive
     const Probe probe;
     StreamReader reader;
     std::vector<double> scratch;
@@ -559,6 +560,11 @@ Expected<std::unique_ptr<ScanUBMStream>> ScanUBMStream::attach(const SampleStrea
     return stream;
 }
 
+void ScanUBMStream::end_after(std::uint64_t samples) noexcept
+{
+    m_state->runEnd = samples;
+}
+
 StreamExpected<std::size_t> ScanUBMStream::poll() noexcept
 {
     auto& s = *m_state;
@@ -586,15 +592,21 @@ StreamExpected<std::size_t> ScanUBMStream::poll() noexcept
     // falls inside a device block, so the first held-out window is independent of polling cadence.
     const auto firstHeldOut = static_cast<std::uint64_t>(std::max<std::int64_t>(0, s.trainingEnd - s.offset));
     auto heldOut = block;
+    if (block.firstSample >= s.runEnd) {
+        return block.samples;
+    }
+    heldOut.samples = static_cast<std::size_t>(std::min<std::uint64_t>(block.samples, s.runEnd - block.firstSample));
+    std::size_t first = 0;
     if (block.firstSample < firstHeldOut) {
         const auto skip = firstHeldOut - block.firstSample;
-        if (skip >= block.samples) {
+        if (skip >= heldOut.samples) {
             return block.samples;
         }
         heldOut.firstSample = firstHeldOut;
-        heldOut.samples -= static_cast<std::size_t>(skip);
+        first = static_cast<std::size_t>(skip);
+        heldOut.samples -= first;
     }
-    if (!push(heldOut, std::span(s.scratch).first(out.rows * out.cols).last(out.rows * heldOut.samples))) {
+    if (!push(heldOut, std::span(s.scratch).subspan(out.rows * first, out.rows * heldOut.samples))) {
         return StreamErrorCode::InvalidParameter;
     }
     return block.samples;

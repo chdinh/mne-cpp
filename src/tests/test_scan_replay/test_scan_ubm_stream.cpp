@@ -96,6 +96,7 @@ public:
     void excludesTrainingPrefix();
     void countsOnlyHeldOutLoss();
     void rejectsInvalidTraining();
+    void endsWithTheRun();
     void invalidatesBeforeReaderCatchesUp();
     void withdrawsOnUnreadOverrun();
     void observesSyntheticSession();
@@ -441,6 +442,44 @@ void TestScanUBMStream::rejectsInvalidTraining()
     features[0].position[0] = -0.04f;
     samples[3] = samples[7] = 2 * unit; // B varies, but its middle three values coincide: zero IQR.
     MNE_VERIFY(!fit());
+}
+
+void TestScanUBMStream::endsWithTheRun()
+{
+    // The source delivers 3000 samples. Windows of 1600 every 900 end at 1600 and 2500: a run of 2499 samples has one of
+    // them, one of 2500 both, and one of 1599 none, however much more there is to read.
+    for (const auto& [length, windows] : {std::pair{2499, 1}, std::pair{2500, 2}, std::pair{1599, 0}}) {
+        SampleStreamOptions options;
+        options.capacitySamples = 4096;
+        options.lockMemory = false;
+        auto writer = StreamWriter::create(input(), options);
+        MNE_VERIFY(writer);
+        auto stream = Stream::attach(writer->stream(), calibration(), 900, probe(), encoder());
+        MNE_VERIFY(stream);
+        auto& sink = **stream;
+        sink.end_after(static_cast<std::uint64_t>(length));
+        auto view = writer->beginWrite(3000);
+        MNE_VERIFY(view);
+        const std::vector<double> data(2 * 3000, unit);
+        MNE_VERIFY(encode(StridedMatrixRef<const double>::columnMajor(data.data(), 2, 3000), *view));
+        writer->commit(3000);
+        std::size_t consumed = 0;
+        while (const auto read = sink.poll()) {
+            if (*read == 0) {
+                break;
+            }
+            consumed += *read;
+        }
+        sink.drain();
+        MNE_COMPARE(consumed, std::size_t{3000}); // nothing is left to overrun the reader
+        const auto report = sink.report();
+        MNE_COMPARE(report.compute.count, static_cast<std::uint64_t>(windows));
+        MNE_COMPARE(report.latest.has_value(), windows > 0);
+        MNE_VERIFY(!report.stale && report.discontinuities == 0);
+        if (report.latest) {
+            MNE_COMPARE(report.latest->window.end, 27400 + 900 * (windows - 1));
+        }
+    }
 }
 
 void TestScanUBMStream::invalidatesBeforeReaderCatchesUp()
@@ -863,4 +902,4 @@ void TestScanUBMStream::recoversAfterFailure()
     MNE_VERIFY(scan_ubm_status_json(sink.report())["state"].to_string() == "stale");
 }
 
-MNE_TEST_MAIN(TestScanUBMStream, MNE_TEST(readsIrregularBlocks), MNE_TEST(fitsNativeProbe), MNE_TEST(excludesTrainingPrefix), MNE_TEST(countsOnlyHeldOutLoss), MNE_TEST(rejectsInvalidTraining), MNE_TEST(invalidatesBeforeReaderCatchesUp), MNE_TEST(withdrawsOnUnreadOverrun), MNE_TEST(observesSyntheticSession), MNE_TEST(rejectsIncompatibleCalibration), MNE_TEST(checksMegUnitsAndPositions), MNE_TEST(restartsAfterGaps), MNE_TEST(dropsWithoutWaiting), MNE_TEST(recoversAfterFailure))
+MNE_TEST_MAIN(TestScanUBMStream, MNE_TEST(readsIrregularBlocks), MNE_TEST(fitsNativeProbe), MNE_TEST(excludesTrainingPrefix), MNE_TEST(countsOnlyHeldOutLoss), MNE_TEST(rejectsInvalidTraining), MNE_TEST(endsWithTheRun), MNE_TEST(invalidatesBeforeReaderCatchesUp), MNE_TEST(withdrawsOnUnreadOverrun), MNE_TEST(observesSyntheticSession), MNE_TEST(rejectsIncompatibleCalibration), MNE_TEST(checksMegUnitsAndPositions), MNE_TEST(restartsAfterGaps), MNE_TEST(dropsWithoutWaiting), MNE_TEST(recoversAfterFailure))
