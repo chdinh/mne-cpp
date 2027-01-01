@@ -221,7 +221,7 @@ Looks up the layout of `board` and opens a socket to send from.
 
 Pick an acquisition device or its simulator, watch it, record it to FIFF and play the recording back.
 
-````cpp title="src/examples/ex_acq_devices/main.cpp, line 871"
+````cpp title="src/examples/ex_acq_devices/main.cpp, line 872"
 // 4 s of 8 EEG channels and the trigger channel at the 250 Hz of BrainFlow's synthetic board, paced 4 times faster
 // than real time, sent in the layout of that board
 auto source = AcquisitionDevice::open("synthetic://?sfreq=250&eeg=8&stim=1&duration=4&speed=4&seed=7");

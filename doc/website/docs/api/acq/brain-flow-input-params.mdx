@@ -9,9 +9,7 @@ sidebar_position: 88
 
 **Namespace:** `mne` &nbsp;·&nbsp; **Library:** Acquisition Library &nbsp;·&nbsp; **Source:** [`acq/compat/board_shim.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/acq/compat/board_shim.h)
 
-`#include <mne/acq/acq.h>`
-
-Minimal include: `#include <mne/acq/compat/board_shim.h>`
+`#include <mne/acq/compat/board_shim.h>`
 
 ```cpp
 struct mne::compat::BrainFlowInputParams
@@ -61,7 +59,7 @@ const double firstVolts = data.at(eeg.front(), 0) * 1e-6;
 
 Pick an acquisition device or its simulator, watch it, record it to FIFF and play the recording back.
 
-````cpp title="src/examples/ex_acq_devices/main.cpp, line 950"
+````cpp title="src/examples/ex_acq_devices/main.cpp, line 951"
 using namespace mne::compat;
 BrainFlowInputParams params;
 auto board = vendor ? BoardShim(static_cast<int>(BoardIds::SYNTHETIC_BOARD), params)

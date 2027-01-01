@@ -166,7 +166,7 @@ MNE_NONBLOCKING_CALLEE (since 3.0.0): the errors of the per-block functions carr
 
 Pick an acquisition device or its simulator, watch it, record it to FIFF and play the recording back.
 
-````cpp title="src/examples/ex_acq_devices/main.cpp, line 306"
+````cpp title="src/examples/ex_acq_devices/main.cpp, line 307"
 m_block.resize(m_channels, static_cast<Eigen::Index>(view->sampleCount()));
 const auto destination = StridedMatrixRef<double>::columnMajor(m_block.data(), static_cast<std::size_t>(m_channels), view->sampleCount());
 const StreamError decoded = decode(*view, destination);

@@ -9,9 +9,7 @@ sidebar_position: 89
 
 **Namespace:** `mne` &nbsp;·&nbsp; **Library:** Acquisition Library &nbsp;·&nbsp; **Source:** [`acq/compat/board_shim.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/acq/compat/board_shim.h)
 
-`#include <mne/acq/acq.h>`
-
-Minimal include: `#include <mne/acq/compat/board_shim.h>`
+`#include <mne/acq/compat/board_shim.h>`
 
 ```cpp
 class mne::compat::BoardData
@@ -140,7 +138,7 @@ const double firstVolts = data.at(eeg.front(), 0) * 1e-6;
 
 Pick an acquisition device or its simulator, watch it, record it to FIFF and play the recording back.
 
-````cpp title="src/examples/ex_acq_devices/main.cpp, line 965"
+````cpp title="src/examples/ex_acq_devices/main.cpp, line 966"
 board.stop_stream();
 const BoardData data = board.get_board_data(preset);
 board.release_session();

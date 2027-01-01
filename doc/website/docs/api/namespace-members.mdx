@@ -7,7 +7,7 @@ sidebar_position: 6
 
 # Namespace Members
 
-Index of 862 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
+Index of 864 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
 
 - **acq_build_date_time** `[fn]` in [mne](/docs/api/core/)
 - **acq_build_hash** `[fn]` in [mne](/docs/api/core/)
@@ -33,6 +33,8 @@ min_break_duration, t_start_after_previous, t_stop_before_next, ignore): the spa
 - **annotate_movement** `[fn]` in [mne](/docs/api/core/) — Annotates the head movement as mne.preprocessing.annotate_movement(raw, pos, ...): the stretches between head positions where the head turns or moves faster than the limits, and the head positions where an HPI coil is farther than the limit from its position under the average transform (or dev_head_t).
 - **annotate_muscle_zscore** `[fn]` in [mne](/docs/api/core/) — Detect muscle artifacts via high-frequency z-score and annotate bad segments.
 - **annotate_nan** `[fn]` in [mne](/docs/api/core/) — Annotates the spans of NaN of every channel as mne.preprocessing.annotate_nan(raw): one "BAD_NAN" annotation per run of NaN samples of a channel, for that channel, from the first NaN sample to the sample after the run (to the last sample for a run at the end), in the order of their onsets.
+- **AnnotationExtra** `[type]` in [mne](/docs/api/core/) — A value of mne.Annotations.extras: None, bool, int, float or str.
+- **AnnotationExtras** `[type]` in [mne](/docs/api/core/) — The extras of one annotation, by key.
 - **annotations_from_events** `[fn]` in [mne](/docs/api/core/) — Converts events to annotations, like `mne.annotations_from_events`.
 - **annotations_in_recording** `[fn]` in [mne](/docs/api/core/) — Places annotations in a recording as Raw.set_annotations does: with orig_time, the onsets are moved from it to the measurement date, without one they count from the first sample; the annotations are cropped to the recording in microseconds as `mne.Annotations.crop` does.
 - **annotations_of_recording** `[fn]` in [mne](/docs/api/core/) — The annotations of a recording for an annotation file, as raw.annotations.save writes them: with a measurement date the onsets count from it (orig_time = meas_date, onset = first_time + time from the first sample); without one they count from the first sample and have no orig_time, so that `mne.read_annotations` followed by Raw.set_annotations places them where they were.

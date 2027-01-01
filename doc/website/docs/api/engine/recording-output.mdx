@@ -212,7 +212,7 @@ Always closes the recorder, even if the final annotation fails.
 - **final_annotation** : *std::string*
   Closing command, or empty to stop without an annotation.
 
-- **extras** : *[Annotation](/docs/api/core/annotation)::Extras*
+- **extras** : *AnnotationExtras*
   Per-annotation FIFF metadata, such as a control client and trace ID.
 
 **Returns:**
@@ -236,7 +236,7 @@ Adds a text annotation to the recording; control path, thread-safe.
 - **duration** : *std::uint64_t*
   Duration in samples; 0 for an instant.
 
-- **extras** : *[Annotation](/docs/api/core/annotation)::Extras*
+- **extras** : *AnnotationExtras*
   Per-annotation FIFF metadata, such as a control client and trace ID.
 
 **Returns:**
