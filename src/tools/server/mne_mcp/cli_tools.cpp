@@ -616,7 +616,7 @@ JSONObject MCPToolDirectory::runOne(std::string_view name, const JSONObject& arg
     const JSONObject& description = tool.description;
     for (const std::string_view option : kLicenceOptions) {
         if (arguments.contains(option)) {
-            return refused(tool.executable, CallError{"forbidden", "an agent cannot accept a licence for the user", "The user accepts it once in the Models panel or with --accept-license on the command line (D53)."});
+            return refused(tool.executable, CallError{"forbidden", "an agent cannot accept a licence for the user", "The user accepts it once in the Models panel or with --accept-license on the command line."});
         }
     }
     const JSONObject input = agent_input_schema(description);

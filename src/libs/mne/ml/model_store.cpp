@@ -565,7 +565,7 @@ Expected<InstalledFile> ModelStore::install(const ModelManifest& manifest, std::
 Expected<void> ModelStore::acceptLicence(const ModelManifest& manifest, std::string_view modelId, const HumanConsent& consent)
 {
     if (UnattendedScope::active()) {
-        return fail(ErrorCode::Unsupported, "a licence is accepted by a person, never by an agent, a script or the control channel (D53)");
+        return fail(ErrorCode::Unsupported, "a licence is accepted by a person, never by an agent, a script or the control channel");
     }
     const ManifestModel* model = manifest.findModel(modelId);
     if (model == nullptr) {

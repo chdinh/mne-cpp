@@ -152,7 +152,7 @@ ScanWindow::ScanWindow(Options options)
         agents.label = "Always allow agents to act in MNE Scan";
         agents.group = "Agents";
         agents.description = "Every new acquisition service lets agents act without asking, except for stimulation, which needs the grant of the session; "
-                             "off asks again (D67)";
+                             "when this is off, you are asked each time.";
         agents.value = false;
         ControlDescription recording;
         recording.id = "recording_format";
