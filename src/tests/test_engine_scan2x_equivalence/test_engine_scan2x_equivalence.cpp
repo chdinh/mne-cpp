@@ -338,13 +338,13 @@ void evoked_stream_equals_averaging()
                 }
             }
             const int trigger = index_of(data->info->ch_names, "STI 014");
-            bool codes = trigger >= 0 && !latest.evoked.empty();
+            bool kept = trigger >= 0 && !latest.evoked.empty();
             for (const Evoked& evoked : latest.evoked) {
                 Eigen::Index zero = 0;
                 evoked.times.cwiseAbs().minCoeff(&zero);
-                codes = codes && evoked.data(trigger, zero) == std::stod(evoked.comment);
+                kept = kept && evoked.data(trigger, zero) == std::stod(evoked.comment);
             }
-            check(codes, std::format("{}: the baseline leaves the code of the event on STI 014 at time zero", id));
+            check(kept, std::format("{}: the baseline leaves the code of the event on STI 014 at time zero", id));
         }
         matches_array(*ref, std::string(id) + "/rms", rms, triggers);
     }
