@@ -1069,6 +1069,28 @@ void TestMneMcp::readsLocalRecordings()
     MNE_VERIFY(fresh["structuredContent"]["result"]["handle"] != edfHandle);
     MNE_COMPARE(session.finish(), 0);
 
+    // A folder granted by a name that is a link, as /tmp on macOS, is open by that name and by its own; a link
+    // inside it is not, and neither is a path that leaves it
+    const auto named = writable.file_path("named");
+    std::error_code linkError;
+    fs::create_directory_symlink(readable.path(), named, linkError);
+    if (!linkError) {
+        fs::create_symlink(source, readable.file_path("linked_raw.fif"), linkError);
+        MNE_VERIFY(!linkError);
+        Gateway linked;
+        MNE_VERIFY(linked.start({"mcp", "--no-apps", "--tools-dir", utf8_from_path(empty.path()), "--read-root", utf8_from_path(named)}, true, "mne"));
+        const auto through = [&](const fs::path& file) {
+            return linked.call("mne_data", JSONObject{{"action", "open"}, {"file", utf8_from_path(file)}});
+        };
+        for (const auto& file : {named / "auditory raw.fif", fs::canonical(readable.path()) / "auditory raw.fif"}) {
+            const auto answer = through(file);
+            MNE_VERIFY2(!answer["isError"].to_bool(true), text_of(answer).c_str());
+        }
+        MNE_COMPARE(error_code(through(named / "linked_raw.fif")), std::string("forbidden"));
+        MNE_COMPARE(error_code(through(named / ".." / "granted" / "copy_raw.fif")), std::string("forbidden"));
+        MNE_COMPARE(linked.finish(), 0);
+    }
+
     Gateway readOnly;
     MNE_VERIFY(readOnly.start({"mcp", "--no-apps", "--tools-dir", utf8_from_path(empty.path()), "--read-root", utf8_from_path(readable.path())}, true, "mne"));
     MNE_COMPARE(error_code(readOnly.call("mne_data", save)), std::string("forbidden"));

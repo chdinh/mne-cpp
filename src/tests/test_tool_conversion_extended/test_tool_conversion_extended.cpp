@@ -89,6 +89,7 @@
 #include <fstream>
 #include <numbers>
 #include <sstream>
+#include <regex>
 #include <string>
 #include <vector>
 #include <format>
@@ -1494,10 +1495,17 @@ void TestToolConversionExtended::testOutputsAreTheFilesMnePythonRead()
         if (output.ends_with(".fif"))
             MNE_VERIFY2(fiffContent(outPath(output)) == fiffContent(dataPath(committed)), committed + ": the tool writes other tags than MNE-Python read");
         else {
-            std::optional<std::string> written = mne::test::read_file(outPath(output));
-            if (written)
-                std::erase(*written, '\r'); // written as text
-            MNE_VERIFY2(written == bytes, committed + ": the tool writes other text than MNE-Python read");
+            // Line ends apart, and the sign of a zero: rounding decides it for a coordinate of the head frame that is
+            // zero by definition, and no two processors round alike
+            const auto plain = [](std::optional<std::string> content) {
+                if (content) {
+                    std::erase(*content, '\r');
+                    *content = std::regex_replace(*content, std::regex(R"((^|\s)-(0\.0+)(?=\s|$))"), "$1$2");
+                }
+                return content;
+            };
+            const std::optional<std::string> written = mne::test::read_file(outPath(output));
+            MNE_VERIFY2(written && plain(written) == plain(bytes), committed + ": the tool writes other text than MNE-Python read");
         }
     }
 }

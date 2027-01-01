@@ -500,6 +500,9 @@ void TestNetwork::udpSharesAPortAndBroadcasts()
     auto broadcaster = UDPSocket::bind("0.0.0.0", 0);
     MNE_VERIFY2(broadcaster, broadcaster ? "" : broadcaster.error().message().c_str());
     const auto broadcast = broadcaster->send_to(datagram, "255.255.255.255", first->port());
+    if (broadcast == std::errc::network_unreachable || broadcast == std::errc::host_unreachable) {
+        MNE_SKIP("this host has no route for broadcast");
+    }
     MNE_VERIFY2(!broadcast, std::format("IPv4 broadcast failed ({}): {}", broadcast.value(), broadcast.message()).c_str());
 }
 

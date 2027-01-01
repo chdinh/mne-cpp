@@ -73,6 +73,33 @@ Roots existing_roots(const Roots& provided)
     return roots;
 }
 
+/**
+ * A path below a folder as the person named it in @p granted, moved below the folder that name stands for: on macOS
+ * /tmp and /var are links, so the paths of a granted /tmp/study are those of /private/tmp/study. Only the granted
+ * prefix is replaced. permitted() checks everything below it as ever, links and parent navigation included.
+ */
+fs::path below_granted(const Roots& granted, const fs::path& requested)
+{
+    if (!requested.is_absolute()) {
+        return requested;
+    }
+    for (const auto& root : granted) {
+        std::error_code error;
+        const auto target = fs::canonical(root, error);
+        if (error || target == root) {
+            continue;
+        }
+        const auto relative = requested.lexically_relative(root.lexically_normal());
+        if (relative == ".") {
+            return target;
+        }
+        if (!relative.empty() && *relative.begin() != "..") {
+            return target / relative;
+        }
+    }
+    return requested;
+}
+
 /** Resolve one component at a time. Never follow a link, inspect a named pipe or accept parent navigation. */
 fs::path permitted(const Roots& roots, const fs::path& requested, bool output = false)
 {
@@ -460,7 +487,7 @@ CommandOutcome MCPData::State::open(const JSONObject& params)
     if (recordings.size() >= 16) {
         return invalid("Close a recording before opening another. This session already holds 16 recordings.");
     }
-    fs::path file = permitted(readable, path_from_utf8(params["file"].to_string()));
+    fs::path file = permitted(readable, below_granted(granted, path_from_utf8(params["file"].to_string())));
     std::error_code error;
     if (file.empty()) {
         return refused("The requested input is unavailable or outside the read roots.", "Use an existing path under --read-root without links or parent navigation.");
@@ -775,7 +802,7 @@ CommandOutcome MCPData::State::events(const JSONObject& params, const Recording&
 
 CommandOutcome MCPData::State::save(const JSONObject& params, const Recording& recording) const
 {
-    const auto output = permitted(writable, path_from_utf8(params["output"].to_string()), true);
+    const auto output = permitted(writable, below_granted(granted, path_from_utf8(params["output"].to_string())), true);
     if (output.empty()) {
         return refused("The output must be new and inside a write root.", "Choose an unused filename under --write-root without links.");
     }
