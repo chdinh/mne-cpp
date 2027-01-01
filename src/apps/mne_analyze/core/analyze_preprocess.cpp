@@ -256,7 +256,7 @@ std::expected<std::filesystem::path, CommandError> AnalyzeCommands::recording_in
 viz::JobPlan::Finish AnalyzeCommands::open_recording_result(const std::string& command, const std::string& label, AnalyzeFileKind output)
 {
     return [this, command, label, output](const JSONValue& result) -> Outcome {
-        JSONObject json = result.to_object(JSONObject());
+        JSONObject json = result.to_object(JSONObject()).without({"output_sha256"});
         const std::filesystem::path file = path_from_utf8(json["file"].to_std_string());
         const std::string before = m_session.selected_file();
         Expected<std::vector<std::string>> ids = m_session.open_file(file);
@@ -272,6 +272,9 @@ viz::JobPlan::Finish AnalyzeCommands::open_recording_result(const std::string& c
         // Retain the immutable file object so a dependent estimate can recognize the original input
         // on redo. Never attach old processing nodes to replacement bytes at the same path.
         auto saved = std::make_shared<std::vector<AnalyzeSession::File>>(1, *m_session.file(ids->front()));
+        if (processing.empty()) {
+            saved->front().output_sha256 = result["output_sha256"].to_std_string();
+        }
         m_application.history().push_checked(command, label, [this, saved, before]() {
             auto checked = m_session.owns_results(*saved);
             if (checked) {
@@ -797,8 +800,22 @@ void AnalyzeCommands::register_cleaning_commands()
     const auto raw_input = [this](const JSONObject& params) {
         return recording_input(params);
     };
-    const auto opened = [this](const std::string& command, const std::string& label) {
-        return open_recording_result(command, label, AnalyzeFileKind::Raw);
+    // These operations have no replayable node, so the worker takes the digest edit.redo checks the file against.
+    const auto opened = [this](viz::JobPlan& plan, const std::string& command, const std::string& label) {
+        plan.work = [work = std::move(plan.work)](const viz::JobContext& job) -> Outcome {
+            const auto result = work(job);
+            if (!result) {
+                return result;
+            }
+            JSONObject json = result->to_object();
+            const auto digest = file_sha256(path_from_utf8(json["file"].to_string()));
+            if (!digest) {
+                return std::unexpected(analyze_error_of(digest.error()));
+            }
+            json.insert("output_sha256", *digest);
+            return JSONValue(json);
+        };
+        plan.finish = open_recording_result(command, label, AnalyzeFileKind::Raw);
     };
     //=========================================================================================================
     // Maxwell filter
@@ -927,7 +944,7 @@ void AnalyzeCommands::register_cleaning_commands()
             result.insert("tsss", settings.st_duration.has_value());
             return JSONValue(result);
         };
-        plan.finish = opened("analyze.preprocess.maxwell", "Maxwell-filter the raw data");
+        opened(plan, "analyze.preprocess.maxwell", "Maxwell-filter the raw data");
         return plan;
     });
 
@@ -1014,7 +1031,7 @@ void AnalyzeCommands::register_cleaning_commands()
             }
             return JSONValue(JSONObject{{"file", utf8_from_path(out)}, {"kind", kind}, {"events", static_cast<std::int64_t>(events.size())}, {"projectors", described}});
         };
-        plan.finish = opened("analyze.preprocess.ssp", "Compute projectors");
+        opened(plan, "analyze.preprocess.ssp", "Compute projectors");
         return plan;
     });
 
@@ -1170,7 +1187,7 @@ void AnalyzeCommands::register_cleaning_commands()
             result.insert("file", utf8_from_path(out));
             return JSONValue(result);
         };
-        plan.finish = opened("analyze.preprocess.ica", "Repair artifacts with ICA");
+        opened(plan, "analyze.preprocess.ica", "Repair artifacts with ICA");
         return plan;
     });
 
@@ -1227,7 +1244,7 @@ void AnalyzeCommands::register_cleaning_commands()
             }
             return JSONValue(JSONObject{{"file", utf8_from_path(out)}, {"interpolated", strings_json(*interpolated)}, {"bads", strings_json(recording->info.bads)}});
         };
-        plan.finish = opened("analyze.preprocess.interpolate_bads", "Interpolate the bad EEG channels");
+        opened(plan, "analyze.preprocess.interpolate_bads", "Interpolate the bad EEG channels");
         return plan;
     });
 }

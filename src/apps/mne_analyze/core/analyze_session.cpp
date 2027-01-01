@@ -791,8 +791,9 @@ std::expected<void, std::string> AnalyzeSession::restore_results(std::vector<Fil
         if (count && saved.processing[count - 1]["op_type"].to_string() == "analyze.results.apply_inverse") {
             --count;
         }
+        const std::string expected = count ? saved.processing[count - 1]["output_sha256"].to_std_string() : saved.output_sha256;
         const auto hash = file_sha256(path);
-        if (!count || !hash || saved.processing[count - 1]["output_sha256"].to_string() != *hash) {
+        if (expected.empty() || !hash || expected != *hash) {
             return history_problem(std::format("Cannot redo. {} is missing or changed. Restore the original file or recompute the branch.", utf8_from_path(path.filename())));
         }
     }

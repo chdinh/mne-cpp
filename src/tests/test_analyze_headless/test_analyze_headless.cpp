@@ -1734,6 +1734,14 @@ void check_preprocess(ControlClient& client, const std::filesystem::path& dir)
     CHECK(interpolate_bads(interpolatedInfo, interpolatedData).has_value());
     const double interpolationError = raw_difference(dir / "trunc_interp_raw.fif", interpolatedData, {info.channelIndex("EEG 053")});
     CHECK(interpolationError < 1e-6);
+    // The result has no processing nodes, so edit.redo checks the file itself: it reopens the same bytes and refuses others
+    const std::string interpolatedId = interpolated["result"]["id"].to_std_string();
+    CHECK(!interpolated["result"].to_object().contains("output_sha256"));
+    CHECK(!call(client, "edit.undo").is_null() && !is_open(client, interpolatedId));
+    CHECK(!call(client, "edit.redo").is_null() && is_open(client, interpolatedId));
+    CHECK(!call(client, "edit.undo").is_null() && !is_open(client, interpolatedId));
+    std::ofstream(dir / "trunc_interp_raw.fif", std::ios::binary | std::ios::app) << 'x';
+    CHECK(!client.call("edit.redo", JSONObject(), 60s) && !is_open(client, interpolatedId));
     CHECK(client.call("analyze.preprocess.interpolate_bads", JSONObject{{"measurement", utf8_from_path(raw)}, {"file", utf8_from_path(dir / "trunc_interp_raw.fif")}}, 60s)
               .error()
               .code == "exists");
