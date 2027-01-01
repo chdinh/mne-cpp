@@ -238,6 +238,17 @@ bool MNEFiffContents::show_fiff_contents(std::FILE* out, const MNEShowFiffSettin
 }
 
 
+namespace
+{
+/** What follows is not everything: say so beside the listing. */
+void warn_if_damaged(const FIFFStream& stream, const std::string& name)
+{
+    if (const auto position = stream.damaged_at()) {
+        Log::warning("{} is damaged or cut short at byte {}. Only the complete tags before it are shown.", name, *position);
+    }
+}
+} // namespace
+
 //=============================================================================================================
 
 bool MNEFiffContents::show_fiff_contents(std::FILE* out, const std::string& name, bool verbose, const std::vector<int>& tags, int indent_step, bool long_strings, bool blocks_only)
@@ -254,8 +265,9 @@ bool MNEFiffContents::show_fiff_contents(std::FILE* out, const std::string& name
     std::string s;
     bool output_taginfo = false;
 
-    if (!stream.open())
+    if (!stream.open_damaged())
         return false;
+    warn_if_damaged(stream, name);
     prev_kind = -1;
 
     if (blocks_only) {
@@ -551,9 +563,10 @@ std::optional<JSONValue> scalar_value(FIFFStream& stream, const FIFFDirEntry& en
 std::optional<JSONObject> MNEFiffContents::contents_json(const MNEShowFiffSettings& settings)
 {
     FIFFStream stream(mne::path_from_utf8(settings.inname));
-    if (!stream.open()) {
+    if (!stream.open_damaged()) {
         return std::nullopt;
     }
+    warn_if_damaged(stream, settings.inname);
     std::vector<BlockNode> stack(1);
     for (const FIFFDirEntry& entry : stream.dir()) {
         if (entry.pos < 0) {
@@ -598,8 +611,12 @@ std::optional<JSONObject> MNEFiffContents::contents_json(const MNEShowFiffSettin
     for (const BlockNode& child : stack.front().blocks) {
         blocks.append(block_json(child));
     }
-    return JSONObject{{"file", settings.inname},
-                      {"entries", entries},
-                      {"tags", tags_json(stack.front().tags)},
-                      {"blocks", blocks}};
+    JSONObject contents{{"file", settings.inname},
+                        {"entries", entries},
+                        {"tags", tags_json(stack.front().tags)},
+                        {"blocks", blocks}};
+    if (const auto position = stream.damaged_at()) {
+        contents.insert("damaged_at", static_cast<std::int64_t>(*position));
+    }
+    return contents;
 }

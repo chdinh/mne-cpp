@@ -364,6 +364,28 @@ bool FIFFStream::get_evoked_entries(const std::vector<std::shared_ptr<FIFFDirNod
 
 bool FIFFStream::open()
 {
+    return open_directory(false);
+}
+
+//=============================================================================================================
+
+bool FIFFStream::open_damaged()
+{
+    return open_directory(true);
+}
+
+//=============================================================================================================
+
+std::optional<fiff_long_t> FIFFStream::damaged_at() const
+{
+    return m_damagedAt;
+}
+
+//=============================================================================================================
+
+bool FIFFStream::open_directory(bool salvage)
+{
+    m_damagedAt.reset();
     const std::string t_sFileName = this->stream_name();
     std::optional<FIFFTag> t_pTag;
 
@@ -401,12 +423,19 @@ bool FIFFStream::open()
     Log::info("Creating tag directory for {}...", t_sFileName);
     m_dir.clear();
     std::int32_t dirpos = fiff_int_of(t_pTag).value_or(-1);
+    if (salvage && dirpos > 0) {
+        // The directory is the last tag of a file: one cut short has lost it, but its tags can still be walked
+        const auto tag = read_tag(dirpos);
+        if (!tag || tag->kind != FIFF_DIR || tag->size() < 2 * FIFFDirEntry::storage_size() || tag->size() % FIFFDirEntry::storage_size() != 0) {
+            dirpos = -1;
+        }
+    }
     /*
      * Do we have a directory or not?
      */
     if (dirpos <= 0) { /* Must do it in the hard way... */
         bool ok = false;
-        m_dir = this->make_dir(&ok);
+        m_dir = this->make_dir(&ok, salvage);
         if (!ok) {
             Log::critical("Could not create tag directory!");
             return false;
@@ -3009,7 +3038,7 @@ void FIFFStream::write_rt_command(fiff_int_t command, const std::string& data)
 
 //=============================================================================================================
 
-std::vector<FIFFDirEntry> FIFFStream::make_dir(bool* ok)
+std::vector<FIFFDirEntry> FIFFStream::make_dir(bool* ok, bool salvage)
 {
     std::vector<FIFFDirEntry> dir;
     if (ok) {
@@ -3025,7 +3054,12 @@ std::vector<FIFFDirEntry> FIFFStream::make_dir(bool* ok)
         // Only a sequential chain may end exactly at EOF. A short header or
         // payload must never turn a valid prefix into a complete directory.
         const auto tag = read_tag_info();
-        if (!tag || pos < 0 || pos > std::numeric_limits<fiff_int_t>::max()) {
+        const bool damaged = !tag || pos < 0 || pos > std::numeric_limits<fiff_int_t>::max() || (tag->next < 0 && tag->next != FIFFV_NEXT_NONE);
+        if (damaged && salvage) {
+            m_damagedAt = pos;
+            break;
+        }
+        if (damaged) {
             return {};
         }
         if (tag->kind == FIFF_DIR) {
@@ -3033,15 +3067,17 @@ std::vector<FIFFDirEntry> FIFFStream::make_dir(bool* ok)
         }
         // Updates can link to earlier tags. Track absolute destinations only,
         // so an ordinary sequential walk needs no additional allocations.
-        if (tag->next > 0 && (static_cast<std::uint64_t>(tag->next) >= extent || !jumps.insert(tag->next).second)) {
+        const bool lost = tag->next > 0 && (static_cast<std::uint64_t>(tag->next) >= extent || !jumps.insert(tag->next).second);
+        if (lost && !salvage) {
             return {};
         }
         dir.push_back({tag->kind, tag->type, static_cast<fiff_int_t>(tag->size()), static_cast<fiff_int_t>(pos)});
-        if (tag->next == FIFFV_NEXT_NONE) {
+        if (lost) {
+            m_damagedAt = pos; // the tag itself is whole, what it leads to is not
             break;
         }
-        if (tag->next < 0) {
-            return {};
+        if (tag->next == FIFFV_NEXT_NONE) {
+            break;
         }
     }
     if (dir.size() < 2) {

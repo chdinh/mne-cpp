@@ -122,6 +122,7 @@ bool MNEShowFiffSettings::check_args(int argc, char** argv)
                                            {"properties",
                                             mne::JSONObject{{"file", mne::JSONObject{{"type", "string"}}},
                                                             {"entries", mne::JSONObject{{"type", "integer"}, {"description", "Entries of the tag directory."}}},
+                                                            {"damaged_at", mne::JSONObject{{"type", "integer"}, {"minimum", 0}, {"description", "Byte position where the file is damaged or cut short, if it is. The listing ends before it."}}},
                                                             {"tags", mne::JSONObject{{"type", "array"}, {"items", tagRun}}},
                                                             {"blocks", mne::JSONObject{{"type", "array"}, {"items", mne::JSONObject{{"type", "object"}, {"description", "{\"block\", \"name\", \"tags\", \"blocks\"}"}}}}}}},
                                            {"required", mne::JSONArray{"file", "entries", "tags", "blocks"}}});

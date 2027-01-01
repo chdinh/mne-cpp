@@ -559,6 +559,12 @@ public:
         MNE_VERIFY(findBlock(out, 102).empty());
         // Measurement, measurement info, HPI measurement and HPI coil were never closed
         MNE_COMPARE(countEntries(out), out["entries"].to_integer() - 1 + 4);
+        // The listing says that it is not complete, and where the file ends for it; importing the file still fails
+        MNE_VERIFY(out["damaged_at"].to_integer() > 0 && out["damaged_at"].to_integer() < 30000);
+        MNE_VERIFY(!mne::FIFFStream(mne::path_from_utf8(cut)).open());
+        mne::JSONObject whole;
+        MNE_COMPARE(runJson({"--in", rawFile, "--json"}, whole, err), 0);
+        MNE_VERIFY(!whole.contains("damaged_at"));
     }
 
     //=========================================================================================================

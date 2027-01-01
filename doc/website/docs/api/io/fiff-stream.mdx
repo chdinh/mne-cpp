@@ -258,9 +258,31 @@ Helper to get all evoked entries.
 
 Reads the file id and the directory of tags, scanning the file if it has no directory.
 
+A directory or tag chain that is damaged or cut short fails.
+
 **Returns:**
 
 - *bool* — true if succeeded, false otherwise.
+
+---
+
+### open_damaged()
+
+Opens a file that may be damaged or cut short, for tools that show what is left of it: where `open()` fails on the directory, the directory lists the complete tags before the damage, and `damaged_at()` says where that is.
+
+Blocks may be left open. Never import a measurement this way.
+
+**Returns:**
+
+- *bool* — true if the file starts as a FIFF file, false otherwise.
+
+---
+
+### damaged_at()
+
+**Returns:**
+
+- *std::optional&lt; fiff_long_t &gt;* — The byte position of the first tag `open_damaged()` could not read; nothing for a complete file.
 
 ---
 

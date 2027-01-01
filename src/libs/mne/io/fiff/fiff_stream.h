@@ -279,11 +279,32 @@ public:
 
     //=========================================================================================================
     /**
-     * Reads the file id and the directory of tags, scanning the file if it has no directory.
+     * Reads the file id and the directory of tags, scanning the file if it has no directory. A directory or tag
+     * chain that is damaged or cut short fails.
      *
      * @return true if succeeded, false otherwise.
      */
     bool open();
+
+    //=========================================================================================================
+    /**
+     * Opens a file that may be damaged or cut short, for tools that show what is left of it: where open() fails on
+     * the directory, the directory lists the complete tags before the damage, and damaged_at() says where that is.
+     * Blocks may be left open. Never import a measurement this way.
+     *
+     * @return true if the file starts as a FIFF file, false otherwise.
+     *
+     * @since 3.0.0
+     */
+    bool open_damaged();
+
+    //=========================================================================================================
+    /**
+     * @return The byte position of the first tag open_damaged() could not read; nothing for a complete file.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] std::optional<fiff_long_t> damaged_at() const;
 
     //=========================================================================================================
     /**
@@ -960,11 +981,15 @@ private:
     /**
      * Scan the tag list to create a directory
      *
-     * @param[out] ok    If a conversion error occurs, *ok is set to false; otherwise *ok is set to true.
+     * @param[out] ok       If a conversion error occurs, *ok is set to false; otherwise *ok is set to true.
+     * @param[in] salvage   Keep the complete tags before the first damaged one, whose position m_damagedAt takes.
      *
      * @return The created directory.
      */
-    std::vector<FIFFDirEntry> make_dir(bool* ok = nullptr);
+    std::vector<FIFFDirEntry> make_dir(bool* ok = nullptr, bool salvage = false);
+
+    /** open(), or with @p salvage open_damaged(). */
+    bool open_directory(bool salvage);
 
     fiff_long_t tell() const;
     bool seek(fiff_long_t pos);
@@ -1023,6 +1048,7 @@ private:
     std::string m_name;                       /**< File path, or empty for bytes in memory. */
     bool m_littleEndian = false;
     bool m_readFailed = false;
+    std::optional<fiff_long_t> m_damagedAt; /**< Position of the first tag open_damaged() could not read. */
     FIFFId m_id;                            /**< The file identifier. */
     std::vector<FIFFDirEntry> m_dir;        /**< This is the directory. If no directory exists, open automatically scans the file to create one. */
     std::shared_ptr<FIFFDirNode> m_dirtree; /**< Directory compiled into a tree. */
