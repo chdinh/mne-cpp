@@ -972,7 +972,11 @@ void TestMneMcp::readsLocalRecordings()
     const auto savedBrain = call(saveBrain);
     MNE_VERIFY2(!savedBrain["isError"].to_bool(true), text_of(savedBrain).c_str());
     const auto savedFiles = savedBrain["structuredContent"]["result"]["files"].to_array();
-    MNE_VERIFY(savedFiles.to_string_list() == std::vector<std::string>({utf8_from_path(dataCopy), utf8_from_path(markerCopy), utf8_from_path(headerCopy)}));
+    // The gateway reports the real paths: the temporary folder may be named through a link (/tmp on macOS) or a short name (Windows).
+    const auto realPath = [](const fs::path& path) {
+        return utf8_from_path(fs::canonical(path));
+    };
+    MNE_COMPARE(savedFiles.to_string_list(), std::vector<std::string>({realPath(dataCopy), realPath(markerCopy), realPath(headerCopy)}));
     std::int64_t savedBytes = 0;
     for (const auto& part : {dataCopy, markerCopy, headerCopy}) {
         const auto sourceName = part == headerCopy ? fs::path("mnecpp_int16.vhdr") : part.filename();
