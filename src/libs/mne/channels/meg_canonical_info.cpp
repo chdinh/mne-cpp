@@ -144,6 +144,6 @@ Expected<Info> mne::read_meg_canonical_info(std::string_view system)
     }
     info.nchan = static_cast<std::int32_t>(info.chs.size());
     // The canonical positions are those of the device; the transform is set when the data to map is known
-    info.dev_head_t = Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Eigen::Matrix4f::Identity());
+    info.dev_head_t = Transform::identity(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD);
     return info;
 }

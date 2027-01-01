@@ -16,6 +16,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/rigid_transform.h"
 #include <mne/core/constants.h>
 #include <mne/core/info.h>
 #include <mne/core/transform.h>
@@ -266,7 +267,8 @@ void test_eeg()
     // Channel features: fsaverage's head -> MNI305 transform, -0.1 without a position
     const Transform toMni = UniversalBrainPreprocessor::fsaverageHeadToMni305();
     CHECK(toMni.from == FIFFV_COORD_HEAD && toMni.to == FIFFV_MNE_COORD_MNI_TAL);
-    const Eigen::MatrixX3f mni = toMni.apply_trans(Eigen::RowVector3f(0.0f, 0.0f, 0.09f));
+    const Vec3<float> mniPoint = transform_point(toMni.trans, {0.0f, 0.0f, 0.09f});
+    const Eigen::RowVector3f mni(mniPoint[0], mniPoint[1], mniPoint[2]);
     CHECK((recording->channelFeatures.row(0) - mni.row(0)).cwiseAbs().maxCoeff() < 1e-7f);
     CHECK((recording->channelFeatures.row(2).array() == UniversalBrainPreprocessor::unknownPosition).all());
     CHECK(recording->positions.frame() == FIFFV_MNE_COORD_MNI_TAL && std::isnan(recording->positions.rr()(2, 0)));
@@ -315,7 +317,7 @@ void test_meg()
                                  channel("REF 001", FIFFV_REF_MEG_CH, FIFF_UNIT_T, Vector3f(0.0f, 0.0f, 0.3f), FIFFV_COORD_DEVICE)};
     Info info = info_of(chs, 1000.0);
     const Eigen::Matrix3f rotation = Eigen::AngleAxisf(static_cast<float>(std::numbers::pi / 2.0), Vector3f::UnitZ()).toRotationMatrix();
-    info.dev_head_t = Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, rotation, Vector3f(0.0f, 0.0f, -0.04f));
+    info.dev_head_t = mne::test::rigid_transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, rotation, Vector3f(0.0f, 0.0f, -0.04f));
 
     const UniversalBrainPreprocessor preprocessor(UniversalBrainDevice::Meg);
     CHECK(preprocessor.picks(info) == (std::vector<int>{0, 1, 2}));
@@ -326,9 +328,9 @@ void test_meg()
     if (features) {
         // Position through device -> head -> MNI305; the coil normal (magnetometer) or gradient direction
         // (gradiometer) turned by both rotations; one-hot magnetometer, gradiometer
-        const Eigen::Matrix3f turn = toMni.trans.topLeftCorner<3, 3>() * rotation;
-        const Vector3f magnetometer = toMni.trans.topLeftCorner<3, 3>() * (rotation * Vector3f(0.0f, 0.0f, 0.12f) + Vector3f(0.0f, 0.0f, -0.04f)) +
-            toMni.trans.topRightCorner<3, 1>();
+        const Eigen::Matrix3f turn = Eigen::Map<const Eigen::Matrix4f>(toMni.trans.data()).topLeftCorner<3, 3>() * rotation;
+        const Vector3f magnetometer = Eigen::Map<const Eigen::Matrix4f>(toMni.trans.data()).topLeftCorner<3, 3>() * (rotation * Vector3f(0.0f, 0.0f, 0.12f) + Vector3f(0.0f, 0.0f, -0.04f)) +
+            Eigen::Map<const Eigen::Matrix4f>(toMni.trans.data()).topRightCorner<3, 1>();
         CHECK((features->block<1, 3>(0, 0).transpose() - magnetometer).cwiseAbs().maxCoeff() < 1e-7f);
         CHECK((features->block<1, 3>(0, 3).transpose() - turn * Vector3f::UnitZ()).cwiseAbs().maxCoeff() < 1e-7f);
         CHECK((features->block<1, 3>(1, 3).transpose() - turn * Vector3f::UnitX()).cwiseAbs().maxCoeff() < 1e-7f);
@@ -352,8 +354,8 @@ void test_meg()
     // Adding the small offset in float32 at the intermediate head frame would
     // quantize it to one ulp at 0.12 m. Only the final MNI305 point may round.
     Info offset = info;
-    offset.dev_head_t = Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Eigen::Matrix3f::Identity(), Vector3f(0, 0, 1e-8f));
-    const Transform cancel(FIFFV_COORD_HEAD, FIFFV_MNE_COORD_MNI_TAL, Eigen::Matrix3f::Identity(), Vector3f(0, 0, -0.12f));
+    offset.dev_head_t = Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, mne::make_transform<float>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 1e-8f}));
+    const Transform cancel(FIFFV_COORD_HEAD, FIFFV_MNE_COORD_MNI_TAL, mne::make_transform<float>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, -0.12f}));
     auto shifted = preprocessor.channelFeatures(offset, cancel, positions);
     CHECK(shifted.has_value());
     if (shifted) {
@@ -410,9 +412,9 @@ void test_head_to_mni_transform()
     // A chain of known links composes to one transform equal to applying them in turn
     TransformSet chain;
     CHECK(chain.headToMniTransform().empty());
-    chain.head_surf_RAS_t = Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, Eigen::Matrix3f::Identity(), Vector3f(0.0f, 0.01f, 0.02f));
-    chain.surf_RAS_RAS_t = Transform(FIFFV_COORD_MRI, FIFFV_MNE_COORD_RAS, Eigen::Matrix3f::Identity(), Vector3f(-0.005f, 0.0f, 0.0f));
-    const Transform rasMni(FIFFV_MNE_COORD_RAS, FIFFV_MNE_COORD_MNI_TAL, 1.1f * Eigen::Matrix3f::Identity(), Vector3f(0.0f, -0.02f, 0.0f));
+    chain.head_surf_RAS_t = Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, mne::make_transform<float>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.0f, 0.01f, 0.02f}));
+    chain.surf_RAS_RAS_t = Transform(FIFFV_COORD_MRI, FIFFV_MNE_COORD_RAS, mne::make_transform<float>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {-0.005f, 0.0f, 0.0f}));
+    const Transform rasMni(FIFFV_MNE_COORD_RAS, FIFFV_MNE_COORD_MNI_TAL, make_transform<float>({1.1f, 0, 0}, {0, 1.1f, 0}, {0, 0, 1.1f}, {0.0f, -0.02f, 0.0f}));
     CHECK(chain.addTalairach(rasMni));
     CHECK(!chain.addTalairach(rasMni.inverted()));
     const Transform composed = chain.headToMniTransform();
@@ -445,7 +447,7 @@ void test_head_to_mni_transform()
     CHECK(chain.mniToTalairach(wrongShape).size() == 0);
 
     // Distinguish the two maps at z = 0, where the standard Brett matrices agree.
-    chain.MNI_tal_tal_ltz_t.trans(2, 3) = 0.003f;
+    mne::matrix_view(chain.MNI_tal_tal_ltz_t.trans)[2, 3] = 0.003f;
     Transform::add_inverse(chain.MNI_tal_tal_ltz_t);
     constexpr float origin[] = {0.0f, 0.0f, 0.0f};
     const auto plane = chain.mniToTalairach(MatrixView<const float>(origin, 1, 3));

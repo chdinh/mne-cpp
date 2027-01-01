@@ -3,6 +3,7 @@
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
 #include "../common/mne_test.h"
+#include "../common/rigid_transform.h"
 #include <mne/base/temporary_directory.h>
 #include <Eigen/Dense>
 
@@ -126,9 +127,9 @@ public:
         mne::Transform trans;
         trans.from = FIFFV_COORD_HEAD;
         trans.to = FIFFV_COORD_MRI;
-        trans.trans = Matrix4f::Identity();
-        trans.trans(0, 3) = 0.1f;
-        trans.invtrans = trans.trans.inverse();
+        trans.trans = mne::identity_transform<float>();
+        mne::matrix_view(trans.trans)[0, 3] = 0.1f;
+        mne::Transform::add_inverse(trans);
 
         dps.apply_transform(trans);
         MNE_VERIFY(std::abs(dps[0].r[0] - 1.1f) < 1e-5f);
@@ -235,14 +236,14 @@ public:
         mne::Transform trans;
         trans.from = FIFFV_COORD_HEAD;
         trans.to = FIFFV_COORD_MRI;
-        trans.trans = Matrix4f::Identity();
-        trans.trans(0, 3) = 0.1f;
-        trans.invtrans = trans.trans.inverse();
+        trans.trans = mne::identity_transform<float>();
+        mne::matrix_view(trans.trans)[0, 3] = 0.1f;
+        mne::Transform::add_inverse(trans);
 
         mne::Transform inv = trans.inverted();
         MNE_COMPARE(inv.from, FIFFV_COORD_MRI);
         MNE_COMPARE(inv.to, FIFFV_COORD_HEAD);
-        MNE_VERIFY(std::abs(inv.trans(0, 3) + 0.1f) < 1e-5f);
+        MNE_VERIFY(std::abs(mne::matrix_view(inv.trans)[0, 3] + 0.1f) < 1e-5f);
     }
 
     void coordTrans_compose()
@@ -250,19 +251,19 @@ public:
         mne::Transform t1;
         t1.from = FIFFV_COORD_HEAD;
         t1.to = FIFFV_COORD_MRI;
-        t1.trans = Matrix4f::Identity();
-        t1.trans(0, 3) = 0.05f;
-        t1.invtrans = t1.trans.inverse();
+        t1.trans = mne::identity_transform<float>();
+        mne::matrix_view(t1.trans)[0, 3] = 0.05f;
+        mne::Transform::add_inverse(t1);
 
         mne::Transform t2;
         t2.from = FIFFV_COORD_MRI;
         t2.to = FIFFV_COORD_DEVICE;
-        t2.trans = Matrix4f::Identity();
-        t2.trans(1, 3) = 0.03f;
-        t2.invtrans = t2.trans.inverse();
+        t2.trans = mne::identity_transform<float>();
+        mne::matrix_view(t2.trans)[1, 3] = 0.03f;
+        mne::Transform::add_inverse(t2);
 
-        MNE_VERIFY(std::abs(t1.trans(0, 3) - 0.05f) < 1e-5f);
-        MNE_VERIFY(std::abs(t2.trans(1, 3) - 0.03f) < 1e-5f);
+        MNE_VERIFY(std::abs(mne::matrix_view(t1.trans)[0, 3] - 0.05f) < 1e-5f);
+        MNE_VERIFY(std::abs(mne::matrix_view(t2.trans)[1, 3] - 0.03f) < 1e-5f);
     }
 
     //=========================================================================
@@ -277,14 +278,14 @@ public:
         rot(1, 0) = 1.0f;
         rot(1, 1) = 0.0f; // 90-degree rotation about z
         Vector3f move(0.01f, 0.02f, 0.03f);
-        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, rot, move);
+        const mne::Transform t = mne::test::rigid_transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, rot, move);
         MNE_COMPARE(t.from, (int)FIFFV_COORD_HEAD);
         MNE_COMPARE(t.to, (int)FIFFV_COORD_MRI);
-        MNE_VERIFY(std::abs(t.trans(0, 3) - 0.01f) < 1e-5f);
-        MNE_VERIFY(std::abs(t.trans(1, 3) - 0.02f) < 1e-5f);
-        MNE_VERIFY(std::abs(t.trans(3, 3) - 1.0f) < 1e-5f);
+        MNE_VERIFY(std::abs(mne::matrix_view(t.trans)[0, 3] - 0.01f) < 1e-5f);
+        MNE_VERIFY(std::abs(mne::matrix_view(t.trans)[1, 3] - 0.02f) < 1e-5f);
+        MNE_VERIFY(std::abs(mne::matrix_view(t.trans)[3, 3] - 1.0f) < 1e-5f);
         // Verify inverse was computed
-        MNE_VERIFY(std::abs(t.invtrans(3, 3) - 1.0f) < 1e-5f);
+        MNE_VERIFY(std::abs(mne::matrix_view(t.invtrans)[3, 3] - 1.0f) < 1e-5f);
     }
 
     void coordTrans_matrix4fCtor()
@@ -293,10 +294,10 @@ public:
         Matrix4f mat = Matrix4f::Identity();
         mat(0, 3) = 0.05f;
         mat(3, 0) = 0.001f; // non-standard row 3
-        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE, mat, true);
-        MNE_VERIFY(std::abs(t.trans(3, 0)) < 1e-5f); // row 3 was zeroed by bStandard=true
-        MNE_VERIFY(std::abs(t.trans(3, 3) - 1.0f) < 1e-5f);
-        MNE_VERIFY(std::abs(t.trans(0, 3) - 0.05f) < 1e-5f);
+        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE, mne::MatrixView<const float>(mat.data(), 4, 4));
+        MNE_VERIFY(std::abs(mne::matrix_view(t.trans)[3, 0]) < 1e-5f); // the last row is always 0 0 0 1
+        MNE_VERIFY(std::abs(mne::matrix_view(t.trans)[3, 3] - 1.0f) < 1e-5f);
+        MNE_VERIFY(std::abs(mne::matrix_view(t.trans)[0, 3] - 0.05f) < 1e-5f);
     }
 
     void coordTrans_frameName()
@@ -329,9 +330,9 @@ public:
         MNE_COMPARE(t.from, (int)FIFFV_COORD_HEAD);
         MNE_COMPARE(t.to, (int)FIFFV_COORD_MRI);
         // Translation values are divided by 1000 (mm -> m)
-        MNE_VERIFY(std::abs(t.trans(0, 3) - 0.01f) < 1e-5f);
-        MNE_VERIFY(std::abs(t.trans(1, 3) - 0.02f) < 1e-5f);
-        MNE_VERIFY(std::abs(t.trans(2, 3) - 0.03f) < 1e-5f);
+        MNE_VERIFY(std::abs(mne::matrix_view(t.trans)[0, 3] - 0.01f) < 1e-5f);
+        MNE_VERIFY(std::abs(mne::matrix_view(t.trans)[1, 3] - 0.02f) < 1e-5f);
+        MNE_VERIFY(std::abs(mne::matrix_view(t.trans)[2, 3] - 0.03f) < 1e-5f);
     }
 
     void coordTrans_readTransformAsciiComments()
@@ -350,7 +351,7 @@ public:
 
         mne::Transform t = read_trans_ascii(tmp, FIFFV_COORD_MRI, FIFFV_COORD_HEAD).value();
         MNE_COMPARE(t.from, (int)FIFFV_COORD_MRI);
-        MNE_VERIFY(std::abs(t.trans(0, 3) - 0.005f) < 1e-5f);
+        MNE_VERIFY(std::abs(mne::matrix_view(t.trans)[0, 3] - 0.005f) < 1e-5f);
     }
 
     void coordTrans_procrustesAlign()
@@ -364,12 +365,12 @@ public:
 
         mne::Transform t = mne::Transform::procrustes_align(
             FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE,
-            fromPts, toPts, w, 0.01f);
+            mne::MatrixView<const float>(fromPts.data(), 4, 3), mne::MatrixView<const float>(toPts.data(), 4, 3), mne::VectorView<const float>(w.data(), 4), 0.01f);
         MNE_VERIFY(!t.empty());
         MNE_COMPARE(t.from, (int)FIFFV_COORD_HEAD);
         MNE_COMPARE(t.to, (int)FIFFV_COORD_DEVICE);
         // The translation should be approximately (0.1, 0, 0)
-        MNE_VERIFY(std::abs(t.trans(0, 3) - 0.1f) < 0.01f);
+        MNE_VERIFY(std::abs(mne::matrix_view(t.trans)[0, 3] - 0.1f) < 0.01f);
     }
 
     void coordTrans_procrustesNoWeights()
@@ -381,10 +382,10 @@ public:
 
         mne::Transform t = mne::Transform::procrustes_align(
             FIFFV_COORD_HEAD, FIFFV_COORD_MRI,
-            fromPts, toPts, Eigen::VectorXf(), 0.01f);
+            mne::MatrixView<const float>(fromPts.data(), 3, 3), mne::MatrixView<const float>(toPts.data(), 3, 3), {}, 0.01f);
         MNE_VERIFY(!t.empty());
         // Identity-like — rotation should be close to identity
-        MNE_VERIFY(std::abs(t.trans(0, 0) - 1.0f) < 0.01f);
+        MNE_VERIFY(std::abs(mne::matrix_view(t.trans)[0, 0] - 1.0f) < 0.01f);
     }
 
     void coordTrans_angleTo()
@@ -393,11 +394,10 @@ public:
         mne::Transform t;
         t.from = FIFFV_COORD_HEAD;
         t.to = FIFFV_COORD_DEVICE;
-        t.trans = Matrix4f::Identity();
-        t.invtrans = Matrix4f::Identity();
+        t.trans = mne::identity_transform<float>();
+        t.invtrans = mne::identity_transform<float>();
 
-        MatrixX4f dest = Matrix4f::Identity();
-        float angle = t.angle_to(dest);
+        float angle = t.angle_to(mne::identity_transform<float>());
         MNE_VERIFY(std::abs(angle) < 1e-3f); // Same rotation, angle should be 0
     }
 
@@ -407,12 +407,10 @@ public:
         mne::Transform t;
         t.from = FIFFV_COORD_HEAD;
         t.to = FIFFV_COORD_DEVICE;
-        t.trans = Matrix4f::Identity();
-        t.invtrans = Matrix4f::Identity();
+        t.trans = mne::identity_transform<float>();
+        t.invtrans = mne::identity_transform<float>();
 
-        MatrixX4f dest = Matrix4f::Identity();
-        dest(0, 3) = 0.1f;
-        float dist = t.translation_to(dest);
+        float dist = t.translation_to(mne::make_transform<float>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.1f, 0, 0}));
         MNE_VERIFY(std::abs(dist - 0.1f) < 1e-3f);
     }
 

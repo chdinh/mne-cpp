@@ -225,11 +225,11 @@ public:
         MNE_COMPARE(raw->info.dev_head_t.from, FIFFV_COORD_DEVICE);
         MNE_COMPARE(raw->info.dev_head_t.to, FIFFV_COORD_HEAD);
         for (int i = 0; i < 16; ++i) {
-            MNE_VERIFY(std::abs(static_cast<double>(raw->info.dev_head_t.trans(i / 4, i % 4)) - transform.at(static_cast<std::size_t>(i)).to_double()) < 1e-6);
+            MNE_VERIFY(std::abs(static_cast<double>(mne::matrix_view(raw->info.dev_head_t.trans)[i / 4, i % 4]) - transform.at(static_cast<std::size_t>(i)).to_double()) < 1e-6);
         }
         // The fit lands where the head of the recording was: the head moves in it by up to 4 mm and 6 degrees from the
         // head position of its measurement info, a coil taken for another would put it centimetres away
-        const Eigen::Vector3f moved = raw->info.dev_head_t.trans.block<3, 1>(0, 3) - original->info.dev_head_t.trans.block<3, 1>(0, 3);
+        const Eigen::Vector3f moved = Eigen::Map<const Eigen::Matrix4f>(raw->info.dev_head_t.trans.data()).block<3, 1>(0, 3) - Eigen::Map<const Eigen::Matrix4f>(original->info.dev_head_t.trans.data()).block<3, 1>(0, 3);
         std::printf("HPI fit %.2f mm from the head position of test_hpiFit_raw.fif\n", static_cast<double>(moved.norm()) * 1000.0);
         MNE_VERIFY(moved.norm() < 0.01F);
 

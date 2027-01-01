@@ -323,8 +323,8 @@ void TestMneLibrary::sourceSpace_transform()
     mne::Transform t;
     t.from = FIFFV_COORD_MRI;
     t.to = FIFFV_COORD_HEAD;
-    t.trans = Matrix4f::Identity();
-    t.invtrans = Matrix4f::Identity();
+    t.trans = mne::identity_transform<float>();
+    t.invtrans = mne::identity_transform<float>();
 
     int oldNp = srcSpaces[0].np;
     srcSpaces[0].transform_source_space(t);
@@ -775,8 +775,8 @@ void TestMneLibrary::bem_transformOps()
     mne::Transform trans;
     trans.from = FIFFV_COORD_MRI;
     trans.to = FIFFV_COORD_HEAD;
-    trans.trans = Matrix4f::Identity();
-    trans.invtrans = Matrix4f::Identity();
+    trans.trans = mne::identity_transform<float>();
+    trans.invtrans = mne::identity_transform<float>();
 
     bem.transform(trans);
     bem.inverse_transform(trans);

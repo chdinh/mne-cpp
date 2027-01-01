@@ -168,7 +168,7 @@ public:
         const auto noTransform = settings.setNodePositions(info, RowVector3i(1, 0, 2));
         MNE_VERIFY(!noTransform && std::string_view(noTransform.error().what()).starts_with("[placement/missing-transform]"));
         MNE_COMPARE(settings.getNodePositions().size(), 4);
-        info.dev_head_t = mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Matrix3f::Identity(), Vector3f(0.0f, 0.0f, 0.5f));
+        info.dev_head_t = mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, mne::make_transform<float>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.0f, 0.0f, 0.5f}));
         MNE_VERIFY(settings.setNodePositions(info, RowVector3i(1, 0, 2)).has_value());
         MatrixX3f expected(3, 3);
         expected << 2, 2, -1, 0, 0, 0, 3, 4, -0.5f;

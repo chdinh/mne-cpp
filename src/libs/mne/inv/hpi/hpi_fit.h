@@ -169,8 +169,7 @@ public:
     //=========================================================================================================
     /**
      * Store results from dev_Head_t as quaternions in position matrix. The format is the same as you
-     * get from Neuromag's MaxFilter.
-     *
+     * get from Neuromag's MaxFilter: the scalar part is not stored and counts as positive.
      *
      * @param[in]   fTime               The corresponding time in the measurement for the fit.
      * @param[in]   matTransDevHead     The device->head transformation matrix.
@@ -179,7 +178,7 @@ public:
      * @param[in]   vecError            The Hpi estimation Error per coil.
      */
     static void storeHeadPosition(float fTime,
-                                  const Eigen::MatrixXf& matTransDevHead,
+                                  const Transform3D<float>& matTransDevHead,
                                   Eigen::MatrixXd& matPosition,
                                   const Eigen::VectorXd& vecGoF,
                                   const std::vector<double>& vecError);
@@ -196,11 +195,10 @@ public:
      *
      * @return True if the movement exceeds either threshold.
      */
-    static bool compareTransformation(const Eigen::MatrixX4f& mDevHeadT,
-                                      const Eigen::MatrixX4f& mDevHeadDest,
-                                      const float& fThreshRot,
-                                      const float& fThreshTrans);
-
+    static bool compareTransformation(const Transform3D<float>& mDevHeadT,
+                                      const Transform3D<float>& mDevHeadDest,
+                                      float fThreshRot,
+                                      float fThreshTrans);
 
     //=========================================================================================================
     // Results, set by fit(); devHeadTrans and errorDistances also seed the next fit

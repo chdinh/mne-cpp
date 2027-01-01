@@ -385,10 +385,10 @@ public:
         // Either direction is stored as head -> MRI; other frames are refused
         ConductorModel bem;
         mne::Transform headMri = mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
-        headMri.trans(0, 3) = 0.01f;
+        mne::matrix_view(headMri.trans)[0, 3] = 0.01f;
         MNE_COMPARE(bem.fwd_bem_set_head_mri_t(headMri.inverted()), 0);
         MNE_COMPARE(bem.head_mri_t.from, FIFFV_COORD_HEAD);
-        MNE_VERIFY(std::fabs(bem.head_mri_t.trans(0, 3) - 0.01f) < 1e-7f);
+        MNE_VERIFY(std::fabs(mne::matrix_view(bem.head_mri_t.trans)[0, 3] - 0.01f) < 1e-7f);
         MNE_COMPARE(bem.fwd_bem_set_head_mri_t(mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE)), -1);
     }
 

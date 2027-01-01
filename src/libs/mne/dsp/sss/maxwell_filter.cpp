@@ -752,7 +752,7 @@ Expected<MaxwellFilter::Basis> decompose(const Info& info, const MaxwellFilterPa
         }
         basis.origin = sphere->second;
     }
-    const Eigen::Matrix4d devHead = info.dev_head_t.trans.cast<double>();
+    const Eigen::Matrix4d devHead = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()).cast<double>();
     const Eigen::Matrix4d decompHead = head_position.value_or(devHead);
 
     // The reconstruction (S_recon) and the decomposition (_get_decomp)
@@ -1013,7 +1013,7 @@ Expected<std::pair<double, Vector3d>> mne::fit_sphere_to_headshape(const Info& i
     const double radius = std::sqrt(origin.squaredNorm() + x(3));
     if (origin_device) {
         // apply_trans(invert_transform(dev_head_t), origin): the inverse of the single-precision transform
-        const Eigen::Matrix4d headDev = info.dev_head_t.trans.cast<double>().inverse();
+        const Eigen::Matrix4d headDev = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()).cast<double>().inverse();
         *origin_device = headDev.topLeftCorner<3, 3>() * origin + headDev.topRightCorner<3, 1>();
     }
     return std::make_pair(radius, origin);
@@ -1040,7 +1040,7 @@ Expected<MatrixXd> mne::maxwell_filter(const Info& info, const MatrixXd& data, c
     }
     // _check_pos: the decomposition at the head position of dev_head_t as a quaternion (orthonormal), the
     // reconstruction at dev_head_t itself
-    const Eigen::Matrix4d devHead = info.dev_head_t.trans.cast<double>();
+    const Eigen::Matrix4d devHead = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()).cast<double>();
     Eigen::Matrix4d position = devHead;
     position.topLeftCorner<3, 3>() = quaternion_rotation(rotation_quaternion(devHead.topLeftCorner<3, 3>()));
     Expected<MaxwellFilter::Basis> basis = decompose(info, params, position);

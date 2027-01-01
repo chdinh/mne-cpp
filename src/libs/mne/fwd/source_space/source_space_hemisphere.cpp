@@ -565,7 +565,7 @@ bool SourceSpaceHemisphere::transform_hemisphere_to(fiff_int_t dest, const mne::
         return false;
     }
 
-    MatrixXf t = trans.trans.block(0, 0, 3, 4);
+    MatrixXf t = Eigen::Map<const Eigen::Matrix4f>(trans.trans.data()).block(0, 0, 3, 4);
     //        res             = src;
     this->coord_frame = dest;
     MatrixXf t_rr = MatrixXf::Ones(this->np, 4);

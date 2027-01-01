@@ -72,22 +72,6 @@ constexpr int OK = 0;
 [[maybe_unused]] constexpr int Z = 2;
 [[maybe_unused]] constexpr int NNEIGHBORS = 26;
 
-//============================= make_volume_source_space.c =============================
-
-[[maybe_unused]] static std::optional<mne::Transform> make_voxel_ras_trans(const Eigen::Vector3f& r0,
-                                                                           const Eigen::Vector3f& x_ras,
-                                                                           const Eigen::Vector3f& y_ras,
-                                                                           const Eigen::Vector3f& z_ras,
-                                                                           const Eigen::Vector3f& voxel_size)
-{
-    Eigen::Matrix3f rot;
-    rot.row(0) = x_ras.transpose() * voxel_size[0];
-    rot.row(1) = y_ras.transpose() * voxel_size[1];
-    rot.row(2) = z_ras.transpose() * voxel_size[2];
-
-    return mne::Transform(FIFFV_MNE_COORD_MRI_VOXEL, FIFFV_COORD_MRI, rot, r0);
-}
-
 //=============================================================================================================
 // DEFINE MEMBER METHODS
 //=============================================================================================================

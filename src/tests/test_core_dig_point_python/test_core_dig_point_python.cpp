@@ -288,10 +288,10 @@ void TestCoreDigPointPython::writeRoundTrip()
     // A transform and its inverse cancel
     DigPointSet moved = inMri;
     mne::Transform shift;
-    shift.trans = Eigen::Matrix4f::Identity();
-    shift.trans(0, 3) = 0.5f;
-    shift.invtrans = Eigen::Matrix4f::Identity();
-    shift.invtrans(0, 3) = -0.5f;
+    shift.trans = mne::identity_transform<float>();
+    mne::matrix_view(shift.trans)[0, 3] = 0.5f;
+    shift.invtrans = mne::identity_transform<float>();
+    mne::matrix_view(shift.invtrans)[0, 3] = -0.5f;
     moved.apply_transform(shift);
     MNE_COMPARE(moved[0].r[0], inMri[0].r[0] + 0.5f);
     moved.apply_transform(shift, true);

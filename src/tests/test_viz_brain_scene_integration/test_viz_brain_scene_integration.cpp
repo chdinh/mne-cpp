@@ -435,7 +435,7 @@ void TestVizBrainSceneIntegration::brainView_constructAndSetters()
     // The head <-> MRI transform is found wherever it sits in the file; a file without one is refused
     mne::TransformSet allTrans;
     MNE_VERIFY(read_trans_chain(transPath, allTrans) > 0);
-    const mne::Transform devHead(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Eigen::Matrix3f::Identity(), Eigen::Vector3f(0.0f, 0.0f, 0.04f));
+    const mne::Transform devHead(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, mne::make_transform<float>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.0f, 0.0f, 0.04f}));
     const std::string reordered = mne::utf8_from_path(dir.file_path("mri-head-first-trans.fif"));
     const std::string devOnly = mne::utf8_from_path(dir.file_path("dev-head-trans.fif"));
     for (const std::string& path : {reordered, devOnly}) {

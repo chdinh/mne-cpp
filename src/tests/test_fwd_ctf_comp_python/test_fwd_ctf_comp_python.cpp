@@ -177,8 +177,8 @@ void TestMneCtfCompPython::readsCompensationData()
         -9.971782317e-01f, 6.203418125e-02f, 4.227717525e-02f, 1.184050301e-04f,
         3.345328769e-02f, -1.369570575e-01f, 9.900119895e-01f, 6.580017899e-02f,
         0.0f, 0.0f, 0.0f, 1.0f;
-    MNE_VERIFY((raw.info.dev_ctf_t.trans - devCtf).cwiseAbs().maxCoeff() < 1e-6f);
-    MNE_VERIFY((raw.info.dev_ctf_t.trans * raw.info.dev_ctf_t.invtrans - Matrix4f::Identity()).cwiseAbs().maxCoeff() < 1e-5f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(raw.info.dev_ctf_t.trans.data()) - devCtf).cwiseAbs().maxCoeff() < 1e-6f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(raw.info.dev_ctf_t.trans.data()) * Eigen::Map<const Eigen::Matrix4f>(raw.info.dev_ctf_t.invtrans.data()) - Matrix4f::Identity()).cwiseAbs().maxCoeff() < 1e-5f);
 }
 
 //=============================================================================================================
@@ -238,7 +238,7 @@ void TestMneCtfCompPython::fiffRawDataPicksCompensated()
     RowVectorXi sel(5);
     sel << 0, 3, 6, 10, 20;
     MatrixXd data, times;
-    SparseMatrix<double> mult;
+    Eigen::SparseMatrix<double> mult;
     if (returnMult)
         MNE_VERIFY(raw.read_raw_segment(data, times, mult, -1, -1, sel));
     else

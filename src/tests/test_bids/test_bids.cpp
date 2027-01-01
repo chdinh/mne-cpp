@@ -379,7 +379,7 @@ void TestBids::testElectrodesReadTsv()
     mne::Transform shift;
     shift.from = FIFFV_COORD_MRI;
     shift.to = FIFFV_COORD_HEAD;
-    shift.trans(0, 3) = 0.5f;
+    mne::matrix_view(shift.trans)[0, 3] = 0.5f;
     const mne::DigPointSet moved = BIDSElectrode::to_fiff_dig_points(electrodes, shift);
     MNE_COMPARE(moved[0].coord_frame, FIFFV_COORD_HEAD);
     MNE_COMPARE(moved[0].r[0], x + 0.5f);

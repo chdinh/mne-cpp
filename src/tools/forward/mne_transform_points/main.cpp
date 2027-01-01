@@ -178,7 +178,8 @@ int main(int argc, char* argv[])
     for (Eigen::Index i = 0; i < std::ssize(points); ++i)
         rr.row(i) = points[static_cast<std::size_t>(i)].transpose();
 
-    const MatrixX3f transformed = trans.apply_trans(rr);
+    const mne::Matrix<float> moved = trans.apply_trans(MatrixView<const float>(rr.data(), points.size(), 3));
+    const MatrixX3f transformed = Eigen::Map<const MatrixX3f>(moved.data_handle(), rr.rows(), 3);
     if (!transformed.allFinite()) {
         return parser.fail("format", "The transform produced non-finite coordinates.", "Check the transform and the input points in metres.");
     }

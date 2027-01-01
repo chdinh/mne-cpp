@@ -3,6 +3,7 @@
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
 #include "../common/mne_test.h"
+#include "../common/rigid_transform.h"
 #include "../common/scoped_log_capture.h"
 #include <algorithm>
 #include <array>
@@ -98,7 +99,7 @@ public:
         makeOctahedron(skull, 0.08f, Vector3f::Zero());
         Matrix3f rotation;
         rotation << 0, -1, 0, 1, 0, 0, 0, 0, 1;
-        const mne::Transform mriHead(FIFFV_COORD_MRI, FIFFV_COORD_HEAD, rotation, Vector3f(0.012f, -0.021f, 0.033f));
+        const mne::Transform mriHead = mne::test::rigid_transform(FIFFV_COORD_MRI, FIFFV_COORD_HEAD, rotation, Vector3f(0.012f, -0.021f, 0.033f));
         std::vector<std::unique_ptr<SourceSpace>> spaces;
         for (int frame : {FIFFV_COORD_MRI, FIFFV_COORD_HEAD}) {
             auto space = SourceSpace::create_source_space(5);
@@ -161,7 +162,7 @@ public:
         MNE_COMPARE(volume->nuse, 6);
         MNE_COMPARE(volume->vertno.size(), vertices.size());
         MNE_VERIFY(volume->voxel_surf_RAS_t);
-        MNE_VERIFY(volume->voxel_surf_RAS_t->trans.col(3).head<3>().isApprox(Vector3f(0.04f, -0.10f, -0.04f)));
+        MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(volume->voxel_surf_RAS_t->trans.data()).col(3).head<3>().isApprox(Vector3f(0.04f, -0.10f, -0.04f)));
         for (std::size_t i = 0; i < vertices.size(); ++i) {
             const int vertex = vertices[i];
             MNE_COMPARE(volume->vertno[i].value(), vertex);
@@ -399,9 +400,9 @@ public:
         mne::Transform trans;
         trans.from = FIFFV_COORD_MRI;
         trans.to = FIFFV_COORD_HEAD;
-        trans.trans = Matrix4f::Identity();
-        trans.trans(0, 3) = 0.1f;
-        trans.invtrans = trans.trans.inverse();
+        trans.trans = mne::identity_transform<float>();
+        mne::matrix_view(trans.trans)[0, 3] = 0.1f;
+        mne::Transform::add_inverse(trans);
 
         bem.transform(trans);
         MNE_VERIFY(std::abs(bem[0].rr(0, 0) - 1.1f) < 0.01f);

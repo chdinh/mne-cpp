@@ -288,7 +288,7 @@ Expected<DigitizeHeadSurface> mne::subject_head_surface(const std::filesystem::p
     }
     head->source = utf8_from_path(surface);
     head->is_template = false;
-    head->mri_to_head = headToMri->invtrans.cast<double>();
+    head->mri_to_head = Eigen::Map<const Eigen::Matrix4f>(headToMri->invtrans.data()).cast<double>();
     return head;
 }
 

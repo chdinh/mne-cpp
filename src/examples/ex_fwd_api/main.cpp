@@ -92,12 +92,12 @@ void write_model_figure(const std::filesystem::path& bemPath, const mne::Transfo
     viz::FigurePlacement placement(FIFFV_COORD_HEAD);
     placement.add("dipole").at(Position(rd, FIFFV_COORD_HEAD));
     for (Index v = 0; v < bem[0].rr.rows(); v += 50) {
-        placement.add("inner_skull").at(Position(mriHead.trans.topLeftCorner<3, 3>() * bem[0].rr.row(v).transpose() + mriHead.trans.topRightCorner<3, 1>(), mriHead.to));
+        placement.add("inner_skull").at(Position(Eigen::Map<const Eigen::Matrix4f>(mriHead.trans.data()).topLeftCorner<3, 3>() * bem[0].rr.row(v).transpose() + Eigen::Map<const Eigen::Matrix4f>(mriHead.trans.data()).topRightCorner<3, 1>(), mriHead.to));
     }
     viz::BrainSnapshot snapshot;
     auto skull = std::make_shared<viz::BrainSurface>();
     skull->fromBemSurface(bem[0], viz::Color{230, 150, 90, 255});
-    skull->transform(mriHead.trans);
+    skull->transform(Eigen::Map<const Eigen::Matrix4f>(mriHead.trans.data()));
     skull->setTissueType(viz::BrainSurface::TissueInnerSkull);
     snapshot.set_surface("bem_inner_skull", skull);
     auto sphere = viz::MeshFactory::createSphere(r0, scalp, viz::Color{120, 170, 230, 255}, 4);
@@ -111,7 +111,7 @@ void write_model_figure(const std::filesystem::path& bemPath, const mne::Transfo
             coil.block<3, 1>(0, 1) = ch.chpos.ey;
             coil.block<3, 1>(0, 2) = ch.chpos.ez;
             coil.block<3, 1>(0, 3) = ch.chpos.r0;
-            const Eigen::Matrix4f head = info.dev_head_t.trans * coil;
+            const Eigen::Matrix4f head = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()) * coil;
             snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), viz::MeshFactory::createPlate(head.block<3, 1>(0, 3), head, viz::Color{90, 110, 140}, 0.014f));
             placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
             ++magnetometers;

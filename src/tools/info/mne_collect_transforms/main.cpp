@@ -48,7 +48,7 @@ static void printTransform(const mne::Transform& t)
 {
     Log::info("{} -> {} transform:", std::string(mne::Transform::frame_name(t.from)), std::string(mne::Transform::frame_name(t.to)));
     for (int i = 0; i < 3; i++) {
-        Log::info("  {:10.6f} {:10.6f} {:10.6f}  {:10.4f} mm", t.trans(i, 0), t.trans(i, 1), t.trans(i, 2), 1000.0f * t.trans(i, 3));
+        Log::info("  {:10.6f} {:10.6f} {:10.6f}  {:10.4f} mm", mne::matrix_view(t.trans)[i, 0], mne::matrix_view(t.trans)[i, 1], mne::matrix_view(t.trans)[i, 2], 1000.0f * mne::matrix_view(t.trans)[i, 3]);
     }
     Log::info("{}", "");
 }
@@ -144,7 +144,7 @@ int main(int argc, char* argv[])
         for (int i = 0; i < 4; ++i) {
             JSONArray row;
             for (int j = 0; j < 4; ++j) {
-                row.append(static_cast<double>(t.trans(i, j)));
+                row.append(static_cast<double>(mne::matrix_view(t.trans)[i, j]));
             }
             matrix.append(row);
         }

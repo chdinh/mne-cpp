@@ -289,14 +289,14 @@ void TestMneSourceSpacePython::transform_isRigidAndUpdatesFrame()
     mne::Transform t;
     t.from = 5; // FIFFV_COORD_MRI
     t.to = 4;   // FIFFV_COORD_HEAD
-    t.trans = Matrix4f::Identity();
-    t.trans(0, 3) = 0.01f;
+    t.trans = mne::identity_transform<float>();
+    mne::matrix_view(t.trans)[0, 3] = 0.01f;
 
     // The inverse of a pure translation is the opposite translation, so it can
     // be written down rather than computed. That keeps this test off Eigen's
     // LU module, which the library does not otherwise pull in.
-    t.invtrans = Matrix4f::Identity();
-    t.invtrans(0, 3) = -0.01f;
+    t.invtrans = mne::identity_transform<float>();
+    mne::matrix_view(t.invtrans)[0, 3] = -0.01f;
 
     MNE_COMPARE(s.transform_source_space(t), 0);
 

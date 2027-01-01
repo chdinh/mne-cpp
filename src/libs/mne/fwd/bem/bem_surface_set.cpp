@@ -236,7 +236,10 @@ void BEMSurfaceSet::warp(MatrixView<const float> source, MatrixView<const float>
 void BEMSurfaceSet::transform(const mne::Transform& trans)
 {
     for (BEMSurface& surface : m_surfaces) {
-        surface.rr = trans.apply_trans(surface.rr);
+        // The vertices are stored by rows
+        for (Index v = 0; v < surface.rr.rows(); ++v) {
+            mne::Transform::apply_trans(surface.rr.row(v).data(), trans, FIFFV_MOVE);
+        }
     }
 }
 
@@ -245,6 +248,9 @@ void BEMSurfaceSet::transform(const mne::Transform& trans)
 void BEMSurfaceSet::inverse_transform(const mne::Transform& trans)
 {
     for (BEMSurface& surface : m_surfaces) {
-        surface.rr = trans.apply_inverse_trans(surface.rr);
+        // The vertices are stored by rows
+        for (Index v = 0; v < surface.rr.rows(); ++v) {
+            mne::Transform::apply_inverse_trans(surface.rr.row(v).data(), trans, FIFFV_MOVE);
+        }
     }
 }

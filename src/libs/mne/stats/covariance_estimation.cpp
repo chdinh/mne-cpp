@@ -248,7 +248,7 @@ struct TypeShrinkage
 MatrixXd shrunk_fit(const MatrixXd& x, const std::vector<TypeShrinkage>& shrinkages)
 {
     MatrixXd cov = empirical(x);
-    Matrix<bool, Dynamic, Dynamic> zero = Matrix<bool, Dynamic, Dynamic>::Constant(cov.rows(), cov.cols(), false);
+    Eigen::Matrix<bool, Dynamic, Dynamic> zero = Eigen::Matrix<bool, Dynamic, Dynamic>::Constant(cov.rows(), cov.cols(), false);
     for (std::size_t a = 0; a < shrinkages.size(); ++a) {
         for (std::size_t b = a + 1; b < shrinkages.size(); ++b) {
             if (shrinkages[a].type == "eeg" || shrinkages[b].type == "eeg") {

@@ -100,8 +100,7 @@ int main(int argc, char* argv[])
     const bool device = frame == "device";
     const auto& transform = info.dev_head_t;
     const bool canTransform = transform.from == FIFFV_COORD_DEVICE && transform.to == FIFFV_COORD_HEAD &&
-        transform.trans.allFinite() && transform.invtrans.allFinite() &&
-        (transform.trans * transform.invtrans).isIdentity();
+        mne::is_finite(transform.trans) && mne::is_finite(transform.invtrans);
     std::string text;
     JSONArray sensors;
     int count = 0;

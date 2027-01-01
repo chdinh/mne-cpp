@@ -241,7 +241,7 @@ std::vector<double> inner_skull_distances(const std::filesystem::path& bem, cons
     if (inner == nullptr || inner->rr.rows() == 0 || inner->nn.rows() != inner->rr.rows()) {
         return {};
     }
-    const Eigen::Matrix4d trans = head_to_mri.trans.cast<double>();
+    const Eigen::Matrix4d trans = Eigen::Map<const Eigen::Matrix4f>(head_to_mri.trans.data()).cast<double>();
     std::vector<double> distances;
     for (const ECD& ecd : set) {
         const Eigen::Vector3f at = (trans * ecd.rd.cast<double>().homogeneous()).head<3>().cast<float>();
@@ -1028,8 +1028,8 @@ void AnalyzeCommands::register_dipole_commands()
         plan.finish = [this, outcome](const JSONValue&) -> Outcome {
             // The sources lie in the MRI of the forward solution: another head to MRI transform misplaces them
             if (const std::optional<Transform> headToMri = m_session.head_to_mri(); headToMri && outcome->forward_head_to_mri && !outcome->dipoles.set.empty()) {
-                const Eigen::Matrix4d session = headToMri->trans.cast<double>();
-                const Eigen::Matrix4d forward = outcome->forward_head_to_mri->trans.cast<double>();
+                const Eigen::Matrix4d session = Eigen::Map<const Eigen::Matrix4f>(headToMri->trans.data()).cast<double>();
+                const Eigen::Matrix4d forward = Eigen::Map<const Eigen::Matrix4f>(outcome->forward_head_to_mri->trans.data()).cast<double>();
                 for (const ECD& ecd : outcome->dipoles.set) {
                     const Eigen::Vector4d at = ecd.rd.cast<double>().homogeneous();
                     if (const double apart = ((session - forward) * at).head<3>().norm(); apart > 0.001) {

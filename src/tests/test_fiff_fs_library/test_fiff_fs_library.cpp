@@ -572,8 +572,8 @@ void TestFiffFsLibrary::fiff_coordTransReadWrite()
     const mne::Transform trans2 = read_trans(transPath()).value();
     MNE_COMPARE(trans2.from, FIFFV_COORD_DEVICE);
     MNE_COMPARE(trans2.to, FIFFV_COORD_HEAD);
-    MNE_VERIFY(std::fabs(trans2.trans(0, 3) + 6.129309069e-03f) < 1e-8f);
-    MNE_VERIFY(std::fabs(trans2.trans(2, 3) - 6.474152207e-02f) < 1e-8f);
+    MNE_VERIFY(std::fabs(mne::matrix_view(trans2.trans)[0, 3] + 6.129309069e-03f) < 1e-8f);
+    MNE_VERIFY(std::fabs(mne::matrix_view(trans2.trans)[2, 3] - 6.474152207e-02f) < 1e-8f);
 
     mne::Transform inv = trans.inverted();
     MNE_COMPARE(inv.from, trans.to);
@@ -583,8 +583,8 @@ void TestFiffFsLibrary::fiff_coordTransReadWrite()
     point(0, 0) = 0.0f;
     point(0, 1) = 0.0f;
     point(0, 2) = 0.05f;
-    MatrixX3f transformed = trans.apply_trans(point);
-    MatrixX3f back = inv.apply_trans(transformed);
+    MatrixX3f transformed = Eigen::Map<const Eigen::MatrixX3f>(trans.apply_trans(mne::MatrixView<const float>(point.data(), point.rows(), 3)).data_handle(), point.rows(), 3);
+    MatrixX3f back = Eigen::Map<const Eigen::MatrixX3f>(inv.apply_trans(mne::MatrixView<const float>(transformed.data(), transformed.rows(), 3)).data_handle(), transformed.rows(), 3);
     MNE_VERIFY((point - back).norm() < 1e-4f);
 }
 
@@ -1124,14 +1124,14 @@ void TestFiffFsLibrary::fiffCoordTrans_inverse()
     mne::Transform trans;
     trans.from = 4;
     trans.to = 5;
-    trans.trans = Matrix4f::Identity();
-    trans.trans(0, 3) = 0.01f;
-    trans.invtrans = Matrix4f::Identity();
-    trans.invtrans(0, 3) = -0.01f;
+    trans.trans = mne::identity_transform<float>();
+    mne::matrix_view(trans.trans)[0, 3] = 0.01f;
+    trans.invtrans = mne::identity_transform<float>();
+    mne::matrix_view(trans.invtrans)[0, 3] = -0.01f;
     mne::Transform inv = trans.inverted();
     MNE_COMPARE(inv.from, trans.to);
     MNE_COMPARE(inv.to, trans.from);
-    MNE_VERIFY(std::abs(inv.trans(0, 3) - (-0.01f)) < 1e-6f);
+    MNE_VERIFY(std::abs(mne::matrix_view(inv.trans)[0, 3] - (-0.01f)) < 1e-6f);
 }
 
 void TestFiffFsLibrary::fiffCoordTrans_applyTransAndInverse()
@@ -1139,17 +1139,17 @@ void TestFiffFsLibrary::fiffCoordTrans_applyTransAndInverse()
     mne::Transform trans;
     trans.from = 4;
     trans.to = 5;
-    trans.trans = Matrix4f::Identity();
-    trans.trans(0, 3) = 0.05f;
-    trans.trans(1, 3) = 0.03f;
-    trans.invtrans = Matrix4f::Identity();
-    trans.invtrans(0, 3) = -0.05f;
-    trans.invtrans(1, 3) = -0.03f;
+    trans.trans = mne::identity_transform<float>();
+    mne::matrix_view(trans.trans)[0, 3] = 0.05f;
+    mne::matrix_view(trans.trans)[1, 3] = 0.03f;
+    trans.invtrans = mne::identity_transform<float>();
+    mne::matrix_view(trans.invtrans)[0, 3] = -0.05f;
+    mne::matrix_view(trans.invtrans)[1, 3] = -0.03f;
     MatrixX3f point(1, 3);
     point << 0.0f, 0.0f, 0.0f;
-    MatrixX3f transformed = trans.apply_trans(point);
+    MatrixX3f transformed = Eigen::Map<const Eigen::MatrixX3f>(trans.apply_trans(mne::MatrixView<const float>(point.data(), point.rows(), 3)).data_handle(), point.rows(), 3);
     MNE_VERIFY(std::abs(transformed(0, 0) - 0.05f) < 1e-6f);
-    MatrixX3f back = trans.apply_inverse_trans(transformed);
+    MatrixX3f back = Eigen::Map<const Eigen::MatrixX3f>(trans.apply_inverse_trans(mne::MatrixView<const float>(transformed.data(), transformed.rows(), 3)).data_handle(), transformed.rows(), 3);
     MNE_VERIFY((back - point).norm() < 1e-6f);
 }
 
@@ -1158,15 +1158,15 @@ void TestFiffFsLibrary::fiffCoordTrans_compose()
     mne::Transform t1;
     t1.from = 4;
     t1.to = 5;
-    t1.trans = Matrix4f::Identity();
-    t1.trans(0, 3) = 0.01f;
-    t1.invtrans = Matrix4f::Identity();
-    t1.invtrans(0, 3) = -0.01f;
+    t1.trans = mne::identity_transform<float>();
+    mne::matrix_view(t1.trans)[0, 3] = 0.01f;
+    t1.invtrans = mne::identity_transform<float>();
+    mne::matrix_view(t1.invtrans)[0, 3] = -0.01f;
     mne::Transform inv = t1.inverted();
     mne::Transform inv2 = inv.inverted();
     MNE_COMPARE(inv2.from, t1.from);
     MNE_COMPARE(inv2.to, t1.to);
-    MNE_VERIFY(std::abs(inv2.trans(0, 3) - t1.trans(0, 3)) < 1e-6f);
+    MNE_VERIFY(std::abs(mne::matrix_view(inv2.trans)[0, 3] - mne::matrix_view(t1.trans)[0, 3]) < 1e-6f);
 }
 
 //=============================================================================================================
@@ -1293,8 +1293,8 @@ void TestFiffFsLibrary::fiffStream_writeCoordTrans()
     mne::Transform trans;
     trans.from = FIFFV_COORD_HEAD;
     trans.to = FIFFV_COORD_MRI;
-    trans.trans = Matrix4f::Identity();
-    trans.invtrans = Matrix4f::Identity();
+    trans.trans = mne::identity_transform<float>();
+    trans.invtrans = mne::identity_transform<float>();
     fiff_long_t pos = stream->write_coord_trans(trans);
     MNE_VERIFY(pos >= 0);
     stream->end_file();
@@ -1380,7 +1380,7 @@ void TestFiffFsLibrary::fiffStream_writeRawBuffer()
     RowVectorXd cals = RowVectorXd::Ones(5) * 1e-12;
     bool ok2 = stream->write_raw_buffer(rawBuf, cals);
     MNE_VERIFY(ok2);
-    SparseMatrix<double> mult(5, 5);
+    Eigen::SparseMatrix<double> mult(5, 5);
     mult.setIdentity();
     bool ok3 = stream->write_raw_buffer(rawBuf, mult);
     MNE_VERIFY(ok3);
@@ -1391,7 +1391,7 @@ void TestFiffFsLibrary::fiffStream_writeRawBuffer()
 void TestFiffFsLibrary::fiffStream_writeSparseMatrix()
 {
     auto stream = FIFFStream::start_file(std::make_unique<mne::MemoryByteStream>());
-    SparseMatrix<float> sparseMat(4, 4);
+    Eigen::SparseMatrix<float> sparseMat(4, 4);
     sparseMat.insert(0, 0) = 1.0f;
     sparseMat.insert(1, 1) = 2.0f;
     sparseMat.insert(2, 2) = 3.0f;

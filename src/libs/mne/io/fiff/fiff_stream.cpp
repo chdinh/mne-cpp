@@ -1014,20 +1014,17 @@ mne::Expected<DigitizerData> FIFFStream::read_digitizer_data(const std::shared_p
 
 namespace
 {
-/** A BabyMEG measurement can store head to device. Invert the forward matrix:
- * the cached inverse in the file is redundant and may be stale. */
+/** A BabyMEG measurement can store head to device. */
 bool measurement_transform(const mne::Transform& candidate, mne::Transform& device, mne::Transform& ctf)
 {
     if (candidate.from == FIFFV_COORD_DEVICE && candidate.to == FIFFV_COORD_HEAD) {
         device = candidate;
     } else if (candidate.from == FIFFV_COORD_HEAD && candidate.to == FIFFV_COORD_DEVICE) {
-        const auto inverse = candidate.trans.cast<double>().inverse().eval();
-        if (!candidate.trans.allFinite() || !inverse.allFinite() || !inverse.cast<float>().allFinite()) {
+        device = candidate.inverted();
+        if (!mne::is_finite(device.trans) || !mne::is_finite(device.invtrans)) {
             Log::warning("{} Cannot invert the head-to-device transformation", mne::placement_issue_tag(mne::PlacementIssue::MissingTransform));
             return false;
         }
-        device = candidate.inverted();
-        device.trans = inverse.cast<float>();
     } else if (candidate.from == FIFFV_MNE_COORD_CTF_HEAD && candidate.to == FIFFV_COORD_HEAD) {
         ctf = candidate;
     }
@@ -1445,7 +1442,7 @@ bool FIFFStream::read_meas_info(const std::shared_ptr<FIFFDirNode>& p_Node, Info
     info.ctf_head_t = ctf_head_t;
     info.all_coord_trans = all_coord_trans;
     if (!info.dev_head_t.empty() && !info.ctf_head_t.empty())
-        info.dev_ctf_t = mne::Transform(FIFFV_COORD_DEVICE, FIFFV_MNE_COORD_CTF_HEAD, ctf_head_t.invtrans * dev_head_t.trans);
+        info.dev_ctf_t = mne::Transform(FIFFV_COORD_DEVICE, FIFFV_MNE_COORD_CTF_HEAD, mne::matmul(ctf_head_t.invtrans, dev_head_t.trans));
     else
         info.dev_ctf_t.clear();
 
@@ -2208,18 +2205,18 @@ fiff_long_t FIFFStream::write_coord_trans(const mne::Transform& trans)
     std::int32_t r = 0, c = 0;
     for (r = 0; r < 3; ++r)
         for (c = 0; c < 3; ++c)
-            write(static_cast<float>(trans.trans(r, c)));
+            write(static_cast<float>(mne::matrix_view(trans.trans)[r, c]));
     for (r = 0; r < 3; ++r)
-        write(static_cast<float>(trans.trans(r, 3)));
+        write(static_cast<float>(mne::matrix_view(trans.trans)[r, 3]));
 
     //
     //   ...and its inverse
     //
     for (r = 0; r < 3; ++r)
         for (c = 0; c < 3; ++c)
-            write(static_cast<float>(trans.invtrans(r, c)));
+            write(static_cast<float>(mne::matrix_view(trans.invtrans)[r, c]));
     for (r = 0; r < 3; ++r)
-        write(static_cast<float>(trans.invtrans(r, 3)));
+        write(static_cast<float>(mne::matrix_view(trans.invtrans)[r, 3]));
 
     return pos;
 }

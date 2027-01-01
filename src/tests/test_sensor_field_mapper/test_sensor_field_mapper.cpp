@@ -295,7 +295,7 @@ void TestSensorFieldMapper::fieldMapsInMriFrame()
     const Evoked evoked = read_evoked(data / "sample_audvis-ave.fif", 0).value();
     const auto headMri = read_trans(data / "all-trans.fif", FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
     MNE_VERIFY(headMri.has_value());
-    MNE_VERIFY(headMri->trans.col(3).head<3>().norm() > 0.01f);
+    MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(headMri->trans.data()).col(3).head<3>().norm() > 0.01f);
 
     MatrixX3f headRr(6, 3);
     headRr << 0.09f, 0.0f, 0.04f, -0.09f, 0.0f, 0.04f, 0.0f, 0.09f, 0.04f, 0.0f, -0.09f, 0.04f, 0.0f, 0.0f, 0.13f, 0.05f, 0.05f, 0.1f;
@@ -304,9 +304,9 @@ void TestSensorFieldMapper::fieldMapsInMriFrame()
     MatrixX3i tris(4, 3);
     tris << 0, 2, 4, 2, 1, 4, 1, 3, 4, 3, 0, 4;
     const auto toMri = [&headMri](const MatrixX3f& rr) {
-        return MatrixX3f((rr.rowwise().homogeneous() * headMri->trans.transpose()).leftCols<3>());
+        return MatrixX3f((rr.rowwise().homogeneous() * Eigen::Map<const Eigen::Matrix4f>(headMri->trans.data()).transpose()).leftCols<3>());
     };
-    const Matrix3f rotation = headMri->trans.topLeftCorner<3, 3>();
+    const Matrix3f rotation = Eigen::Map<const Eigen::Matrix4f>(headMri->trans.data()).topLeftCorner<3, 3>();
     const auto surfacesIn = [&](bool mri) {
         auto head = std::make_shared<BrainSurface>();
         head->createFromData(mri ? toMri(headRr) : headRr, tris, kGray);

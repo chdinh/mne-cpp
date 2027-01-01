@@ -76,7 +76,7 @@ static Info createSyntheticMegInfo(int nChannels = 102)
         info.chs.push_back(ch);
         info.ch_names.push_back(ch.ch_name);
     }
-    info.dev_head_t = mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Eigen::Matrix4f::Identity());
+    info.dev_head_t = mne::Transform::identity(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD);
     return info;
 }
 

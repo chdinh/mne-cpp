@@ -30,6 +30,7 @@
 //=============================================================================================================
 
 #include "../common/mne_test.h"
+#include "../common/rigid_transform.h"
 #include "../common/scoped_log_capture.h"
 #include <mne/base/log.h>
 #include <mne/core/channel_info.h>
@@ -260,7 +261,7 @@ void TestFwdBemFieldIntegrals::coilFrames()
     // Head -> MRI: quarter turn about z, then (-2, 1, 1) mm. The source lies inside the octahedron.
     Matrix3f rotation;
     rotation << 0, -1, 0, 1, 0, 0, 0, 0, 1;
-    const mne::Transform headToMri(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, rotation, Vector3f(-0.002f, 0.001f, 0.001f));
+    const mne::Transform headToMri = mne::test::rigid_transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, rotation, Vector3f(-0.002f, 0.001f, 0.001f));
     const Vector3f rd(0.002f, -0.003f, 0.001f), moment(3e-9f, 4e-9f, 0);
     const Vector3d source(0.001, 0.003, 0.002), dipole(-4e-9, 3e-9, 0);
     const Vector3d dest(0.03, -0.02, 0.06), dir(0, 0.6, 0.8);

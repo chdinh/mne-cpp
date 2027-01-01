@@ -121,12 +121,12 @@ void TestBIDSCoordinateSystem::testToTransform()
     const auto trans = cs.to_fiff_coord_trans(FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
     MNE_COMPARE(trans.from, FIFFV_COORD_HEAD);
     MNE_COMPARE(trans.to, FIFFV_COORD_MRI);
-    MNE_COMPARE(trans.trans(0, 3), 0.005f);
+    MNE_COMPARE((mne::matrix_view(trans.trans)[0, 3]), 0.005f);
 
     cs.units = "cm";
-    MNE_COMPARE(cs.to_fiff_coord_trans().trans(0, 3), 0.05f);
+    MNE_COMPARE(cs.to_fiff_coord_trans().trans[12], 0.05f);
     cs.units = "m";
-    MNE_COMPARE(cs.to_fiff_coord_trans().trans(0, 3), 5.0f);
+    MNE_COMPARE(cs.to_fiff_coord_trans().trans[12], 5.0f);
 }
 
 //=============================================================================================================

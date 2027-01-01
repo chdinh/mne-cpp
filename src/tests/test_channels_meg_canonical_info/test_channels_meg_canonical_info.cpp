@@ -99,7 +99,7 @@ void TestChannelsMegCanonicalInfo::testSystems()
         MNE_COMPARE(static_cast<std::size_t>(info->nchan), chs.size());
         MNE_COMPARE(info->chs.size(), chs.size());
         MNE_COMPARE(static_cast<double>(info->sfreq), expected["sfreq"].to_double());
-        MNE_VERIFY((info->dev_head_t.trans - Eigen::Matrix4f::Identity()).cwiseAbs().maxCoeff() == 0.0f);
+        MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(info->dev_head_t.trans.data()) - Eigen::Matrix4f::Identity()).cwiseAbs().maxCoeff() == 0.0f);
         int fieldsDiffer = 0;
         double locError = 0.0;
         double nearest = 1.0;

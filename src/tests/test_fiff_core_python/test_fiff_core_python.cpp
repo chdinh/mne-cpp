@@ -41,6 +41,7 @@
 //=============================================================================================================
 
 #include "../common/mne_test.h"
+#include "../common/rigid_transform.h"
 #include <mne/base/temporary_directory.h>
 #include <mne/base/log.h>
 #include <mne/core/channel_name.h>
@@ -880,9 +881,9 @@ void TestFiffCorePython::readTransformFromNode()
     // For the inverted case the stored matrix becomes the inverse.
     const bool stored = (from == FIFFV_COORD_DEVICE);
     const auto& m = stored ? t.trans : t.invtrans;
-    MNE_COMPARE(m(0, 3), tx);
-    MNE_COMPARE(m(2, 3), tz);
-    MNE_VERIFY((t.trans * t.invtrans - Matrix4f::Identity()).cwiseAbs().maxCoeff() < 1e-6f);
+    MNE_COMPARE(m[12], tx);
+    MNE_COMPARE(m[14], tz);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(t.trans.data()) * Eigen::Map<const Eigen::Matrix4f>(t.invtrans.data()) - Matrix4f::Identity()).cwiseAbs().maxCoeff() < 1e-6f);
 }
 
 //=============================================================================================================
@@ -894,10 +895,10 @@ void TestFiffCorePython::readTransform_fromFile()
     // Stored as 1 -> 4; asking for 4 -> 1 must invert it.
     const mne::Transform fwd = read_trans(path, FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD).value();
     const mne::Transform inv = read_trans(path, FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE).value();
-    MNE_COMPARE(fwd.trans(0, 3), -0.006129309069365263f);
+    MNE_COMPARE((mne::matrix_view(fwd.trans)[0, 3]), -0.006129309069365263f);
     MNE_COMPARE(inv.from, FIFFV_COORD_HEAD);
     MNE_COMPARE(inv.to, FIFFV_COORD_DEVICE);
-    MNE_VERIFY((inv.trans - fwd.invtrans).cwiseAbs().maxCoeff() < 1e-6f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(inv.trans.data()) - Eigen::Map<const Eigen::Matrix4f>(fwd.invtrans.data())).cwiseAbs().maxCoeff() < 1e-6f);
 
     MNE_VERIFY(!read_trans(path, FIFFV_COORD_DEVICE, FIFFV_COORD_MRI));
     MNE_VERIFY(!read_trans(dataPath("does-not-exist.fif"), FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD));
@@ -944,9 +945,9 @@ void TestFiffCorePython::readTransformAscii_errors()
         MNE_COMPARE(t.from, FIFFV_COORD_HEAD);
         MNE_COMPARE(t.to, FIFFV_COORD_MRI);
         // Translations are given in millimetres and stored in metres.
-        MNE_COMPARE(t.trans(0, 3), 0.01f);
-        MNE_COMPARE(t.trans(1, 3), 0.02f);
-        MNE_COMPARE(t.trans(2, 3), 0.03f);
+        MNE_COMPARE((mne::matrix_view(t.trans)[0, 3]), 0.01f);
+        MNE_COMPARE((mne::matrix_view(t.trans)[1, 3]), 0.02f);
+        MNE_COMPARE((mne::matrix_view(t.trans)[2, 3]), 0.03f);
     }
 }
 
@@ -976,8 +977,8 @@ void TestFiffCorePython::combine_orientations()
     // passed, device -> MRI must come out the same.
     const Matrix3f r1 = AngleAxisf(0.3f, Vector3f(0.0f, 0.0f, 1.0f)).toRotationMatrix();
     const Matrix3f r2 = AngleAxisf(-0.2f, Vector3f(1.0f, 0.0f, 0.0f)).toRotationMatrix();
-    const mne::Transform devHead(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, r1, Vector3f(0.01f, -0.02f, 0.04f));
-    const mne::Transform mriHead(FIFFV_COORD_MRI, FIFFV_COORD_HEAD, r2, Vector3f(-0.003f, 0.005f, 0.02f));
+    const mne::Transform devHead = mne::test::rigid_transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, r1, Vector3f(0.01f, -0.02f, 0.04f));
+    const mne::Transform mriHead = mne::test::rigid_transform(FIFFV_COORD_MRI, FIFFV_COORD_HEAD, r2, Vector3f(-0.003f, 0.005f, 0.02f));
 
     const mne::Transform t1 = invertFirst ? devHead.inverted() : devHead;
     const mne::Transform t2 = invertSecond ? mriHead.inverted() : mriHead;
@@ -989,8 +990,9 @@ void TestFiffCorePython::combine_orientations()
 
     MatrixX3f p(2, 3);
     p << 0.05f, 0.01f, -0.02f, -0.03f, 0.07f, 0.04f;
-    const MatrixX3f viaHead = mriHead.apply_inverse_trans(devHead.apply_trans(p));
-    MNE_VERIFY((res.apply_trans(p) - viaHead).cwiseAbs().maxCoeff() < 1e-6f);
+    const mne::Matrix<float> inHead = devHead.apply_trans(mne::MatrixView<const float>(p.data(), p.rows(), 3));
+    const MatrixX3f viaHead = Eigen::Map<const MatrixX3f>(mriHead.apply_inverse_trans(inHead).data_handle(), p.rows(), 3);
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixX3f>(res.apply_trans(mne::MatrixView<const float>(p.data(), p.rows(), 3)).data_handle(), p.rows(), 3) - viaHead).cwiseAbs().maxCoeff() < 1e-6f);
 
     // Frames that cannot be chained.
     MNE_VERIFY(mne::Transform::combine(FIFFV_COORD_DEVICE, FIFFV_MNE_COORD_MNI_TAL, t1, t2).empty());
@@ -1002,13 +1004,13 @@ void TestFiffCorePython::applyTrans_withoutMove()
 {
     // do_move = false transforms directions: rotation only, no translation.
     const Matrix3f r = AngleAxisf(0.5f, Vector3f(0.0f, 1.0f, 0.0f)).toRotationMatrix();
-    const mne::Transform t(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, r, Vector3f(1.0f, 2.0f, 3.0f));
+    const mne::Transform t = mne::test::rigid_transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, r, Vector3f(1.0f, 2.0f, 3.0f));
 
     MatrixX3f v(1, 3);
     v << 0.0f, 0.0f, 1.0f;
-    const MatrixX3f rotated = t.apply_trans(v, false);
+    const MatrixX3f rotated = Eigen::Map<const Eigen::MatrixX3f>(t.apply_trans(mne::MatrixView<const float>(v.data(), v.rows(), 3), false).data_handle(), v.rows(), 3);
     MNE_VERIFY((rotated.row(0).transpose() - r * Vector3f(0.0f, 0.0f, 1.0f)).norm() < 1e-6f);
-    MNE_VERIFY((t.apply_inverse_trans(rotated, false) - v).norm() < 1e-6f);
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixX3f>(t.apply_inverse_trans(mne::MatrixView<const float>(rotated.data(), rotated.rows(), 3), false).data_handle(), rotated.rows(), 3) - v).norm() < 1e-6f);
 }
 
 //=============================================================================================================

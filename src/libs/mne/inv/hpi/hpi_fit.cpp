@@ -193,9 +193,12 @@ Eigen::MatrixXd HPIFit::computeSeedPoints(const Eigen::MatrixXd& matAmplitudes,
 
     const double dError = std::accumulate(vecError.begin(), vecError.end(), .0) / vecError.size();
 
-    if (transDevHead.trans != MatrixXd::Identity(4, 4).cast<float>() && dError < 0.010) {
+    if (transDevHead.trans != identity_transform<float>() && dError < 0.010) {
         // if good last fit, use old trafo
-        matCoilsSeed = transDevHead.apply_inverse_trans(matCoilsHead.cast<float>()).cast<double>();
+        for (int coil = 0; coil < iNumCoils; ++coil) {
+            const Vec3<double> seed = transform_point(matrix_cast<double>(transDevHead.invtrans), {matCoilsHead(coil, 0), matCoilsHead(coil, 1), matCoilsHead(coil, 2)});
+            matCoilsSeed.row(coil) << seed[0], seed[1], seed[2];
+        }
     } else {
         // if not, find max amplitudes in channels
         VectorXi vecChIdcs(iNumCoils);
@@ -374,7 +377,7 @@ mne::Transform HPIFit::computeDeviceHeadTransformation(const Eigen::MatrixXd& ma
                                                        const Eigen::MatrixXd& matCoilsHead)
 {
     const MatrixXd matTrans = computeTransformation(matCoilsHead, matCoilsDev);
-    return mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, matTrans.cast<float>(), true);
+    return mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, MatrixView<const double>(matTrans.data(), static_cast<std::size_t>(matTrans.rows()), static_cast<std::size_t>(matTrans.cols())));
 }
 
 //=============================================================================================================
@@ -392,8 +395,12 @@ std::vector<double> HPIFit::computeEstimationError(const Eigen::MatrixXd& matCoi
                                                    const mne::Transform& transDevHead)
 {
     //Calculate Error
-    MatrixXd matTemp = matCoilsDev;
-    MatrixXd matTestPos = transDevHead.apply_trans(matTemp.cast<float>()).cast<double>();
+    const Transform3D<double> devHead = matrix_cast<double>(transDevHead.trans);
+    MatrixXd matTestPos(matCoilsDev.rows(), 3);
+    for (Eigen::Index coil = 0; coil < matCoilsDev.rows(); ++coil) {
+        const Vec3<double> head = transform_point(devHead, {matCoilsDev(coil, 0), matCoilsDev(coil, 1), matCoilsDev(coil, 2)});
+        matTestPos.row(coil) << head[0], head[1], head[2];
+    }
     MatrixXd matDiffPos = matTestPos - matCoilsHead;
 
     // compute error
@@ -429,15 +436,17 @@ mne::DigPointSet HPIFit::getFittedPointSet(const Eigen::MatrixXd& matCoilsDev)
 //=============================================================================================================
 
 void HPIFit::storeHeadPosition(float fTime,
-                               const Eigen::MatrixXf& transDevHead,
+                               const Transform3D<float>& matTransDevHead,
                                Eigen::MatrixXd& matPosition,
                                const Eigen::VectorXd& vecGoF,
                                const std::vector<double>& vecError)
-
 {
-    Matrix3f matRot = transDevHead.block(0, 0, 3, 3);
-
+    const Matrix3f matRot = Eigen::Map<const Matrix4f>(matTransDevHead.data()).topLeftCorner<3, 3>();
     Eigen::Quaternionf quatHPI(matRot);
+    if (quatHPI.w() < 0.0f) {
+        // q and -q are the same rotation. Readers take the one with a positive scalar part, which the format leaves out.
+        quatHPI.coeffs() *= -1.0f;
+    }
     double dError = std::accumulate(vecError.begin(), vecError.end(), .0) / vecError.size(); // HPI estimation Error
 
     matPosition.conservativeResize(matPosition.rows() + 1, 10);
@@ -445,9 +454,9 @@ void HPIFit::storeHeadPosition(float fTime,
     matPosition(matPosition.rows() - 1, 1) = quatHPI.x();
     matPosition(matPosition.rows() - 1, 2) = quatHPI.y();
     matPosition(matPosition.rows() - 1, 3) = quatHPI.z();
-    matPosition(matPosition.rows() - 1, 4) = transDevHead(0, 3);
-    matPosition(matPosition.rows() - 1, 5) = transDevHead(1, 3);
-    matPosition(matPosition.rows() - 1, 6) = transDevHead(2, 3);
+    matPosition(matPosition.rows() - 1, 4) = matTransDevHead[12];
+    matPosition(matPosition.rows() - 1, 5) = matTransDevHead[13];
+    matPosition(matPosition.rows() - 1, 6) = matTransDevHead[14];
     matPosition(matPosition.rows() - 1, 7) = vecGoF.mean();
     matPosition(matPosition.rows() - 1, 8) = dError;
     matPosition(matPosition.rows() - 1, 9) = 0;
@@ -455,28 +464,15 @@ void HPIFit::storeHeadPosition(float fTime,
 
 //=============================================================================================================
 
-bool HPIFit::compareTransformation(const MatrixX4f& mDevHeadT,
-                                   const MatrixX4f& mDevHeadDest,
-                                   const float& fThreshRot,
-                                   const float& fThreshTrans)
+bool HPIFit::compareTransformation(const Transform3D<float>& mDevHeadT,
+                                   const Transform3D<float>& mDevHeadDest,
+                                   float fThreshRot,
+                                   float fThreshTrans)
 {
     bool bState = false;
-
-    Matrix3f mRot = mDevHeadT.block(0, 0, 3, 3);
-    Matrix3f mRotDest = mDevHeadDest.block(0, 0, 3, 3);
-
-    VectorXf vTrans = mDevHeadT.block(0, 3, 3, 1);
-    VectorXf vTransDest = mDevHeadDest.block(0, 3, 3, 1);
-
-    Quaternionf quat(mRot);
-    Quaternionf quatNew(mRotDest);
-
-    // Compare Rotation
-    float fAngle = quat.angularDistance(quatNew);
-    fAngle = fAngle * 180 / std::numbers::pi;
-
-    // Compare translation
-    float fMove = (vTrans - vTransDest).norm();
+    const mne::Transform current(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, mDevHeadT);
+    const float fAngle = current.angle_to(mDevHeadDest);
+    const float fMove = current.translation_to(mDevHeadDest);
 
     // compare to thresholds and update
     if (fMove > fThreshTrans) {

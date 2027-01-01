@@ -2269,11 +2269,11 @@ JSONObject ScanSession::recording_head_locked(const std::filesystem::path& file,
             if (version == 0 || (m_digitizationApplied && before != m_fitsBefore.end() && version <= before->second)) {
                 continue;
             }
-            head.dev_head_t = Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Eigen::Matrix4f(fit.dev_head_t.cast<float>()));
+            head.dev_head_t = Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, MatrixView<const double>(fit.dev_head_t.data(), 4, 4));
             JSONArray transform;
             for (int row = 0; row < 4; ++row) {
                 for (int col = 0; col < 4; ++col) {
-                    transform.append(static_cast<double>(head.dev_head_t->trans(row, col)));
+                    transform.append(static_cast<double>(mne::matrix_view(head.dev_head_t->trans)[row, col]));
                 }
             }
             report.insert("dev_head_t", transform);
@@ -2823,7 +2823,7 @@ EngineExpected<JSONObject> ScanSession::stream_info(std::string_view node) const
     if (info) {
         for (int r = 0; r < 4; ++r) {
             for (int c = 0; c < 4; ++c) {
-                const JSONValue value(static_cast<double>(info->dev_head_t.trans(r, c)));
+                const JSONValue value(static_cast<double>(mne::matrix_view(info->dev_head_t.trans)[r, c]));
                 devHead.append(value);
             }
         }

@@ -98,7 +98,7 @@ std::shared_ptr<MatrixXd> GeometryInfo::scdc(const MatrixX3f& matVertices,
 
 //=============================================================================================================
 
-std::shared_ptr<SparseMatrix<float>> GeometryInfo::scdcInterpolationMat(
+std::shared_ptr<Eigen::SparseMatrix<float>> GeometryInfo::scdcInterpolationMat(
     const MatrixX3f& matVertices,
     const std::vector<VectorXi>& vecNeighborVertices,
     const std::vector<VertexIndex>& vecVertSubset,
@@ -311,7 +311,7 @@ std::shared_ptr<SparseMatrix<float>> GeometryInfo::scdcInterpolationMat(
     }
 
     if (cancelView->load(std::memory_order_relaxed))
-        return std::shared_ptr<SparseMatrix<float>>();
+        return std::shared_ptr<Eigen::SparseMatrix<float>>();
 
     // The weights of a vertex are normalised by their sum; a source vertex keeps its own source with weight 1
     std::vector<float> weightSums(static_cast<std::size_t>(nVerts), 0.0f);
@@ -329,7 +329,7 @@ std::shared_ptr<SparseMatrix<float>> GeometryInfo::scdcInterpolationMat(
 
     // The matrix, compressed, filled column by column from the blocks in the order of the sources; each block is
     // released once copied
-    auto interpMat = std::make_shared<SparseMatrix<float>>(nVerts, nSources);
+    auto interpMat = std::make_shared<Eigen::SparseMatrix<float>>(nVerts, nSources);
     interpMat->resizeNonZeros(static_cast<Eigen::Index>(entries));
     int* outer = interpMat->outerIndexPtr();
     int* inner = interpMat->innerIndexPtr();
@@ -526,7 +526,7 @@ mne::Expected<PositionSet> GeometryInfo::channelPositionsInMri(const mne::Info& 
         }
         rows[ch.kind == FIFFV_MEG_CH ? 0U : 1U].push_back(static_cast<Eigen::Index>(i));
     }
-    const std::array<Eigen::Matrix4f, 2> transforms{Eigen::Matrix4f(toMri.trans * info.dev_head_t.trans), toMri.trans};
+    const std::array<Eigen::Matrix4f, 2> transforms{Eigen::Matrix4f(Eigen::Map<const Eigen::Matrix4f>(toMri.trans.data()) * Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data())), Eigen::Matrix4f(Eigen::Map<const Eigen::Matrix4f>(toMri.trans.data()))};
     Eigen::MatrixX3f positions(std::ssize(channels), 3);
     for (std::size_t kind = 0; kind < rows.size(); ++kind) {
         Eigen::MatrixX3f group(std::ssize(rows[kind]), 3);

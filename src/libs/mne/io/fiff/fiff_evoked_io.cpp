@@ -489,7 +489,7 @@ Expected<Evoked> FIFFEvokedFile::read(int set, const Evoked::Baseline& baseline,
     tripletList.reserve(evokedInfo.nchan);
     for (k = 0; k < evokedInfo.nchan; ++k)
         tripletList.push_back(T(k, k, evokedInfo.chs[k].cal));
-    SparseMatrix<double> cals(evokedInfo.nchan, evokedInfo.nchan);
+    Eigen::SparseMatrix<double> cals(evokedInfo.nchan, evokedInfo.nchan);
     cals.setFromTriplets(tripletList.begin(), tripletList.end());
 
     all_data = cals * all_data;

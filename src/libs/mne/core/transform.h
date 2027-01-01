@@ -38,22 +38,14 @@
 //=============================================================================================================
 
 #include "core_global.h"
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/geometry.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
-#include <array>
-#include <memory>
-#include <string>
-#include <string_view>
 #include <cstdint>
+#include <string_view>
 
 //=============================================================================================================
 // DEFINE NAMESPACE mne
@@ -66,6 +58,8 @@ template<class T>
 class Expected;
 class Position;
 class PositionSet;
+class Transform;
+CORESHARED_EXPORT bool operator==(const Transform& a, const Transform& b);
 
 //=============================================================================================================
 /**
@@ -112,45 +106,32 @@ public:
 
     //=========================================================================================================
     /**
-     * Constructs a coordinate transformation from a rotation matrix and translation vector.
-     *
-     * @param[in] from   Source coordinate system.
-     * @param[in] to     Destination coordinate system.
-     * @param[in] rot    The forward transform (3×3 rotation matrix).
-     * @param[in] move   The forward transform (3×1 translation vector).
-     */
-    Transform(int from, int to, const Eigen::Matrix3f& rot, const Eigen::Vector3f& move);
-
-    //=========================================================================================================
-    /**
-     * Constructs a coordinate transformation from a 4×4 homogeneous matrix.
-     *
-     * @param[in] from      Source coordinate system.
-     * @param[in] to        Destination coordinate system.
-     * @param[in] matTrans  The 4×4 forward transform.
-     * @param[in] bStandard   When true, enforce standard transform (last row = [0,0,0,1]). Defaults to false.
-     */
-    Transform(int from, int to, const Eigen::Matrix4f& matTrans, bool bStandard = false);
-
-    //=========================================================================================================
-    /**
-     * Constructs a coordinate transformation from a native 4×4 homogeneous matrix.
+     * Constructs a coordinate transformation from a homogeneous matrix. The inverse is computed; if there is none, its
+     * elements are not finite. The last row is always 0 0 0 1, as FIFF stores only the others.
      *
      * @param[in] from     Source coordinate system.
      * @param[in] to       Destination coordinate system.
-     * @param[in] matrix   The forward transform, column-major, translation in metres: a Transform3D<float>.
+     * @param[in] matrix   The forward transform, translation in metres.
      *
      * @since 3.0.0
      */
-    Transform(int from, int to, const std::array<float, 16>& matrix);
+    Transform(int from, int to, const Transform3D<float>& matrix);
 
     //=========================================================================================================
     /**
-     * @return The forward transform as a native column-major matrix, translation in metres: a Transform3D<float>.
+     * Constructs a coordinate transformation from borrowed storage of either precision, e.g. the matrix of a
+     * calculation.
+     *
+     * @param[in] from     Source coordinate system.
+     * @param[in] to       Destination coordinate system.
+     * @param[in] matrix   The 4×4 forward transform, translation in metres. Another shape gives an empty transform.
      *
      * @since 3.0.0
      */
-    [[nodiscard]] std::array<float, 16> matrix() const;
+    Transform(int from, int to, MatrixView<const float> matrix);
+
+    /** @copydoc Transform(int, int, MatrixView<const float>) */
+    Transform(int from, int to, MatrixView<const double> matrix);
 
     //=========================================================================================================
     /**
@@ -186,87 +167,32 @@ public:
 
     //=========================================================================================================
     /**
-     * @name Rotation/Translation Accessors
-     * Provide Matrix3f/Vector3f views into the 4×4 homogeneous matrices,
-     * matching the legacy TransformOld member layout (rot, move, invrot, invmove).
-     * Mutable overloads allow direct modification of the underlying matrix blocks.
+     * @name Parts of the matrices
      * @{
      */
 
-    /**
-     * Forward rotation (3×3 block of trans).
-     *
-     * @return Writable 3×3 block view of the upper-left rotation part of trans.
-     */
-    auto rot()
+    /** @return The rotation of the forward transform. */
+    [[nodiscard]] Mat3<float> rot() const noexcept
     {
-        return trans.block<3, 3>(0, 0);
-    }
-    /**
-     * @overload
-     *
-     * @return Read-only 3×3 block view of the upper-left rotation part of trans.
-     */
-    auto rot() const
-    {
-        return trans.block<3, 3>(0, 0);
+        return linear_part(trans);
     }
 
-    /**
-     * Forward translation (column 3 of trans).
-     *
-     * @return Writable 3×1 block view of the translation column of trans (meters).
-     */
-    auto move()
+    /** @return The translation of the forward transform in metres. */
+    [[nodiscard]] Vec3<float> move() const noexcept
     {
-        return trans.block<3, 1>(0, 3);
-    }
-    /**
-     * @overload
-     *
-     * @return Read-only 3×1 block view of the translation column of trans (meters).
-     */
-    auto move() const
-    {
-        return trans.block<3, 1>(0, 3);
+        return transform_column(trans, 3);
     }
 
-    /**
-     * Inverse rotation (3×3 block of invtrans).
-     *
-     * @return Writable 3×3 block view of the upper-left rotation part of invtrans.
-     */
-    auto invrot()
+    /** @return The rotation of the inverse transform. */
+    [[nodiscard]] Mat3<float> invrot() const noexcept
     {
-        return invtrans.block<3, 3>(0, 0);
-    }
-    /**
-     * @overload
-     *
-     * @return Read-only 3×3 block view of the upper-left rotation part of invtrans.
-     */
-    auto invrot() const
-    {
-        return invtrans.block<3, 3>(0, 0);
+        return linear_part(invtrans);
     }
 
-    /**
-     * Inverse translation (column 3 of invtrans).
-     *
-     * @return Writable 3×1 block view of the translation column of invtrans (meters).
-     */
-    auto invmove()
+    /** @return The translation of the inverse transform in metres. */
+    [[nodiscard]] Vec3<float> invmove() const noexcept
     {
-        return invtrans.block<3, 1>(0, 3);
-    }
-    /**
-     * @overload
-     *
-     * @return Read-only 3×1 block view of the translation column of invtrans (meters).
-     */
-    auto invmove() const
-    {
-        return invtrans.block<3, 1>(0, 3);
+        return transform_column(invtrans, 3);
     }
     /** @} */
 
@@ -274,23 +200,23 @@ public:
     /**
      * Applies the coordinate transform to given coordinates and returns the transformed coordinates
      *
-     * @param[in] rr         The coordinates.
+     * @param[in] rr         The coordinates, one point per row.
      * @param[in] do_move    Perform translation next to rotation yes/no.
      *
      * @return Transformed coordinates.
      */
-    Eigen::MatrixX3f apply_trans(const Eigen::MatrixX3f& rr, bool do_move = true) const;
+    [[nodiscard]] Matrix<float> apply_trans(MatrixView<const float> rr, bool do_move = true) const;
 
     //=========================================================================================================
     /**
      * Applies the inverse coordinate transform to given coordinates and returns the transformed coordinates
      *
-     * @param[in] rr         The coordinates.
+     * @param[in] rr         The coordinates, one point per row.
      * @param[in] do_move    Perform translation next to rotation yes/no.
      *
      * @return Transformed coordinates.
      */
-    Eigen::MatrixX3f apply_inverse_trans(const Eigen::MatrixX3f& rr, bool do_move = true) const;
+    [[nodiscard]] Matrix<float> apply_inverse_trans(MatrixView<const float> rr, bool do_move = true) const;
 
     /**
      * Moves positions from the source frame of the transform into its destination frame.
@@ -409,14 +335,12 @@ public:
 
     //========================================================================================================
     /**
-     * Overloaded == operator to compare an object to this instance.
+     * @param[in] a   A transform.
+     * @param[in] b   Another one.
      *
-     * @param[in] a    The object which should be compared to.
-     * @param[in] b Right-hand transform.
-     *
-     * @return true if equal, false otherwise.
+     * @return Whether both have the same frames, and matrices that differ by less than 1e-4 of their norm.
      */
-    friend bool operator==(const Transform& a, const Transform& b);
+    friend CORESHARED_EXPORT bool operator==(const Transform& a, const Transform& b);
 
     //========================================================================================================
     /**
@@ -426,7 +350,7 @@ public:
      *
      * @return The angle of rotation between two rotation matrices in degrees.
      */
-    float angle_to(const Eigen::MatrixX4f& mTransDest) const;
+    [[nodiscard]] float angle_to(const Transform3D<float>& mTransDest) const;
 
     //========================================================================================================
     /**
@@ -436,7 +360,7 @@ public:
      *
      * @return The translation between two rotation matrices in m.
      */
-    float translation_to(const Eigen::MatrixX4f& mTransDest) const;
+    [[nodiscard]] float translation_to(const Transform3D<float>& mTransDest) const;
 
     //========================================================================================================
     /**
@@ -454,29 +378,18 @@ public:
      * @return The alignment transform, or an empty transform on failure.
      */
     static Transform procrustes_align(int from_frame, int to_frame,
-                                      const Eigen::MatrixXf& fromp,
-                                      const Eigen::MatrixXf& top,
-                                      const Eigen::VectorXf& w,
+                                      MatrixView<const float> fromp,
+                                      MatrixView<const float> top,
+                                      VectorView<const float> w,
                                       float max_diff);
 
 public:
-    std::int32_t from;                                     /**< Source coordinate system. */
-    std::int32_t to;                                       /**< Destination coordinate system. */
-    Eigen::Matrix<float, 4, 4, Eigen::DontAlign> trans;    /**< The forward transform. */
-    Eigen::Matrix<float, 4, 4, Eigen::DontAlign> invtrans; /**< The inverse transform. */
+    std::int32_t from;           /**< Source coordinate system. */
+    std::int32_t to;             /**< Destination coordinate system. */
+    Transform3D<float> trans;    /**< The forward transform, column-major: matrix_view(t.trans)[row, column]. */
+    Transform3D<float> invtrans; /**< The inverse transform. add_inverse() computes it after a change of trans. */
 };
 
-//=============================================================================================================
-// INLINE DEFINITIONS
-//=============================================================================================================
-
-inline bool operator==(const Transform& a, const Transform& b)
-{
-    return (a.from == b.from &&
-            a.to == b.to &&
-            a.trans.isApprox(b.trans, 0.0001f) &&
-            a.invtrans.isApprox(b.invtrans, 0.0001f));
-}
 } // NAMESPACE
 
 #endif // CORE_TRANSFORM_H

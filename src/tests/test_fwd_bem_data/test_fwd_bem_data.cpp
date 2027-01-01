@@ -417,8 +417,8 @@ public:
         }
 
         if (trans.from > 0 && trans.to > 0) {
-            MNE_VERIFY(trans.trans.rows() == 4);
-            MNE_VERIFY(trans.trans.cols() == 4);
+            MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(trans.trans.data()).rows() == 4);
+            MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(trans.trans.data()).cols() == 4);
 
             // Inverse should roundtrip
             mne::Transform inv = trans.inverted();

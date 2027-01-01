@@ -108,25 +108,25 @@ void TestFiffMneTypesIO::checkTransform()
             for (int i = 0; i < 3; ++i) {
                 for (int j = 0; j < 3; ++j) {
                     //                    printf("rot %f == %f ", refTransReference.rot[i][j], transTest.trans(i,j));
-                    MNE_VERIFY(refTransReference.rot[i][j] == transTest.trans(i, j));
+                    MNE_VERIFY(refTransReference.rot[i][j] == (mne::matrix_view(transTest.trans)[i, j]));
                 }
             }
             //Check move
             for (int i = 0; i < 3; ++i) {
                 //                    printf("move %f == %f ", refTransReference.move[i], transTest.trans(i,3));
-                MNE_VERIFY(refTransReference.move[i] == transTest.trans(i, 3));
+                MNE_VERIFY(refTransReference.move[i] == (mne::matrix_view(transTest.trans)[i, 3]));
             }
             //Check invrot
             for (int i = 0; i < 3; ++i) {
                 for (int j = 0; j < 3; ++j) {
                     //                    printf("invrot %f == %f ", refTransReference.invrot[i][j], transTest.invtrans(i,j));
-                    MNE_VERIFY(refTransReference.invrot[i][j] == transTest.invtrans(i, j));
+                    MNE_VERIFY(refTransReference.invrot[i][j] == (mne::matrix_view(transTest.invtrans)[i, j]));
                 }
             }
             //Check invmove
             for (int i = 0; i < 3; ++i) {
                 //                    printf("invmove %f == %f ", refTransReference.invmove[i], transTest.invtrans(i,3));
-                MNE_VERIFY(refTransReference.invmove[i] == transTest.invtrans(i, 3));
+                MNE_VERIFY(refTransReference.invmove[i] == (mne::matrix_view(transTest.invtrans)[i, 3]));
             }
 
             bTransFound = true;

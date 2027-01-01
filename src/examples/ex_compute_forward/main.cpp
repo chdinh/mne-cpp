@@ -290,7 +290,8 @@ void write_dipole_field_figure(const Forward& fwd, const Info& info)
     const VertexIndex vertex = hemisphere.vertno[static_cast<std::size_t>(left ? source : source - lh->nuse)];
     Vector3f normal = hemisphere.nn.row(vertex.value()).transpose();
     if (hemisphere.coord_frame == FIFFV_COORD_MRI && fwd.coord_frame == FIFFV_COORD_HEAD) {
-        normal = fwd.mri_head_t.rot() * normal;
+        const Vec3<float> turned = transform_direction(fwd.mri_head_t.trans, {normal.x(), normal.y(), normal.z()});
+        normal << turned[0], turned[1], turned[2];
     }
     const Vector3f position = fwd.source_rr.row(source).transpose();
     const VectorXd field = gain.middleCols(3 * source, 3) * normal.cast<double>() * 10e-9; // 10 nAm

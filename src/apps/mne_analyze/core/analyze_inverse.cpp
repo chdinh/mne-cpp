@@ -1218,7 +1218,7 @@ viz::JobPlan::Work AnalyzeCommands::inverse_work(const std::filesystem::path& fw
                 }
                 const auto& sensor = info->chs[static_cast<std::size_t>(index)];
                 if (sensor.kind != ch.kind || sensor.unit != ch.unit || !(sensor.chpos == ch.chpos) ||
-                    (ch.kind == FIFFV_MEG_CH && (model.dev_head_t.empty() || info->dev_head_t.empty() || model.dev_head_t.from != info->dev_head_t.from || model.dev_head_t.to != info->dev_head_t.to || !model.dev_head_t.trans.isApprox(info->dev_head_t.trans, 1e-6f)))) {
+                    (ch.kind == FIFFV_MEG_CH && (model.dev_head_t.empty() || info->dev_head_t.empty() || model.dev_head_t.from != info->dev_head_t.from || model.dev_head_t.to != info->dev_head_t.to || !Eigen::Map<const Eigen::Matrix4f>(model.dev_head_t.trans.data()).isApprox(Eigen::Map<const Eigen::Matrix4f>(info->dev_head_t.trans.data()), 1e-6f)))) {
                     return std::unexpected(CommandError{"invalid_params", std::format("Incompatible forward geometry at {}.", ch.ch_name), "Use a forward solution for this recording and head position."});
                 }
             }

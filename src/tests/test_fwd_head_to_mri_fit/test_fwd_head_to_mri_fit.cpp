@@ -407,7 +407,7 @@ void test_sample(const JSONObject& oracle)
     if (!trans) {
         return;
     }
-    Eigen::Matrix4d headToMri = trans->trans.cast<double>();
+    Eigen::Matrix4d headToMri = Eigen::Map<const Eigen::Matrix4f>(trans->trans.data()).cast<double>();
     if (trans->from == FIFFV_COORD_MRI) {
         headToMri = headToMri.inverse().eval();
     }

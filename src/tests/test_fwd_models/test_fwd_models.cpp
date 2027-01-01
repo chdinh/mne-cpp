@@ -118,8 +118,8 @@ public:
         mne::Transform trans;
         trans.from = FIFFV_COORD_HEAD;
         trans.to = FIFFV_COORD_MRI;
-        trans.trans = Matrix4f::Identity();
-        trans.invtrans = Matrix4f::Identity();
+        trans.trans = mne::identity_transform<float>();
+        trans.invtrans = mne::identity_transform<float>();
 
         int result = model->fwd_bem_set_head_mri_t(trans);
         MNE_VERIFY(result >= 0);

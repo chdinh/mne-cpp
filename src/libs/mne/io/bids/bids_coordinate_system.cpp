@@ -163,7 +163,7 @@ mne::Transform BIDSCoordinateSystem::to_fiff_coord_trans(int fromFrame, int toFr
     for (std::size_t c = 0; c < 4; ++c) {
         for (std::size_t r = 0; r < 4; ++r) {
             const double scale = c == 3 && r < 3 ? metresPerUnit : 1.0;
-            result.trans(r, c) = static_cast<float>(affine[r, c] * scale);
+            mne::matrix_view(result.trans)[r, c] = static_cast<float>(affine[r, c] * scale);
         }
     }
     Transform::add_inverse(result);

@@ -200,7 +200,7 @@ void TestFwdCoregistration::alignFiducials()
     }
     headDig.active.assign(headDig.points.size(), true);
     headDig.discard.assign(headDig.points.size(), false);
-    headDig.head_mri_t = mne::Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, Matrix4f::Identity());
+    headDig.head_mri_t = mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
 
     Vector3f scales;
     MNE_COMPARE(coreg.align_fiducials(headDig, mriDig, niter, scaleHead, outliers > 0 ? 0.01f : 0.0f, scales), 0);
@@ -265,7 +265,7 @@ void TestFwdCoregistration::digitizerDistances()
         headDig.active.push_back(true);
         headDig.discard.push_back(false);
     }
-    headDig.head_mri_t = mne::Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, Matrix4f::Identity());
+    headDig.head_mri_t = mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
     const auto npoint = static_cast<Index>(headDig.points.size());
     headDig.dist = VectorXf::Zero(npoint);
     headDig.closest = VectorXi::Constant(npoint, -1);

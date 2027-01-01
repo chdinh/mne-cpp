@@ -32,6 +32,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -59,6 +60,26 @@ using namespace Eigen;
 
 namespace
 {
+
+bool near_identity(const Transform3D<float>& transform)
+{
+    constexpr auto identity = identity_transform<float>();
+    return std::ranges::equal(transform, identity, [](float a, float b) { return std::abs(a - b) < 1e-5f; });
+}
+
+/** @return Whether @p to holds the positions @p from after @p transform. */
+bool moved(const PositionSet& from, const mne::Transform& transform, const PositionSet& to)
+{
+    for (Index i = 0; i < from.size(); ++i) {
+        const Vec3<float> mapped = transform_point(transform.trans, {from.rr()(i, 0), from.rr()(i, 1), from.rr()(i, 2)});
+        for (Index axis = 0; axis < 3; ++axis) {
+            if (std::abs(mapped[static_cast<std::size_t>(axis)] - to.rr()(i, axis)) > 1e-7f) {
+                return false;
+            }
+        }
+    }
+    return from.size() == to.size();
+}
 
 bool expect(bool condition, std::string_view what)
 {
@@ -104,7 +125,7 @@ void write_sensor_figure(const Info& info)
             coil.block<3, 1>(0, 1) = ch.chpos.ey;
             coil.block<3, 1>(0, 2) = ch.chpos.ez;
             coil.block<3, 1>(0, 3) = ch.chpos.r0;
-            const Eigen::Matrix4f head = info.dev_head_t.trans * coil;
+            const Eigen::Matrix4f head = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()) * coil;
             snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), MeshFactory::createPlate(head.block<3, 1>(0, 3), head, megColor, 0.014f));
             ++magnetometers;
             placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
@@ -247,7 +268,7 @@ int main(int argc, char* argv[])
     //! [expected_usage]
     const mne::Transform back = devHead.inverted();
     // mne.read_trans: 1 -> 4 ... ; info["dev_head_t"] translation (-0.006129, 0.000064, 0.064742) m
-    ok &= expect(devHead.from == FIFFV_COORD_DEVICE && devHead.to == FIFFV_COORD_HEAD && (Vector3f(r[0], r[1], r[2]) - Vector3f(-0.006129f, 0.000064f, 0.064742f)).norm() < 1e-6f && (back.trans * devHead.trans).isIdentity(1e-5f) && headToMri.from == FIFFV_COORD_HEAD && headToMri.to == FIFFV_COORD_MRI,
+    ok &= expect(devHead.from == FIFFV_COORD_DEVICE && devHead.to == FIFFV_COORD_HEAD && (Vector3f(r[0], r[1], r[2]) - Vector3f(-0.006129f, 0.000064f, 0.064742f)).norm() < 1e-6f && near_identity(matmul(back.trans, devHead.trans)) && headToMri.from == FIFFV_COORD_HEAD && headToMri.to == FIFFV_COORD_MRI,
                  "mne::Transform: device origin maps to (-6.13, 0.06, 64.74) mm in head coordinates");
 
     //! [position_set_usage]
@@ -260,7 +281,7 @@ int main(int argc, char* argv[])
     const Expected<void> onMri = electrodes.expect_frame(FIFFV_COORD_MRI, "EEG electrodes on the MRI"); // an error: transform them first
     const Expected<PositionSet> inMri = headToMri.apply(electrodes);                                    // the electrodes in MRI coordinates
     //! [position_set_usage]
-    ok &= expect(electrodes.size() == 60 && !onMri && inMri && inMri->frame() == FIFFV_COORD_MRI && inMri->rr() == headToMri.apply_trans(electrodes.rr()),
+    ok &= expect(electrodes.size() == 60 && !onMri && inMri && inMri->frame() == FIFFV_COORD_MRI && moved(electrodes, headToMri, *inMri),
                  "PositionSet: the 60 head-frame electrodes reach the MRI only through the head to MRI transform");
 
     //! [fiff_coord_trans_set_usage]

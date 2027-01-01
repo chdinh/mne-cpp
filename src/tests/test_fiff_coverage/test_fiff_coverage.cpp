@@ -511,7 +511,7 @@ void TestFiffCoverage::testReadMeasTransform()
         MNE_COMPARE(t.from, (int)FIFFV_COORD_DEVICE);
         MNE_COMPARE(t.to, (int)FIFFV_COORD_HEAD);
         // Transform should be non-identity (device is not at head position)
-        MNE_VERIFY(!t.trans.isIdentity());
+        MNE_VERIFY(!Eigen::Map<const Eigen::Matrix4f>(t.trans.data()).isIdentity());
     }
 }
 
@@ -521,18 +521,18 @@ void TestFiffCoverage::testCoordTransInverse()
     mne::Transform t;
     t.from = FIFFV_COORD_MRI;
     t.to = FIFFV_COORD_HEAD;
-    t.trans = Matrix4f::Identity();
-    t.trans(0, 3) = 0.1f; // 100mm translation on X
-    t.trans(1, 3) = 0.05f;
+    t.trans = mne::identity_transform<float>();
+    mne::matrix_view(t.trans)[0, 3] = 0.1f; // 100mm translation on X
+    mne::matrix_view(t.trans)[1, 3] = 0.05f;
     // inverted() uses the invtrans field, so compute and set it
-    t.invtrans = t.trans.inverse();
+    mne::Transform::add_inverse(t);
 
     mne::Transform ti = t.inverted();
     MNE_COMPARE(ti.from, (int)FIFFV_COORD_HEAD);
     MNE_COMPARE(ti.to, (int)FIFFV_COORD_MRI);
 
     // T * T^-1 should be identity
-    Matrix4f product = t.trans * ti.trans;
+    Matrix4f product = Eigen::Map<const Eigen::Matrix4f>(t.trans.data()) * Eigen::Map<const Eigen::Matrix4f>(ti.trans.data());
     for (int i = 0; i < 4; i++)
         for (int j = 0; j < 4; j++)
             MNE_VERIFY(std::abs(product(i, j) - (i == j ? 1.0f : 0.0f)) < 1e-5f);
@@ -543,13 +543,13 @@ void TestFiffCoverage::testCoordTransApply()
     mne::Transform t;
     t.from = FIFFV_COORD_MRI;
     t.to = FIFFV_COORD_HEAD;
-    t.trans = Matrix4f::Identity();
-    t.trans(0, 3) = 0.1f;
+    t.trans = mne::identity_transform<float>();
+    mne::matrix_view(t.trans)[0, 3] = 0.1f;
 
     // Apply to a point using apply_trans
     MatrixX3f point(1, 3);
     point << 0.0f, 0.0f, 0.0f;
-    MatrixX3f transformed = t.apply_trans(point, true); // forward
+    MatrixX3f transformed = Eigen::Map<const Eigen::MatrixX3f>(t.apply_trans(mne::MatrixView<const float>(point.data(), point.rows(), 3), true).data_handle(), point.rows(), 3); // forward
     MNE_VERIFY(std::abs(transformed(0, 0) - 0.1f) < 1e-5f);
     MNE_VERIFY(std::abs(transformed(0, 1) - 0.0f) < 1e-5f);
     MNE_VERIFY(std::abs(transformed(0, 2) - 0.0f) < 1e-5f);

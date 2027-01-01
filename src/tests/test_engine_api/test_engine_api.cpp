@@ -581,7 +581,7 @@ void TestEngineApi::headPositionNode()
         static_cast<void>(measured.update(data.middleCols(start, 100)));
     }
     MNE_VERIFY(measured.coil_frequencies() == settings.coil_frequencies);
-    MNE_VERIFY(measured.head_transform().trans.isApprox(reference.head_transform().trans, 1e-6F));
+    MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(measured.head_transform().trans.data()).isApprox(Eigen::Map<const Eigen::Matrix4f>(reference.head_transform().trans.data()), 1e-6F));
     auto node = std::make_shared<HeadPositionStream>(info, settings);
     NodeGraph graph;
     graph.add("s", std::make_shared<RecordingSource>(data, info)).add("hpi", node).connect("s", "hpi");
@@ -648,7 +648,7 @@ void TestEngineApi::headPositionNodeFitsAsynchronously()
             MNE_COMPARE(device.coord_frame, FIFFV_COORD_DEVICE);
             MNE_COMPARE(head.coord_frame, FIFFV_COORD_HEAD);
             MNE_COMPARE(device.ident, head.ident);
-            const Eigen::Vector4f placed = fit.devHeadTrans.trans * Eigen::Vector4f(device.r[0], device.r[1], device.r[2], 1.0F);
+            const Eigen::Vector4f placed = Eigen::Map<const Eigen::Matrix4f>(fit.devHeadTrans.trans.data()) * Eigen::Vector4f(device.r[0], device.r[1], device.r[2], 1.0F);
             const double distance = (placed.head<3>() - Eigen::Vector3f(head.r[0], head.r[1], head.r[2])).norm();
             MNE_VERIFY(std::abs(distance - fit.errorDistances.at(coil)) < 1e-6);
         }

@@ -336,8 +336,8 @@ void TestFwdLibrary::bemModel_setHeadMriT()
     mne::Transform t;
     t.from = FIFFV_COORD_HEAD;
     t.to = FIFFV_COORD_MRI;
-    t.trans = Matrix4f::Identity();
-    t.invtrans = Matrix4f::Identity();
+    t.trans = mne::identity_transform<float>();
+    t.invtrans = mne::identity_transform<float>();
 
     int result = model->fwd_bem_set_head_mri_t(t);
     static_cast<void>(result);
@@ -898,7 +898,7 @@ void TestFwdLibrary::coilSet_readDefsText()
     MNE_VERIFY(capture.contains(Log::Level::Warning, "Desired coil definition not found (type = 3012 acc = 0)"));
 
     // A transformation must start in the frame of the coil set
-    const mne::Transform devHead(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Matrix3f::Identity(), Vector3f::Zero());
+    const mne::Transform devHead = mne::Transform::identity(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD);
     MNE_VERIFY(!coils->dup_coil_set(devHead));
     MNE_VERIFY(capture.contains(Log::Level::Warning, "Coordinate frame of the transformation does not match the coil set"));
 }

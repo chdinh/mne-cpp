@@ -440,15 +440,15 @@ void TestMneSourceSpaceOpsPython::readsPythonVolumeSpace()
     MNE_VERIFY(v.voxel_surf_RAS_t && !v.voxel_surf_RAS_t->empty());
     Eigen::Matrix<float, 3, 4> srcMri;
     srcMri << 0.025f, 0.0f, 0.0f, -0.075f, 0.0f, 0.025f, 0.0f, -0.1f, 0.0f, 0.0f, 0.025f, -0.05f;
-    MNE_VERIFY((v.voxel_surf_RAS_t->trans.topRows<3>() - srcMri).cwiseAbs().maxCoeff() < 1e-7f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(v.voxel_surf_RAS_t->trans.data()).topRows<3>() - srcMri).cwiseAbs().maxCoeff() < 1e-7f);
 
     MNE_VERIFY(v.MRI_voxel_surf_RAS_t && !v.MRI_voxel_surf_RAS_t->empty());
     Eigen::Matrix<float, 3, 4> voxMri;
     voxMri << -0.001f, 0.0f, 0.0f, 0.128f, 0.0f, 0.0f, 0.001f, -0.128f, 0.0f, -0.001f, 0.0f, 0.128f;
-    MNE_VERIFY((v.MRI_voxel_surf_RAS_t->trans.topRows<3>() - voxMri).cwiseAbs().maxCoeff() < 1e-7f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(v.MRI_voxel_surf_RAS_t->trans.data()).topRows<3>() - voxMri).cwiseAbs().maxCoeff() < 1e-7f);
 
     MNE_VERIFY(v.MRI_surf_RAS_RAS_t && !v.MRI_surf_RAS_RAS_t->empty());
-    MNE_VERIFY((v.MRI_surf_RAS_RAS_t->trans.block<3, 1>(0, 3) - Vector3f(-0.0052736131f, 0.0090390854f, -0.0272879638f)).cwiseAbs().maxCoeff() < 1e-8f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(v.MRI_surf_RAS_RAS_t->trans.data()).block<3, 1>(0, 3) - Vector3f(-0.0052736131f, 0.0090390854f, -0.0272879638f)).cwiseAbs().maxCoeff() < 1e-8f);
 
     MNE_VERIFY(v.interpolator);
     MNE_COMPARE(v.interpolator->rows(), 32 * 32 * 32);
@@ -474,9 +474,9 @@ void TestMneSourceSpaceOpsPython::readsPythonVolumeSpace()
     }
     MNE_COMPARE(b.MRI_volume, v.MRI_volume);
     MNE_VERIFY(b.voxel_surf_RAS_t && b.MRI_voxel_surf_RAS_t && b.MRI_surf_RAS_RAS_t);
-    MNE_VERIFY((b.voxel_surf_RAS_t->trans - v.voxel_surf_RAS_t->trans).cwiseAbs().maxCoeff() < 1e-7f);
-    MNE_VERIFY((b.MRI_voxel_surf_RAS_t->trans - v.MRI_voxel_surf_RAS_t->trans).cwiseAbs().maxCoeff() < 1e-7f);
-    MNE_VERIFY((b.MRI_surf_RAS_RAS_t->trans - v.MRI_surf_RAS_RAS_t->trans).cwiseAbs().maxCoeff() < 1e-7f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(b.voxel_surf_RAS_t->trans.data()) - Eigen::Map<const Eigen::Matrix4f>(v.voxel_surf_RAS_t->trans.data())).cwiseAbs().maxCoeff() < 1e-7f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(b.MRI_voxel_surf_RAS_t->trans.data()) - Eigen::Map<const Eigen::Matrix4f>(v.MRI_voxel_surf_RAS_t->trans.data())).cwiseAbs().maxCoeff() < 1e-7f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(b.MRI_surf_RAS_RAS_t->trans.data()) - Eigen::Map<const Eigen::Matrix4f>(v.MRI_surf_RAS_RAS_t->trans.data())).cwiseAbs().maxCoeff() < 1e-7f);
     MNE_VERIFY(b.interpolator);
     MNE_COMPARE(b.interpolator->rows(), v.interpolator->rows());
 }

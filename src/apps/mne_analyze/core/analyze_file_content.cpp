@@ -277,7 +277,7 @@ void report_info(const Info& info, AnalyzeFileReport& report)
     }
     if (!info.dev_head_t.empty()) {
         report.frames.emplace_back("Device to head transform", std::format("{} \xE2\x86\x92 {}", frame_text(info.dev_head_t.from), frame_text(info.dev_head_t.to)));
-        const Eigen::Vector3f t = info.dev_head_t.trans.block<3, 1>(0, 3);
+        const Eigen::Vector3f t = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()).block<3, 1>(0, 3);
         report.facts.emplace_back("Device origin in head", std::format("({:.1f}, {:.1f}, {:.1f}) mm", t.x() * 1000.0f, t.y() * 1000.0f, t.z() * 1000.0f));
     }
     if (counts.contains("eeg")) {
@@ -1081,15 +1081,13 @@ Expected<void> read_kind(AnalyzeFileContent& content)
             if (!trans) {
                 return std::unexpected(trans.error());
             }
-            const Eigen::Matrix4f& m = trans->trans;
-            const Eigen::Vector3f t = m.block<3, 1>(0, 3) * 1000.0f;
-            const Eigen::AngleAxisf rotation(Eigen::Matrix3f(m.block<3, 3>(0, 0)));
+            const auto m = matrix_view(std::as_const(trans->trans));
             report.facts.emplace_back("From", frame_text(trans->from));
             report.facts.emplace_back("To", frame_text(trans->to));
-            report.facts.emplace_back("Translation", std::format("({:.1f}, {:.1f}, {:.1f}) mm", t.x(), t.y(), t.z()));
-            report.facts.emplace_back("Rotation", std::format("{:.2f}\xC2\xB0", rotation.angle() * 180.0f / std::numbers::pi_v<float>));
-            for (int r = 0; r < 3; ++r) {
-                report.facts.emplace_back(std::format("Row {}", r + 1), std::format("{:+.4f} {:+.4f} {:+.4f} {:+.2f} mm", m(r, 0), m(r, 1), m(r, 2), m(r, 3) * 1000.0f));
+            report.facts.emplace_back("Translation", std::format("({:.1f}, {:.1f}, {:.1f}) mm", m[0, 3] * 1000.0f, m[1, 3] * 1000.0f, m[2, 3] * 1000.0f));
+            report.facts.emplace_back("Rotation", std::format("{:.2f}\xC2\xB0", trans->angle_to(identity_transform<float>())));
+            for (std::size_t r = 0; r < 3; ++r) {
+                report.facts.emplace_back(std::format("Row {}", r + 1), std::format("{:+.4f} {:+.4f} {:+.4f} {:+.2f} mm", m[r, 0], m[r, 1], m[r, 2], m[r, 3] * 1000.0f));
             }
             report.frames.emplace_back("Transform", std::format("{} \xE2\x86\x92 {}", frame_text(trans->from), frame_text(trans->to)));
             content.transform = std::make_shared<const Transform>(std::move(*trans));

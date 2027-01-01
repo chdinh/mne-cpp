@@ -594,12 +594,12 @@ void TestMriIO::testMghSliceTransforms()
     // First and last slice should have different origin translations
     // The slice origin = vox2ras * [0, 0, k, 1]^T, so translation differs
     // by vox2ras.col(2) * 255 across the volume
-    Vector3f t0(m_volT1.slices[0].trans.trans(0, 3),
-                m_volT1.slices[0].trans.trans(1, 3),
-                m_volT1.slices[0].trans.trans(2, 3));
-    Vector3f t255(m_volT1.slices[255].trans.trans(0, 3),
-                  m_volT1.slices[255].trans.trans(1, 3),
-                  m_volT1.slices[255].trans.trans(2, 3));
+    Vector3f t0(mne::matrix_view(m_volT1.slices[0].trans.trans)[0, 3],
+                mne::matrix_view(m_volT1.slices[0].trans.trans)[1, 3],
+                mne::matrix_view(m_volT1.slices[0].trans.trans)[2, 3]);
+    Vector3f t255(mne::matrix_view(m_volT1.slices[255].trans.trans)[0, 3],
+                  mne::matrix_view(m_volT1.slices[255].trans.trans)[1, 3],
+                  mne::matrix_view(m_volT1.slices[255].trans.trans)[2, 3]);
     float dist = (t255 - t0).norm();
     MNE_VERIFY(dist > 0.01f); // Should be ~0.255 m (255 × 1mm)
 }
@@ -1055,7 +1055,7 @@ void TestMriIO::testCorFifWriteReadSynthetic()
     MNE_VERIFY(MGHReader::read(mghPath, vol, trans));
     MNE_COMPARE(trans.size(), 1);
     const Transform3D<float> voxelToSurface = vol.computeVox2RasTkr();
-    const Matrix4f scanner = trans.front().trans * Map<const Matrix4f>(voxelToSurface.data());
+    const Matrix4f scanner = Eigen::Map<const Eigen::Matrix4f>(trans.front().trans.data()) * Map<const Matrix4f>(voxelToSurface.data());
     for (int i = 0; i < 4; ++i)
         for (int j = 0; j < 4; ++j)
             for (int k = 0; k < 3; ++k) {

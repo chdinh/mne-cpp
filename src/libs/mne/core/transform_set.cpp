@@ -41,11 +41,11 @@ namespace
 Transform brett_transform(int to, float yz, float zz)
 {
     auto t = Transform::identity(FIFFV_MNE_COORD_MNI_TAL, to);
-    t.trans(0, 0) = 0.99f;
-    t.trans(1, 1) = 0.9688f;
-    t.trans(1, 2) = yz;
-    t.trans(2, 1) = -0.0485f;
-    t.trans(2, 2) = zz;
+    matrix_view(t.trans)[0, 0] = 0.99f;
+    matrix_view(t.trans)[1, 1] = 0.9688f;
+    matrix_view(t.trans)[1, 2] = yz;
+    matrix_view(t.trans)[2, 1] = -0.0485f;
+    matrix_view(t.trans)[2, 2] = zz;
     Transform::add_inverse(t);
     return t;
 }
@@ -57,9 +57,9 @@ Matrix<float> map_points(MatrixView<const float> rr, const auto& transform_for_z
         const float x = rr[i, 0];
         const float y = rr[i, 1];
         const float z = rr[i, 2];
-        const auto& t = transform_for_z(z).trans;
-        for (int axis = 0; axis < 3; ++axis) {
-            result[i, axis] = t(axis, 0) * x + t(axis, 1) * y + t(axis, 2) * z + t(axis, 3);
+        const Vec3<float> mapped = transform_point(transform_for_z(z).trans, {x, y, z});
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            result[i, axis] = mapped[axis];
         }
     }
     return result;

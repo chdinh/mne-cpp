@@ -395,9 +395,7 @@ void TestEngineRecordingOutput::writesTheHeadInfoItIsGiven()
         point.r[2] = 0.0F;
         dig.push_back(point);
     }
-    Eigen::Matrix4f head = Eigen::Matrix4f::Identity();
-    head(0, 3) = 0.001F;
-    head(2, 3) = 0.04F;
+    const auto head = make_transform<float>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.001F, 0, 0.04F});
     MNE_VERIFY(recorder->start(file.string(), RecordingHeadInfo{.dig = dig, .dev_head_t = Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, head)}));
     run(*compiled, 3);
     MNE_VERIFY(recorder->stop());
@@ -413,7 +411,7 @@ void TestEngineRecordingOutput::writesTheHeadInfoItIsGiven()
     }
     MNE_COMPARE(recorded->info.dev_head_t.from, FIFFV_COORD_DEVICE);
     MNE_COMPARE(recorded->info.dev_head_t.to, FIFFV_COORD_HEAD);
-    MNE_VERIFY(recorded->info.dev_head_t.trans.isApprox(head));
+    MNE_VERIFY(recorded->info.dev_head_t.trans == head);
 
     // Without head info the input's stays
     const std::filesystem::path plain = std::filesystem::path(m_dir.path()) / "plain_raw.fif";
@@ -424,7 +422,7 @@ void TestEngineRecordingOutput::writesTheHeadInfoItIsGiven()
     auto kept = read_raw_fif(plain);
     MNE_VERIFY(original && kept);
     MNE_COMPARE(kept->info.dig.size(), original->info.dig.size());
-    MNE_VERIFY(kept->info.dev_head_t.trans.isApprox(original->info.dev_head_t.trans));
+    MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(kept->info.dev_head_t.trans.data()).isApprox(Eigen::Map<const Eigen::Matrix4f>(original->info.dev_head_t.trans.data())));
 }
 
 //=============================================================================================================

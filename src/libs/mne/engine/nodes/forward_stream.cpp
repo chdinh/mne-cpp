@@ -108,9 +108,9 @@ std::shared_ptr<ForwardSolverSettings> solver_settings(const ForwardStream::Sett
 /** Movement in mm and rotation in degrees from @p from to @p to. */
 std::pair<double, double> moved(const Matrix4d& from, const Matrix4d& to)
 {
-    const mne::Transform reference(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Matrix4f(from.cast<float>()));
-    const Matrix4f target = to.cast<float>();
-    return {1000.0 * reference.translation_to(target), reference.angle_to(target)};
+    const mne::Transform reference(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, MatrixView<const double>(from.data(), 4, 4));
+    const mne::Transform target(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, MatrixView<const double>(to.data(), 4, 4));
+    return {1000.0 * reference.translation_to(target.trans), reference.angle_to(target.trans)};
 }
 
 /**
@@ -195,7 +195,7 @@ EngineExpected<void> ForwardStream::compute(std::shared_ptr<const Info> info)
             return engine_error(EngineErrorCode::Failed, "the forward solution could not be computed");
         }
         state.info = info;
-        state.head = info->dev_head_t.trans.cast<double>();
+        state.head = Eigen::Map<const Eigen::Matrix4f>(info->dev_head_t.trans.data()).cast<double>();
         state.full = std::shared_ptr<const Forward>(std::move(computed));
     } catch (const std::exception& e) {
         state.solver.reset();
@@ -278,7 +278,7 @@ void ForwardStream::run()
                     // Another model: a new solver for the current head position
                     state.recomputeAll = false;
                     auto info = std::make_shared<Info>(*state.info);
-                    info->dev_head_t = mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Matrix4f(state.head.cast<float>()));
+                    info->dev_head_t = mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, MatrixView<const double>(state.head.data(), 4, 4));
                     state.solver = std::make_unique<ForwardSolver>(solver_settings(state.settings, info));
                     if (std::unique_ptr<Forward> computed = state.solver->calculateFwd()) {
                         state.full = std::shared_ptr<const Forward>(std::move(computed));
@@ -293,7 +293,7 @@ void ForwardStream::run()
                     if (state.settings.recompute && (movement > state.settings.movement_threshold || rotation > state.settings.rotation_threshold)) {
                         // A new solution; consumers keep the one they hold
                         std::shared_ptr<Forward> next = copy_sharing_sources(*state.full);
-                        if (state.solver->updateHeadPos(mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Matrix4f(position.cast<float>())), *next)) {
+                        if (state.solver->updateHeadPos(mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, MatrixView<const double>(position.data(), 4, 4)), *next)) {
                             state.full = std::move(next);
                             state.head = position;
                             ++state.computations;

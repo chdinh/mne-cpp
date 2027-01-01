@@ -492,8 +492,8 @@ void TestFwdPython::labelForward_variants()
         MNE_VERIFY(out.is_open());
         out.precision(10);
         for (int r = 0; r < 4; ++r) {
-            out << headMri.trans(r, 0) << ' ' << headMri.trans(r, 1) << ' ' << headMri.trans(r, 2) << ' '
-                << (r < 3 ? 1000.0f * headMri.trans(r, 3) : 1.0f) << '\n';
+            out << mne::matrix_view(headMri.trans)[r, 0] << ' ' << mne::matrix_view(headMri.trans)[r, 1] << ' ' << mne::matrix_view(headMri.trans)[r, 2] << ' '
+                << (r < 3 ? 1000.0f * mne::matrix_view(headMri.trans)[r, 3] : 1.0f) << '\n';
         }
         out.close();
         s->mriname.clear();
@@ -514,7 +514,7 @@ void TestFwdPython::labelForward_variants()
     // The reference is in head coordinates: q_head = R q_mri, so G_mri = G_head R.
     const int first = meg ? 0 : 306;
     const int nChan = (meg ? 306 : 0) + (eeg ? 60 : 0);
-    const Matrix3d R = mriFrame ? Matrix3d(m_ref.mri_head_t.trans.topLeftCorner<3, 3>().cast<double>()) : Matrix3d::Identity();
+    const Matrix3d R = mriFrame ? Matrix3d(Eigen::Map<const Eigen::Matrix4f>(m_ref.mri_head_t.trans.data()).topLeftCorner<3, 3>().cast<double>()) : Matrix3d::Identity();
     MNE_COMPARE(static_cast<int>(fwd->sol.data.rows()), nChan);
     MNE_COMPARE(fwd->sol.row_names, StringList(m_ref.sol.row_names.begin() + first, m_ref.sol.row_names.begin() + first + nChan));
     auto check = [&]() {

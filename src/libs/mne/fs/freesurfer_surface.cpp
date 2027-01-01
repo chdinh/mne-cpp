@@ -241,7 +241,7 @@ Expected<FreeSurferSurface::Geometry> FreeSurferSurface::read_geometry(const std
         verts.resize(3, nvert);
         stream.read_big_endian(verts.data(), 3 * static_cast<std::size_t>(nvert));
 
-        Matrix<int, Dynamic, Dynamic, RowMajor> rowFaces(nface, 3);
+        Eigen::Matrix<int, Dynamic, Dynamic, RowMajor> rowFaces(nface, 3);
         stream.read_big_endian(rowFaces.data(), 3 * static_cast<std::size_t>(nface));
         faces = rowFaces;
     } else {

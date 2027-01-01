@@ -235,7 +235,7 @@ std::optional<Transform> AnalyzeCoregistration::head_to_mri() const
         return fit->headToMriTransform();
     }
     if (transform) {
-        return Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, transform->cast<float>());
+        return Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, MatrixView<const double>(transform->data(), 4, 4));
     }
     return std::nullopt;
 }
@@ -833,9 +833,9 @@ void AnalyzeCommands::register_coreg_commands()
         }
         // The fit holds the transform while points are loaded; the distances need them
         if (coreg.fit) {
-            coreg.fit->setHeadToMri(trans->trans.cast<double>());
+            coreg.fit->setHeadToMri(Eigen::Map<const Eigen::Matrix4f>(trans->trans.data()).cast<double>());
         } else {
-            coreg.transform = trans->trans.cast<double>();
+            coreg.transform = Eigen::Map<const Eigen::Matrix4f>(trans->trans.data()).cast<double>();
         }
         coreg.transform_file = file;
         coreg.last_fit = "trans";

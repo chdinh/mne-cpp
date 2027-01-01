@@ -313,7 +313,7 @@ void AnalyzeMriFigure::cut_overlays()
     const AnalyzeDipoles* dipoles = m_session.dipoles();
     const std::optional<Transform> headToMri = m_session.head_to_mri();
     if (shown("dipoles") && dipoles != nullptr && headToMri && headToMri->from == FIFFV_COORD_HEAD && headToMri->to == FIFFV_COORD_MRI) {
-        const Eigen::Matrix4d trans = headToMri->trans.cast<double>();
+        const Eigen::Matrix4d trans = Eigen::Map<const Eigen::Matrix4f>(headToMri->trans.data()).cast<double>();
         for (int d = 0; d < dipoles->set.size(); ++d) {
             const ECD& ecd = dipoles->set[d];
             const Eigen::Vector3d r = (trans * ecd.rd.cast<double>().homogeneous()).head<3>();

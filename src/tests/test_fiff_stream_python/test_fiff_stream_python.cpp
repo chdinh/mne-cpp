@@ -26,6 +26,7 @@
 //=============================================================================================================
 
 #include "../common/mne_test.h"
+#include "../common/rigid_transform.h"
 #include <mne/base/byte_stream.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
@@ -176,7 +177,7 @@ void TestFiffStreamPython::initTestCase()
     {
         auto w = FIFFStream::start_file(mne::path_from_utf8(m_path));
         MNE_VERIFY(w);
-        const SparseMatrix<float> sp = sparseReference().sparseView();
+        const Eigen::SparseMatrix<float> sp = sparseReference().sparseView();
         w->write_float_sparse_ccs(FIFF_MNE_FORWARD_SOLUTION, sp);
         w->write_float_sparse_rcs(FIFF_MNE_FORWARD_SOLUTION_GRAD, sp);
 
@@ -209,7 +210,7 @@ void TestFiffStreamPython::initTestCase()
         }
         w->write_proj(projs);
 
-        w->write_coord_trans(mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, m_rot, m_move));
+        w->write_coord_trans(mne::test::rigid_transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, m_rot, m_move));
         w->end_file();
     }
 
@@ -417,10 +418,10 @@ void TestFiffStreamPython::coordTrans()
     const mne::Transform t = tag->to_coord_trans();
     MNE_COMPARE(t.from, static_cast<fiff_int_t>(FIFFV_COORD_DEVICE));
     MNE_COMPARE(t.to, static_cast<fiff_int_t>(FIFFV_COORD_HEAD));
-    MNE_VERIFY((t.trans.block<3, 3>(0, 0) - m_rot).cwiseAbs().maxCoeff() < 1e-7f);
-    MNE_VERIFY((t.trans.block<3, 1>(0, 3) - m_move).cwiseAbs().maxCoeff() < 1e-7f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(t.trans.data()).block<3, 3>(0, 0) - m_rot).cwiseAbs().maxCoeff() < 1e-7f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(t.trans.data()).block<3, 1>(0, 3) - m_move).cwiseAbs().maxCoeff() < 1e-7f);
     // The stored inverse must undo the transform.
-    MNE_VERIFY((t.trans * t.invtrans - Matrix4f::Identity()).cwiseAbs().maxCoeff() < 1e-6f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(t.trans.data()) * Eigen::Map<const Eigen::Matrix4f>(t.invtrans.data()) - Matrix4f::Identity()).cwiseAbs().maxCoeff() < 1e-6f);
 
     // A truncated struct payload must yield the default value, not read past the tag data.
     FIFFTag truncated;
@@ -808,7 +809,7 @@ void TestFiffStreamPython::readsMeasInfo()
     MNE_COMPARE(info.ctf_head_t.from, FIFFV_MNE_COORD_CTF_HEAD);
     Matrix4f devCtf;
     devCtf << 0, 0, -1, 0.022f, -1, 0, 0, -0.006f, 0, 1, 0, 0.03f, 0, 0, 0, 1;
-    MNE_VERIFY((info.dev_ctf_t.trans - devCtf).cwiseAbs().maxCoeff() < 1e-6f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(info.dev_ctf_t.trans.data()) - devCtf).cwiseAbs().maxCoeff() < 1e-6f);
 
     MNE_COMPARE(info.dig.size(), 3);
     for (const DigPoint& d : info.dig)
@@ -816,7 +817,7 @@ void TestFiffStreamPython::readsMeasInfo()
     MNE_VERIFY((Map<const Vector3f>(info.dig[1].r) - Vector3f(0.0f, 0.1f, 0.0f)).norm() < 1e-7f);
     MNE_COMPARE(info.dig_trans.from, FIFFV_COORD_MRI);
     MNE_COMPARE(info.dig_trans.to, FIFFV_COORD_HEAD);
-    MNE_VERIFY(std::abs(info.dig_trans.trans(2, 3) - 0.04f) < 1e-7f);
+    MNE_VERIFY(std::abs(mne::matrix_view(info.dig_trans.trans)[2, 3] - 0.04f) < 1e-7f);
 }
 
 //=============================================================================================================
@@ -1026,7 +1027,7 @@ void TestFiffStreamPython::readsSignedShortRaw()
         MNE_COMPARE(projected(0, s), expected);
         MNE_COMPARE(projected(1, s), -expected);
     }
-    SparseMatrix<double> mult;
+    Eigen::SparseMatrix<double> mult;
     MNE_VERIFY(raw->read_raw_segment(selected, selectedTimes, mult, first + 7, first + 7, pick, true));
     MNE_COMPARE(selected, projected.block(1, 7, 1, 1));
     MNE_COMPARE(selectedTimes(0, 0), (first + 7) / 1024.0);
@@ -1236,8 +1237,7 @@ void TestFiffStreamPython::refusesUnwritablePath()
     }
     info.acq_pars = "ACQch001 110113";
     info.acq_stim = "STIM 1";
-    Matrix4f ctf = Matrix4f::Identity();
-    ctf(0, 3) = 0.004f;
+    const auto ctf = make_transform<float>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.004f, 0, 0});
     info.ctf_head_t = mne::Transform(FIFFV_MNE_COORD_CTF_HEAD, FIFFV_COORD_HEAD, ctf);
     const std::filesystem::path written = dir.file_path(std::string("one_channel_raw.fif"));
     auto stream = FIFFStream::start_writing_raw(dir.file_path(std::string("one_channel_raw.fif")), info, cals);
@@ -1253,7 +1253,7 @@ void TestFiffStreamPython::refusesUnwritablePath()
     MNE_COMPARE(raw1.info.dig[2].r[0], 0.03f);
     MNE_COMPARE(raw1.info.acq_pars, info.acq_pars);
     MNE_COMPARE(raw1.info.acq_stim, info.acq_stim);
-    MNE_COMPARE(raw1.info.ctf_head_t.trans, ctf);
+    MNE_VERIFY(raw1.info.ctf_head_t.trans == ctf);
 
     // A source file that has gone away only loses the blocks copied from it, not the measurement info.
     info.filename = utf8_from_path(dir.file_path(std::string("deleted_raw.fif")));

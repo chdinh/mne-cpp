@@ -138,9 +138,9 @@ static bool encode_mgh(const SourceSpace& space, std::span<const float> voxels, 
     const auto& scanner = *space.MRI_surf_RAS_RAS_t;
     if (grid.from != FIFFV_MNE_COORD_MRI_VOXEL || grid.to != FIFFV_COORD_MRI ||
         scanner.from != FIFFV_COORD_MRI || scanner.to != FIFFV_MNE_COORD_RAS ||
-        !grid.trans.allFinite() || !scanner.trans.allFinite())
+        !mne::is_finite(grid.trans) || !mne::is_finite(scanner.trans))
         return false;
-    const auto affine = (scanner.trans.cast<double>() * grid.trans.cast<double>()).eval();
+    const auto affine = (Eigen::Map<const Eigen::Matrix4f>(scanner.trans.data()).cast<double>() * Eigen::Map<const Eigen::Matrix4f>(grid.trans.data()).cast<double>()).eval();
     const auto& shape = space.vol_dims;
     const std::int32_t header[] = {1, shape[0], shape[1], shape[2], 1, 3, 0};
     bytes.write_big_endian(header, std::size(header));
@@ -271,8 +271,9 @@ int main(int argc, char* argv[])
                 return parser.fail("format", "Missing volume grid transform.");
             const auto& grid = space.voxel_surf_RAS_t->trans;
             const int x = v % dims[0], y = (v / dims[0]) % dims[1], z = v / dims[0] / dims[1];
+            const Vec3<double> expected = transform_point(matrix_cast<double>(grid), {static_cast<double>(x), static_cast<double>(y), static_cast<double>(z)});
             for (int axis = 0; axis < 3; ++axis) {
-                const double position = grid(axis, 3) + static_cast<double>(grid(axis, 0)) * x + static_cast<double>(grid(axis, 1)) * y + static_cast<double>(grid(axis, 2)) * z;
+                const double position = expected[static_cast<std::size_t>(axis)];
                 if (std::abs(position - space.rr(v, axis)) > 1e-6)
                     return parser.fail("format", std::format("Grid and MRI coordinates differ for vertex {}.", v));
             }

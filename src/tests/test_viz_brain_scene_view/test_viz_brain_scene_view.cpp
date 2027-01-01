@@ -689,7 +689,7 @@ void test_frames_picking_and_overlay(const ScratchFolder& folder)
     // camera framing them projects their centre to the centre of a frame
     const Eigen::Vector3f markerAt(0.01f, 0.02f, 0.06f);
     view.setStaticMarkers({BrainMarker{markerAt, Color{40, 180, 70}, 0.005f, false}});
-    view.setTransformation(mne::Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, Eigen::Matrix3f::Identity(), Eigen::Vector3f(0.0f, 0.03f, 0.0f)));
+    view.setTransformation(mne::Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, mne::make_transform<float>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.0f, 0.03f, 0.0f})));
     Eigen::Vector3f low;
     Eigen::Vector3f high;
     view.surfaces().at("dig_static_0")->boundingBox(low, high);

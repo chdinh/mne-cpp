@@ -425,14 +425,14 @@ void TestInvRtLibrary::rtHpi_fitsTheNewestWindowFromTheLastPose()
             }
             ++fits;
             const HPIFit expected = reference(end, last);
-            MNE_VERIFY(fit->devHeadTrans.trans.isApprox(expected.devHeadTrans.trans, 1e-5f));
+            MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(fit->devHeadTrans.trans.data()).isApprox(Eigen::Map<const Eigen::Matrix4f>(expected.devHeadTrans.trans.data()), 1e-5f));
             MNE_VERIFY(fit->GoF.isApprox(expected.GoF, 1e-6));
             MNE_COMPARE(rtHpi.accepted(*fit), maxError > 0.0);
             if (rtHpi.accepted(*fit)) {
                 last = *fit;
             }
             // A rejected fit leaves the head where it was
-            MNE_VERIFY(rtHpi.head_transform().trans.isApprox(last.devHeadTrans.trans));
+            MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(rtHpi.head_transform().trans.data()).isApprox(Eigen::Map<const Eigen::Matrix4f>(last.devHeadTrans.trans.data())));
         }
         MNE_COMPARE(fits, 9);
         MNE_VERIFY(last.GoF.size() == 0 || last.GoF.minCoeff() > 0.98);
@@ -441,7 +441,7 @@ void TestInvRtLibrary::rtHpi_fitsTheNewestWindowFromTheLastPose()
     // A block longer than the window fits its newest samples; fewer than three coils fit nothing
     HeadPositionStream longBlock(info, {.coil_frequencies = freqs, .window = 400, .hop = 200});
     const std::optional<HPIFit> fit = longBlock.update(data.leftCols(1000));
-    MNE_VERIFY(fit && fit->devHeadTrans.trans.isApprox(reference(1000, initial).devHeadTrans.trans, 1e-5f));
+    MNE_VERIFY(fit && Eigen::Map<const Eigen::Matrix4f>(fit->devHeadTrans.trans.data()).isApprox(Eigen::Map<const Eigen::Matrix4f>(reference(1000, initial).devHeadTrans.trans.data()), 1e-5f));
     HeadPositionStream twoCoils(info, {.coil_frequencies = {166, 154}, .window = 400, .hop = 200});
     MNE_VERIFY(!twoCoils.update(data.leftCols(400)));
     MNE_VERIFY(!twoCoils.update(data.topRows(3)));
@@ -459,7 +459,7 @@ void TestInvRtLibrary::rtHpi_fitsTheNewestWindowFromTheLastPose()
     live.set_projectors(MatrixXd::Identity(info->nchan, info->nchan));
     const std::optional<HPIFit> before = live.update(data.leftCols(400));
     MNE_VERIFY(before && live.accepted(*before));
-    MNE_VERIFY(before->devHeadTrans.trans.isApprox(reference(400, initial).devHeadTrans.trans, 1e-5f));
+    MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(before->devHeadTrans.trans.data()).isApprox(Eigen::Map<const Eigen::Matrix4f>(reference(400, initial).devHeadTrans.trans.data()), 1e-5f));
     live.set_max_error(0.0);
     MNE_VERIFY(!live.accepted(*before));
     live.set_coil_frequencies({166, 154, 161});
@@ -694,9 +694,7 @@ void TestInvRtLibrary::hpiFit_constructWithSensorSet()
 
 void TestInvRtLibrary::hpiFit_storeHeadPosition()
 {
-    MatrixXf matTransDevHead = MatrixXf::Identity(4, 4);
-    matTransDevHead(0, 3) = 0.01f;
-    matTransDevHead(1, 3) = -0.005f;
+    const auto matTransDevHead = mne::make_transform<float>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.01f, -0.005f, 0});
     MatrixXd matPosition = MatrixXd::Zero(1, 10);
     VectorXd vecGoF(4);
     vecGoF << 0.99, 0.98, 0.97, 0.96;
@@ -735,8 +733,9 @@ void TestInvRtLibrary::hpiFit_fitWithSyntheticData()
     Matrix4f devHead = Matrix4f::Identity();
     devHead.topLeftCorner<3, 3>() << std::cos(angle), -std::sin(angle), 0, std::sin(angle), std::cos(angle), 0, 0, 0, 1;
     devHead.topRightCorner<3, 1>() << 0.003f, -0.002f, 0.004f;
-    const mne::Transform trueDevHead(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, devHead);
-    const MatrixXd matCoilsDev = trueDevHead.apply_inverse_trans(matCoilsHead.cast<float>()).cast<double>();
+    const mne::Transform trueDevHead(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, mne::MatrixView<const float>(devHead.data(), 4, 4));
+    const MatrixXf coilsHead = matCoilsHead.cast<float>();
+    const MatrixXd matCoilsDev = Eigen::Map<const MatrixXf>(trueDevHead.apply_inverse_trans(mne::MatrixView<const float>(coilsHead.data(), coilsHead.rows(), 3)).data_handle(), coilsHead.rows(), 3).cast<double>();
     const std::vector<int> perm{2, 0, 3, 1};
 
     // Field of a magnetic dipole in vacuum, averaged over each sensor's integration points.
@@ -783,11 +782,11 @@ void TestInvRtLibrary::hpiFit_fitWithSyntheticData()
         MNE_VERIFY2(result.GoF(k) > 1.0 - 1e-6, std::format("GoF {}", result.GoF(k)));
         MNE_VERIFY2(result.errorDistances[k] < 1e-4, std::format("coil {} error {} m", k, result.errorDistances[k]));
     }
-    MNE_VERIFY((result.devHeadTrans.trans - devHead).cwiseAbs().maxCoeff() < 1e-4f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(result.devHeadTrans.trans.data()) - devHead).cwiseAbs().maxCoeff() < 1e-4f);
 
     // Warm start: a good previous transform seeds the fit from the digitised coils.
     hpiFit.fit(matData, matProjectors, modelParams, matDigitized, false);
-    MNE_VERIFY((result.devHeadTrans.trans - devHead).cwiseAbs().maxCoeff() < 1e-4f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(result.devHeadTrans.trans.data()) - devHead).cwiseAbs().maxCoeff() < 1e-4f);
 
     // Each guard leaves the result untouched.
     HPIFit untouched = hpiFit;

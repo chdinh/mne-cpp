@@ -288,7 +288,7 @@ void TestToolInfoHelpers::testPrintTransformIdentity()
     mne::Transform t;
     t.from = FIFFV_COORD_MRI;
     t.to = FIFFV_COORD_HEAD;
-    t.trans.setIdentity();
+    t.trans = mne::identity_transform<float>();
 
     // Should not crash, just prints to stdout
     printTransform(t);
@@ -299,14 +299,14 @@ void TestToolInfoHelpers::testPrintTransformDoesNotCrash()
     mne::Transform t;
     t.from = FIFFV_COORD_DEVICE;
     t.to = FIFFV_COORD_HEAD;
-    t.trans.setZero();
-    t.trans(0, 0) = 0.5f;
-    t.trans(1, 1) = 0.5f;
-    t.trans(2, 2) = 0.5f;
-    t.trans(0, 3) = 0.1f;
-    t.trans(1, 3) = 0.2f;
-    t.trans(2, 3) = 0.3f;
-    t.trans(3, 3) = 1.0f;
+    t.trans.fill(0.0f);
+    mne::matrix_view(t.trans)[0, 0] = 0.5f;
+    mne::matrix_view(t.trans)[1, 1] = 0.5f;
+    mne::matrix_view(t.trans)[2, 2] = 0.5f;
+    mne::matrix_view(t.trans)[0, 3] = 0.1f;
+    mne::matrix_view(t.trans)[1, 3] = 0.2f;
+    mne::matrix_view(t.trans)[2, 3] = 0.3f;
+    mne::matrix_view(t.trans)[3, 3] = 1.0f;
 
     printTransform(t);
 }

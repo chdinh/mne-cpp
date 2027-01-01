@@ -124,7 +124,7 @@ public:
             info.ch_names.push_back(ch.ch_name);
         }
         info.nchan = 90;
-        info.dev_head_t = mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Matrix4f::Identity());
+        info.dev_head_t = mne::Transform::identity(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD);
         MovementCompensationParams params;
         params.maxwell.origin = Vector3d(0.0, 0.0, 0.04);
         params.maxwell.int_order = 6;

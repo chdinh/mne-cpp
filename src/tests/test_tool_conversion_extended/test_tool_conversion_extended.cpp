@@ -285,7 +285,7 @@ void TestToolConversionExtended::testKitHeaderLayoutTransformAndData()
     MNE_VERIFY(computeDevHeadTransform(hpiPath, transform));
     MNE_COMPARE(transform.from, FIFFV_COORD_DEVICE);
     MNE_COMPARE(transform.to, FIFFV_COORD_HEAD);
-    MNE_VERIFY((transform.trans.block<3, 1>(0, 3) - Vector3f(0.01f, 0.02f, 0.03f)).norm() < 1e-6f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(transform.trans.data()).block<3, 1>(0, 3) - Vector3f(0.01f, 0.02f, 0.03f)).norm() < 1e-6f);
 
     info.sensors[0].gain = 2.0;
     info.sensors[1].gain = 0.5;
@@ -1076,9 +1076,9 @@ void TestToolConversionExtended::testKit2FiffMatchesOracle()
     // The device-to-head transform of the HPI pairs is the one mne.coreg.fit_matched_points fits
     MNE_COMPARE(info.dev_head_t.from, FIFFV_COORD_DEVICE);
     MNE_COMPARE(info.dev_head_t.to, FIFFV_COORD_HEAD);
-    const MatrixXd trans = info.dev_head_t.trans.cast<double>();
+    const MatrixXd trans = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()).cast<double>();
     MNE_VERIFY(allClose(trans, jsonMatrix(kit["dev_head_t"]), 0.0, 1e-6));
-    MNE_VERIFY(allClose(info.dev_head_t.invtrans.cast<double>(), trans.inverse(), 0.0, 1e-6));
+    MNE_VERIFY(allClose(Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.invtrans.data()).cast<double>(), trans.inverse(), 0.0, 1e-6));
 }
 
 void TestToolConversionExtended::testKit2FiffOptionsAndErrors()
@@ -1321,8 +1321,8 @@ void TestToolConversionExtended::testMakeCorSetFromMgh()
         }
         MNE_COMPARE(set.trans.from, FIFFV_MNE_COORD_MRI_VOXEL);
         MNE_COMPARE(set.trans.to, FIFFV_COORD_MRI);
-        MNE_VERIFY(allClose(set.trans.trans.cast<double>(), vox2mri, 0.0, 1e-7));
-        MNE_VERIFY(allClose(set.trans.invtrans.cast<double>(), vox2mri.inverse(), 0.0, 1e-4));
+        MNE_VERIFY(allClose(Eigen::Map<const Eigen::Matrix4f>(set.trans.trans.data()).cast<double>(), vox2mri, 0.0, 1e-7));
+        MNE_VERIFY(allClose(Eigen::Map<const Eigen::Matrix4f>(set.trans.invtrans.data()).cast<double>(), vox2mri.inverse(), 0.0, 1e-4));
     }
 
     auto anisotropic = floatMgh({0, 1, 2, 3});
@@ -1339,7 +1339,7 @@ void TestToolConversionExtended::testMakeCorSetFromMgh()
     MNE_VERIFY(readMriSet(outPath("anisotropic.fif"), set));
     MNE_VERIFY((set.extent - Vector3f(0.0016f, 0.003f, 0.002f)).norm() < 1e-8f);
     vox2mri << -0.0008, 0, 0, 0.0008, 0, 0, 0.002, -0.001, 0, -0.0015, 0, 0.0015, 0, 0, 0, 1;
-    MNE_VERIFY(allClose(set.trans.trans.cast<double>(), vox2mri, 0.0, 1e-7));
+    MNE_VERIFY(allClose(Eigen::Map<const Eigen::Matrix4f>(set.trans.trans.data()).cast<double>(), vox2mri, 0.0, 1e-7));
 }
 
 void TestToolConversionExtended::testMakeCorSetFromCorDirectory()
@@ -1359,8 +1359,8 @@ void TestToolConversionExtended::testMakeCorSetFromCorDirectory()
     MNE_COMPARE(set.height, 256);
     MNE_COMPARE(set.depth, 256);
     const MatrixXd vox2mri = jsonMatrix(m_oracle["cor"].to_object()["vox2mri"]);
-    MNE_VERIFY(allClose(set.trans.trans.cast<double>(), vox2mri, 0.0, 1e-7));
-    MNE_VERIFY(allClose(set.trans.invtrans.cast<double>(), vox2mri.inverse(), 0.0, 1e-4));
+    MNE_VERIFY(allClose(Eigen::Map<const Eigen::Matrix4f>(set.trans.trans.data()).cast<double>(), vox2mri, 0.0, 1e-7));
+    MNE_VERIFY(allClose(Eigen::Map<const Eigen::Matrix4f>(set.trans.invtrans.data()).cast<double>(), vox2mri.inverse(), 0.0, 1e-4));
     MNE_COMPARE(std::ssize(set.slices), 256);
     for (const int k : {0, 17, 255}) {
         const std::vector<unsigned char>& pixels = set.slices[static_cast<std::size_t>(k)];
@@ -1369,7 +1369,7 @@ void TestToolConversionExtended::testMakeCorSetFromCorDirectory()
             MNE_COMPARE(static_cast<int>(pixels[static_cast<std::size_t>(i)]), (k + i / 256 + i % 256) % 256);
     }
     // Voxel (128, 128, 128) is the origin of the surface RAS
-    const Vector4f center = set.trans.trans * Vector4f(128.0f, 128.0f, 128.0f, 1.0f);
+    const Vector4f center = Eigen::Map<const Eigen::Matrix4f>(set.trans.trans.data()) * Vector4f(128.0f, 128.0f, 128.0f, 1.0f);
     MNE_VERIFY(center.head<3>().norm() < 1e-6f);
 
     // A truncated slice and a missing one

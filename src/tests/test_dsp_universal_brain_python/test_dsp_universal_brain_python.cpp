@@ -367,7 +367,7 @@ int main()
     // The embedded head -> MNI305 transform is MNE-Python's fsaverage-trans.fif
     const Transform fsaverage = UniversalBrainPreprocessor::fsaverageHeadToMni305();
     const MatrixXd wantTrans = matrix_of(oracle["fsaverage_head_to_mni305"]);
-    CHECK(absolute_difference(fsaverage.trans.cast<double>(), wantTrans) == 0.0);
+    CHECK(absolute_difference(Eigen::Map<const Eigen::Matrix4f>(fsaverage.trans.data()).cast<double>(), wantTrans) == 0.0);
     auto fromFile = read_trans(resource_path("general/hpiAlignment/fsaverage-trans.fif"));
     CHECK(fromFile.has_value() && fromFile->trans == fsaverage.trans && fromFile->from == FIFFV_COORD_HEAD);
 

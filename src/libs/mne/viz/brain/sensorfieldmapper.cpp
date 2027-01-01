@@ -231,14 +231,14 @@ bool SensorFieldMapper::buildMapping(
     if (!m_evoked.info.dev_head_t.empty() &&
         m_evoked.info.dev_head_t.from == FIFFV_COORD_DEVICE &&
         m_evoked.info.dev_head_t.to == FIFFV_COORD_HEAD &&
-        !m_evoked.info.dev_head_t.trans.isIdentity()) {
+        m_evoked.info.dev_head_t.trans != mne::identity_transform<float>()) {
         hasDevHead = true;
-        devToHead = m_evoked.info.dev_head_t.trans;
+        devToHead = Eigen::Map<const Eigen::Matrix4f>(m_evoked.info.dev_head_t.trans.data());
     }
 
     Eigen::Matrix4f headToMri = Eigen::Matrix4f::Identity();
     if (applySensorTrans && !headToMriTrans.empty()) {
-        headToMri = headToMriTrans.trans;
+        headToMri = Eigen::Map<const Eigen::Matrix4f>(headToMriTrans.trans.data());
     }
     // Maps a point like QMatrix4x4::map, with the projective divide
     const auto map = [](const Eigen::Matrix4f& m, const Eigen::Vector3f& p) -> Eigen::Vector3f {

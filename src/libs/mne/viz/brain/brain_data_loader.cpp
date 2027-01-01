@@ -103,9 +103,9 @@ BrainDataLoader::SensorLoadResult BrainDataLoader::loadSensors(const std::filesy
         if (!info.dev_head_t.empty() &&
             info.dev_head_t.from == FIFFV_COORD_DEVICE &&
             info.dev_head_t.to == FIFFV_COORD_HEAD &&
-            !info.dev_head_t.trans.isIdentity()) {
+            info.dev_head_t.trans != mne::identity_transform<float>()) {
             hasDevHead = true;
-            devHead = info.dev_head_t.trans;
+            devHead = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data());
         }
 
         result.devHeadTrans = devHead;

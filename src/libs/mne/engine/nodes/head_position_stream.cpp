@@ -288,7 +288,7 @@ void HeadPositionStream::publish_fit(const HPIFit& fit, std::uint64_t end)
         return;
     }
     Published& back = m_published->back();
-    back.dev_head_t = fit.devHeadTrans.trans.cast<double>();
+    back.dev_head_t = Eigen::Map<const Eigen::Matrix4f>(fit.devHeadTrans.trans.data()).cast<double>();
     back.errors = fit.errorDistances;
     back.gof = fit.GoF;
     back.coil_frequencies = m_settings.coil_frequencies;

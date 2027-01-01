@@ -71,7 +71,8 @@ mne::Expected<ConnectivityNetwork> ConnectivityNetwork::transformed(const mne::T
     }
     ConnectivityNetwork moved = *this;
     for (NetworkNode& node : moved.m_nodes) {
-        node.m_position = transform.apply_trans(node.m_position.transpose()).row(0).transpose();
+        const mne::Vec3<float> position = mne::transform_point(transform.trans, {node.m_position.x(), node.m_position.y(), node.m_position.z()});
+        node.m_position = Vector3f(position.data());
     }
     moved.m_frame = transform.to;
     return moved;

@@ -76,7 +76,7 @@ Expected<FineCalibration> FineCalibration::read(const std::filesystem::path& pat
         }
         entry.chNumber = *number;
         entry.position = values.head<3>();
-        entry.orientation = Map<const Matrix<double, 3, 3, RowMajor>>(values.data() + 3);
+        entry.orientation = Map<const Eigen::Matrix<double, 3, 3, RowMajor>>(values.data() + 3);
         entry.imbalance = values.tail(values.size() - 12);
         cal.push_back(entry);
     }
@@ -91,7 +91,7 @@ Expected<void> FineCalibration::write(const std::filesystem::path& path) const
     for (const FineCalibrationEntry& entry : m_entries) {
         // As mne.preprocessing.write_fine_calibration and MaxFilter: the bare channel number ("113") and six decimals
         std::format_to(std::back_inserter(text), "{}", entry.chNumber);
-        const Matrix<double, 3, 3, RowMajor> axes = entry.orientation;
+        const Eigen::Matrix<double, 3, 3, RowMajor> axes = entry.orientation;
         const auto put = [&text](double value) {
             std::format_to(std::back_inserter(text), " {:.6f}", value);
         };

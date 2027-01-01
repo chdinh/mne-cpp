@@ -332,9 +332,8 @@ Eigen::Matrix4d HeadToMriFit::headToMri() const
 
 Transform HeadToMriFit::headToMriTransform() const
 {
-    Transform trans(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, Eigen::Matrix4f(headToMri().cast<float>()), true);
-    Transform::add_inverse(trans);
-    return trans;
+    const Eigen::Matrix4d matrix = headToMri();
+    return {FIFFV_COORD_HEAD, FIFFV_COORD_MRI, MatrixView<const double>(matrix.data(), 4, 4)};
 }
 
 //=============================================================================================================

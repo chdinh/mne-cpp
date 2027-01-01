@@ -42,6 +42,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -137,7 +138,7 @@ bool MGHReader::read(const std::string& mgzFile,
     };
     const Transform scanner(FIFFV_COORD_MRI, FIFFV_MNE_COORD_RAS,
                             make_transform(scaled(volData.x_ras, -1.0f), volData.z_ras, scaled(volData.y_ras, -1.0f), scaled(volData.c_ras, 1000.0f)));
-    if (!scanner.trans.allFinite() || !scanner.invtrans.allFinite() || !std::ranges::all_of(vox2ras, [](float value) { return std::isfinite(value); }) || !volData.voxelSurfRasT.invtrans.allFinite()) {
+    if (!is_finite(scanner.trans) || !is_finite(scanner.invtrans) || !is_finite(vox2ras) || !is_finite(volData.voxelSurfRasT.invtrans)) {
         Log::critical("Invalid MGH scanner or voxel geometry.");
         return false;
     }

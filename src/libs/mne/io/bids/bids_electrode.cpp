@@ -134,7 +134,7 @@ mne::DigPointSet BIDSElectrode::to_fiff_dig_points(
         // Apply coordinate transform if provided
         if (hasTransform) {
             Eigen::Vector3f pos(point.r[0], point.r[1], point.r[2]);
-            Eigen::Vector3f transformed = (trans.trans.block<3, 3>(0, 0).cast<float>() * pos + trans.trans.block<3, 1>(0, 3).cast<float>());
+            Eigen::Vector3f transformed = (Eigen::Map<const Eigen::Matrix4f>(trans.trans.data()).block<3, 3>(0, 0).cast<float>() * pos + Eigen::Map<const Eigen::Matrix4f>(trans.trans.data()).block<3, 1>(0, 3).cast<float>());
             point.r[0] = transformed(0);
             point.r[1] = transformed(1);
             point.r[2] = transformed(2);

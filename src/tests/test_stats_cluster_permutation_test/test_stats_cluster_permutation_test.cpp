@@ -124,7 +124,7 @@ void TestStatsClusterPermutationTest::initTestCase()
 Eigen::SparseMatrix<int> TestStatsClusterPermutationTest::createChainAdjacency(int n) const
 {
     // Simple chain adjacency: each vertex connected to its neighbors
-    SparseMatrix<int> adj(n, n);
+    Eigen::SparseMatrix<int> adj(n, n);
     std::vector<Triplet<int>> triplets;
     for (int i = 0; i < n - 1; ++i) {
         triplets.push_back(Triplet<int>(i, i + 1, 1));
@@ -348,7 +348,7 @@ void TestStatsClusterPermutationTest::testClusterPermutationBasic()
         dataB.push_back(MatrixXd::Random(nSpace, 1) + MatrixXd::Constant(nSpace, 1, 3.0));
     }
 
-    SparseMatrix<int> adj = createChainAdjacency(nSpace);
+    Eigen::SparseMatrix<int> adj = createChainAdjacency(nSpace);
 
     ClusterPermutationTest result = ClusterPermutationTest::permutationTest(
         dataA, dataB, adj, 100, 0.05, 0.05);
@@ -378,7 +378,7 @@ void TestStatsClusterPermutationTest::testClusterPermutationNullDistribution()
         dataB.push_back(MatrixXd::Random(nSpace, 1));
     }
 
-    SparseMatrix<int> adj = createChainAdjacency(nSpace);
+    Eigen::SparseMatrix<int> adj = createChainAdjacency(nSpace);
 
     ClusterPermutationTest result = ClusterPermutationTest::permutationTest(
         dataA, dataB, adj, 50, 0.05, 0.05);
@@ -413,7 +413,7 @@ void TestStatsClusterPermutationTest::testClusterPermutationStrongEffect()
         dataB.push_back(b);
     }
 
-    SparseMatrix<int> adj = createChainAdjacency(nSpace);
+    Eigen::SparseMatrix<int> adj = createChainAdjacency(nSpace);
 
     ClusterPermutationTest result = ClusterPermutationTest::permutationTest(
         dataA, dataB, adj, 200, 0.05, 0.05);
@@ -444,7 +444,7 @@ void TestStatsClusterPermutationTest::testClusterPvalueFloorOneSampleAndFtest()
         shifted.push_back(x);
         zero.push_back(MatrixXd::Constant(nSpace, 1, 0.1 * std::cos(0.9 * s)));
     }
-    const SparseMatrix<int> adj = createChainAdjacency(nSpace);
+    const Eigen::SparseMatrix<int> adj = createChainAdjacency(nSpace);
 
     const ClusterPermutationTest oneSample = ClusterPermutationTest::oneSamplePermutationTest(shifted, adj, 3.0, 99, TestTail::Both);
     const ClusterPermutationTest fTest = ClusterPermutationTest::fTestPermutationTest({shifted, zero}, adj, 10.0, 99);
@@ -532,11 +532,11 @@ void TestStatsClusterPermutationTest::compareValues(const MatrixXd& got, const s
 
 //=============================================================================================================
 
-mne::StringList TestStatsClusterPermutationTest::upperEdges(const SparseMatrix<int>& adjacency)
+mne::StringList TestStatsClusterPermutationTest::upperEdges(const Eigen::SparseMatrix<int>& adjacency)
 {
     mne::StringList edges;
     for (int k = 0; k < adjacency.outerSize(); ++k) {
-        for (SparseMatrix<int>::InnerIterator it(adjacency, k); it; ++it) {
+        for (Eigen::SparseMatrix<int>::InnerIterator it(adjacency, k); it; ++it) {
             if (it.row() < it.col() && it.value() != 0) {
                 edges.push_back(std::format("{}-{}", it.row(), it.col()));
             }
@@ -717,12 +717,12 @@ void TestStatsClusterPermutationTest::testCombineAdjacencyMatchesMne()
 {
     // Reference values produced by mne.stats.combine_adjacency(3, A, 2) (mne 1.11), A with edges 0-1, 1-2, 1-3:
     // 24 x 24, diagonal set, these upper off-diagonal edges.
-    SparseMatrix<int> a(4, 4);
+    Eigen::SparseMatrix<int> a(4, 4);
     for (const auto& [i, j] : {std::pair{0, 1}, std::pair{1, 2}, std::pair{1, 3}}) {
         a.insert(i, j) = 1;
         a.insert(j, i) = 1;
     }
-    const SparseMatrix<int> g = Adjacency::combine({Adjacency::chain(3), a, Adjacency::chain(2)});
+    const Eigen::SparseMatrix<int> g = Adjacency::combine({Adjacency::chain(3), a, Adjacency::chain(2)});
     MNE_COMPARE(g.rows(), Eigen::Index(24));
     MNE_COMPARE(g.nonZeros(), Eigen::Index(116));
     for (int k = 0; k < 24; ++k)
@@ -766,7 +766,7 @@ void TestStatsClusterPermutationTest::testTfceMatchesMne()
 {
     MatrixX3i tris(4, 3);
     tris << 0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4;
-    const SparseMatrix<int> adj = Adjacency::fromSourceSpace(tris, 6);
+    const Eigen::SparseMatrix<int> adj = Adjacency::fromSourceSpace(tris, 6);
     MatrixXd x(6, 1);
     x << 3.0, 2.2, -1.4, 0.7, -2.6, 1.9;
     // mne main (#14286): dh = max|x| / (nSteps + 1); _find_clusters(x, dict(start=dh, step=dh), tail=0, adjacency)
@@ -797,7 +797,7 @@ void TestStatsClusterPermutationTest::testClusterThresholdMatchesMne()
     }
     MatrixX3i tris(4, 3);
     tris << 0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4;
-    const SparseMatrix<int> adj = Adjacency::fromSourceSpace(tris, 6);
+    const Eigen::SparseMatrix<int> adj = Adjacency::fromSourceSpace(tris, 6);
     const std::vector<std::pair<TestTail, double>> cases = {
         {TestTail::Both, 2.3060041352}, {TestTail::Right, 1.85954803752}, {TestTail::Left, 1.85954803752}};
     for (const auto& [tail, expected] : cases) {
@@ -813,7 +813,7 @@ void TestStatsClusterPermutationTest::testClusterSumsMatchMne()
 {
     MatrixX3i tris(4, 3);
     tris << 0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4;
-    const SparseMatrix<int> adj = Adjacency::fromSourceSpaceTemporal(tris, 6, 4);
+    const Eigen::SparseMatrix<int> adj = Adjacency::fromSourceSpaceTemporal(tris, 6, 4);
 
     std::vector<MatrixXd> x;
     x.reserve(10);

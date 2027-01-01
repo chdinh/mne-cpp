@@ -105,6 +105,30 @@ template<std::floating_point T>
 }
 
 /**
+ * @param[in] a   A vector.
+ * @param[in] b   Another one.
+ * @return Their vector product: perpendicular to both, so that a, b and the product are right-handed.
+ * @since 3.0.0
+ */
+template<std::floating_point T>
+[[nodiscard]] constexpr Vec3<T> cross(const Vec3<T>& a, const Vec3<T>& b) noexcept
+{
+    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+
+/**
+ * @param[in] matrix   A linear map.
+ * @return Its determinant: +1 for a rotation, negative if it exchanges left and right.
+ * @since 3.0.0
+ */
+template<std::floating_point T>
+[[nodiscard]] constexpr T determinant(const Mat3<T>& matrix) noexcept
+{
+    const auto& m = matrix;
+    return m[0] * (m[4] * m[8] - m[7] * m[5]) - m[3] * (m[1] * m[8] - m[7] * m[2]) + m[6] * (m[1] * m[5] - m[4] * m[2]);
+}
+
+/**
  * @param[in] vector   A vector.
  * @return Its Euclidean length.
  * @since 3.0.0
@@ -127,6 +151,22 @@ template<std::floating_point T>
 [[nodiscard]] constexpr Transform3D<T> make_transform(const Vec3<T>& x, const Vec3<T>& y, const Vec3<T>& z, const Vec3<T>& origin) noexcept
 {
     return {x[0], x[1], x[2], T{0}, y[0], y[1], y[2], T{0}, z[0], z[1], z[2], T{0}, origin[0], origin[1], origin[2], T{1}};
+}
+
+/**
+ * @param[in] matrix   A fixed matrix or vector.
+ * @return Whether no element is infinite or not a number, e.g. whether the inverse of a transform exists.
+ * @since 3.0.0
+ */
+template<std::floating_point T, std::size_t N>
+[[nodiscard]] bool is_finite(const std::array<T, N>& matrix) noexcept
+{
+    for (const T value : matrix) {
+        if (!std::isfinite(value)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /** @return The transform that leaves every point where it is. @since 3.0.0 */
@@ -161,6 +201,17 @@ template<typename T>
 [[nodiscard]] constexpr Vec3<T> transform_column(const Transform3D<T>& transform, std::size_t column) noexcept
 {
     return {transform[4 * column], transform[4 * column + 1], transform[4 * column + 2]};
+}
+
+/**
+ * @param[in] transform   A homogeneous transform.
+ * @return Its first three rows and columns: the rotation, with any scale.
+ * @since 3.0.0
+ */
+template<typename T>
+[[nodiscard]] constexpr Mat3<T> linear_part(const Transform3D<T>& transform) noexcept
+{
+    return {transform[0], transform[1], transform[2], transform[4], transform[5], transform[6], transform[8], transform[9], transform[10]};
 }
 
 /**

@@ -605,13 +605,13 @@ void TestFiffRWR::readsDeviceFrames()
     mne::Transform reverse;
     reverse.from = FIFFV_COORD_HEAD;
     reverse.to = FIFFV_COORD_DEVICE;
-    reverse.trans << 0, -1, 0, 0.02f, 1, 0, 0, -0.01f, 0, 0, 1, 0.03f, 0, 0, 0, 1;
+    reverse.trans = make_transform<float>({0, 1, 0}, {-1, 0, 0}, {0, 0, 1}, {0.02f, -0.01f, 0.03f});
     // Leave the cached inverse stale to ensure we invert the actual measurement transform.
     mne::Transform fit;
     fit.from = FIFFV_COORD_DEVICE;
     fit.to = FIFFV_COORD_HEAD;
-    fit.trans(0, 3) = 0.3f;
-    fit.invtrans(0, 3) = -0.3f;
+    mne::matrix_view(fit.trans)[0, 3] = 0.3f;
+    mne::matrix_view(fit.invtrans)[0, 3] = -0.3f;
     auto ctf = fit;
     ctf.from = FIFFV_MNE_COORD_CTF_HEAD;
     const auto writeExample = [&](const std::filesystem::path& path, const mne::Transform& measurement) {
@@ -625,8 +625,8 @@ void TestFiffRWR::readsDeviceFrames()
         file->write_coord_trans(fit);
         file->write_coord_trans(ctf);
         auto later = fit;
-        later.trans(0, 3) = 0.6f;
-        later.invtrans(0, 3) = -0.6f;
+        mne::matrix_view(later.trans)[0, 3] = 0.6f;
+        mne::matrix_view(later.invtrans)[0, 3] = -0.6f;
         file->write_coord_trans(later);
         file->end_block(FIFFB_HPI_RESULT);
         file->write_coord_trans(measurement);
@@ -652,11 +652,11 @@ void TestFiffRWR::readsDeviceFrames()
     const auto& device = raw->info.dev_head_t;
     MNE_COMPARE(device.from, FIFFV_COORD_DEVICE);
     MNE_COMPARE(device.to, FIFFV_COORD_HEAD);
-    MNE_COMPARE(device.trans(0, 1), 1.0f);
-    MNE_COMPARE(device.trans(1, 0), -1.0f);
-    MNE_COMPARE(device.trans(0, 3), 0.01f);
-    MNE_COMPARE(device.trans(1, 3), 0.02f);
-    MNE_COMPARE(device.trans(2, 3), -0.03f);
+    MNE_COMPARE((mne::matrix_view(device.trans)[0, 1]), 1.0f);
+    MNE_COMPARE((mne::matrix_view(device.trans)[1, 0]), -1.0f);
+    MNE_COMPARE((mne::matrix_view(device.trans)[0, 3]), 0.01f);
+    MNE_COMPARE((mne::matrix_view(device.trans)[1, 3]), 0.02f);
+    MNE_COMPARE((mne::matrix_view(device.trans)[2, 3]), -0.03f);
     MNE_VERIFY(device.invtrans == reverse.trans);
     MNE_VERIFY(raw->info.ctf_head_t.trans == ctf.trans);
 
@@ -669,8 +669,8 @@ void TestFiffRWR::readsDeviceFrames()
     MNE_VERIFY(saved->info.ctf_head_t.trans == ctf.trans);
 
     auto explicitCtf = ctf;
-    explicitCtf.trans(0, 3) = 0.02f;
-    explicitCtf.invtrans(0, 3) = -0.02f;
+    mne::matrix_view(explicitCtf.trans)[0, 3] = 0.02f;
+    mne::matrix_view(explicitCtf.invtrans)[0, 3] = -0.02f;
     const auto fallback = m_tempDir.file_path("fallback_raw.fif");
     MNE_VERIFY(writeExample(fallback, explicitCtf));
     const auto first = read_raw_fif(fallback);
@@ -678,7 +678,9 @@ void TestFiffRWR::readsDeviceFrames()
     MNE_VERIFY(first->info.dev_head_t.trans == fit.trans);
     MNE_VERIFY(first->info.ctf_head_t.trans == explicitCtf.trans);
 
-    reverse.trans.row(0).setZero();
+    for (const std::size_t column : {0, 1, 2, 3}) {
+        mne::matrix_view(reverse.trans)[0, column] = 0.0f;
+    }
     const auto invalid = m_tempDir.file_path("singular_raw.fif");
     MNE_VERIFY(writeExample(invalid, reverse));
     MNE_VERIFY(!read_raw_fif(invalid));

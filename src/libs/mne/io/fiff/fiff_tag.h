@@ -730,27 +730,17 @@ inline Transform FIFFTag::to_coord_trans() const
         p_Transform.from = t_pInt32[0];
         p_Transform.to = t_pInt32[1];
 
-        p_Transform.trans.setIdentity(4, 4);
-        auto* t_pFloat = reinterpret_cast<const float*>(this->data());
-        int count = 0;
-        int r, c;
-        for (r = 0; r < 3; ++r) {
-            p_Transform.trans(r, 3) = t_pFloat[11 + r];
-            for (c = 0; c < 3; ++c) {
-                p_Transform.trans(r, c) = t_pFloat[2 + count];
-                ++count;
+        // The file stores the rotation by rows, the translation and then the inverse. The inverse is computed instead, as
+        // MNE-Python does: files exist whose stored one belongs to another transform, which placed points 3 mm off.
+        const std::span<const float> values(reinterpret_cast<const float*>(this->data()) + 2, 12);
+        const auto matrix = matrix_view(p_Transform.trans);
+        for (std::size_t r = 0; r < 3; ++r) {
+            for (std::size_t c = 0; c < 3; ++c) {
+                matrix[r, c] = values[3 * r + c];
             }
+            matrix[r, 3] = values[9 + r];
         }
-
-        p_Transform.invtrans.setIdentity(4, 4);
-        count = 0;
-        for (r = 0; r < 3; ++r) {
-            p_Transform.invtrans(r, 3) = t_pFloat[23 + r];
-            for (c = 0; c < 3; ++c) {
-                p_Transform.invtrans(r, c) = t_pFloat[14 + count];
-                ++count;
-            }
-        }
+        Transform::add_inverse(p_Transform);
 
         return p_Transform;
     }

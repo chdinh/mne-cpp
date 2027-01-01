@@ -459,8 +459,8 @@ public:
                 MNE_VERIFY(trans.from >= 0);
                 MNE_VERIFY(trans.to >= 0);
                 // Verify transform matrix
-                MNE_VERIFY(trans.trans.rows() == 4);
-                MNE_VERIFY(trans.trans.cols() == 4);
+                MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(trans.trans.data()).rows() == 4);
+                MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(trans.trans.data()).cols() == 4);
             }
         }
         stream.close();
@@ -488,6 +488,11 @@ public:
                 mne::Transform inv = trans.inverted();
                 MNE_VERIFY(inv.from == trans.to);
                 MNE_VERIFY(inv.to == trans.from);
+                // The inverse in this file belongs to another transform and is 3 mm off: the reader computes its own
+                const auto product = mne::matmul(trans.trans, inv.trans);
+                for (std::size_t k = 0; k < 16; ++k) {
+                    MNE_VERIFY(std::abs(product[k] - (k % 5 == 0 ? 1.0f : 0.0f)) < 1e-6f);
+                }
 
                 // Frame name
                 MNE_VERIFY(!mne::Transform::frame_name(trans.from).empty());

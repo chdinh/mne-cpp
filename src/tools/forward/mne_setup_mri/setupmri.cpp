@@ -324,7 +324,7 @@ bool SetupMri::processMriSet(const std::string& mriName, JSONArray& files)
     }
     std::filesystem::remove(staging, cleanup);
     const auto origin = [](const MRISlice& slice) {
-        return JSONArray{slice.trans.trans(0, 3), slice.trans.trans(1, 3), slice.trans.trans(2, 3)};
+        return JSONArray{mne::matrix_view(slice.trans.trans)[0, 3], mne::matrix_view(slice.trans.trans)[1, 3], mne::matrix_view(slice.trans.trans)[2, 3]};
     };
     const auto& first = slices.front();
     files += JSONObject{{"file", corFifPath}, {"source", mgzExists ? thisMgz : thisDir}, {"format", !mgzExists ? "COR" : thisMgz.ends_with(".mgz") ? "MGZ"

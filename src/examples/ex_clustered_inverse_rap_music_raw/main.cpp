@@ -91,7 +91,8 @@ bool writeDipolePairFigure(const std::vector<MUSICDipolePair<double>>& pairs, co
     // The dipoles on their vertices, the moments turned from the coordinate frame of the forward solution into MRI coordinates
     Eigen::Matrix3f toMri = Eigen::Matrix3f::Identity();
     if (fwd.coord_frame == FIFFV_COORD_HEAD) {
-        toMri = fwd.mri_head_t.from == FIFFV_COORD_MRI ? Eigen::Matrix3f(fwd.mri_head_t.invrot()) : Eigen::Matrix3f(fwd.mri_head_t.rot());
+        const Mat3<float> rotation = fwd.mri_head_t.from == FIFFV_COORD_MRI ? fwd.mri_head_t.invrot() : fwd.mri_head_t.rot();
+        toMri = Eigen::Map<const Eigen::Matrix3f>(rotation.data());
     }
     std::array<std::vector<std::vector<VertexIndex>>, 2> seeds;
     std::array<std::vector<std::size_t>, 2> seedPair;

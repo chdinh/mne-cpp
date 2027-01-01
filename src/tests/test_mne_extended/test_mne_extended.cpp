@@ -627,7 +627,7 @@ public:
         MNE_VERIFY(capture.contains(Log::Level::Warning, "Unknown hemisphere type"));
 
         // MRI -> head by a translation of (10, 20, 30) mm; the same transform maps back, inverted
-        mne::Transform mriHead(FIFFV_COORD_MRI, FIFFV_COORD_HEAD, Matrix3f::Identity(), Vector3f(0.01f, 0.02f, 0.03f));
+        mne::Transform mriHead(FIFFV_COORD_MRI, FIFFV_COORD_HEAD, mne::make_transform<float>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.01f, 0.02f, 0.03f}));
         const SourceSpaceHemisphere::PointsT rr = spaces.hemisphereAt(1)->rr;
         MNE_VERIFY(spaces.transform_source_space_to(FIFFV_COORD_HEAD, mriHead));
         MNE_VERIFY(spaces.hemisphereAt(1)->rr.isApprox(rr.rowwise() + RowVector3f(0.01f, 0.02f, 0.03f)));
@@ -636,7 +636,7 @@ public:
         MNE_VERIFY((spaces.hemisphereAt(1)->rr - rr).cwiseAbs().maxCoeff() < 1e-7f);
 
         // A transform between other frames is refused
-        mne::Transform devHead(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Matrix3f::Identity(), Vector3f::Zero());
+        mne::Transform devHead = mne::Transform::identity(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD);
         MNE_VERIFY(!spaces.transform_source_space_to(FIFFV_COORD_HEAD, devHead));
         MNE_VERIFY(capture.contains(Log::Level::Warning, "Cannot transform the source space using this coordinate transformation"));
         MNE_VERIFY(capture.contains(Log::Level::Warning, "Could not transform source space."));

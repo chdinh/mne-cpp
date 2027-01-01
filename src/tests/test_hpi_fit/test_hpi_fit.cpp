@@ -640,8 +640,8 @@ void TestHPIFit::testThreeCoilRegistration()
     for (const auto& coil : fit.fittedCoils) {
         centroid += Vector3f(coil.r[0], coil.r[1], coil.r[2]) / 3.0F;
     }
-    const Matrix3f rotation = fit.devHeadTrans.trans.topLeftCorner<3, 3>();
-    const Vector3f placed = rotation * centroid + fit.devHeadTrans.trans.topRightCorner<3, 1>();
+    const Matrix3f rotation = Eigen::Map<const Eigen::Matrix4f>(fit.devHeadTrans.trans.data()).topLeftCorner<3, 3>();
+    const Vector3f placed = rotation * centroid + Eigen::Map<const Eigen::Matrix4f>(fit.devHeadTrans.trans.data()).topRightCorner<3, 1>();
     MNE_VERIFY(std::abs(rotation.determinant() - 1.0F) < 1e-6F);
     MNE_VERIFY((placed.cast<double>() - head.colwise().mean().transpose()).norm() < 1e-7);
 }

@@ -165,7 +165,8 @@ MatrixXd MovementCompensation::apply(const MatrixXd& matData,
 
     // The reconstruction at the reference position, as maxwell_filter(destination=...) with head_pos
     Info referenceInfo = fiffInfo;
-    referenceInfo.dev_head_t = Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Eigen::Matrix4f(at(refPos).cast<float>()));
+    const Eigen::Matrix4d reference_matrix = at(refPos);
+    referenceInfo.dev_head_t = Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, MatrixView<const double>(reference_matrix.data(), 4, 4));
     Expected<MaxwellFilter::Basis> reference = MaxwellFilter::computeBasis(referenceInfo, params.maxwell, at(refPos));
     if (!reference) {
         Log::warning("[MovementCompensation::apply] {}", reference.error().what());

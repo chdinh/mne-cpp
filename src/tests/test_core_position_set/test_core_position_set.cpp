@@ -19,6 +19,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "../common/rigid_transform.h"
 #include <mne/base/error.h>
 #include <mne/base/log.h>
 #include <mne/core/dig_point.h>
@@ -78,7 +79,7 @@ bool is_frame_mismatch(const Expected<T>& result, std::string_view frame, std::s
 Transform head_to_mri()
 {
     const Eigen::Matrix3f rotation = Eigen::AngleAxisf(0.1f, Eigen::Vector3f::UnitZ()).toRotationMatrix();
-    return Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, rotation, Eigen::Vector3f(0.002f, -0.015f, 0.03f));
+    return mne::test::rigid_transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, rotation, Eigen::Vector3f(0.002f, -0.015f, 0.03f));
 }
 
 //=============================================================================================================
@@ -125,7 +126,7 @@ void test_transform()
     if (!moved) {
         return;
     }
-    CHECK(moved->frame() == FIFFV_COORD_MRI && moved->rr() == headMri.apply_trans(electrodes));
+    CHECK(moved->frame() == FIFFV_COORD_MRI && moved->rr() == Eigen::Map<const Eigen::MatrixX3f>(headMri.apply_trans(mne::MatrixView<const float>(electrodes.data(), electrodes.rows(), 3)).data_handle(), electrodes.rows(), 3));
     PositionSet inMri(Eigen::MatrixX3f::Zero(1, 3), FIFFV_COORD_MRI);
     CHECK(inMri.append(*moved).has_value() && inMri.size() == 3);
     const Expected<Position> one = headMri.apply(inHead.at(1));
@@ -163,10 +164,7 @@ void test_digitizer_transform()
         points.push_back(point);
     }
     Transform headMri = Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
-    headMri.trans << 0, -1, 0, 0.006f,
-        0, 0, 1, -0.012f,
-        -1, 0, 0, 0.024f,
-        0, 0, 0, 1;
+    headMri.trans = make_transform<float>({0, 0, -1}, {-1, 0, 0}, {0, 1, 0}, {0.006f, -0.012f, 0.024f});
     Transform::add_inverse(headMri);
     const auto check = [&](int frame, const auto& expected) {
         CHECK(points.size() == 2);
@@ -193,7 +191,7 @@ void test_digitizer_transform()
 
     // A matrix-only transform acts within the existing frame.
     Transform shift;
-    shift.trans(2, 3) = 0.01f;
+    mne::matrix_view(shift.trans)[2, 3] = 0.01f;
     points.apply_transform(shift);
     CHECK(points[0].coord_frame == FIFFV_COORD_HEAD && std::abs(points[0].r[2] - 0.013f) < 1e-7f);
 }

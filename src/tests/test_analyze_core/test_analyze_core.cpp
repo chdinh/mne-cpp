@@ -323,7 +323,7 @@ void test_reports(const std::filesystem::path& dir)
         const AnalyzeFileContent trans = open(file);
         CHECK(trans.transform && trans.transform->from == want["from"].to_integer() && trans.transform->to == want["to"].to_integer());
         for (int k = 0; trans.transform && k < 3; ++k) {
-            CHECK(near(trans.transform->trans(k, 3) * 1000.0, want["translation_mm"].to_array().at(static_cast<std::size_t>(k)).to_double(), 1e-3));
+            CHECK(near(mne::matrix_view(trans.transform->trans)[k, 3] * 1000.0, want["translation_mm"].to_array().at(static_cast<std::size_t>(k)).to_double(), 1e-3));
         }
         CHECK(trans.report.fact("From") == "head" && trans.report.fact("To") == "MRI (surface RAS)");
     }
@@ -1083,13 +1083,13 @@ void test_sample(const std::filesystem::path& dir)
     CHECK(taken && (*taken)["distances_mm"].is_null() && !session.coregistration().active() && session.coregistration().transform.has_value());
     const Expected<Transform> shipped = read_trans(transFile, FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
     const std::optional<Transform> headToMri = session.head_to_mri();
-    CHECK(shipped && headToMri && (headToMri->trans - shipped->trans).cwiseAbs().maxCoeff() < 1e-6 && session.head_to_mri_source() == "sample_audvis_raw-trans.fif");
+    CHECK(shipped && headToMri && (Eigen::Map<const Eigen::Matrix4f>(headToMri->trans.data()) - Eigen::Map<const Eigen::Matrix4f>(shipped->trans.data())).cwiseAbs().maxCoeff() < 1e-6 && session.head_to_mri_source() == "sample_audvis_raw-trans.fif");
     const CommandOutcome coregStatus = application.run("analyze.coreg.status");
     CHECK(coregStatus && (*coregStatus)["head_to_mri"].to_array(JSONArray()).size() == 4 && !coregStatus->to_object().contains("distances_mm"));
     const std::filesystem::path written = dir / "taken-trans.fif";
     CHECK(application.run("analyze.coreg.save", JSONObject{{"file", utf8_from_path(written)}}).has_value());
     const Expected<Transform> reread = read_trans(written, FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
-    CHECK(shipped && reread && (reread->trans - shipped->trans).cwiseAbs().maxCoeff() < 1e-6);
+    CHECK(shipped && reread && (Eigen::Map<const Eigen::Matrix4f>(reread->trans.data()) - Eigen::Map<const Eigen::Matrix4f>(shipped->trans.data())).cwiseAbs().maxCoeff() < 1e-6);
     // The step shows the points and the helmet; undone, the layers shown before are back (an agent's state did not match)
     AnalyzeViewState hidden = session.view();
     hidden.layers["digitizer"] = false;
@@ -1098,7 +1098,7 @@ void test_sample(const std::filesystem::path& dir)
     const CommandOutcome points = application.run("analyze.coreg.digitization", JSONObject{{"file", utf8_from_path(data("MNE-sample-data") / "MEG" / "sample" / "sample_audvis_raw.fif")}});
     CHECK(points && session.coregistration().active() && session.coregistration().last_fit == "trans" && !session.coregistration().transform);
     CHECK(session.view().layers.at("digitizer") && session.view().layers.at("helmet"));
-    CHECK(shipped && session.coregistration().active() && (session.coregistration().fit->headToMri().cast<float>() - shipped->trans).cwiseAbs().maxCoeff() < 1e-6);
+    CHECK(shipped && session.coregistration().active() && (session.coregistration().fit->headToMri().cast<float>() - Eigen::Map<const Eigen::Matrix4f>(shipped->trans.data())).cwiseAbs().maxCoeff() < 1e-6);
     CHECK(application.run("analyze.coreg.status") && application.run("analyze.coreg.status")->to_object().contains("distances_mm"));
     // Undone, the transform alone is back; reset drops it
     CHECK(application.run("edit.undo").has_value() && !session.coregistration().active() && session.coregistration().transform.has_value());

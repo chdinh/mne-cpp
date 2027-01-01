@@ -76,7 +76,7 @@ static Info makeSyntheticMegInfo(int nSensors, double radius = 0.12)
     }
 
     info.sfreq = 1000.0;
-    info.dev_head_t = mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD, Eigen::Matrix4f::Identity());
+    info.dev_head_t = mne::Transform::identity(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD);
     return info;
 }
 

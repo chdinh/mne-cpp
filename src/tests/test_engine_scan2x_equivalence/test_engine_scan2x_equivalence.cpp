@@ -487,7 +487,7 @@ void head_position_stream_equals_hpi()
     if (!check(data->info->dev_head_t.from == FIFFV_COORD_DEVICE && data->info->dev_head_t.to == FIFFV_COORD_HEAD, "the reference maps device to head coordinates")) {
         return;
     }
-    const Eigen::Matrix4d initial = data->info->dev_head_t.trans.cast<double>();
+    const Eigen::Matrix4d initial = Eigen::Map<const Eigen::Matrix4f>(data->info->dev_head_t.trans.data()).cast<double>();
     const double threshold = settings["movement_threshold_mm"].to_double() / 1000.0;
     const double rotation = settings["rotation_threshold_deg"].to_double();
     attributes.insert("movement_threshold", settings["movement_threshold_mm"].to_double());

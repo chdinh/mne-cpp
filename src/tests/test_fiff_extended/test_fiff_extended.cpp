@@ -543,7 +543,7 @@ public:
     void testTransformIdentity()
     {
         mne::Transform trans;
-        MNE_VERIFY(trans.trans.isIdentity(1e-10f));
+        MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(trans.trans.data()).isIdentity(1e-10f));
     }
 };
 

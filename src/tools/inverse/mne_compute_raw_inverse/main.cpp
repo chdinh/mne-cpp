@@ -646,9 +646,10 @@ int main(int argc, char* argv[])
                     auto position = src.rr.row(vertex).transpose().eval();
                     if (useMri && frame != FIFFV_COORD_MRI) {
                         const auto& trans = inverseOperator.mri_head_t;
-                        if (frame != FIFFV_COORD_HEAD || trans.from != FIFFV_COORD_MRI || trans.to != FIFFV_COORD_HEAD || !trans.invtrans.allFinite())
+                        if (frame != FIFFV_COORD_HEAD || trans.from != FIFFV_COORD_MRI || trans.to != FIFFV_COORD_HEAD || !mne::is_finite(trans.invtrans))
                             return parser.fail("format", "Missing MRI to head transform for --mricoord.");
-                        position = (trans.invrot() * position + trans.invmove()).eval();
+                        const Vec3<float> mri = transform_point(trans.invtrans, {position[0], position[1], position[2]});
+                        position << mri[0], mri[1], mri[2];
                         frame = FIFFV_COORD_MRI;
                     }
                     report["fiff_coord_frame"] = frame;

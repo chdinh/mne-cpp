@@ -257,7 +257,7 @@ mne::Expected<Raw> readRawFif(std::unique_ptr<FIFFStream> stream, bool allow_max
 bool FIFFRawSource::read_segment(const Raw& raw,
                                  MatrixXd& data,
                                  MatrixXd& times,
-                                 SparseMatrix<double>& multSegment,
+                                 Eigen::SparseMatrix<double>& multSegment,
                                  fiff_int_t from,
                                  fiff_int_t to,
                                  const RowVectorXi& sel,
@@ -298,7 +298,7 @@ bool FIFFRawSource::read_segment(const Raw& raw,
     for (i = 0; i < nchan; ++i)
         tripletList.push_back(T(i, i, raw.cals[i]));
 
-    SparseMatrix<double> cal(nchan, nchan);
+    Eigen::SparseMatrix<double> cal(nchan, nchan);
     cal.setFromTriplets(tripletList.begin(), tripletList.end());
     //    cal.makeCompressed();
 
@@ -328,7 +328,7 @@ bool FIFFRawSource::read_segment(const Raw& raw,
             tripletList.reserve(sel.size());
             for (i = 0; i < sel.size(); ++i)
                 tripletList.push_back(T(i, i, raw.cals[sel[i]]));
-            cal = SparseMatrix<double>(sel.size(), sel.size());
+            cal = Eigen::SparseMatrix<double>(sel.size(), sel.size());
             cal.setFromTriplets(tripletList.begin(), tripletList.end());
         } else {
             if (!projAvailable) {
@@ -359,7 +359,7 @@ bool FIFFRawSource::read_segment(const Raw& raw,
             if (mult_full(i, k) != 0)
                 tripletList.push_back(T(i, k, mult_full(i, k)));
 
-    SparseMatrix<double> mult(mult_full.rows(), mult_full.cols());
+    Eigen::SparseMatrix<double> mult(mult_full.rows(), mult_full.cols());
     if (tripletList.size() > 0)
         mult.setFromTriplets(tripletList.begin(), tripletList.end());
     //    mult.makeCompressed();
@@ -689,7 +689,7 @@ bool mne::write_raw_fif(const std::filesystem::path& path,
     const std::int64_t total = 1 + (static_cast<std::int64_t>(lastSamp) - firstSamp) / decim;
     const std::int64_t blockSize = std::max(1, 2000 / decim);
     MatrixXd segData, segTimes;
-    SparseMatrix<double> mult;
+    Eigen::SparseMatrix<double> mult;
     std::vector<fiff_int_t> integers;
     for (std::int64_t first = 0; first < total; first += blockSize) {
         const auto count = static_cast<int>(std::min(blockSize, total - first));

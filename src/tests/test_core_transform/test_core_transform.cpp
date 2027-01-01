@@ -131,8 +131,8 @@ void TestCoreTransform::transformsMatchMnePython()
     MNE_COMPARE(inv.from, FIFFV_COORD_HEAD);
     MNE_COMPARE(inv.to, FIFFV_COORD_DEVICE);
     for (int k = 0; k < 12; ++k) {
-        MNE_VERIFY(std::abs(m_transRef.trans(k / 4, k % 4) - readTrans[k]) < 1e-7);
-        MNE_VERIFY(std::abs(inv.trans(k / 4, k % 4) - invTrans[k]) < 1e-6);
+        MNE_VERIFY(std::abs(mne::matrix_view(m_transRef.trans)[k / 4, k % 4] - readTrans[k]) < 1e-7);
+        MNE_VERIFY(std::abs(mne::matrix_view(inv.trans)[k / 4, k % 4] - invTrans[k]) < 1e-6);
     }
 
     const mne::Transform mriHead = read_trans(transPath(), FIFFV_COORD_MRI, FIFFV_COORD_HEAD).value();
@@ -143,7 +143,7 @@ void TestCoreTransform::transformsMatchMnePython()
     Eigen::MatrixX3f pos(3, 3);
     pos << 0.01f, -0.02f, 0.05f, -0.07f, 0.03f, 0.04f, 0.0f, 0.09f, -0.01f;
     // head_to_mri = head -> MRI in mm
-    const Eigen::MatrixX3f mri = mriHead.apply_inverse_trans(pos) * 1000.0f;
+    const Eigen::MatrixX3f mri = Eigen::Map<const Eigen::MatrixX3f>(mriHead.apply_inverse_trans(mne::MatrixView<const float>(pos.data(), pos.rows(), 3)).data_handle(), pos.rows(), 3) * 1000.0f;
     const double expected[9] = {13.55253029986492, -33.996522836108035, 1.0136428961476027, -66.10321186244052, 11.655015359808171,
                                 24.907160211429286, 2.8693068357474707, 90.24865002689394, 16.793511554342192};
     for (int k = 0; k < 9; ++k) {
@@ -240,8 +240,7 @@ void TestCoreTransform::readsAsciiTransforms()
     MNE_VERIFY(headMri);
     MNE_COMPARE(headMri->from, FIFFV_COORD_HEAD);
     MNE_COMPARE(headMri->to, FIFFV_COORD_MRI);
-    MNE_COMPARE(headMri->rot()(0, 1), -1.0f);
-    MNE_VERIFY((headMri->move() - Eigen::Vector3f(0.01f, -0.02f, 0.03f)).norm() < 1e-7f);
+    MNE_VERIFY((headMri->trans == mne::make_transform<float>({0, 1, 0}, {-1, 0, 0}, {0, 0, 1}, {10.0f / 1000.0f, -20.0f / 1000.0f, 30.0f / 1000.0f})));
 
     const std::filesystem::path shortFile = m_tempDir.file_path("short.txt");
     MNE_VERIFY(mne::write_text_file(shortFile, "1 0 0 0\n0 1 0 0\n").has_value());

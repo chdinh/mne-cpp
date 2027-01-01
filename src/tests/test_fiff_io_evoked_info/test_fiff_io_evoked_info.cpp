@@ -595,7 +595,7 @@ void TestFiffIoEvokedInfo::digitizerData_copyConstruction()
     DigitizerData orig;
     orig.points.push_back(DigPoint());
     orig.coord_frame = FIFFV_COORD_HEAD;
-    orig.head_mri_t = mne::Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, Matrix4f::Identity());
+    orig.head_mri_t = mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
 
     DigitizerData copy(orig);
     MNE_COMPARE(copy.points.size(), std::size_t{1});
@@ -660,8 +660,7 @@ void TestFiffIoEvokedInfo::digitizerData_pickCardinalFiducials()
     dd.pick_cardinal_fiducials();
     MNE_COMPARE(dd.nfids(), 0);
 
-    Matrix4f shift = Matrix4f::Identity();
-    shift(2, 3) = 0.01f;
+    const auto shift = mne::make_transform<float>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0.01f});
     dd.head_mri_t_adj = mne::Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, shift);
     dd.pick_cardinal_fiducials();
     MNE_COMPARE(dd.nfids(), 3);

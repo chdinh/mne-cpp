@@ -360,25 +360,11 @@ static bool computeDevHeadTransform(const std::string& hpiPath, mne::Transform& 
     Matrix3d R = U * S * V.transpose();
     Vector3d t = headCenter - R * devCenter;
 
-    // Build 4x4 transform
-    trans.from = FIFFV_COORD_DEVICE;
-    trans.to = FIFFV_COORD_HEAD;
-    trans.trans = Matrix4f::Identity();
-    for (int i = 0; i < 3; ++i) {
-        for (int j = 0; j < 3; ++j)
-            trans.trans(i, j) = static_cast<float>(R(i, j));
-        trans.trans(i, 3) = static_cast<float>(t(i));
-    }
-
-    // Inverse
-    Matrix3d Ri = R.transpose();
-    Vector3d ti = -Ri * t;
-    trans.invtrans = Matrix4f::Identity();
-    for (int i = 0; i < 3; ++i) {
-        for (int j = 0; j < 3; ++j)
-            trans.invtrans(i, j) = static_cast<float>(Ri(i, j));
-        trans.invtrans(i, 3) = static_cast<float>(ti(i));
-    }
+    const Matrix3f rotation = R.cast<float>();
+    const Vector3f shift = t.cast<float>();
+    trans = mne::Transform(FIFFV_COORD_DEVICE, FIFFV_COORD_HEAD,
+                           make_transform<float>({rotation(0, 0), rotation(1, 0), rotation(2, 0)}, {rotation(0, 1), rotation(1, 1), rotation(2, 1)},
+                                                 {rotation(0, 2), rotation(1, 2), rotation(2, 2)}, {shift(0), shift(1), shift(2)}));
 
     // Compute alignment error
     double rms = 0.0;
@@ -387,7 +373,7 @@ static bool computeDevHeadTransform(const std::string& hpiPath, mne::Transform& 
         rms += (fitted - headPts[i]).squaredNorm();
     }
     rms = sqrt(rms / nPts);
-    if (!std::isfinite(rms) || !trans.trans.allFinite() || !trans.invtrans.allFinite())
+    if (!std::isfinite(rms) || !mne::is_finite(trans.trans) || !mne::is_finite(trans.invtrans))
         return false;
     Log::info("HPI alignment: {} points, RMS error: {:.2f} mm", nPts, rms * 1000.0);
 

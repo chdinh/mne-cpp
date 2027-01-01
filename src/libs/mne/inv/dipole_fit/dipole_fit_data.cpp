@@ -555,16 +555,7 @@ DipoleFitData* DipoleFitData::setup_dipole_fit_data(const std::string& mriname,
         mne::Log::warning("{} Source of MRI / head transform required for the BEM model is missing", mne::placement_issue_tag(mne::PlacementIssue::MissingTransform));
         return nullptr;
     } else {
-        float move[] = {0.0, 0.0, 0.0};
-        float rot[3][3] = {{1.0, 0.0, 0.0},
-                           {0.0, 1.0, 0.0},
-                           {0.0, 0.0, 1.0}};
-        Eigen::Matrix3f rotMat;
-        rotMat << rot[0][0], rot[0][1], rot[0][2],
-            rot[1][0], rot[1][1], rot[1][2],
-            rot[2][0], rot[2][1], rot[2][2];
-        Eigen::Vector3f moveVec = Eigen::Map<Eigen::Vector3f>(move);
-        res->mri_head_t = std::make_unique<mne::Transform>(FIFFV_COORD_MRI, FIFFV_COORD_HEAD, rotMat, moveVec);
+        res->mri_head_t = std::make_unique<mne::Transform>(mne::Transform::identity(FIFFV_COORD_MRI, FIFFV_COORD_HEAD));
     }
 
     res->mri_head_t->print();

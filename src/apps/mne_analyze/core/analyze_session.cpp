@@ -1472,7 +1472,8 @@ std::optional<AnalyzePeak> AnalyzeSession::peak() const
             if (hemisphere->coord_frame == FIFFV_COORD_MRI) {
                 top.position = point.row(0).transpose().cast<double>();
             } else if (const std::optional<Transform> headToMri = head_to_mri(); hemisphere->coord_frame == FIFFV_COORD_HEAD && headToMri) {
-                top.position = headToMri->apply_trans(point).row(0).transpose().cast<double>();
+                const Vec3<float> mri = transform_point(headToMri->trans, {point(0, 0), point(0, 1), point(0, 2)});
+                top.position = Eigen::Vector3f(mri.data()).cast<double>();
             }
             break;
         }
@@ -1764,7 +1765,7 @@ AnalyzeDipolePlace AnalyzeSession::place_of(const ECD& ecd) const
     if (!headToMri || headToMri->from != FIFFV_COORD_HEAD || headToMri->to != FIFFV_COORD_MRI) {
         return place;
     }
-    const Eigen::Matrix4d trans = headToMri->trans.cast<double>();
+    const Eigen::Matrix4d trans = Eigen::Map<const Eigen::Matrix4f>(headToMri->trans.data()).cast<double>();
     place.mri = (trans * place.head.homogeneous()).head<3>();
     const Eigen::Vector3d moment = trans.topLeftCorner<3, 3>() * ecd.Q.cast<double>();
     if (moment.norm() > 0.0) {

@@ -783,7 +783,7 @@ Eigen::Matrix4f BrainSceneView::nodeTransform(int id) const
     // Objects in head coordinates (sensors, digitizer points, dipoles) move to MRI with the head to MRI transform
     const bool inHead = node.frame == FIFFV_COORD_HEAD;
     if (inHead && m_applySensorTrans && !m_headToMriTrans.empty()) {
-        transform = m_headToMriTrans.trans * transform;
+        transform = Eigen::Map<const Eigen::Matrix4f>(m_headToMriTrans.trans.data()) * transform;
     }
     return transform;
 }
@@ -2415,7 +2415,7 @@ bool BrainSceneView::setTransformation(const mne::Transform& headToMri)
 
 void BrainSceneView::refreshSensorTransforms()
 {
-    const Eigen::Matrix4f headToMri = (m_applySensorTrans && !m_headToMriTrans.empty()) ? Eigen::Matrix4f(m_headToMriTrans.trans) : Eigen::Matrix4f::Identity();
+    const Eigen::Matrix4f headToMri = (m_applySensorTrans && !m_headToMriTrans.empty()) ? Eigen::Matrix4f(Eigen::Map<const Eigen::Matrix4f>(m_headToMriTrans.trans.data())) : Eigen::Matrix4f::Identity();
     // Markers, rays and the probe are in world coordinates already (BrainMarker): they stay where they are put
     const auto in_world = [](const std::string& key) {
         return key.starts_with("dig_static_") || key.starts_with("dig_live_") || key.starts_with("dig_ray_") || key.starts_with("dig_probe_");

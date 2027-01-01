@@ -88,7 +88,8 @@ constexpr std::array<DistanceClass, 3> kDistanceClasses{{{0.002f, Color{40, 170,
  */
 MatrixX3f toMri(SurfaceProjector& surface, const MatrixXf& points, const mne::Transform& transHeadMri, VectorXf& distances)
 {
-    const MatrixX3f mri = transHeadMri.apply_trans(MatrixX3f(points));
+    const mne::Matrix<float> moved = transHeadMri.apply_trans(MatrixView<const float>(points.data(), static_cast<std::size_t>(points.rows()), 3));
+    const MatrixX3f mri = Eigen::Map<const MatrixX3f>(moved.data_handle(), points.rows(), 3);
     MatrixXf onSurface;
     VectorXi nearest;
     distances.setZero(mri.rows());
@@ -289,7 +290,7 @@ int main(int argc, char* argv[])
 
     fiff_int_t iFrom = digSetSrc[0].coord_frame;
     fiff_int_t iTo = bemSurface->coord_frame;
-    mne::Transform transHeadMri(iFrom, iTo, matTrans);
+    mne::Transform transHeadMri(iFrom, iTo, MatrixView<const float>(matTrans.data(), 4, 4));
     const mne::Transform transHeadMriFiducials = transHeadMri;
 
     // Prepare Icp:

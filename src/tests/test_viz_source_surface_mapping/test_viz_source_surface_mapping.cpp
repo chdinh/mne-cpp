@@ -791,9 +791,9 @@ void test_sensors(const Info& info, const Transform& headMri)
         const ChannelInfo& ch = info.chs[static_cast<std::size_t>(channels[i])];
         Eigen::MatrixX3f r = ch.chpos.r0.transpose();
         if (ch.kind == FIFFV_MEG_CH) {
-            r = info.dev_head_t.apply_trans(r);
+            r = Eigen::Map<const Eigen::MatrixX3f>(info.dev_head_t.apply_trans(mne::MatrixView<const float>(r.data(), r.rows(), 3)).data_handle(), r.rows(), 3);
         }
-        r = headMri.apply_trans(r);
+        r = Eigen::Map<const Eigen::MatrixX3f>(headMri.apply_trans(mne::MatrixView<const float>(r.data(), r.rows(), 3)).data_handle(), r.rows(), 3);
         largest = std::max(largest, (positions->rr().row(static_cast<Eigen::Index>(i)) - r.row(0)).norm());
     }
     CHECK(largest < 1e-6f);
@@ -854,7 +854,7 @@ void test_frames(const Info& info, const Transform& headMri, const std::array<Fr
     CHECK(inMri.has_value());
     if (inMri) {
         const auto projected = GeometryInfo::projectSensors(surface, *inMri);
-        const auto direct = GeometryInfo::projectSensors(surface, PositionSet(headMri.apply_trans(electrodes.rr()), FIFFV_COORD_MRI));
+        const auto direct = GeometryInfo::projectSensors(surface, PositionSet(Eigen::Map<const Eigen::MatrixX3f>(headMri.apply_trans(mne::MatrixView<const float>(electrodes.rr().data(), electrodes.rr().rows(), 3)).data_handle(), electrodes.rr().rows(), 3), FIFFV_COORD_MRI));
         CHECK(projected.has_value() && direct.has_value() && *projected == *direct && projected->size() == 60);
         CHECK(combined.append(*inMri).has_value() && combined.size() == surface.size() + 60);
     }
@@ -895,7 +895,7 @@ void test_frames(const Info& info, const Transform& headMri, const std::array<Fr
     const auto moved = network.transformed(headMri);
     CHECK(moved.has_value() && moved->frame() == FIFFV_COORD_MRI);
     if (moved) {
-        CHECK((moved->nodes()[1].position() - headMri.apply_trans(Eigen::MatrixX3f(Eigen::RowVector3f(0.0f, 0.05f, 0.05f))).row(0).transpose()).norm() < 1e-7f);
+        CHECK((moved->nodes()[1].position() - Eigen::Map<const Eigen::Vector3f>(transform_point(headMri.trans, {0.0f, 0.05f, 0.05f}).data())).norm() < 1e-7f);
     }
     std::printf("  frames: head-frame sensors refused on the MRI surface, accepted once transformed; device sensors, mixed digitizer frames, "
                 "a record of two frames and a device-frame network refused\n");

@@ -358,8 +358,8 @@ void TestNIfTIReader::readsEveryDatatypeAndForm()
     const auto surface = make_transform<float>({-1.5f, 0, 0}, {0, 0, -1.25f}, {0, 2, 0}, {3, -6, 3.125f});
     MNE_COMPARE(vol.voxelSurfRasT.from, FIFFV_MNE_COORD_MRI_VOXEL);
     MNE_COMPARE(vol.voxelSurfRasT.to, FIFFV_COORD_MRI);
-    MNE_VERIFY(largest_difference_mm(vol.voxelSurfRasT.matrix(), surface) < 1e-5f);
-    const Vec3<float> corner = transform_point(vol.slices[3].trans.matrix(), {1, 2, 0});
+    MNE_VERIFY(largest_difference_mm(vol.voxelSurfRasT.trans, surface) < 1e-5f);
+    const Vec3<float> corner = transform_point(vol.slices[3].trans.trans, {1, 2, 0});
     const Vec3<float> voxel = transform_point(surface, {1, 2, 3});
     for (std::size_t axis = 0; axis < 3; ++axis) {
         MNE_VERIFY(std::abs(1000.0f * corner[axis] - voxel[axis]) < 1e-5f);

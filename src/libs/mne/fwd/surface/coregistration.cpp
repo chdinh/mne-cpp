@@ -61,6 +61,18 @@ constexpr int FAIL = -1;
 constexpr int OK = 0;
 } // anonymous namespace
 
+namespace
+{
+
+/** @return The points, one per row, in the frame the transform leads to. */
+Eigen::MatrixXf mapped(const mne::Transform& transform, const Eigen::MatrixXf& points)
+{
+    const mne::Matrix<float> moved = transform.apply_trans(MatrixView<const float>(points.data(), static_cast<std::size_t>(points.rows()), static_cast<std::size_t>(points.cols())));
+    return Eigen::Map<const Eigen::MatrixXf>(moved.data_handle(), points.rows(), 3);
+}
+
+} // namespace
+
 //=============================================================================================================
 // DEFINE MEMBER METHODS
 //=============================================================================================================
@@ -117,7 +129,7 @@ bool Coregistration::performIcp(const std::shared_ptr<SurfaceProjector>& mneSurf
 
     // Initial transformation - From point cloud To surface
     mne::Transform transICP = transFromTo;
-    matPk = transICP.apply_trans(matPk);
+    matPk = mapped(transICP, matPk);
 
     // Icp algorithm:
     for (int iIter = 0; iIter < iMaxIter; ++iIter) {
@@ -134,8 +146,8 @@ bool Coregistration::performIcp(const std::shared_ptr<SurfaceProjector>& mneSurf
         }
 
         // Step c: apply registration
-        transICP = mne::Transform(transICP.from, transICP.to, matTrans); // with its inverse
-        matPk = transICP.apply_trans(matP0);
+        transICP = mne::Transform(transICP.from, transICP.to, MatrixView<const float>(matTrans.data(), 4, 4)); // with its inverse
+        matPk = mapped(transICP, matP0);
 
         // step d: compute mean-square-error and terminate if below fTol
         vecDist = vecDist.cwiseProduct(vecDist);
@@ -280,7 +292,7 @@ bool Coregistration::discard3DPointOutliers(const std::shared_ptr<mne::SurfacePr
     VectorXf vecDist;                                           // The Distance between matX and matP
 
     // Initial transformation - From point cloud To surface
-    matP = transFromTo.apply_trans(matP);
+    matP = mapped(transFromTo, matP);
 
     int iDiscarded = 0;
 
@@ -655,11 +667,11 @@ int Coregistration::iterate_alignment_once(mne::DigitizerData& dig,             
         mne::Log::critical("Not enough points to do the alignment");
         return FAIL;
     }
-    t = mne::Transform::procrustes_align(FIFFV_COORD_HEAD, FIFFV_COORD_MRI,
-                                         rr_head.topRows(nactive),
-                                         rr_mri.topRows(nactive),
-                                         w.head(nactive),
-                                         max_diff);
+    const Eigen::MatrixXf head = rr_head.topRows(nactive);
+    const Eigen::MatrixXf mri = rr_mri.topRows(nactive);
+    const auto count = static_cast<std::size_t>(nactive);
+    t = mne::Transform::procrustes_align(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, MatrixView<const float>(head.data(), count, 3), MatrixView<const float>(mri.data(), count, 3),
+                                         VectorView<const float>(w.data(), count), max_diff);
     if (t.empty())
         return FAIL;
 

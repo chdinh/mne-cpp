@@ -3,6 +3,7 @@
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
 #include "../common/mne_test.h"
+#include "../common/rigid_transform.h"
 #include <Eigen/Dense>
 #include <cmath>
 #include <random>
@@ -37,7 +38,7 @@ public:
         MNE_VERIFY(!t.empty());
         MNE_COMPARE(t.from, (int)FIFFV_COORD_HEAD);
         MNE_COMPARE(t.to, (int)FIFFV_COORD_MRI);
-        MNE_VERIFY(t.trans.isApprox(Matrix4f::Identity()));
+        MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(t.trans.data()).isApprox(Matrix4f::Identity()));
     }
 
     void coordTrans_fromMatrix4f()
@@ -47,10 +48,10 @@ public:
         m(1, 3) = 0.02f;
         m(2, 3) = 0.03f;
 
-        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, m);
+        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, mne::MatrixView<const float>(m.data(), 4, 4));
         MNE_COMPARE(t.from, (int)FIFFV_COORD_HEAD);
         MNE_COMPARE(t.to, (int)FIFFV_COORD_MRI);
-        MNE_VERIFY(mne::test::fuzzy_compare(t.trans(0, 3), 0.01f));
+        MNE_VERIFY(mne::test::fuzzy_compare(mne::matrix_view(t.trans)[0, 3], 0.01f));
     }
 
     void coordTrans_fromRotAndMove()
@@ -58,17 +59,17 @@ public:
         Matrix3f rot = Matrix3f::Identity();
         Vector3f move(0.05f, 0.06f, 0.07f);
 
-        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE, rot, move);
+        const mne::Transform t = mne::test::rigid_transform(FIFFV_COORD_HEAD, FIFFV_COORD_DEVICE, rot, move);
         MNE_COMPARE(t.from, (int)FIFFV_COORD_HEAD);
-        MNE_VERIFY(mne::test::fuzzy_compare(t.trans(0, 3), 0.05f));
-        MNE_VERIFY(mne::test::fuzzy_compare(t.trans(1, 3), 0.06f));
+        MNE_VERIFY(mne::test::fuzzy_compare(mne::matrix_view(t.trans)[0, 3], 0.05f));
+        MNE_VERIFY(mne::test::fuzzy_compare(mne::matrix_view(t.trans)[1, 3], 0.06f));
     }
 
     void coordTrans_invertTransform()
     {
         Matrix4f m = Matrix4f::Identity();
         m(0, 3) = 0.1f;
-        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, m);
+        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, mne::MatrixView<const float>(m.data(), 4, 4));
         t.invert_transform();
 
         MNE_COMPARE(t.from, (int)FIFFV_COORD_MRI);
@@ -79,7 +80,7 @@ public:
     {
         Matrix4f m = Matrix4f::Identity();
         m(0, 3) = 0.1f;
-        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, m);
+        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, mne::MatrixView<const float>(m.data(), 4, 4));
         mne::Transform inv = t.inverted();
 
         MNE_COMPARE(inv.from, (int)FIFFV_COORD_MRI);
@@ -93,14 +94,14 @@ public:
         Matrix4f m = Matrix4f::Identity();
         m(0, 3) = 1.0f; // translate X by 1
 
-        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, m);
+        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, mne::MatrixView<const float>(m.data(), 4, 4));
         t.add_inverse(t);
 
         MatrixX3f pts(2, 3);
         pts << 0, 0, 0,
             1, 2, 3;
 
-        MatrixX3f result = t.apply_trans(pts);
+        MatrixX3f result = Eigen::Map<const Eigen::MatrixX3f>(t.apply_trans(mne::MatrixView<const float>(pts.data(), pts.rows(), 3)).data_handle(), pts.rows(), 3);
         MNE_COMPARE(result.rows(), (Eigen::Index)2);
         MNE_VERIFY(mne::test::fuzzy_compare(result(0, 0), 1.0f));
         MNE_VERIFY(mne::test::fuzzy_compare(result(1, 0), 2.0f));
@@ -111,13 +112,13 @@ public:
         Matrix4f m = Matrix4f::Identity();
         m(0, 3) = 1.0f;
 
-        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, m);
+        mne::Transform t(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, mne::MatrixView<const float>(m.data(), 4, 4));
         t.add_inverse(t);
 
         MatrixX3f pts(1, 3);
         pts << 1, 0, 0;
 
-        MatrixX3f result = t.apply_inverse_trans(pts);
+        MatrixX3f result = Eigen::Map<const Eigen::MatrixX3f>(t.apply_inverse_trans(mne::MatrixView<const float>(pts.data(), pts.rows(), 3)).data_handle(), pts.rows(), 3);
         MNE_COMPARE(result.rows(), (Eigen::Index)1);
         MNE_VERIFY(mne::test::fuzzy_compare(result(0, 0), 0.0f));
     }
@@ -125,11 +126,11 @@ public:
     void coordTrans_combine()
     {
         mne::Transform t1 = mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
-        t1.trans(0, 3) = 0.1f;
+        mne::matrix_view(t1.trans)[0, 3] = 0.1f;
         t1.add_inverse(t1);
 
         mne::Transform t2 = mne::Transform::identity(FIFFV_COORD_MRI, FIFFV_COORD_DEVICE);
-        t2.trans(0, 3) = 0.2f;
+        mne::matrix_view(t2.trans)[0, 3] = 0.2f;
         t2.add_inverse(t2);
 
         mne::Transform combined = mne::Transform::combine(
@@ -158,7 +159,7 @@ public:
     {
         mne::Transform t1 = mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
         mne::Transform t2 = mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
-        t2.trans(0, 3) = 0.01f;
+        mne::matrix_view(t2.trans)[0, 3] = 0.01f;
 
         float dist = t1.translation_to(t2.trans);
         MNE_VERIFY(dist > 0.0f);
@@ -279,6 +280,12 @@ public:
     //=========================================================================
     // Matching of points
     //=========================================================================
+    static mne::Transform match(const MatrixXf& from, const MatrixXf& to, const VectorXf& weights, float limit)
+    {
+        return mne::Transform::procrustes_align(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, mne::MatrixView<const float>(from.data(), from.rows(), from.cols()),
+                                                mne::MatrixView<const float>(to.data(), to.rows(), to.cols()), mne::VectorView<const float>(weights.data(), weights.size()), limit);
+    }
+
     void matching_neverMirrors()
     {
         // Three points, such as the fiducials, are always in a plane and fit their mirror image as well. The head must
@@ -290,11 +297,11 @@ public:
             const Quaternionf turn = Quaternionf(normal(random), normal(random), normal(random), normal(random)).normalized();
             const Vector3f shift(0.01f * normal(random), 0.01f * normal(random), 0.01f * normal(random));
             const MatrixXf to = (from * turn.toRotationMatrix().transpose()).rowwise() + shift.transpose();
-            const mne::Transform t = mne::Transform::procrustes_align(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, from, to, VectorXf(), 1e-3f);
+            const mne::Transform t = match(from, to, VectorXf(), 1e-3f);
             MNE_VERIFY(!t.empty());
-            MNE_VERIFY(std::abs(t.trans.topLeftCorner<3, 3>().determinant() - 1.0f) < 1e-4f);
+            MNE_VERIFY(std::abs(Eigen::Map<const Eigen::Matrix4f>(t.trans.data()).topLeftCorner<3, 3>().determinant() - 1.0f) < 1e-4f);
             const Vector3f vertex(0.01f, 0.02f, 0.12f);
-            MNE_VERIFY((t.trans.topLeftCorner<3, 3>() * vertex + t.trans.topRightCorner<3, 1>() - (turn * vertex + shift)).norm() < 1e-4f);
+            MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(t.trans.data()).topLeftCorner<3, 3>() * vertex + Eigen::Map<const Eigen::Matrix4f>(t.trans.data()).topRightCorner<3, 1>() - (turn * vertex + shift)).norm() < 1e-4f);
         }
     }
 
@@ -309,15 +316,15 @@ public:
         Matrix4f expected;
         expected << 0.442856937f, -0.894597867f, 0.059769472f, 0.009202659f, 0.759020698f, 0.338587714f, -0.556098858f, -0.022638465f,
             0.477247644f, 0.291638504f, 0.828964215f, 0.025948296f, 0, 0, 0, 1;
-        const mne::Transform t = mne::Transform::procrustes_align(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, from, to, w, 0.04f);
-        MNE_VERIFY((t.trans - expected).cwiseAbs().maxCoeff() < 1e-6f);
+        const mne::Transform t = match(from, to, w, 0.04f);
+        MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(t.trans.data()) - expected).cwiseAbs().maxCoeff() < 1e-6f);
         // Only the ratio of the weights counts
-        const mne::Transform scaled = mne::Transform::procrustes_align(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, from, to, 7.0f * w, 0.04f);
-        MNE_VERIFY((scaled.trans - expected).cwiseAbs().maxCoeff() < 1e-6f);
+        const mne::Transform scaled = match(from, to, 7.0f * w, 0.04f);
+        MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(scaled.trans.data()) - expected).cwiseAbs().maxCoeff() < 1e-6f);
 
         // No match: too far apart, on a line, too few points, a negative weight, and as many weights as columns
         const auto refused = [](const MatrixXf& a, const MatrixXf& b, const VectorXf& weights, float limit) {
-            return mne::Transform::procrustes_align(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, a, b, weights, limit).empty();
+            return match(a, b, weights, limit).empty();
         };
         MNE_VERIFY(refused(from, to, w, 1e-4f));
         MatrixXf line(3, 3);

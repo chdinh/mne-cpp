@@ -28,12 +28,6 @@
 #include <mne/math/matrix.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -54,8 +48,6 @@
 using namespace mne;
 using mne::ErrorCode;
 using mne::fail;
-using Eigen::Matrix3f;
-using Eigen::Vector3f;
 
 //=============================================================================================================
 // DEFINE LOCAL METHODS
@@ -136,9 +128,8 @@ mne::Expected<Transform> mne::read_trans_ascii(const std::filesystem::path& path
     if (!in) {
         return fail(ErrorCode::Io, "Cannot open {}", name);
     }
-    Matrix3f rot;
-    Vector3f move;
-    int row = 0;
+    Transform3D<float> matrix = identity_transform<float>();
+    std::size_t row = 0;
     std::string line;
     while (row < 4 && std::getline(in, line)) {
         line = line.substr(0, line.find('#'));
@@ -148,7 +139,7 @@ mne::Expected<Transform> mne::read_trans_ascii(const std::filesystem::path& path
         // The last row of the 4 x 4 matrix is read but not used.
         if (row < 3) {
             std::istringstream values(line);
-            if (!(values >> rot(row, 0) >> rot(row, 1) >> rot(row, 2) >> move[row])) {
+            if (!(values >> matrix_view(matrix)[row, 0] >> matrix_view(matrix)[row, 1] >> matrix_view(matrix)[row, 2] >> matrix_view(matrix)[row, 3])) {
                 return fail(ErrorCode::Format, "Bad number in the coordinate transform in {}", name);
             }
         }
@@ -157,7 +148,10 @@ mne::Expected<Transform> mne::read_trans_ascii(const std::filesystem::path& path
     if (row < 4) {
         return fail(ErrorCode::Format, "Fewer than 4 rows of coordinate transform in {}", name);
     }
-    return Transform(from, to, rot, move / 1000.0f);
+    for (const std::size_t axis : {12, 13, 14}) {
+        matrix[axis] /= 1000.0f; // mm in the file
+    }
+    return Transform(from, to, matrix);
 }
 
 //=============================================================================================================
@@ -216,15 +210,14 @@ Transform mne::read_mni_transform(const std::filesystem::path& path)
         return Transform();
     }
     const MatrixView<const double> affine(xfm->data(), 4, 4);
-    Matrix3f rot;
-    Vector3f move;
-    for (int row = 0; row < 3; ++row) {
-        for (int col = 0; col < 3; ++col) {
-            rot(row, col) = static_cast<float>(affine[row, col]);
+    Transform3D<float> matrix = identity_transform<float>();
+    for (std::size_t row = 0; row < 3; ++row) {
+        for (std::size_t col = 0; col < 3; ++col) {
+            matrix_view(matrix)[row, col] = static_cast<float>(affine[row, col]);
         }
-        move[row] = static_cast<float>(affine[row, 3] / 1000.0);
+        matrix_view(matrix)[row, 3] = static_cast<float>(affine[row, 3] / 1000.0);
     }
-    return Transform(FIFFV_MNE_COORD_RAS, FIFFV_MNE_COORD_MNI_TAL, rot, move);
+    return {FIFFV_MNE_COORD_RAS, FIFFV_MNE_COORD_MNI_TAL, matrix};
 }
 
 //=============================================================================================================

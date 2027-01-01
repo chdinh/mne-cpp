@@ -188,7 +188,7 @@ void MNEFiffContents::print_transform(std::FILE* out, const FIFFTag& tag)
         } else {
             std::print(out, "\n");
             for (p = 0; p < 3; p++)
-                std::print(out, "{:>24}\t{:8.5f} {:8.5f} {:8.5f} {:8.2f}\n", " ", mne::tie_away_from_zero(t.trans(p, 0), 5), mne::tie_away_from_zero(t.trans(p, 1), 5), mne::tie_away_from_zero(t.trans(p, 2), 5), mne::tie_away_from_zero(1000 * t.trans(p, 3), 2));
+                std::print(out, "{:>24}\t{:8.5f} {:8.5f} {:8.5f} {:8.2f}\n", " ", mne::tie_away_from_zero(mne::matrix_view(t.trans)[p, 0], 5), mne::tie_away_from_zero(mne::matrix_view(t.trans)[p, 1], 5), mne::tie_away_from_zero(mne::matrix_view(t.trans)[p, 2], 5), mne::tie_away_from_zero(1000 * mne::matrix_view(t.trans)[p, 3], 2));
             std::print(out, "{:>24}\t{:8.5f} {:8.5f} {:8.5f} {:8.2f}", " ", 0.0, 0.0, 0.0, 1.0);
         }
     }

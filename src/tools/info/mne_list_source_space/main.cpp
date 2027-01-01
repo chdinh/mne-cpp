@@ -130,7 +130,7 @@ int main(int argc, char* argv[])
         auto& space = sourceSpaces[s];
         if (space.coord_frame != coordFrame) {
             const auto transform = read_trans(path_from_utf8(transName.empty() ? srcName : transName), space.coord_frame, coordFrame);
-            if (!transform || !transform->trans.allFinite() || !(transform->trans * transform->invtrans).isIdentity() ||
+            if (!transform || !mne::is_finite(transform->trans) || !mne::is_finite(transform->invtrans) ||
                 space.transform_source_space(*transform) != 0) {
                 return parser.fail("invalid_transform",
                                    std::format("Cannot transform space {} from {} to {}.", s + 1, coordFrameName(space.coord_frame), coordStr),

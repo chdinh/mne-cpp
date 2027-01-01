@@ -1277,12 +1277,12 @@ static std::optional<mne::Transform> make_voxel_ras_trans(const Eigen::Vector3f&
                                                           const Eigen::Vector3f& z_ras,
                                                           const Eigen::Vector3f& voxel_size)
 {
-    Eigen::Matrix3f rot;
-    rot.row(0) = x_ras.transpose() * voxel_size[0];
-    rot.row(1) = y_ras.transpose() * voxel_size[1];
-    rot.row(2) = z_ras.transpose() * voxel_size[2];
-
-    return mne::Transform(FIFFV_MNE_COORD_MRI_VOXEL, FIFFV_COORD_MRI, rot, r0);
+    // The columns of a voxel to RAS transform are the steps of one voxel along each axis
+    const auto step = [](const Eigen::Vector3f& axis, float size) {
+        return Vec3<float>{axis[0] * size, axis[1] * size, axis[2] * size};
+    };
+    return mne::Transform(FIFFV_MNE_COORD_MRI_VOXEL, FIFFV_COORD_MRI,
+                          make_transform(step(x_ras, voxel_size[0]), step(y_ras, voxel_size[1]), step(z_ras, voxel_size[2]), {r0[0], r0[1], r0[2]}));
 }
 
 std::unique_ptr<SourceSpace> SourceSpace::make_volume_source_space(const MeshSurface& surf, float grid, float exclude, float mindist)
@@ -2182,8 +2182,7 @@ int SourceSpace::writeVolumeInfo(FIFFStream& stream, bool selected_only) const
         if (MRI_surf_RAS_RAS_t && !MRI_surf_RAS_RAS_t->empty())
             stream.write_coord_trans(*MRI_surf_RAS_RAS_t);
         else
-            stream.write_coord_trans(mne::Transform(FIFFV_COORD_MRI, FIFFV_MNE_COORD_RAS, Eigen::Matrix3f::Identity(),
-                                                    Eigen::Vector3f::Zero()));
+            stream.write_coord_trans(mne::Transform::identity(FIFFV_COORD_MRI, FIFFV_MNE_COORD_RAS));
         if (hasMri && MRI_voxel_surf_RAS_t && !MRI_voxel_surf_RAS_t->empty())
             stream.write_coord_trans(*MRI_voxel_surf_RAS_t);
         else if (voxel_surf_RAS_t && !voxel_surf_RAS_t->empty())

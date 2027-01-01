@@ -132,7 +132,7 @@ void TestCoregistration::initTestCase()
 
     fiff_int_t iFrom = digSetSrc[0].coord_frame;
     fiff_int_t iTo = bemSurface.get()->coord_frame;
-    transFitMatched = mne::Transform(iFrom, iTo, matTrans);
+    transFitMatched = mne::Transform(iFrom, iTo, mne::MatrixView<const float>(matTrans.data(), 4, 4));
     transPerformICP = mne::Transform(transFitMatched);
 
     // Prepare Icp:
@@ -183,12 +183,10 @@ void TestCoregistration::compareFitMatchedPoints()
 
 void TestCoregistration::comparePerformIcp()
 {
-    // The inverse stored in the reference file is not that of its transform: an earlier performIcp() left the inverse of
-    // a previous transform. Only the transform itself is the reference: the inverse is redundant.
-    const mne::Transform reference(transPerformICPRef.from, transPerformICPRef.to, Matrix4f(transPerformICPRef.trans));
-    MNE_VERIFY(reference == transPerformICP);
+    // The file holds the inverse of another transform: an earlier performIcp() left it there. read_trans() skips it.
+    MNE_VERIFY(transPerformICPRef == transPerformICP);
     // The inverse is that of the result, not of the transform the iterations started from
-    MNE_VERIFY((transPerformICP.trans * transPerformICP.invtrans - Matrix4f::Identity()).cwiseAbs().maxCoeff() < 1e-5f);
+    MNE_VERIFY((Eigen::Map<const Eigen::Matrix4f>(transPerformICP.trans.data()) * Eigen::Map<const Eigen::Matrix4f>(transPerformICP.invtrans.data()) - Matrix4f::Identity()).cwiseAbs().maxCoeff() < 1e-5f);
 }
 
 //=============================================================================================================

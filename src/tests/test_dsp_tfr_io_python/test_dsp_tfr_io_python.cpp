@@ -205,7 +205,7 @@ std::string check_info(const Info& info, const JSONObject& o)
     if (o["dev_head_t"].is_array()) {
         const std::vector<double> t = doubles_of(o["dev_head_t"]);
         for (int k = 0; k < 16; ++k) {
-            if (info.dev_head_t.trans(k / 4, k % 4) != static_cast<float>(t[static_cast<std::size_t>(k)])) {
+            if (mne::matrix_view(info.dev_head_t.trans)[k / 4, k % 4] != static_cast<float>(t[static_cast<std::size_t>(k)])) {
                 return "dev_head_t differs";
             }
         }

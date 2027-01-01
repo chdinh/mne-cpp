@@ -287,12 +287,11 @@ mne::Transform UniversalBrainPreprocessor::fsaverageHeadToMni305()
 {
     // mne/data/fsaverage/fsaverage-trans.fif of MNE-Python (BSD-3-Clause), head -> MRI (surface RAS) of fsaverage,
     // whose surface RAS is MNI305; the float32 values of the file
-    Matrix4f trans;
-    trans << 0.99999380111694336f, -0.0035576112568378448f, -5.7016848131752340e-07f, 0.0018733639735728502f, //
-        0.0035518724471330643f, 0.99838906526565552f, -0.056626535952091217f, -0.028795761987566948f,         //
-        0.00020203967869747430f, 0.056625932455062866f, 0.99839538335800171f, -0.041294101625680923f,         //
-        0.0f, 0.0f, 0.0f, 1.0f;
-    return mne::Transform(FIFFV_COORD_HEAD, FIFFV_MNE_COORD_MNI_TAL, trans);
+    return {FIFFV_COORD_HEAD, FIFFV_MNE_COORD_MNI_TAL,
+            make_transform<float>({0.99999380111694336f, 0.0035518724471330643f, 0.00020203967869747430f},
+                                  {-0.0035576112568378448f, 0.99838906526565552f, 0.056625932455062866f},
+                                  {-5.7016848131752340e-07f, -0.056626535952091217f, 0.99839538335800171f},
+                                  {0.0018733639735728502f, -0.028795761987566948f, -0.041294101625680923f})};
 }
 
 //=============================================================================================================

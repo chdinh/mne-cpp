@@ -171,7 +171,7 @@ Expected<VolumeLabelAdjacency> mne::volume_label_adjacency(const SourceSpaces& s
     if (!volume->MRI_voxel_surf_RAS_t || volume->MRI_voxel_surf_RAS_t->empty()) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, "volume_label_adjacency: the source space was made without an MRI, its sources cannot be placed in an atlas"));
     }
-    if ((volume->MRI_voxel_surf_RAS_t->trans.cast<double>() - atlasToMri).cwiseAbs().maxCoeff() > 1e-6) {
+    if ((Eigen::Map<const Eigen::Matrix4f>(volume->MRI_voxel_surf_RAS_t->trans.data()).cast<double>() - atlasToMri).cwiseAbs().maxCoeff() > 1e-6) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, "volume_label_adjacency: the voxels of the atlas are not those of the MRI of the source space"));
     }
     const Eigen::Vector3i dims = lookup.dimensions();
@@ -211,7 +211,7 @@ Expected<VolumeLabelAdjacency> mne::volume_label_adjacency(const SourceSpaces& s
     const int nx = volume->vol_dims[0];
     const int ny = volume->vol_dims[1];
     const int nz = volume->vol_dims[2];
-    const Eigen::Matrix4d gridToMri = volume->voxel_surf_RAS_t->trans.cast<double>();
+    const Eigen::Matrix4d gridToMri = Eigen::Map<const Eigen::Matrix4f>(volume->voxel_surf_RAS_t->trans.data()).cast<double>();
     const Eigen::Matrix4d mriToAtlas = atlasToMri.inverse();
     std::map<int, int> sourceOf;
     for (std::size_t k = 0; k < volume->vertno.size(); ++k) {

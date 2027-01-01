@@ -242,7 +242,7 @@ void TestAnalyzeView::testFieldMatchesMakeFieldMap()
     viz::BrainDataLoader::SensorLoadResult sensors = viz::BrainDataLoader::loadSensors(meg / "sample_audvis-ave.fif");
     MNE_VERIFY(sensors.helmetSurface != nullptr);
     // The helmet of MNE-Python's get_meg_helmet_surf, vertex for vertex, where it lies in the MRI
-    sensors.helmetSurface->applyTransform(headToMri->trans);
+    sensors.helmetSurface->applyTransform(Eigen::Map<const Eigen::Matrix4f>(headToMri->trans.data()));
     const Eigen::MatrixX3f helmetMri = sensors.helmetSurface->vertexPositions();
     MNE_COMPARE(oracle["helmet_frame"].to_integer(), static_cast<std::int64_t>(FIFFV_COORD_MRI));
     const JSONArray helmetRr = oracle["helmet_rr_mri"].to_array();

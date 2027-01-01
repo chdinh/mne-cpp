@@ -132,10 +132,10 @@ Expected<Transform> transform_from_h5io(const H5ioValue& dict)
     if (trans.size() != 16) {
         return damaged("h5io info: a transform has no 4 x 4 matrix");
     }
-    Eigen::Matrix4f matrix;
-    for (int r = 0; r < 4; ++r) {
-        for (int c = 0; c < 4; ++c) {
-            matrix(r, c) = static_cast<float>(trans[static_cast<std::size_t>(4 * r + c)]);
+    Transform3D<float> matrix{};
+    for (std::size_t r = 0; r < 4; ++r) {
+        for (std::size_t c = 0; c < 4; ++c) {
+            matrix_view(matrix)[r, c] = static_cast<float>(trans[4 * r + c]); // rows in the file
         }
     }
     return Transform(static_cast<int>(integer_of(dict, "from", 0)), static_cast<int>(integer_of(dict, "to", 0)), matrix);
@@ -149,7 +149,7 @@ H5ioValue h5io_from_transform(const Transform& t)
     H5ioValue dict = H5ioValue::dict();
     dict.insert("from", H5ioValue::integer(t.from));
     dict.insert("to", H5ioValue::integer(t.to));
-    dict.insert("trans", H5ioValue::matrix(t.trans.cast<double>()));
+    dict.insert("trans", H5ioValue::matrix(Eigen::Map<const Eigen::Matrix4f>(t.trans.data()).cast<double>()));
     return dict;
 }
 

@@ -619,13 +619,7 @@ void TestToolForwardSurface::testHpiTransform()
     if (tool("mne_transform_points").empty())
         MNE_SKIP("mne_transform_points not built");
     const auto path = m_tempDir.file_path("hpi-trans.fif");
-    auto matrix = mne::Transform::identity(FIFFV_COORD_HPI, FIFFV_COORD_HEAD).trans;
-    matrix(0, 0) = matrix(1, 1) = 0.6f;
-    matrix(0, 1) = -0.8f;
-    matrix(1, 0) = 0.8f;
-    matrix(0, 3) = 0.001f;
-    matrix(1, 3) = -0.002f;
-    matrix(2, 3) = 0.003f;
+    const auto matrix = mne::make_transform<float>({0.6f, 0.8f, 0}, {-0.8f, 0.6f, 0}, {0, 0, 1}, {0.001f, -0.002f, 0.003f});
     MNE_VERIFY(mne::write_trans(path, mne::Transform(FIFFV_COORD_HPI, FIFFV_COORD_HEAD, matrix)));
     const auto input = mne::utf8_from_path(m_tempDir.file_path("hpi.txt"));
     const auto out = mne::utf8_from_path(m_tempDir.file_path("head.txt"));
