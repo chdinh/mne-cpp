@@ -763,17 +763,17 @@ Expected<Eigen::Matrix4d> mne::read_mri_to_mni(const std::filesystem::path& subj
     // vox2ras_tkr is single precision in mne
     voxToMri = voxToMri.cast<float>().cast<double>();
     Eigen::Matrix3f mdcScaledF;
-    mdcScaledF.col(0) = volume.x_ras * volume.xsize;
-    mdcScaledF.col(1) = volume.y_ras * volume.ysize;
-    mdcScaledF.col(2) = volume.z_ras * volume.zsize;
+    mdcScaledF.col(0) = Eigen::Map<const Eigen::Vector3f>(volume.x_ras.data()) * volume.xsize;
+    mdcScaledF.col(1) = Eigen::Map<const Eigen::Vector3f>(volume.y_ras.data()) * volume.ysize;
+    mdcScaledF.col(2) = Eigen::Map<const Eigen::Vector3f>(volume.z_ras.data()) * volume.zsize;
     Eigen::Matrix3d mdc;
-    mdc.col(0) = volume.x_ras.cast<double>();
-    mdc.col(1) = volume.y_ras.cast<double>();
-    mdc.col(2) = volume.z_ras.cast<double>();
+    mdc.col(0) = Eigen::Map<const Eigen::Vector3f>(volume.x_ras.data()).cast<double>();
+    mdc.col(1) = Eigen::Map<const Eigen::Vector3f>(volume.y_ras.data()).cast<double>();
+    mdc.col(2) = Eigen::Map<const Eigen::Vector3f>(volume.z_ras.data()).cast<double>();
     const Eigen::Vector3d centre = Eigen::Vector3d(volume.width, volume.height, volume.depth) / 2.0;
     Eigen::Matrix4d voxToRas = Eigen::Matrix4d::Identity();
     voxToRas.block<3, 3>(0, 0) = mdcScaledF.cast<double>();
-    voxToRas.block<3, 1>(0, 3) = volume.c_ras.cast<double>() - mdc * delta.cwiseProduct(centre);
+    voxToRas.block<3, 1>(0, 3) = Eigen::Map<const Eigen::Vector3f>(volume.c_ras.data()).cast<double>() - mdc * delta.cwiseProduct(centre);
     Eigen::Matrix4d mriToRas = voxToRas * voxToMri.inverse();
     mriToRas.block<3, 1>(0, 3) *= 1e-3;
     static_assert(!Eigen::Matrix4d::IsRowMajor);

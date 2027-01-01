@@ -473,8 +473,9 @@ void AnalyzeBrainScene::place_subject_data(const std::string& name)
             if (electrodes->content->electrode_frame == "scanner") {
                 // Scanner RAS of the T1 to surface RAS, as MNE's convert_montage_to_mri
                 const std::shared_ptr<const MRIVolume> t1 = m_session.mri();
-                if (t1) {
-                    implantation = implantation.transformed(t1->computeVox2RasTkr() * t1->computeVox2Ras().inverse(), "surface RAS");
+                if (const auto scannerToVoxel = t1 ? inverse(t1->computeVox2Ras()) : std::nullopt) {
+                    const Transform3D<float> scannerToSurface = matmul(t1->computeVox2RasTkr(), *scannerToVoxel);
+                    implantation = implantation.transformed(Eigen::Map<const Eigen::Matrix4f>(scannerToSurface.data()), "surface RAS");
                 } else {
                     placed = false;
                     m_notes.push_back("The electrodes are in scanner RAS: open the subject (its T1) to place them");

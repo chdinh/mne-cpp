@@ -57,7 +57,7 @@ Image grey_image(const mne::MRISliceImage& slice)
     Image image = Image::transparent(slice.width, slice.height);
     for (int y = 0; y < slice.height; ++y) {
         for (int x = 0; x < slice.width; ++x) {
-            const float v = std::clamp(slice.pixels(x, y), 0.0f, 1.0f);
+            const float v = std::clamp(slice.pixels[static_cast<std::size_t>(x), static_cast<std::size_t>(y)], 0.0f, 1.0f);
             const auto grey = static_cast<std::uint8_t>(std::lround(v * 255.0f));
             const std::size_t i = (static_cast<std::size_t>(y) * static_cast<std::size_t>(slice.width) + static_cast<std::size_t>(x)) * 4;
             image.rgba[i] = grey;
@@ -85,8 +85,9 @@ std::vector<MRISliceObject> MRISliceObject::orthogonal(const mne::MRIVolume& vol
     if (!volume.isValid()) {
         return slices;
     }
-    const std::vector<mne::MRISliceImage> ortho = mne::MRISlicer::extractOrthogonal(volume, crosshair);
-    const Eigen::Matrix4f voxelToWorld = volume.computeVox2RasTkr();
+    const std::vector<mne::MRISliceImage> ortho = mne::MRISlicer::extractOrthogonal(volume, {crosshair.x(), crosshair.y(), crosshair.z()});
+    const mne::Transform3D<float> voxelToSurface = volume.computeVox2RasTkr();
+    const Eigen::Matrix4f voxelToWorld = Eigen::Map<const Eigen::Matrix4f>(voxelToSurface.data());
     slices.reserve(ortho.size());
     for (const mne::MRISliceImage& image : ortho) {
         MRISliceObject slice;
@@ -101,7 +102,7 @@ std::vector<MRISliceObject> MRISliceObject::orthogonal(const mne::MRIVolume& vol
 
 void MRISliceObject::setSliceImage(const mne::MRISliceImage& slice)
 {
-    setSliceToWorld(grey_image(slice), slice.orientation, slice.sliceIndex, slice.sliceToRas.cast<double>());
+    setSliceToWorld(grey_image(slice), slice.orientation, slice.sliceIndex, Eigen::Map<const Eigen::Matrix4f>(slice.sliceToRas.data()).cast<double>());
 }
 
 //=============================================================================================================

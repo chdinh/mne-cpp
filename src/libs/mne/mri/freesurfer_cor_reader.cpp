@@ -32,17 +32,13 @@
 #include <mne/base/byte_stream.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/log.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/geometry.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <array>
 #include <cstdio>
 #include <cstring>
 
@@ -51,7 +47,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
@@ -108,15 +103,8 @@ bool FreeSurferCORReader::read(const std::string& dir,
         // Ported from the original C code in make_cor_set.c:
         //   move[X] = 0.128; move[Y] = -0.128 + k/1000.0; move[Z] = 0.128;
         //   rot = {{-1,0,0},{0,0,1},{0,1,0}};
-        Matrix3f rot;
-        rot << -1.0f, 0.0f, 0.0f,
-            0.0f, 0.0f, 1.0f,
-            0.0f, 1.0f, 0.0f;
-
-        Eigen::Vector3f move;
-        move << 0.128f, -0.128f + static_cast<float>(k) / 1000.0f, 0.128f;
-
-        slice.trans = mne::Transform(FIFFV_COORD_MRI_SLICE, FIFFV_COORD_MRI, rot, move);
+        const Vec3<float> move{0.128f, -0.128f + static_cast<float>(k) / 1000.0f, 0.128f};
+        slice.trans = mne::Transform(FIFFV_COORD_MRI_SLICE, FIFFV_COORD_MRI, make_transform<float>({-1, 0, 0}, {0, 0, 1}, {0, 1, 0}, move));
     }
 
     if (verbose) {

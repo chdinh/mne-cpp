@@ -419,7 +419,8 @@ void TestMriIO::testVolDataComputeVox2Ras_identity()
     // Default direction cosines: x=(-1,0,0), y=(0,0,-1), z=(0,1,0)
     // center at (0,0,0)
 
-    Matrix4f vox2ras = vol.computeVox2Ras();
+    const Transform3D<float> voxelToRas = vol.computeVox2Ras();
+    const Matrix4f vox2ras = Map<const Matrix4f>(voxelToRas.data());
 
     // Check that it's a proper 4x4 with [0,0,0,1] bottom row
     MNE_VERIFY(fuzzyCompare(vox2ras(3, 0), 0.0f));
@@ -444,14 +445,15 @@ void TestMriIO::testVolDataComputeVox2Ras_identity()
     vol.xsize = 0.8f;
     vol.ysize = 1.5f;
     vol.zsize = 2.0f;
-    vol.x_ras = Vector3f::UnitX();
-    vol.y_ras = Vector3f::UnitY();
-    vol.z_ras = Vector3f::UnitZ();
-    vol.c_ras = Vector3f(10.0f, 20.0f, 30.0f);
+    vol.x_ras = {1, 0, 0};
+    vol.y_ras = {0, 1, 0};
+    vol.z_ras = {0, 0, 1};
+    vol.c_ras = {10.0f, 20.0f, 30.0f};
     Matrix4f expected;
     expected << -0.0008f, 0, 0, 0.0016f, 0, 0, 0.002f, -0.008f, 0, -0.0015f, 0, 0.0045f, 0, 0, 0, 1;
-    MNE_VERIFY((vol.computeVox2RasTkr() - expected).cwiseAbs().maxCoeff() < 1e-8f);
-    MNE_VERIFY(std::abs(vol.computeVox2Ras()(0, 3) - 0.0084f) < eps);
+    const Transform3D<float> voxelToSurface = vol.computeVox2RasTkr();
+    MNE_VERIFY((Map<const Matrix4f>(voxelToSurface.data()) - expected).cwiseAbs().maxCoeff() < 1e-8f);
+    MNE_VERIFY(std::abs(vol.computeVox2Ras()[12] - 0.0084f) < eps);
 }
 
 //=============================================================================================================
@@ -465,7 +467,8 @@ void TestMriIO::testVolDataComputeVox2Ras_sampleGeometry()
     // The T1.mgz from MNE sample data has known geometry
     MNE_VERIFY(m_volT1.isValid());
 
-    Matrix4f vox2ras = m_volT1.computeVox2Ras();
+    const Transform3D<float> voxelToRas = m_volT1.computeVox2Ras();
+    const Matrix4f vox2ras = Map<const Matrix4f>(voxelToRas.data());
 
     // Known values from previous successful test runs:
     // Voxel sizes: 1.0 x 1.0 x 1.0 mm
@@ -1051,7 +1054,8 @@ void TestMriIO::testCorFifWriteReadSynthetic()
     MNE_VERIFY(writeToFile(mghPath, mghData));
     MNE_VERIFY(MGHReader::read(mghPath, vol, trans));
     MNE_COMPARE(trans.size(), 1);
-    const Matrix4f scanner = trans.front().trans * vol.computeVox2RasTkr();
+    const Transform3D<float> voxelToSurface = vol.computeVox2RasTkr();
+    const Matrix4f scanner = trans.front().trans * Map<const Matrix4f>(voxelToSurface.data());
     for (int i = 0; i < 4; ++i)
         for (int j = 0; j < 4; ++j)
             for (int k = 0; k < 3; ++k) {

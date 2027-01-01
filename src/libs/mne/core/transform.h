@@ -49,6 +49,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <array>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -130,6 +131,26 @@ public:
      * @param[in] bStandard   When true, enforce standard transform (last row = [0,0,0,1]). Defaults to false.
      */
     Transform(int from, int to, const Eigen::Matrix4f& matTrans, bool bStandard = false);
+
+    //=========================================================================================================
+    /**
+     * Constructs a coordinate transformation from a native 4×4 homogeneous matrix.
+     *
+     * @param[in] from     Source coordinate system.
+     * @param[in] to       Destination coordinate system.
+     * @param[in] matrix   The forward transform, column-major, translation in metres: a Transform3D<float>.
+     *
+     * @since 3.0.0
+     */
+    Transform(int from, int to, const std::array<float, 16>& matrix);
+
+    //=========================================================================================================
+    /**
+     * @return The forward transform as a native column-major matrix, translation in metres: a Transform3D<float>.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] std::array<float, 16> matrix() const;
 
     //=========================================================================================================
     /**

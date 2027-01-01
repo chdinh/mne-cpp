@@ -20,18 +20,19 @@
 #include <mne/mri/mri_slicer.h>
 #include <mne/mri/mri_volume.h>
 #include <mne/io/fiff/fiff_constants.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/geometry.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
 #include <format>
+#include <limits>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -40,7 +41,22 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
+
+//=============================================================================================================
+namespace
+{
+
+float largest_difference(const Vec3<float>& a, const Vec3<float>& b)
+{
+    return std::max({std::abs(a[0] - b[0]), std::abs(a[1] - b[1]), std::abs(a[2] - b[2])});
+}
+
+std::span<const float> pixels_of(const MRISliceImage& slice)
+{
+    return {slice.pixels.data_handle(), slice.pixels.size()};
+}
+
+} // namespace
 
 //=============================================================================================================
 /**
@@ -65,6 +81,7 @@ public:
     void testVolDataSliceOverload();
     void testVolDataOrthogonalOverload();
     void testVolDataRasRoundTrip();
+    void testPixelValues();
 
     void cleanupTestCase();
 
@@ -72,7 +89,7 @@ private:
     // Flat-array path
     std::vector<float> m_volData;
     std::array<int, 3> m_dims;
-    Matrix4f m_vox2ras;
+    Transform3D<float> m_vox2ras;
 
     // MRIVolume path — populated with same synthetic data
     MRIVolume m_vol;
@@ -95,7 +112,7 @@ void TestMRISlicer::initTestCase()
                     static_cast<float>(x + y + z);
 
     // Identity vox2ras (1mm voxels, origin at corner)
-    m_vox2ras = Matrix4f::Identity();
+    m_vox2ras = identity_transform<float>();
 
     // Populate m_vol with equivalent data via MRIVolume fields
     m_vol.width = m_dims[0];
@@ -107,11 +124,11 @@ void TestMRISlicer::initTestCase()
     m_vol.ysize = 1.0f;
     m_vol.zsize = 1.0f;
     // Identity direction cosines → identity vox2ras
-    m_vol.x_ras = Vector3f(1.0f, 0.0f, 0.0f);
-    m_vol.y_ras = Vector3f(0.0f, 1.0f, 0.0f);
-    m_vol.z_ras = Vector3f(0.0f, 0.0f, 1.0f);
+    m_vol.x_ras = Vec3<float>{1.0f, 0.0f, 0.0f};
+    m_vol.y_ras = Vec3<float>{0.0f, 1.0f, 0.0f};
+    m_vol.z_ras = Vec3<float>{0.0f, 0.0f, 1.0f};
     // c_ras at centre of volume so that P0 = 0 (origin at corner)
-    m_vol.c_ras = Vector3f(m_dims[0] / 2.0f, m_dims[1] / 2.0f, m_dims[2] / 2.0f);
+    m_vol.c_ras = Vec3<float>{m_dims[0] / 2.0f, m_dims[1] / 2.0f, m_dims[2] / 2.0f};
 
     // Build per-slice data (z slices, each width x height, float pixel format)
     m_vol.slices.resize(static_cast<std::size_t>(m_dims[2]));
@@ -162,17 +179,17 @@ void TestMRISlicer::testRasVoxelRoundTrip()
 {
     // For RAS points within the volume, round-trip should be consistent
     // voxelToRas(rasToVoxel(ras)) ≈ ras (within half voxel)
-    const std::vector<Vector3f> testPoints{Vector3f(5.0f, 5.0f, 5.0f), Vector3f(10.0f, 3.0f, 8.0f), Vector3f(1.0f, 12.0f, 7.0f)};
+    const std::vector<Vec3<float>> testPoints{Vec3<float>{5.0f, 5.0f, 5.0f}, Vec3<float>{10.0f, 3.0f, 8.0f}, Vec3<float>{1.0f, 12.0f, 7.0f}};
 
     for (const auto& ras : testPoints) {
-        Vector3i vox = MRISlicer::rasToVoxel(m_vox2ras, ras);
-        Vector3f roundTrip = MRISlicer::voxelToRas(m_vox2ras, vox);
+        Vec3<int> vox = MRISlicer::rasToVoxel(m_vox2ras, ras);
+        Vec3<float> roundTrip = MRISlicer::voxelToRas(m_vox2ras, vox);
 
         // The round-trip error should be at most 1 voxel width in each dimension
         // (due to integer rounding of voxel indices)
-        float maxErr = (roundTrip - ras).cwiseAbs().maxCoeff();
+        const float maxErr = largest_difference(roundTrip, ras);
         MNE_VERIFY2(maxErr < 2.0f, // Allow up to 2mm (typical voxel size is 1mm)
-                    std::format("RAS round-trip error={}mm for point ({},{},{})", maxErr, ras.x(), ras.y(), ras.z()));
+                    std::format("RAS round-trip error={}mm for point ({},{},{})", maxErr, ras[0], ras[1], ras[2]));
     }
 }
 
@@ -181,7 +198,7 @@ void TestMRISlicer::testRasVoxelRoundTrip()
 void TestMRISlicer::testOrthogonalExtraction()
 {
     // Extract three orthogonal slices at a point
-    Vector3f centerRas(8.0f, 8.0f, 8.0f);
+    const Vec3<float> centerRas{8.0f, 8.0f, 8.0f};
     std::vector<MRISliceImage> slices = MRISlicer::extractOrthogonal(m_volData, m_dims,
                                                                      m_vox2ras, centerRas);
 
@@ -216,11 +233,7 @@ void TestMRISlicer::testFreeSurferTkRasAnatomicalAxes()
         }
     }
 
-    Matrix4f fsTkr = Matrix4f::Identity();
-    fsTkr.block<3, 3>(0, 0).setZero();
-    fsTkr(0, 0) = -1.0f;
-    fsTkr(2, 1) = -1.0f;
-    fsTkr(1, 2) = 1.0f;
+    const auto fsTkr = make_transform<float>({-1, 0, 0}, {0, 0, -1}, {0, 1, 0}, {0, 0, 0});
 
     MNE_COMPARE(MRISlicer::voxelAxisForOrientation(fsTkr, SliceOrientation::Axial), 1);
     MNE_COMPARE(MRISlicer::voxelAxisForOrientation(fsTkr, SliceOrientation::Coronal), 2);
@@ -230,28 +243,28 @@ void TestMRISlicer::testFreeSurferTkRasAnatomicalAxes()
     MNE_COMPARE(MRISlicer::dimensionForOrientation(dims, fsTkr, SliceOrientation::Coronal), dims[2]);
     MNE_COMPARE(MRISlicer::dimensionForOrientation(dims, fsTkr, SliceOrientation::Sagittal), dims[0]);
 
-    const Vector3i voxel(1, 2, 3);
-    const Vector3f ras = MRISlicer::voxelToRas(fsTkr, voxel);
+    const Vec3<int> voxel{1, 2, 3};
+    const Vec3<float> ras = MRISlicer::voxelToRas(fsTkr, voxel);
     const std::vector<MRISliceImage> slices = MRISlicer::extractOrthogonal(volData, dims, fsTkr, ras);
 
     MNE_COMPARE(slices.size(), 3);
     MNE_COMPARE(slices[0].orientation, SliceOrientation::Axial);
-    MNE_COMPARE(slices[0].sliceIndex, voxel.y());
+    MNE_COMPARE(slices[0].sliceIndex, voxel[1]);
     MNE_COMPARE(slices[0].width, dims[0]);
     MNE_COMPARE(slices[0].height, dims[2]);
-    MNE_VERIFY(slices[0].sliceToRas.col(2).head<3>().isApprox(fsTkr.col(1).head<3>()));
+    MNE_VERIFY(transform_column(slices[0].sliceToRas, 2) == transform_column(fsTkr, 1));
 
     MNE_COMPARE(slices[1].orientation, SliceOrientation::Coronal);
-    MNE_COMPARE(slices[1].sliceIndex, voxel.z());
+    MNE_COMPARE(slices[1].sliceIndex, voxel[2]);
     MNE_COMPARE(slices[1].width, dims[0]);
     MNE_COMPARE(slices[1].height, dims[1]);
-    MNE_VERIFY(slices[1].sliceToRas.col(2).head<3>().isApprox(fsTkr.col(2).head<3>()));
+    MNE_VERIFY(transform_column(slices[1].sliceToRas, 2) == transform_column(fsTkr, 2));
 
     MNE_COMPARE(slices[2].orientation, SliceOrientation::Sagittal);
-    MNE_COMPARE(slices[2].sliceIndex, voxel.x());
+    MNE_COMPARE(slices[2].sliceIndex, voxel[0]);
     MNE_COMPARE(slices[2].width, dims[2]);
     MNE_COMPARE(slices[2].height, dims[1]);
-    MNE_VERIFY(slices[2].sliceToRas.col(2).head<3>().isApprox(fsTkr.col(0).head<3>()));
+    MNE_VERIFY(transform_column(slices[2].sliceToRas, 2) == transform_column(fsTkr, 0));
 }
 
 //=============================================================================================================
@@ -262,8 +275,9 @@ void TestMRISlicer::testSliceNormalization()
     MRISliceImage slice = MRISlicer::extractSlice(m_volData, m_dims, m_vox2ras,
                                                   SliceOrientation::Axial, m_dims[2] / 2);
 
-    float minVal = slice.pixels.minCoeff();
-    float maxVal = slice.pixels.maxCoeff();
+    const auto pixels = pixels_of(slice);
+    const float minVal = std::ranges::min(pixels);
+    const float maxVal = std::ranges::max(pixels);
 
     MNE_VERIFY2(minVal >= 0.0f,
                 std::format("Pixel min={}, expected >= 0", minVal));
@@ -312,7 +326,7 @@ void TestMRISlicer::testVolDataSliceOverload()
 
     // Extract via flat-array API using the same tkRAS transform as the
     // MRIVolume convenience overloads.
-    Matrix4f volVox2ras = m_vol.computeVox2RasTkr();
+    Transform3D<float> volVox2ras = m_vol.computeVox2RasTkr();
     std::vector<float> flat = m_vol.voxelDataAsFloat();
     std::array<int, 3> dims = m_vol.dims();
 
@@ -327,9 +341,9 @@ void TestMRISlicer::testVolDataSliceOverload()
     MNE_COMPARE(volSlice.height, refSlice.height);
 
     // Pixel data must match
-    MNE_COMPARE(volSlice.pixels.rows(), refSlice.pixels.rows());
-    MNE_COMPARE(volSlice.pixels.cols(), refSlice.pixels.cols());
-    MNE_VERIFY(volSlice.pixels.isApprox(refSlice.pixels, 1e-6f));
+    MNE_COMPARE(volSlice.pixels.extent(0), refSlice.pixels.extent(0));
+    MNE_COMPARE(volSlice.pixels.extent(1), refSlice.pixels.extent(1));
+    MNE_VERIFY(std::ranges::equal(pixels_of(volSlice), pixels_of(refSlice)));
 }
 
 //=============================================================================================================
@@ -338,13 +352,13 @@ void TestMRISlicer::testVolDataOrthogonalOverload()
 {
     // Use a RAS point in meters (computeVox2RasTkr returns meters), matching
     // the MRIVolume convenience overloads.
-    Matrix4f volVox2ras = m_vol.computeVox2RasTkr();
+    Transform3D<float> volVox2ras = m_vol.computeVox2RasTkr();
     std::vector<float> flat = m_vol.voxelDataAsFloat();
     std::array<int, 3> dims = m_vol.dims();
 
     // Centre voxel in RAS (meters)
-    Vector3i centerVox(m_dims[0] / 2, m_dims[1] / 2, m_dims[2] / 2);
-    Vector3f centerRas = MRISlicer::voxelToRas(volVox2ras, centerVox);
+    const Vec3<int> centerVox{m_dims[0] / 2, m_dims[1] / 2, m_dims[2] / 2};
+    Vec3<float> centerRas = MRISlicer::voxelToRas(volVox2ras, centerVox);
 
     std::vector<MRISliceImage> refSlices = MRISlicer::extractOrthogonal(flat, dims,
                                                                         volVox2ras, centerRas);
@@ -356,7 +370,7 @@ void TestMRISlicer::testVolDataOrthogonalOverload()
     for (int i = 0; i < 3; ++i) {
         MNE_COMPARE(volSlices[i].orientation, refSlices[i].orientation);
         MNE_COMPARE(volSlices[i].sliceIndex, refSlices[i].sliceIndex);
-        MNE_VERIFY(volSlices[i].pixels.isApprox(refSlices[i].pixels, 1e-6f));
+        MNE_VERIFY(std::ranges::equal(pixels_of(volSlices[i]), pixels_of(refSlices[i])));
     }
 }
 
@@ -365,24 +379,51 @@ void TestMRISlicer::testVolDataOrthogonalOverload()
 void TestMRISlicer::testVolDataRasRoundTrip()
 {
     // Convert a few voxel indices to RAS and back using MRIVolume overloads
-    const std::vector<Vector3i> testVoxels{Vector3i(5, 5, 5), Vector3i(10, 3, 8), Vector3i(1, 12, 7)};
+    const std::vector<Vec3<int>> testVoxels{Vec3<int>{5, 5, 5}, Vec3<int>{10, 3, 8}, Vec3<int>{1, 12, 7}};
 
-    Matrix4f volVox2ras = m_vol.computeVox2RasTkr();
+    Transform3D<float> volVox2ras = m_vol.computeVox2RasTkr();
 
     for (const auto& vox : testVoxels) {
         // Via flat-array API
-        Vector3f refRas = MRISlicer::voxelToRas(volVox2ras, vox);
-        Vector3i refVox = MRISlicer::rasToVoxel(volVox2ras, refRas);
+        Vec3<float> refRas = MRISlicer::voxelToRas(volVox2ras, vox);
+        Vec3<int> refVox = MRISlicer::rasToVoxel(volVox2ras, refRas);
 
         // Via MRIVolume overloads
-        Vector3f volRas = MRISlicer::voxelToRas(m_vol, vox);
-        Vector3i volVox = MRISlicer::rasToVoxel(m_vol, volRas);
+        Vec3<float> volRas = MRISlicer::voxelToRas(m_vol, vox);
+        Vec3<int> volVox = MRISlicer::rasToVoxel(m_vol, volRas);
 
-        MNE_COMPARE(volVox, refVox);
-        float maxErr = (volRas - refRas).cwiseAbs().maxCoeff();
+        MNE_VERIFY(volVox == vox && refVox == vox);
+        const float maxErr = largest_difference(volRas, refRas);
         MNE_VERIFY2(maxErr < 1e-6f,
                     std::format("MRIVolume RAS mismatch={}", maxErr));
     }
+}
+
+//=============================================================================================================
+
+void TestMRISlicer::testPixelValues()
+{
+    // Slice y = 2 of x + 10 y + 100 z: the values run from 20 to 622, columns along x and rows along z
+    std::vector<float> values;
+    for (int z = 0; z < 7; ++z)
+        for (int y = 0; y < 5; ++y)
+            for (int x = 0; x < 3; ++x)
+                values.push_back(static_cast<float>(x + 10 * y + 100 * z));
+    const auto fsTkr = make_transform<float>({-1, 0, 0}, {0, 0, -1}, {0, 1, 0}, {5, 6, 7});
+    const MRISliceImage axial = MRISlicer::extractSlice(values, {3, 5, 7}, fsTkr, SliceOrientation::Axial, 2);
+    for (std::size_t z = 0; z < 7; ++z) {
+        for (std::size_t x = 0; x < 3; ++x) {
+            MNE_VERIFY((std::abs(axial.pixels[x, z] - static_cast<float>(x + 100 * z) / 602.0f) < 1e-6f));
+        }
+    }
+    // Pixel (1, 4) is voxel (1, 2, 4)
+    MNE_VERIFY(transform_point(axial.sliceToRas, {1, 4, 0}) == MRISlicer::voxelToRas(fsTkr, {1, 2, 4}));
+
+    // A slice of one value is black, and a transform without an inverse leads outside every volume
+    const MRISliceImage flat = MRISlicer::extractSlice(std::vector<float>(8, 5.0f), {2, 2, 2}, m_vox2ras, SliceOrientation::Axial, 0);
+    MNE_VERIFY(std::ranges::all_of(pixels_of(flat), [](float pixel) { return pixel == 0.0f; }));
+    MNE_VERIFY((MRISlicer::rasToVoxel(Transform3D<float>{}, {1, 2, 3}) == Vec3<int>{-1, -1, -1}));
+    MNE_VERIFY((MRISlicer::rasToVoxel(m_vox2ras, {std::numeric_limits<float>::quiet_NaN(), 2, 3}) == Vec3<int>{-1, -1, -1}));
 }
 
 //=============================================================================================================
@@ -393,4 +434,4 @@ void TestMRISlicer::cleanupTestCase()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMRISlicer, MNE_TEST(testSliceOrientations), MNE_TEST(testRasVoxelRoundTrip), MNE_TEST(testOrthogonalExtraction), MNE_TEST(testFreeSurferTkRasAnatomicalAxes), MNE_TEST(testSliceNormalization), MNE_TEST(testVolDataDimAccessors), MNE_TEST(testVolDataVoxelDataAsFloat), MNE_TEST(testVolDataSliceOverload), MNE_TEST(testVolDataOrthogonalOverload), MNE_TEST(testVolDataRasRoundTrip))
+MNE_TEST_MAIN(TestMRISlicer, MNE_TEST(testSliceOrientations), MNE_TEST(testRasVoxelRoundTrip), MNE_TEST(testOrthogonalExtraction), MNE_TEST(testFreeSurferTkRasAnatomicalAxes), MNE_TEST(testSliceNormalization), MNE_TEST(testVolDataDimAccessors), MNE_TEST(testVolDataVoxelDataAsFloat), MNE_TEST(testVolDataSliceOverload), MNE_TEST(testVolDataOrthogonalOverload), MNE_TEST(testVolDataRasRoundTrip), MNE_TEST(testPixelValues))

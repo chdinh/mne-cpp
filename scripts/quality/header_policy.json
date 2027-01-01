@@ -125,12 +125,12 @@
       "mne_inv": 47,
       "mne_io": 30,
       "mne_ml": 0,
-      "mne_mri": 7,
+      "mne_mri": 0,
       "mne_stats": 7,
       "mne_viz": 46,
       "src/apps": 59,
-      "src/examples": 77,
-      "src/tests": 272,
+      "src/examples": 76,
+      "src/tests": 268,
       "src/tools": 60
     },
     "eigen": {
@@ -146,7 +146,7 @@
       "mne_inv": 39,
       "mne_io": 16,
       "mne_ml": 0,
-      "mne_mri": 3,
+      "mne_mri": 0,
       "mne_stats": 6,
       "mne_viz": 44,
       "mne_viz_qt": 1

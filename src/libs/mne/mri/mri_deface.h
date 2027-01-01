@@ -18,17 +18,13 @@
 //=============================================================================================================
 
 #include "mri_global.h"
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <array>
 #include <vector>
 
 //=============================================================================================================
@@ -51,7 +47,7 @@ class MRIVolume;
  *
  * @param[in] image       The MRI.
  * @param[in] landmarks   The left pre-auricular point, the nasion and the right pre-auricular point in voxel
- *                        coordinates of the image (one per row).
+ *                        coordinates of the image.
  * @param[in] offset      Distance of the plane from the nasion in mm: anterior if positive, posterior if negative.
  * @param[in] theta       Tilt of the plane from the vertical in degrees, from 0 to below 90.
  *
@@ -60,7 +56,7 @@ class MRIVolume;
  *
  * @since 3.0.0
  */
-[[nodiscard]] MRISHARED_EXPORT Expected<std::vector<float>> deface_mri(const MRIVolume& image, const Eigen::Matrix3d& landmarks, int offset = -5, double theta = 15.0);
+[[nodiscard]] MRISHARED_EXPORT Expected<std::vector<float>> deface_mri(const MRIVolume& image, const std::array<Vec3<double>, 3>& landmarks, int offset = -5, double theta = 15.0);
 
 } // namespace mne
 

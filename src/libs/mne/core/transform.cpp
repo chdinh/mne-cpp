@@ -213,6 +213,22 @@ mne::Transform::Transform(int from, int to, const Matrix3f& rot, const Vector3f&
 
 //=============================================================================================================
 
+mne::Transform::Transform(int from, int to, const std::array<float, 16>& matrix)
+: Transform(from, to, Matrix4f(Eigen::Map<const Matrix4f>(matrix.data())))
+{
+}
+
+//=============================================================================================================
+
+std::array<float, 16> mne::Transform::matrix() const
+{
+    std::array<float, 16> native{};
+    Eigen::Map<Matrix4f>(native.data()) = trans;
+    return native;
+}
+
+//=============================================================================================================
+
 mne::Transform::Transform(int from, int to, const Matrix4f& matTrans, bool bStandard)
 {
     this->trans = matTrans;

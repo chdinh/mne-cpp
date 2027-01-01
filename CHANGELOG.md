@@ -4,6 +4,10 @@ All notable changes to MNE-CPP will be documented in this file.
 
 ## [Unreleased]
 
+- The MRI library no longer exposes Eigen. `MRIVolume` and `MRISlicer` take and return `Transform3D<float>`,
+  `Vec3<float>` and `Matrix<float>`, and `deface_mri()` takes the three landmarks as an array of points.
+  `<mne/math/geometry.h>` has the functions for them: `transform_point()`, `matmul()`, `inverse()` and others.
+  `Transform` converts from and to `Transform3D<float>`.
 - NIfTI volumes have the physical values of their header: `scl_slope` and `scl_inter` apply to every datatype, not only
   to 32-bit ones, and negative values keep their sign. This matters for functional MRI, where programs such as SPM
   scale each volume by its own factor. MGH volumes of 16-bit integers keep negative values too, such as those of a CT.

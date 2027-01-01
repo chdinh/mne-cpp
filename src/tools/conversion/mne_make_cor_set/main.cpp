@@ -151,11 +151,7 @@ static bool writeMriDescription(const std::string& filename,
     volume.xsize = spacing[0];
     volume.ysize = spacing[1];
     volume.zsize = spacing[2];
-    mne::Transform t;
-    t.from = FIFFV_MNE_COORD_MRI_VOXEL;
-    t.to = FIFFV_COORD_MRI;
-    t.trans = volume.computeVox2RasTkr();
-    t.invtrans = t.trans.inverse();
+    const mne::Transform t(FIFFV_MNE_COORD_MRI_VOXEL, FIFFV_COORD_MRI, volume.computeVox2RasTkr());
     if (!t.trans.allFinite() || !t.invtrans.allFinite())
         return false;
     auto stream = FIFFStream::start_file(mne::path_from_utf8(filename));

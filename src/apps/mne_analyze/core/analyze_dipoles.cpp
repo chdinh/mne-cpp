@@ -1120,10 +1120,12 @@ void AnalyzeCommands::register_dipole_commands()
                 }
             }
             if (const std::shared_ptr<const MRIVolume> volume = m_session.mri(); volume && place->mri) {
-                const Eigen::Vector4d voxel = volume->computeVox2RasTkr().cast<double>().inverse() * place->mri->homogeneous();
-                const Eigen::Vector4d scanner = volume->computeVox2Ras().cast<double>() * voxel;
-                json.insert("scanner_ras_mm", mm_of(scanner.head<3>()));
-                json.insert("voxel", JSONArray{std::lround(voxel.x()), std::lround(voxel.y()), std::lround(voxel.z())});
+                if (const auto surfaceToVoxel = inverse(matrix_cast<double>(volume->computeVox2RasTkr()))) {
+                    const Vec3<double> voxel = transform_point(*surfaceToVoxel, {place->mri->x(), place->mri->y(), place->mri->z()});
+                    const Vec3<double> scanner = transform_point(matrix_cast<double>(volume->computeVox2Ras()), voxel);
+                    json.insert("scanner_ras_mm", mm_of(Eigen::Vector3d(scanner[0], scanner[1], scanner[2])));
+                    json.insert("voxel", JSONArray{std::lround(voxel[0]), std::lround(voxel[1]), std::lround(voxel[2])});
+                }
             }
         }
         json.insert("selected", index == dipoles->selected);

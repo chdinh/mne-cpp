@@ -19,7 +19,7 @@
  * facing radio-button value in the slice viewer and as the
  * index-permutation key inside the slicer itself.
  * - @ref mne::MRISliceImage --- the result type: a normalised
- * (0..1) @c Eigen::MatrixXf pixel buffer ready to upload
+ * (0..1) @ref mne::Matrix pixel buffer ready to upload
  * as an OpenGL texture, paired with its own slice-to-RAS
  * 4×4 transform so the viewer can overlay surface meshes,
  * source estimates or fiducials in the correct world space
@@ -42,12 +42,7 @@
 //=============================================================================================================
 
 #include "mri_global.h"
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -93,12 +88,12 @@ enum class SliceOrientation
  */
 struct MRISHARED_EXPORT MRISliceImage
 {
-    Eigen::MatrixXf pixels;       /**< 2D pixel data, normalised 0-1. */
-    int width;                    /**< Width of the slice image in pixels. */
-    int height;                   /**< Height of the slice image in pixels. */
-    SliceOrientation orientation; /**< Orientation of the slice. */
-    int sliceIndex;               /**< Voxel index along the anatomical orientation's slicing axis. */
-    Eigen::Matrix4f sliceToRas;   /**< 4x4 transform placing the slice in RAS space. */
+    Matrix<float> pixels;          /**< 2D pixel data, normalised 0-1. */
+    int width;                     /**< Width of the slice image in pixels. */
+    int height;                    /**< Height of the slice image in pixels. */
+    SliceOrientation orientation;  /**< Orientation of the slice. */
+    int sliceIndex;                /**< Voxel index along the anatomical orientation's slicing axis. */
+    Transform3D<float> sliceToRas; /**< 4x4 transform placing the slice in RAS space. */
 };
 
 //=============================================================================================================
@@ -132,7 +127,7 @@ public:
     static MRISliceImage extractSlice(
         const std::vector<float>& volData,
         const std::array<int, 3>& dims,
-        const Eigen::Matrix4f& vox2ras,
+        const Transform3D<float>& vox2ras,
         SliceOrientation orientation,
         int sliceIndex);
 
@@ -149,7 +144,7 @@ public:
      *
      * @return Voxel axis index: 0 = X, 1 = Y, 2 = Z.
      */
-    static int voxelAxisForOrientation(const Eigen::Matrix4f& vox2ras,
+    static int voxelAxisForOrientation(const Transform3D<float>& vox2ras,
                                        SliceOrientation orientation);
 
     //=========================================================================================================
@@ -163,7 +158,7 @@ public:
      * @return Number of slices along the orientation's fixed voxel axis.
      */
     static int dimensionForOrientation(const std::array<int, 3>& dims,
-                                       const Eigen::Matrix4f& vox2ras,
+                                       const Transform3D<float>& vox2ras,
                                        SliceOrientation orientation);
 
     //=========================================================================================================
@@ -176,9 +171,9 @@ public:
      *
      * @return The voxel component that indexes the requested anatomical slice stack.
      */
-    static int sliceIndexForOrientation(const Eigen::Matrix4f& vox2ras,
+    static int sliceIndexForOrientation(const Transform3D<float>& vox2ras,
                                         SliceOrientation orientation,
-                                        const Eigen::Vector3i& voxel);
+                                        const Vec3<int>& voxel);
 
     //=========================================================================================================
     /**
@@ -194,8 +189,8 @@ public:
     static std::vector<MRISliceImage> extractOrthogonal(
         const std::vector<float>& volData,
         const std::array<int, 3>& dims,
-        const Eigen::Matrix4f& vox2ras,
-        const Eigen::Vector3f& rasPoint);
+        const Transform3D<float>& vox2ras,
+        const Vec3<float>& rasPoint);
 
     //=========================================================================================================
     /**
@@ -204,10 +199,11 @@ public:
      * @param[in] vox2ras   4x4 voxel-to-RAS transform.
      * @param[in] rasPoint  RAS coordinate.
      *
-     * @return Voxel index (rounded to nearest integer).
+     * @return Voxel index (rounded to nearest integer), or {-1, -1, -1}, outside every volume, if the transform is
+     *         singular or the point is not finite.
      */
-    static Eigen::Vector3i rasToVoxel(const Eigen::Matrix4f& vox2ras,
-                                      const Eigen::Vector3f& rasPoint);
+    static Vec3<int> rasToVoxel(const Transform3D<float>& vox2ras,
+                                const Vec3<float>& rasPoint);
 
     //=========================================================================================================
     /**
@@ -218,8 +214,8 @@ public:
      *
      * @return RAS coordinate.
      */
-    static Eigen::Vector3f voxelToRas(const Eigen::Matrix4f& vox2ras,
-                                      const Eigen::Vector3i& voxel);
+    static Vec3<float> voxelToRas(const Transform3D<float>& vox2ras,
+                                  const Vec3<int>& voxel);
 
     //=========================================================================================================
     // MRIVolume convenience overloads
@@ -268,7 +264,7 @@ public:
      */
     static int sliceIndexForOrientation(const MRIVolume& vol,
                                         SliceOrientation orientation,
-                                        const Eigen::Vector3i& voxel);
+                                        const Vec3<int>& voxel);
 
     /**
      * Extract all three orthogonal slices at a given RAS point.
@@ -279,7 +275,7 @@ public:
      * @return Vector of three MRISliceImage (axial, coronal, sagittal).
      */
     static std::vector<MRISliceImage> extractOrthogonal(const MRIVolume& vol,
-                                                        const Eigen::Vector3f& rasPoint);
+                                                        const Vec3<float>& rasPoint);
 
     /**
      * Convert RAS coordinate to voxel index using a volume's transform.
@@ -287,10 +283,11 @@ public:
      * @param[in] vol       Loaded MRI volume.
      * @param[in] rasPoint  RAS coordinate.
      *
-     * @return Voxel index (rounded to nearest integer).
+     * @return Voxel index (rounded to nearest integer), or {-1, -1, -1}, outside every volume, if the transform is
+     *         singular or the point is not finite.
      */
-    static Eigen::Vector3i rasToVoxel(const MRIVolume& vol,
-                                      const Eigen::Vector3f& rasPoint);
+    static Vec3<int> rasToVoxel(const MRIVolume& vol,
+                                const Vec3<float>& rasPoint);
 
     /**
      * Convert voxel index to RAS coordinate using a volume's transform.
@@ -300,8 +297,8 @@ public:
      *
      * @return RAS coordinate.
      */
-    static Eigen::Vector3f voxelToRas(const MRIVolume& vol,
-                                      const Eigen::Vector3i& voxel);
+    static Vec3<float> voxelToRas(const MRIVolume& vol,
+                                  const Vec3<int>& voxel);
 };
 
 } // namespace mne

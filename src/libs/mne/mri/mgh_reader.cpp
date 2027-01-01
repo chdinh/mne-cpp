@@ -36,17 +36,13 @@
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 #include <mne/io/fiff/fiff_trans_io.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/geometry.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -57,7 +53,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 using mne::Log;
 
 //=============================================================================================================
@@ -122,26 +117,27 @@ bool MGHReader::read(const std::string& mgzFile,
         }
     }
     // Step 3: Build the voxel -> surface RAS transform
-    Matrix4f vox2ras = volData.computeVox2RasTkr();
+    const Transform3D<float> vox2ras = volData.computeVox2RasTkr();
     volData.voxelSurfRasT = mne::Transform(
-        FIFFV_MNE_COORD_MRI_VOXEL, FIFFV_COORD_MRI, vox2ras, true);
+        FIFFV_MNE_COORD_MRI_VOXEL, FIFFV_COORD_MRI, vox2ras);
 
     if (verbose) {
         Log::info("Voxel -> Surface RAS transform:");
-        for (int r = 0; r < 4; ++r) {
-            Log::info("  {:10.6f} {:10.6f} {:10.6f} {:10.6f}", vox2ras(r, 0), vox2ras(r, 1), vox2ras(r, 2), vox2ras(r, 3));
+        const auto rows = matrix_view(vox2ras);
+        for (std::size_t r = 0; r < 4; ++r) {
+            Log::info("  {:10.6f} {:10.6f} {:10.6f} {:10.6f}", rows[r, 0], rows[r, 1], rows[r, 2], rows[r, 3]);
         }
     }
 
     // Both voxel transforms map the grid centre to their respective RAS origins plus c_ras
     // for scanner RAS. Compose the orientations explicitly to avoid cancellation at the centre.
     // tkregister voxel axes are -X, -Z, +Y. Scanner axes need not share this orientation.
-    Matrix3f orientation;
-    orientation.col(0) = -volData.x_ras;
-    orientation.col(1) = volData.z_ras;
-    orientation.col(2) = -volData.y_ras;
-    const Transform scanner(FIFFV_COORD_MRI, FIFFV_MNE_COORD_RAS, orientation, Vector3f(volData.c_ras / 1000.0f));
-    if (!scanner.trans.allFinite() || !scanner.invtrans.allFinite() || !vox2ras.allFinite() || !volData.voxelSurfRasT.invtrans.allFinite()) {
+    const auto scaled = [](const Vec3<float>& v, float divisor) {
+        return Vec3<float>{v[0] / divisor, v[1] / divisor, v[2] / divisor};
+    };
+    const Transform scanner(FIFFV_COORD_MRI, FIFFV_MNE_COORD_RAS,
+                            make_transform(scaled(volData.x_ras, -1.0f), volData.z_ras, scaled(volData.y_ras, -1.0f), scaled(volData.c_ras, 1000.0f)));
+    if (!scanner.trans.allFinite() || !scanner.invtrans.allFinite() || !std::ranges::all_of(vox2ras, [](float value) { return std::isfinite(value); }) || !volData.voxelSurfRasT.invtrans.allFinite()) {
         Log::critical("Invalid MGH scanner or voxel geometry.");
         return false;
     }
@@ -220,10 +216,10 @@ bool MGHReader::parseHeader(const std::vector<std::byte>& data, MRIVolume& volDa
         volData.xsize = geometry[0];
         volData.ysize = geometry[1];
         volData.zsize = geometry[2];
-        volData.x_ras = Vector3f(geometry[3], geometry[4], geometry[5]);
-        volData.y_ras = Vector3f(geometry[6], geometry[7], geometry[8]);
-        volData.z_ras = Vector3f(geometry[9], geometry[10], geometry[11]);
-        volData.c_ras = Vector3f(geometry[12], geometry[13], geometry[14]);
+        volData.x_ras = {geometry[3], geometry[4], geometry[5]};
+        volData.y_ras = {geometry[6], geometry[7], geometry[8]};
+        volData.z_ras = {geometry[9], geometry[10], geometry[11]};
+        volData.c_ras = {geometry[12], geometry[13], geometry[14]};
     }
     // Else: default values from MRIVolume constructor are used
 
@@ -276,7 +272,7 @@ bool MGHReader::readVoxelData(const std::vector<std::byte>& data, MRIVolume& vol
     }
 
     // Build the vox2ras transform for per-slice transforms
-    Matrix4f vox2ras = volData.computeVox2RasTkr();
+    const Transform3D<float> vox2ras = volData.computeVox2RasTkr();
 
     for (std::size_t k = 0; k < nslice; ++k) {
         MRISlice& slice = volData.slices[k];
@@ -318,17 +314,8 @@ bool MGHReader::readVoxelData(const std::vector<std::byte>& data, MRIVolume& vol
         //   sliceRot    = vox2ras rotation columns (x, y, z pixel axes)
         //
         const float kf = static_cast<float>(k);
-        Vector3f sliceOrigin;
-        sliceOrigin(0) = vox2ras(0, 2) * kf + vox2ras(0, 3);
-        sliceOrigin(1) = vox2ras(1, 2) * kf + vox2ras(1, 3);
-        sliceOrigin(2) = vox2ras(2, 2) * kf + vox2ras(2, 3);
-
-        Matrix3f sliceRot;
-        sliceRot.col(0) = vox2ras.block<3, 1>(0, 0); // x-pixel direction
-        sliceRot.col(1) = vox2ras.block<3, 1>(0, 1); // y-pixel direction
-        sliceRot.col(2) = vox2ras.block<3, 1>(0, 2); // z (normal) direction
-
-        slice.trans = mne::Transform(FIFFV_COORD_MRI_SLICE, FIFFV_COORD_MRI, sliceRot, sliceOrigin);
+        slice.trans = mne::Transform(FIFFV_COORD_MRI_SLICE, FIFFV_COORD_MRI,
+                                     make_transform(transform_column(vox2ras, 0), transform_column(vox2ras, 1), transform_column(vox2ras, 2), transform_point(vox2ras, {0.0f, 0.0f, kf})));
     }
 
     return true;

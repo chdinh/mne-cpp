@@ -25,6 +25,7 @@
 #include <mne/base/endian.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
+#include <mne/math/geometry.h>
 #include <mne/mri/nifti_reader.h>
 #include <mne/mri/mri_types.h>
 #include <mne/mri/mri_volume.h>
@@ -275,6 +276,16 @@ std::string variant(std::int16_t datatype, int bytesPerVoxel, bool bigEndian, bo
     return buf;
 }
 
+/** The largest difference in mm between a transform in metres and one with lengths in mm. */
+float largest_difference_mm(const Transform3D<float>& metres, const Transform3D<float>& millimetres)
+{
+    float largest = 0.0f;
+    for (std::size_t i = 0; i < 16; ++i) {
+        largest = std::max(largest, std::abs((i % 4 == 3 ? 1.0f : 1000.0f) * metres[i] - millimetres[i]));
+    }
+    return largest;
+}
+
 std::string writeTemp(const mne::TemporaryDirectory& dir, const std::string& name, const std::string& bytes)
 {
     if (!writeFile(dir.file_path(name), bytes))
@@ -319,14 +330,8 @@ void TestNIfTIReader::readsEveryDatatypeAndForm()
     MNE_COMPARE(vol.depth, 6);
 
     // The affine is the one nibabel 5.3.3 reports (get_qform / get_sform), in metres
-    Eigen::Matrix4f expected;
-    if (qform)
-        expected << 1.109999975f, -0.64552141f, -0.861889494f, 10.0f, 0.894625695f, 0.999999981f, 0.13094473f, -20.0f,
-            -0.46641711f, 0.381840473f, -1.799999994f, 30.0f, 0, 0, 0, 1;
-    else
-        expected << 1.5f, 0, 0, -3.0f, 0, 1.25f, 0, -3.125f, 0, 0, 2.0f, -6.0f, 0, 0, 0, 1;
-    expected.topRows(3) /= 1000.0f;
-    MNE_VERIFY2((vol.computeVox2Ras() - expected).cwiseAbs().maxCoeff() < 1e-6f, std::format("{}", (vol.computeVox2Ras() - expected).cwiseAbs().maxCoeff()));
+    const auto expected = qform ? make_transform<float>({1.109999975f, 0.894625695f, -0.46641711f}, {-0.64552141f, 0.999999981f, 0.381840473f}, {-0.861889494f, 0.13094473f, -1.799999994f}, {10, -20, 30}) : make_transform<float>({1.5f, 0, 0}, {0, 1.25f, 0}, {0, 0, 2}, {-3, -3.125f, -6});
+    MNE_VERIFY(largest_difference_mm(vol.computeVox2Ras(), expected) < 1e-3f);
 
     // The values of nibabel's get_fdata(): signed values keep their sign, and every datatype is scaled
     const std::vector<float> values = vol.voxelDataAsFloat();
@@ -350,14 +355,15 @@ void TestNIfTIReader::readsEveryDatatypeAndForm()
 
     // The MRI frame is surface RAS: FreeSurfer's get_vox2ras_tkr() of 4 x 5 x 6 voxels of 1.5 x 1.25 x 2 mm. The
     // header leads to scanner RAS instead.
-    Eigen::Matrix4f surface;
-    surface << -1.5f, 0, 0, 3.0f, 0, 0, 2.0f, -6.0f, 0, -1.25f, 0, 3.125f, 0, 0, 0, 1;
-    surface.topRows(3) /= 1000.0f;
+    const auto surface = make_transform<float>({-1.5f, 0, 0}, {0, 0, -1.25f}, {0, 2, 0}, {3, -6, 3.125f});
     MNE_COMPARE(vol.voxelSurfRasT.from, FIFFV_MNE_COORD_MRI_VOXEL);
     MNE_COMPARE(vol.voxelSurfRasT.to, FIFFV_COORD_MRI);
-    MNE_VERIFY((vol.voxelSurfRasT.trans - surface).cwiseAbs().maxCoeff() < 1e-8f);
-    const Eigen::Vector4f corner = vol.slices[3].trans.trans * Eigen::Vector4f(1, 2, 0, 1);
-    MNE_VERIFY((corner - surface * Eigen::Vector4f(1, 2, 3, 1)).cwiseAbs().maxCoeff() < 1e-8f);
+    MNE_VERIFY(largest_difference_mm(vol.voxelSurfRasT.matrix(), surface) < 1e-5f);
+    const Vec3<float> corner = transform_point(vol.slices[3].trans.matrix(), {1, 2, 0});
+    const Vec3<float> voxel = transform_point(surface, {1, 2, 3});
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        MNE_VERIFY(std::abs(1000.0f * corner[axis] - voxel[axis]) < 1e-5f);
+    }
 }
 
 void TestNIfTIReader::rejectsBrokenFiles()

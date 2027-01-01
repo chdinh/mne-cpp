@@ -1819,12 +1819,13 @@ Expected<AnalyzePick> AnalyzeSession::pick(int hemisphere, int vertex)
     result.position = *position;
     result.label = label_of(hemisphere, vertex);
     if (const std::shared_ptr<const MRIVolume> volume = mri()) {
-        const Eigen::Matrix4d tkr = volume->computeVox2RasTkr().cast<double>();
-        const Eigen::Vector4d voxel = tkr.inverse() * result.position.homogeneous();
-        result.voxel = Eigen::Vector3i(static_cast<int>(std::lround(voxel.x())), static_cast<int>(std::lround(voxel.y())), static_cast<int>(std::lround(voxel.z())));
         // vox2ras and vox2ras-tkr are both in metres
-        const Eigen::Vector4d scanner = volume->computeVox2Ras().cast<double>() * voxel;
-        result.scanner = scanner.head<3>();
+        if (const auto surfaceToVoxel = inverse(matrix_cast<double>(volume->computeVox2RasTkr()))) {
+            const Vec3<double> voxel = transform_point(*surfaceToVoxel, {result.position.x(), result.position.y(), result.position.z()});
+            const Vec3<double> scanner = transform_point(matrix_cast<double>(volume->computeVox2Ras()), voxel);
+            result.voxel = Eigen::Vector3i(static_cast<int>(std::lround(voxel[0])), static_cast<int>(std::lround(voxel[1])), static_cast<int>(std::lround(voxel[2])));
+            result.scanner = Eigen::Vector3d(scanner[0], scanner[1], scanner[2]);
+        }
     }
     if (m_estimate && m_estimate->stc.data.cols() > 0) {
         const SourceEstimate& stc = m_estimate->stc;

@@ -36,12 +36,6 @@
 #include <mne/base/log.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -53,7 +47,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
@@ -122,11 +115,7 @@ bool CORFIFFWriter::write(const std::string& fileName,
 
     // Write identity HEAD -> MRI transform
     // Ported from write_mri_set.c: identity rotation, zero translation
-    Matrix3f identityRot = Matrix3f::Identity();
-    Vector3f zeroMove = Vector3f::Zero();
-    mne::Transform headMriT(
-        FIFFV_COORD_HEAD, FIFFV_COORD_MRI, identityRot, zeroMove);
-    stream->write_coord_trans(headMriT);
+    stream->write_coord_trans(Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI));
 
     // Write additional transforms (Talairach etc.)
     for (const mne::Transform& t : additionalTrans) {

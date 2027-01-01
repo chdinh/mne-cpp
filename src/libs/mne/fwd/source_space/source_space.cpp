@@ -45,6 +45,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <array>
 #include <cassert>
 #include <vector>
 #include <utility>
@@ -797,10 +798,10 @@ std::optional<MRIVolume> get_volume_geom_from_tag(const std::vector<MGHReader::T
             result.xsize = pod.xsize;
             result.ysize = pod.ysize;
             result.zsize = pod.zsize;
-            result.x_ras = Eigen::Map<const Eigen::Vector3f>(pod.x_ras);
-            result.y_ras = Eigen::Map<const Eigen::Vector3f>(pod.y_ras);
-            result.z_ras = Eigen::Map<const Eigen::Vector3f>(pod.z_ras);
-            result.c_ras = Eigen::Map<const Eigen::Vector3f>(pod.c_ras);
+            result.x_ras = std::to_array(pod.x_ras);
+            result.y_ras = std::to_array(pod.y_ras);
+            result.z_ras = std::to_array(pod.z_ras);
+            result.c_ras = std::to_array(pod.c_ras);
 
             if (t.data.size() > sizeof(VolGeomPOD)) {
                 const std::span<const std::byte> nameBytes = std::span(t.data).subspan(sizeof(VolGeomPOD));

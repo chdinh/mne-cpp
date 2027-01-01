@@ -539,8 +539,8 @@ void AnalyzeMriFigure::draw(Canvas& canvas, const TextMetrics& metrics, const Fo
     std::vector<std::pair<std::string, std::string>> rows{
         {"MRI surface RAS (mm)", std::format("{:.1f}, {:.1f}, {:.1f}", at[0] * 1000.0, at[1] * 1000.0, at[2] * 1000.0)}};
     if (const std::optional<Eigen::Vector3i> voxel = m_planes->voxel_of(point)) {
-        const Eigen::Vector4d scanner = m_planes->volume()->computeVox2Ras().cast<double>() * voxel->cast<double>().homogeneous();
-        rows.emplace_back("Scanner RAS (mm)", std::format("{:.1f}, {:.1f}, {:.1f}", scanner.x() * 1000.0, scanner.y() * 1000.0, scanner.z() * 1000.0));
+        const Vec3<double> scanner = transform_point(matrix_cast<double>(m_planes->volume()->computeVox2Ras()), Vec3<double>{static_cast<double>(voxel->x()), static_cast<double>(voxel->y()), static_cast<double>(voxel->z())});
+        rows.emplace_back("Scanner RAS (mm)", std::format("{:.1f}, {:.1f}, {:.1f}", scanner[0] * 1000.0, scanner[1] * 1000.0, scanner[2] * 1000.0));
         rows.emplace_back("Voxel", std::format("{}, {}, {}", voxel->x(), voxel->y(), voxel->z()));
         if (const std::optional<std::uint8_t> grey = m_planes->grey_at(point)) {
             rows.emplace_back("Grey value", std::format("{}", *grey));

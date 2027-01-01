@@ -13,7 +13,7 @@
  * right axis stride from the volume's @c (dimX, dimY, dimZ)
  * triple for the requested @ref SliceOrientation; (2) iterate
  * the voxel buffer in the on-disk type (UCHAR / SHORT / INT /
- * FLOAT) and promote to the normalised @c Eigen::MatrixXf the
+ * FLOAT) and promote to the normalised @ref mne::Matrix the
  * viewer consumes --- keeping the dispatch in one place so the
  * four code paths stay byte-for-byte consistent; (3) compose the
  * emitted @c sliceToRas as @c volume.voxToSurfRAS() *
@@ -29,12 +29,7 @@
 #include "mri_slicer.h"
 
 #include "mri_volume.h"
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/LU>
+#include <mne/math/geometry.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -43,13 +38,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <span>
 
 //=============================================================================================================
 // USED NAMESPACES
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 namespace
 {
@@ -61,47 +57,47 @@ struct PlaneSpec
     int fixedAxis;
 };
 
-Vector3f anatomicalNormal(SliceOrientation orientation)
+Vec3<float> anatomicalNormal(SliceOrientation orientation)
 {
     switch (orientation) {
         case SliceOrientation::Axial:
-            return Vector3f::UnitZ();
+            return Vec3<float>{0, 0, 1};
         case SliceOrientation::Coronal:
-            return Vector3f::UnitY();
+            return Vec3<float>{0, 1, 0};
         case SliceOrientation::Sagittal:
-            return Vector3f::UnitX();
+            return Vec3<float>{1, 0, 0};
     }
-    return Vector3f::UnitZ();
+    return Vec3<float>{0, 0, 1};
 }
 
-Vector3f anatomicalColumnDirection(SliceOrientation orientation)
+Vec3<float> anatomicalColumnDirection(SliceOrientation orientation)
 {
     switch (orientation) {
         case SliceOrientation::Axial:
-            return Vector3f::UnitX();
+            return Vec3<float>{1, 0, 0};
         case SliceOrientation::Coronal:
-            return Vector3f::UnitX();
+            return Vec3<float>{1, 0, 0};
         case SliceOrientation::Sagittal:
-            return Vector3f::UnitY();
+            return Vec3<float>{0, 1, 0};
     }
-    return Vector3f::UnitX();
+    return Vec3<float>{1, 0, 0};
 }
 
-Vector3f anatomicalRowDirection(SliceOrientation orientation)
+Vec3<float> anatomicalRowDirection(SliceOrientation orientation)
 {
     switch (orientation) {
         case SliceOrientation::Axial:
-            return Vector3f::UnitY();
+            return Vec3<float>{0, 1, 0};
         case SliceOrientation::Coronal:
-            return Vector3f::UnitZ();
+            return Vec3<float>{0, 0, 1};
         case SliceOrientation::Sagittal:
-            return Vector3f::UnitZ();
+            return Vec3<float>{0, 0, 1};
     }
-    return Vector3f::UnitY();
+    return Vec3<float>{0, 1, 0};
 }
 
-int bestVoxelAxisForDirection(const Matrix4f& vox2ras,
-                              const Vector3f& target,
+int bestVoxelAxisForDirection(const Transform3D<float>& vox2ras,
+                              const Vec3<float>& target,
                               const std::array<bool, 3>& used)
 {
     int bestAxis = 0;
@@ -111,12 +107,9 @@ int bestVoxelAxisForDirection(const Matrix4f& vox2ras,
         if (used[axis]) {
             continue;
         }
-        Vector3f axisDirection = vox2ras.block<3, 1>(0, axis);
-        const float norm = axisDirection.norm();
-        if (norm > 0.0f) {
-            axisDirection /= norm;
-        }
-        const float score = std::abs(axisDirection.dot(target));
+        const Vec3<float> direction = transform_column(vox2ras, static_cast<std::size_t>(axis));
+        const float length = norm(direction);
+        const float score = std::abs(dot(direction, target)) / (length > 0.0f ? length : 1.0f);
         if (score > bestScore) {
             bestScore = score;
             bestAxis = axis;
@@ -126,7 +119,7 @@ int bestVoxelAxisForDirection(const Matrix4f& vox2ras,
     return bestAxis;
 }
 
-PlaneSpec planeSpecForOrientation(const Matrix4f& vox2ras,
+PlaneSpec planeSpecForOrientation(const Transform3D<float>& vox2ras,
                                   SliceOrientation orientation)
 {
     std::array<bool, 3> used = {false, false, false};
@@ -166,7 +159,7 @@ int flatIndex(int x, int y, int z, int dimX, int dimY)
 MRISliceImage MRISlicer::extractSlice(
     const std::vector<float>& volData,
     const std::array<int, 3>& dims,
-    const Matrix4f& vox2ras,
+    const Transform3D<float>& vox2ras,
     SliceOrientation orientation,
     int sliceIndex)
 {
@@ -184,7 +177,7 @@ MRISliceImage MRISlicer::extractSlice(
     result.width = width;
     result.height = height;
     result.sliceIndex = sliceIndex;
-    result.pixels.resize(width, height);
+    result.pixels = Matrix<float>(static_cast<std::size_t>(width), static_cast<std::size_t>(height));
 
     for (int row = 0; row < height; ++row) {
         for (int col = 0; col < width; ++col) {
@@ -192,26 +185,24 @@ MRISliceImage MRISlicer::extractSlice(
             voxel[spec.columnAxis] = col;
             voxel[spec.rowAxis] = row;
             voxel[spec.fixedAxis] = sliceIndex;
-            result.pixels(col, row) = volData[static_cast<std::size_t>(flatIndex(voxel[0], voxel[1], voxel[2], dimX, dimY))];
+            result.pixels[static_cast<std::size_t>(col), static_cast<std::size_t>(row)] = volData[static_cast<std::size_t>(flatIndex(voxel[0], voxel[1], voxel[2], dimX, dimY))];
         }
     }
 
-    result.sliceToRas = Matrix4f::Zero();
-    result.sliceToRas.col(0) = vox2ras.col(spec.columnAxis);
-    result.sliceToRas.col(1) = vox2ras.col(spec.rowAxis);
-    result.sliceToRas.col(2) = vox2ras.col(spec.fixedAxis);
-    Vector4f origin = Vector4f::Zero();
-    origin(spec.fixedAxis) = static_cast<float>(sliceIndex);
-    origin.w() = 1.0f;
-    result.sliceToRas.col(3) = vox2ras * origin;
+    const auto column = [&vox2ras](int axis) {
+        return transform_column(vox2ras, static_cast<std::size_t>(axis));
+    };
+    Vec3<float> origin{};
+    origin[static_cast<std::size_t>(spec.fixedAxis)] = static_cast<float>(sliceIndex);
+    result.sliceToRas = make_transform(column(spec.columnAxis), column(spec.rowAxis), column(spec.fixedAxis), transform_point(vox2ras, origin));
 
     // Normalize pixels to [0, 1]
-    float minVal = result.pixels.minCoeff();
-    float maxVal = result.pixels.maxCoeff();
-    if (maxVal > minVal) {
-        result.pixels = (result.pixels.array() - minVal) / (maxVal - minVal);
-    } else {
-        result.pixels.setZero();
+    const std::span<float> pixels(result.pixels.data_handle(), result.pixels.size());
+    const auto [low, high] = std::ranges::minmax_element(pixels);
+    const float darkest = *low;
+    const float range = *high - darkest;
+    for (float& pixel : pixels) {
+        pixel = range > 0.0f ? (pixel - darkest) / range : 0.0f;
     }
 
     return result;
@@ -219,7 +210,7 @@ MRISliceImage MRISlicer::extractSlice(
 
 //=============================================================================================================
 
-int MRISlicer::voxelAxisForOrientation(const Matrix4f& vox2ras,
+int MRISlicer::voxelAxisForOrientation(const Transform3D<float>& vox2ras,
                                        SliceOrientation orientation)
 {
     return planeSpecForOrientation(vox2ras, orientation).fixedAxis;
@@ -228,7 +219,7 @@ int MRISlicer::voxelAxisForOrientation(const Matrix4f& vox2ras,
 //=============================================================================================================
 
 int MRISlicer::dimensionForOrientation(const std::array<int, 3>& dims,
-                                       const Matrix4f& vox2ras,
+                                       const Transform3D<float>& vox2ras,
                                        SliceOrientation orientation)
 {
     return axisDimension(dims, voxelAxisForOrientation(vox2ras, orientation));
@@ -236,11 +227,11 @@ int MRISlicer::dimensionForOrientation(const std::array<int, 3>& dims,
 
 //=============================================================================================================
 
-int MRISlicer::sliceIndexForOrientation(const Matrix4f& vox2ras,
+int MRISlicer::sliceIndexForOrientation(const Transform3D<float>& vox2ras,
                                         SliceOrientation orientation,
-                                        const Vector3i& voxel)
+                                        const Vec3<int>& voxel)
 {
-    return voxel(voxelAxisForOrientation(vox2ras, orientation));
+    return voxel[static_cast<std::size_t>(voxelAxisForOrientation(vox2ras, orientation))];
 }
 
 //=============================================================================================================
@@ -248,10 +239,10 @@ int MRISlicer::sliceIndexForOrientation(const Matrix4f& vox2ras,
 std::vector<MRISliceImage> MRISlicer::extractOrthogonal(
     const std::vector<float>& volData,
     const std::array<int, 3>& dims,
-    const Matrix4f& vox2ras,
-    const Vector3f& rasPoint)
+    const Transform3D<float>& vox2ras,
+    const Vec3<float>& rasPoint)
 {
-    Vector3i voxel = rasToVoxel(vox2ras, rasPoint);
+    Vec3<int> voxel = rasToVoxel(vox2ras, rasPoint);
 
     std::vector<MRISliceImage> slices;
     slices.reserve(3);
@@ -267,33 +258,28 @@ std::vector<MRISliceImage> MRISlicer::extractOrthogonal(
 
 //=============================================================================================================
 
-Vector3i MRISlicer::rasToVoxel(const Matrix4f& vox2ras,
-                               const Vector3f& rasPoint)
+Vec3<int> MRISlicer::rasToVoxel(const Transform3D<float>& vox2ras,
+                                const Vec3<float>& rasPoint)
 {
-    Matrix4f ras2vox = vox2ras.inverse();
-    Vector4f rasH;
-    rasH << rasPoint, 1.0f;
-    Vector4f voxH = ras2vox * rasH;
-
-    return Vector3i(
-        static_cast<int>(std::round(voxH.x())),
-        static_cast<int>(std::round(voxH.y())),
-        static_cast<int>(std::round(voxH.z())));
+    const auto ras2vox = inverse(vox2ras);
+    Vec3<int> voxel{-1, -1, -1};
+    if (!ras2vox) {
+        return voxel;
+    }
+    const Vec3<float> position = transform_point(*ras2vox, rasPoint);
+    if (!std::ranges::all_of(position, [](float value) { return std::abs(value) < 1e9f; })) {
+        return voxel;
+    }
+    std::ranges::transform(position, voxel.begin(), [](float value) { return static_cast<int>(std::round(value)); });
+    return voxel;
 }
 
 //=============================================================================================================
 
-Vector3f MRISlicer::voxelToRas(const Matrix4f& vox2ras,
-                               const Vector3i& voxel)
+Vec3<float> MRISlicer::voxelToRas(const Transform3D<float>& vox2ras,
+                                  const Vec3<int>& voxel)
 {
-    Vector4f voxH;
-    voxH << static_cast<float>(voxel.x()),
-        static_cast<float>(voxel.y()),
-        static_cast<float>(voxel.z()),
-        1.0f;
-    Vector4f rasH = vox2ras * voxH;
-
-    return rasH.head<3>();
+    return transform_point(vox2ras, {static_cast<float>(voxel[0]), static_cast<float>(voxel[1]), static_cast<float>(voxel[2])});
 }
 
 //=============================================================================================================
@@ -328,7 +314,7 @@ int MRISlicer::dimensionForOrientation(const MRIVolume& vol,
 
 int MRISlicer::sliceIndexForOrientation(const MRIVolume& vol,
                                         SliceOrientation orientation,
-                                        const Vector3i& voxel)
+                                        const Vec3<int>& voxel)
 {
     return sliceIndexForOrientation(vol.computeVox2RasTkr(), orientation, voxel);
 }
@@ -336,7 +322,7 @@ int MRISlicer::sliceIndexForOrientation(const MRIVolume& vol,
 //=============================================================================================================
 
 std::vector<MRISliceImage> MRISlicer::extractOrthogonal(const MRIVolume& vol,
-                                                        const Vector3f& rasPoint)
+                                                        const Vec3<float>& rasPoint)
 {
     return extractOrthogonal(vol.voxelDataAsFloat(), vol.dims(),
                              vol.computeVox2RasTkr(), rasPoint);
@@ -344,16 +330,16 @@ std::vector<MRISliceImage> MRISlicer::extractOrthogonal(const MRIVolume& vol,
 
 //=============================================================================================================
 
-Vector3i MRISlicer::rasToVoxel(const MRIVolume& vol,
-                               const Vector3f& rasPoint)
+Vec3<int> MRISlicer::rasToVoxel(const MRIVolume& vol,
+                                const Vec3<float>& rasPoint)
 {
     return rasToVoxel(vol.computeVox2RasTkr(), rasPoint);
 }
 
 //=============================================================================================================
 
-Vector3f MRISlicer::voxelToRas(const MRIVolume& vol,
-                               const Vector3i& voxel)
+Vec3<float> MRISlicer::voxelToRas(const MRIVolume& vol,
+                                  const Vec3<int>& voxel)
 {
     return voxelToRas(vol.computeVox2RasTkr(), voxel);
 }

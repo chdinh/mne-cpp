@@ -74,7 +74,9 @@ AnalyzeMriPlanes::AnalyzeMriPlanes(std::shared_ptr<const MRIVolume> volume)
     for (std::size_t i = 0; i < count; ++i) {
         m_grey[i] = static_cast<std::uint8_t>(std::clamp(voxels[i] / white * 255.0f, 0.0f, 255.0f));
     }
-    m_rasToVoxel = m_volume->computeVox2RasTkr().cast<double>().inverse();
+    // The readers refuse volumes without a voxel size, so the transform has an inverse
+    const Transform3D<double> rasToVoxel = inverse(matrix_cast<double>(m_volume->computeVox2RasTkr())).value_or(identity_transform<double>());
+    m_rasToVoxel = Eigen::Map<const Eigen::Matrix4d>(rasToVoxel.data());
     const double extent = std::max({m_width * m_volume->xsize, m_height * m_volume->ysize, m_depth * m_volume->zsize});
     m_halfSize = extent / 2000.0;
 }

@@ -49,12 +49,7 @@
 #include "mri_global.h"
 #include "mri_types.h"
 #include <mne/core/transform.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -235,7 +230,7 @@ public:
      *
      * @return The 4×4 voxel-to-scanner-RAS transform in meters.
      */
-    Eigen::Matrix4f computeVox2Ras() const;
+    Transform3D<float> computeVox2Ras() const;
 
     //=========================================================================================================
     /**
@@ -246,28 +241,28 @@ public:
      *
      * @return The 4×4 voxel-to-tkRAS transform in meters.
      */
-    Eigen::Matrix4f computeVox2RasTkr() const;
+    Transform3D<float> computeVox2RasTkr() const;
 
     //=========================================================================================================
     // MGH Header Fields
     //=========================================================================================================
 
-    std::string fileName;  /**< Name of the source file. */
-    int version;           /**< MGH format version (should be 1). */
-    int width;             /**< First dimension of the image buffer (fastest). */
-    int height;            /**< Second dimension. */
-    int depth;             /**< Third dimension (slowest). */
-    int nframes;           /**< Number of frames (scalar components per voxel). */
-    int type;              /**< Voxel data type (MRI_UCHAR, MRI_INT, MRI_FLOAT, MRI_SHORT). */
-    int dof;               /**< Degrees of freedom. */
-    bool rasGood;          /**< Whether the direction cosines in the header are valid. */
-    float xsize;           /**< Voxel spacing in X direction (mm). */
-    float ysize;           /**< Voxel spacing in Y direction (mm). */
-    float zsize;           /**< Voxel spacing in Z direction (mm). */
-    Eigen::Vector3f x_ras; /**< X-direction cosines (xr, xa, xs). Default: (-1, 0, 0). */
-    Eigen::Vector3f y_ras; /**< Y-direction cosines (yr, ya, ys). Default: (0, 0, -1). */
-    Eigen::Vector3f z_ras; /**< Z-direction cosines (zr, za, zs). Default: (0, 1, 0). */
-    Eigen::Vector3f c_ras; /**< Center RAS coordinates (cr, ca, cs). Default: (0, 0, 0). */
+    std::string fileName; /**< Name of the source file. */
+    int version;          /**< MGH format version (should be 1). */
+    int width;            /**< First dimension of the image buffer (fastest). */
+    int height;           /**< Second dimension. */
+    int depth;            /**< Third dimension (slowest). */
+    int nframes;          /**< Number of frames (scalar components per voxel). */
+    int type;             /**< Voxel data type (MRI_UCHAR, MRI_INT, MRI_FLOAT, MRI_SHORT). */
+    int dof;              /**< Degrees of freedom. */
+    bool rasGood;         /**< Whether the direction cosines in the header are valid. */
+    float xsize;          /**< Voxel spacing in X direction (mm). */
+    float ysize;          /**< Voxel spacing in Y direction (mm). */
+    float zsize;          /**< Voxel spacing in Z direction (mm). */
+    Vec3<float> x_ras;    /**< X-direction cosines (xr, xa, xs). Default: (-1, 0, 0). */
+    Vec3<float> y_ras;    /**< Y-direction cosines (yr, ya, ys). Default: (0, 0, -1). */
+    Vec3<float> z_ras;    /**< Z-direction cosines (zr, za, zs). Default: (0, 1, 0). */
+    Vec3<float> c_ras;    /**< Center RAS coordinates (cr, ca, cs). Default: (0, 0, 0). */
 
     //=========================================================================================================
     // Coordinate Transforms

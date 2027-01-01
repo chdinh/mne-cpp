@@ -607,7 +607,10 @@ void test_mri_planes()
     // A point maps to the voxel of vox2ras-tkr's inverse, and every plane puts it where its image says
     const Eigen::Vector3d point(-0.047, 0.0069, 0.0637);
     const std::optional<Eigen::Vector3i> voxel = planes.voxel_of(point);
-    const Eigen::Vector4d expected = volume->computeVox2RasTkr().cast<double>().inverse() * point.homogeneous();
+    const auto surfaceToVoxel = inverse(matrix_cast<double>(volume->computeVox2RasTkr()));
+    CHECK(surfaceToVoxel);
+    const Vec3<double> voxel = transform_point(*surfaceToVoxel, {point.x(), point.y(), point.z()});
+    const Eigen::Vector3d expected(voxel[0], voxel[1], voxel[2]);
     CHECK(voxel && voxel->x() == std::lround(expected.x()) && voxel->y() == std::lround(expected.y()) && voxel->z() == std::lround(expected.z()));
     for (const AnalyzeMriPlanes::Plane plane : {AnalyzeMriPlanes::Plane::Axial, AnalyzeMriPlanes::Plane::Coronal, AnalyzeMriPlanes::Plane::Sagittal}) {
         const Eigen::Vector2d uv = planes.image_position(plane, point);

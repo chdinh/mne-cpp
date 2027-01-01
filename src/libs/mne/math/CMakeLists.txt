@@ -25,6 +25,7 @@ set(SOURCES
 set(HEADERS
   math.h
   math_global.h
+  geometry.h
   matrix.h
   linalg.h
   linalg_kernels.h

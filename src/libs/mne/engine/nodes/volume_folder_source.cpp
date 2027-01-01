@@ -102,11 +102,12 @@ std::optional<LoadedVolume> load_nifti(const std::filesystem::path& path)
     loaded.voxels = volume.voxelDataAsFloat();
     loaded.shape = {static_cast<std::uint32_t>(volume.width), static_cast<std::uint32_t>(volume.height), static_cast<std::uint32_t>(volume.depth)};
     loaded.voxel_size = {volume.xsize, volume.ysize, volume.zsize};
-    const Matrix4f vox2ras = volume.computeVox2Ras();
-    for (Index r = 0; r < 4; ++r) {
-        for (Index c = 0; c < 4; ++c) {
+    const Transform3D<float> voxelToRas = volume.computeVox2Ras();
+    const auto vox2ras = matrix_view(voxelToRas);
+    for (std::size_t r = 0; r < 4; ++r) {
+        for (std::size_t c = 0; c < 4; ++c) {
             // The transform is in metres; the geometry in millimetres
-            loaded.affine[static_cast<std::size_t>(4 * r + c)] = r < 3 ? 1e3 * static_cast<double>(vox2ras(r, c)) : static_cast<double>(vox2ras(r, c));
+            loaded.affine[4 * r + c] = (r < 3 ? 1e3 : 1.0) * static_cast<double>(vox2ras[r, c]);
         }
     }
     loaded.repetition_time = nifti_repetition_time(path);

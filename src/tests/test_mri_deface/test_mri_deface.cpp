@@ -28,15 +28,10 @@
 #include <mne/mri/mri_volume.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -87,7 +82,7 @@ public:
 private:
     JSONDocument m_oracle;
     MRIVolume m_t1;
-    Eigen::Matrix3d m_landmarks;
+    std::array<Vec3<double>, 3> m_landmarks{};
 };
 
 //=============================================================================================================
@@ -97,9 +92,9 @@ void TestMriDeface::initTestCase()
     m_oracle = read_oracle();
     MNE_VERIFY(m_t1.read((resource_path("data") / "MNE-sample-data" / "subjects" / "sample" / "mri" / "T1.mgz").string()));
     const JSONArray& landmarks = m_oracle["landmarks"].to_array();
-    for (Eigen::Index r = 0; r < 3; ++r) {
-        for (Eigen::Index c = 0; c < 3; ++c) {
-            m_landmarks(r, c) = landmarks.at(static_cast<std::size_t>(r)).to_array().at(static_cast<std::size_t>(c)).to_double();
+    for (std::size_t r = 0; r < 3; ++r) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            m_landmarks[r][c] = landmarks.at(r).to_array().at(c).to_double();
         }
     }
     const JSONArray& shape = m_oracle["shape"].to_array();
@@ -152,18 +147,18 @@ void TestMriDeface::testDeface()
         MNE_COMPARE(blackedOut, entry["blacked_out"].to_integer());
         MNE_COMPARE(sum, entry["defaced_sum"].to_double());
         // Where: the nasion is blacked out, the centre of the volume and both pre-auricular points are not
-        const auto at = [nx, ny](const Eigen::Vector3d& voxel) {
-            return static_cast<std::size_t>(std::lround(voxel(0))) + static_cast<std::size_t>(nx) * (static_cast<std::size_t>(std::lround(voxel(1))) + static_cast<std::size_t>(ny) * static_cast<std::size_t>(std::lround(voxel(2))));
+        const auto at = [nx, ny](const Vec3<double>& voxel) {
+            return static_cast<std::size_t>(std::lround(voxel[0])) + static_cast<std::size_t>(nx) * (static_cast<std::size_t>(std::lround(voxel[1])) + static_cast<std::size_t>(ny) * static_cast<std::size_t>(std::lround(voxel[2])));
         };
         const std::size_t centre = static_cast<std::size_t>(nx / 2) + static_cast<std::size_t>(nx) * (static_cast<std::size_t>(ny / 2) + static_cast<std::size_t>(ny) * static_cast<std::size_t>(nz / 2));
         // (the third voxel axis of the conformed T1 points anterior: 30 voxels behind the nasion is the frontal head)
-        const Eigen::Vector3d nasion = m_landmarks.row(1).transpose();
-        const Eigen::Vector3d behind = nasion - Eigen::Vector3d(0.0, 0.0, 30.0);
+        const Vec3<double>& nasion = m_landmarks[1];
+        const Vec3<double> behind{nasion[0], nasion[1], nasion[2] - 30.0};
         MNE_VERIFY((*defaced)[at(nasion)] == 0.0f);
         MNE_VERIFY((*defaced)[at(behind)] == original[at(behind)] && original[at(behind)] != 0.0f);
         MNE_VERIFY((*defaced)[centre] == original[centre] && original[centre] != 0.0f);
-        MNE_VERIFY((*defaced)[at(m_landmarks.row(0).transpose())] == original[at(m_landmarks.row(0).transpose())]);
-        MNE_VERIFY((*defaced)[at(m_landmarks.row(2).transpose())] == original[at(m_landmarks.row(2).transpose())]);
+        MNE_VERIFY((*defaced)[at(m_landmarks[0])] == original[at(m_landmarks[0])]);
+        MNE_VERIFY((*defaced)[at(m_landmarks[2])] == original[at(m_landmarks[2])]);
     }
 }
 

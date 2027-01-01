@@ -41,17 +41,13 @@
 #include <mne/base/endian.h>
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/geometry.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -63,7 +59,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 using mne::Log;
 
 namespace
@@ -247,13 +242,12 @@ bool NIfTIReader::read(const std::string& niiFile, MRIVolume& volData, bool verb
     }
 
     // Build the 4×4 voxel→RAS transform (mm) using sform → qform → pixdim fallback.
-    Matrix4f vox2ras = Matrix4f::Identity();
+    Transform3D<float> vox2ras = identity_transform<float>();
     if (sformCode > 0) {
-        for (int c = 0; c < 4; ++c) {
-            const std::size_t col = static_cast<std::size_t>(c) * 4;
-            vox2ras(0, c) = f32(280 + col);
-            vox2ras(1, c) = f32(296 + col);
-            vox2ras(2, c) = f32(312 + col);
+        for (std::size_t c = 0; c < 4; ++c) {
+            for (std::size_t r = 0; r < 3; ++r) {
+                vox2ras[4 * c + r] = f32(280 + 16 * r + 4 * c);
+            }
         }
     } else if (qformCode > 0) {
         const float b = f32(256);
@@ -261,49 +255,31 @@ bool NIfTIReader::read(const std::string& niiFile, MRIVolume& volData, bool verb
         const float d = f32(264);
         const float aSq = 1.0f - (b * b + c * c + d * d);
         const float a = aSq > 0.0f ? std::sqrt(aSq) : 0.0f;
-        Matrix3f R;
-        R << a * a + b * b - c * c - d * d, 2.0f * (b * c - a * d), 2.0f * (b * d + a * c),
-            2.0f * (b * c + a * d), a * a + c * c - b * b - d * d, 2.0f * (c * d - a * b),
-            2.0f * (b * d - a * c), 2.0f * (c * d + a * b), a * a + d * d - b * b - c * c;
-        Matrix3f S = Matrix3f::Zero();
-        S(0, 0) = dx;
-        S(1, 1) = dy;
-        S(2, 2) = dz * qfac;
-        Matrix3f M = R * S;
-        vox2ras.block<3, 3>(0, 0) = M;
-        vox2ras(0, 3) = f32(268);
-        vox2ras(1, 3) = f32(272);
-        vox2ras(2, 3) = f32(276);
+        const float zSize = dz * qfac;
+        vox2ras = make_transform<float>({(a * a + b * b - c * c - d * d) * dx, 2.0f * (b * c + a * d) * dx, 2.0f * (b * d - a * c) * dx},
+                                        {2.0f * (b * c - a * d) * dy, (a * a + c * c - b * b - d * d) * dy, 2.0f * (c * d + a * b) * dy},
+                                        {2.0f * (b * d + a * c) * zSize, 2.0f * (c * d - a * b) * zSize, (a * a + d * d - b * b - c * c) * zSize},
+                                        {f32(268), f32(272), f32(276)});
     } else {
         // Method 1: pixdim diagonal, origin at volume centre.
-        vox2ras(0, 0) = dx;
-        vox2ras(1, 1) = dy;
-        vox2ras(2, 2) = dz;
-        vox2ras(0, 3) = -0.5f * dx * nx;
-        vox2ras(1, 3) = -0.5f * dy * ny;
-        vox2ras(2, 3) = -0.5f * dz * nz;
+        vox2ras = make_transform<float>({dx, 0, 0}, {0, dy, 0}, {0, 0, dz}, {-0.5f * dx * nx, -0.5f * dy * ny, -0.5f * dz * nz});
     }
 
     // Decompose vox2ras → (Mdc, spacing, c_ras) so MRIVolume::computeVox2Ras round-trips.
-    Vector3f col0 = vox2ras.block<3, 1>(0, 0);
-    Vector3f col1 = vox2ras.block<3, 1>(0, 1);
-    Vector3f col2 = vox2ras.block<3, 1>(0, 2);
-    float sx = col0.norm();
-    float sy = col1.norm();
-    float sz = col2.norm();
-    if (sx <= 0.0f)
-        sx = dx > 0.0f ? dx : 1.0f;
-    if (sy <= 0.0f)
-        sy = dy > 0.0f ? dy : 1.0f;
-    if (sz <= 0.0f)
-        sz = dz > 0.0f ? dz : 1.0f;
-
-    Vector3f xRas = col0 / sx;
-    Vector3f yRas = col1 / sy;
-    Vector3f zRas = col2 / sz;
-
-    Vector4f centreVox(nx * 0.5f, ny * 0.5f, nz * 0.5f, 1.0f);
-    Vector4f cRas4 = vox2ras * centreVox;
+    std::array<Vec3<float>, 3> axes{};
+    std::array<float, 3> spacing{};
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        axes[axis] = transform_column(vox2ras, axis);
+        const float pixdim = std::array{dx, dy, dz}[axis];
+        spacing[axis] = norm(axes[axis]);
+        if (spacing[axis] <= 0.0f) {
+            spacing[axis] = pixdim > 0.0f ? pixdim : 1.0f;
+        }
+        for (float& cosine : axes[axis]) {
+            cosine /= spacing[axis];
+        }
+    }
+    const auto [sx, sy, sz] = spacing;
 
     volData.version = MRI_MGH_VERSION; // mark as a valid volume for isValid()
     volData.width = nx;
@@ -316,14 +292,14 @@ bool NIfTIReader::read(const std::string& niiFile, MRIVolume& volData, bool verb
     volData.xsize = sx;
     volData.ysize = sy;
     volData.zsize = sz;
-    volData.x_ras = xRas;
-    volData.y_ras = yRas;
-    volData.z_ras = zRas;
-    volData.c_ras = cRas4.head<3>();
+    volData.x_ras = axes[0];
+    volData.y_ras = axes[1];
+    volData.z_ras = axes[2];
+    volData.c_ras = transform_point(vox2ras, {nx * 0.5f, ny * 0.5f, nz * 0.5f});
     // The MRI frame is surface RAS, which the voxel sizes and dimensions define. The affine of the header leads to
     // scanner RAS, which differs by a shift and often by the directions of the axes: computeVox2Ras().
-    const Matrix4f vox2SurfaceRas = volData.computeVox2RasTkr();
-    volData.voxelSurfRasT = mne::Transform(FIFFV_MNE_COORD_MRI_VOXEL, FIFFV_COORD_MRI, vox2SurfaceRas, true);
+    const Transform3D<float> vox2SurfaceRas = volData.computeVox2RasTkr();
+    volData.voxelSurfRasT = mne::Transform(FIFFV_MNE_COORD_MRI_VOXEL, FIFFV_COORD_MRI, vox2SurfaceRas);
 
     // Read voxel data starting at vox_offset (typically 352 for single-file).
     const std::size_t dataOff = static_cast<std::size_t>(voxOffset > 0.0f ? voxOffset : float(NIFTI_HDR_SIZE + 4));
@@ -386,17 +362,8 @@ bool NIfTIReader::read(const std::string& niiFile, MRIVolume& volData, bool verb
         }
 
         const float kf = static_cast<float>(k);
-        Vector3f sliceOrigin;
-        sliceOrigin(0) = vox2SurfaceRas(0, 2) * kf + vox2SurfaceRas(0, 3);
-        sliceOrigin(1) = vox2SurfaceRas(1, 2) * kf + vox2SurfaceRas(1, 3);
-        sliceOrigin(2) = vox2SurfaceRas(2, 2) * kf + vox2SurfaceRas(2, 3);
-
-        Matrix3f sliceRot;
-        sliceRot.col(0) = vox2SurfaceRas.block<3, 1>(0, 0);
-        sliceRot.col(1) = vox2SurfaceRas.block<3, 1>(0, 1);
-        sliceRot.col(2) = vox2SurfaceRas.block<3, 1>(0, 2);
-
-        slice.trans = mne::Transform(FIFFV_COORD_MRI_SLICE, FIFFV_COORD_MRI, sliceRot, sliceOrigin);
+        slice.trans = mne::Transform(FIFFV_COORD_MRI_SLICE, FIFFV_COORD_MRI,
+                                     make_transform(transform_column(vox2SurfaceRas, 0), transform_column(vox2SurfaceRas, 1), transform_column(vox2SurfaceRas, 2), transform_point(vox2SurfaceRas, {0.0f, 0.0f, kf})));
     }
 
     if (verbose) {

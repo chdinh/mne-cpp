@@ -401,6 +401,55 @@ public:
         a[1, 1] = std::numeric_limits<double>::quiet_NaN();
         MNE_VERIFY(!svd(a.view(), u.view(), s.view(), vt.view()));
     }
+
+    void transforms()
+    {
+        // A quarter turn about z and a shift by (10, 20, 30), then twice the size: p = (1, 2, 3) -> (8, 21, 33) -> (16, 42, 66)
+        constexpr auto turn = make_transform<double>({0, 1, 0}, {-1, 0, 0}, {0, 0, 1}, {10, 20, 30});
+        constexpr auto grow = make_transform<double>({2, 0, 0}, {0, 2, 0}, {0, 0, 2}, {0, 0, 0});
+        constexpr Vec3<double> p{1, 2, 3};
+        static_assert(transform_point(turn, p) == Vec3<double>{8, 21, 33});
+        static_assert(transform_direction(turn, p) == Vec3<double>{-2, 1, 3});
+        static_assert(transform_point(matmul(grow, turn), p) == Vec3<double>{16, 42, 66});
+        // The order matters: first twice the size, then the turn and shift
+        static_assert(transform_point(matmul(turn, grow), p) == Vec3<double>{6, 22, 36});
+        static_assert(matmul(turn, identity_transform<double>()) == turn);
+        static_assert(transform_column(turn, 3) == Vec3<double>{10, 20, 30});
+        MNE_COMPARE(norm(Vec3<double>{2, 3, 6}), 7.0);
+        MNE_VERIFY((matrix_view(turn)[0, 3] == 10.0 && matrix_view(turn)[0, 1] == -1.0 && matrix_view(turn)[1, 0] == 1.0));
+
+        // The rotation inverts to its transpose, in either precision
+        const auto back = inverse(turn);
+        MNE_VERIFY(back.has_value());
+        MNE_VERIFY((*back == make_transform<double>({0, -1, 0}, {1, 0, 0}, {0, 0, 1}, {-20, 10, -30})));
+        const auto single = inverse(matrix_cast<float>(turn));
+        MNE_VERIFY(single && *single == matrix_cast<float>(*back));
+    }
+
+    void inverses()
+    {
+        // The exact inverse of this integer matrix, with zeros on the diagonal so that rows have to be exchanged
+        const Mat4<double> a{0, 2, 1, 0, 1, 0, 0, 1, 2, 1, 0, 0, 0, 0, 1, 3};
+        const auto inverted = inverse(a);
+        MNE_VERIFY(inverted.has_value());
+        const auto left = matmul(*inverted, a), right = matmul(a, *inverted);
+        for (std::size_t i = 0; i < 16; ++i) {
+            const double one = i % 5 == 0 ? 1.0 : 0.0;
+            MNE_VERIFY(std::abs(left[i] - one) < 1e-14 && std::abs(right[i] - one) < 1e-14);
+        }
+        // Voxels of 1 mm stored in metres, far from the origin: the centre voxel is found to a thousandth of a voxel
+        const auto voxelToRas = make_transform<float>({-1e-3f, 0, 0}, {0, 0, -1e-3f}, {0, 1e-3f, 0}, {1.128f, -2.128f, 3.128f});
+        const auto rasToVoxel = inverse(voxelToRas);
+        MNE_VERIFY(rasToVoxel.has_value());
+        const Vec3<float> voxel = transform_point(*rasToVoxel, transform_point(voxelToRas, {128, 127, 126}));
+        MNE_VERIFY(std::abs(voxel[0] - 128) < 1e-3f && std::abs(voxel[1] - 127) < 1e-3f && std::abs(voxel[2] - 126) < 1e-3f);
+
+        // No inverse: a plane, and values that are not finite
+        MNE_VERIFY(!inverse(make_transform<double>({1, 0, 0}, {0, 1, 0}, {1, 1, 0}, {0, 0, 0})));
+        MNE_VERIFY(!inverse(make_transform<float>({std::numeric_limits<float>::quiet_NaN(), 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0})));
+        MNE_VERIFY(!inverse(make_transform<double>({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {std::numeric_limits<double>::infinity(), 0, 0})));
+        MNE_VERIFY(!inverse(make_transform<float>({1e-40f, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0})));
+    }
 };
 
-MNE_TEST_MAIN(TestMathSdk, MNE_TEST(storage), MNE_TEST(kernels), MNE_TEST(rankAndPseudoinverse), MNE_TEST(rectangularBlocks), MNE_TEST(invalidColumnKeys), MNE_TEST(simplexMinimum), MNE_TEST(simplexReports), MNE_TEST(simplexBudgetAndCollapse), MNE_TEST(simplexInvalidShape), MNE_TEST(offlineProducts), MNE_TEST(readableFormulas), MNE_TEST(complexTranspose), MNE_TEST(singleAndDouble), MNE_TEST(complexFactors), MNE_TEST(complexThinSvd))
+MNE_TEST_MAIN(TestMathSdk, MNE_TEST(storage), MNE_TEST(kernels), MNE_TEST(rankAndPseudoinverse), MNE_TEST(rectangularBlocks), MNE_TEST(invalidColumnKeys), MNE_TEST(simplexMinimum), MNE_TEST(simplexReports), MNE_TEST(simplexBudgetAndCollapse), MNE_TEST(simplexInvalidShape), MNE_TEST(offlineProducts), MNE_TEST(readableFormulas), MNE_TEST(complexTranspose), MNE_TEST(singleAndDouble), MNE_TEST(complexFactors), MNE_TEST(complexThinSvd), MNE_TEST(transforms), MNE_TEST(inverses))

@@ -20,6 +20,7 @@
 // INCLUDES
 //=============================================================================================================
 
+#include "geometry.h"
 #include "kmeans.h"
 #include "linalg.h"
 #include "linalg_kernels.h"

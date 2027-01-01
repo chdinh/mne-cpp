@@ -17,13 +17,8 @@
 //=============================================================================================================
 
 #include "../common/mne_test.h"
+#include <mne/math/geometry.h>
 #include <mne/mri/mri_volume.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -36,7 +31,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // TEST CLASS
@@ -113,35 +107,29 @@ public:
         vol.zsize = 1.0f;
 
         // Default FreeSurfer direction cosines
-        vol.x_ras = Vector3f(-1.0f, 0.0f, 0.0f);
-        vol.y_ras = Vector3f(0.0f, 0.0f, -1.0f);
-        vol.z_ras = Vector3f(0.0f, 1.0f, 0.0f);
-        vol.c_ras = Vector3f(0.0f, 0.0f, 0.0f);
+        vol.x_ras = {-1.0f, 0.0f, 0.0f};
+        vol.y_ras = {0.0f, 0.0f, -1.0f};
+        vol.z_ras = {0.0f, 1.0f, 0.0f};
+        vol.c_ras = {0.0f, 0.0f, 0.0f};
 
-        Matrix4f V = vol.computeVox2Ras();
-
-        // Check it's 4x4
-        MNE_COMPARE(V.rows(), 4);
-        MNE_COMPARE(V.cols(), 4);
+        const Transform3D<float> voxelToRas = vol.computeVox2Ras();
 
         // Bottom row should be (0,0,0,1)
-        MNE_VERIFY(std::abs(V(3, 0)) < 1e-6f);
-        MNE_VERIFY(std::abs(V(3, 1)) < 1e-6f);
-        MNE_VERIFY(std::abs(V(3, 2)) < 1e-6f);
-        MNE_VERIFY(std::abs(V(3, 3) - 1.0f) < 1e-6f);
+        MNE_VERIFY((std::abs(matrix_view(voxelToRas)[3, 0]) < 1e-6f));
+        MNE_VERIFY((std::abs(matrix_view(voxelToRas)[3, 1]) < 1e-6f));
+        MNE_VERIFY((std::abs(matrix_view(voxelToRas)[3, 2]) < 1e-6f));
+        MNE_VERIFY((std::abs(matrix_view(voxelToRas)[3, 3] - 1.0f) < 1e-6f));
 
         // Rotation part: M = Mdc * diag(xsize, ysize, zsize) in meters
         // x_ras * xsize/1000 = (-0.001, 0, 0), etc.
-        MNE_VERIFY(std::abs(V(0, 0) - (-0.001f)) < 1e-7f);
+        MNE_VERIFY((std::abs(matrix_view(voxelToRas)[0, 0] - (-0.001f)) < 1e-7f));
 
         // Translation P0 should place center voxel at c_ras
         // Center voxel (128,128,128) should map to c_ras (0,0,0)
-        Vector4f center;
-        center << 128.0f, 128.0f, 128.0f, 1.0f;
-        Vector4f ras = V * center;
-        MNE_VERIFY(std::abs(ras(0)) < 1e-3f); // Should be ~0
-        MNE_VERIFY(std::abs(ras(1)) < 1e-3f);
-        MNE_VERIFY(std::abs(ras(2)) < 1e-3f);
+        const Vec3<float> ras = transform_point(voxelToRas, {128.0f, 128.0f, 128.0f});
+        MNE_VERIFY(std::abs(ras[0]) < 1e-3f); // Should be ~0
+        MNE_VERIFY(std::abs(ras[1]) < 1e-3f);
+        MNE_VERIFY(std::abs(ras[2]) < 1e-3f);
     }
 
     //=========================================================================================================
@@ -159,22 +147,20 @@ public:
         vol.xsize = 1.0f;
         vol.ysize = 1.0f;
         vol.zsize = 1.0f;
-        vol.x_ras = Vector3f(-1.0f, 0.0f, 0.0f);
-        vol.y_ras = Vector3f(0.0f, 0.0f, -1.0f);
-        vol.z_ras = Vector3f(0.0f, 1.0f, 0.0f);
+        vol.x_ras = {-1.0f, 0.0f, 0.0f};
+        vol.y_ras = {0.0f, 0.0f, -1.0f};
+        vol.z_ras = {0.0f, 1.0f, 0.0f};
 
         // Offset from origin
-        vol.c_ras = Vector3f(10.0f, 20.0f, 30.0f);
+        vol.c_ras = {10.0f, 20.0f, 30.0f};
 
-        Matrix4f V = vol.computeVox2Ras();
+        const Transform3D<float> voxelToRas = vol.computeVox2Ras();
 
         // Center voxel should now map to c_ras (10,20,30) mm → (0.01, 0.02, 0.03) m
-        Vector4f center;
-        center << 128.0f, 128.0f, 128.0f, 1.0f;
-        Vector4f ras = V * center;
-        MNE_VERIFY(std::abs(ras(0) - 0.01f) < 1e-3f);
-        MNE_VERIFY(std::abs(ras(1) - 0.02f) < 1e-3f);
-        MNE_VERIFY(std::abs(ras(2) - 0.03f) < 1e-3f);
+        const Vec3<float> ras = transform_point(voxelToRas, {128.0f, 128.0f, 128.0f});
+        MNE_VERIFY(std::abs(ras[0] - 0.01f) < 1e-3f);
+        MNE_VERIFY(std::abs(ras[1] - 0.02f) < 1e-3f);
+        MNE_VERIFY(std::abs(ras[2] - 0.03f) < 1e-3f);
     }
 
     //=========================================================================================================
@@ -192,16 +178,16 @@ public:
         vol.xsize = 2.0f; // 2mm
         vol.ysize = 2.0f; // 2mm
         vol.zsize = 3.0f; // 3mm
-        vol.x_ras = Vector3f(-1.0f, 0.0f, 0.0f);
-        vol.y_ras = Vector3f(0.0f, 0.0f, -1.0f);
-        vol.z_ras = Vector3f(0.0f, 1.0f, 0.0f);
-        vol.c_ras = Vector3f(0.0f, 0.0f, 0.0f);
+        vol.x_ras = {-1.0f, 0.0f, 0.0f};
+        vol.y_ras = {0.0f, 0.0f, -1.0f};
+        vol.z_ras = {0.0f, 1.0f, 0.0f};
+        vol.c_ras = {0.0f, 0.0f, 0.0f};
 
-        Matrix4f V = vol.computeVox2Ras();
+        const Transform3D<float> voxelToRas = vol.computeVox2Ras();
 
         // Voxel spacing should scale the direction cosines
         // x_ras * 2mm/1000 = (-0.002, 0, 0)
-        MNE_VERIFY(std::abs(V(0, 0) - (-0.002f)) < 1e-7f);
+        MNE_VERIFY((std::abs(matrix_view(voxelToRas)[0, 0] - (-0.002f)) < 1e-7f));
     }
 };
 

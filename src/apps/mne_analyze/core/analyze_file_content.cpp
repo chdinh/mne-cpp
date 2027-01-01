@@ -1153,10 +1153,11 @@ Expected<void> read_kind(AnalyzeFileContent& content)
             report.facts.emplace_back("Voxel size", std::format("{:.2f} \xC3\x97 {:.2f} \xC3\x97 {:.2f} mm", volume->xsize, volume->ysize, volume->zsize));
             report.facts.emplace_back("Field of view", std::format("{:.0f} \xC3\x97 {:.0f} \xC3\x97 {:.0f} mm", volume->width * volume->xsize, volume->height * volume->ysize, volume->depth * volume->zsize));
             report.frames.emplace_back("Voxels", "MRI (surface RAS) by vox2ras-tkr; scanner RAS by vox2ras");
-            const Eigen::Matrix4f tkr = volume->computeVox2RasTkr();
-            for (int r = 0; r < 3; ++r) {
+            const Transform3D<float> voxelToSurface = volume->computeVox2RasTkr();
+            const auto tkr = matrix_view(voxelToSurface);
+            for (std::size_t r = 0; r < 3; ++r) {
                 report.facts.emplace_back(std::format("vox2ras-tkr row {}", r + 1),
-                                          std::format("{:+.3f} {:+.3f} {:+.3f} {:+.1f}", tkr(r, 0) * 1000.0f, tkr(r, 1) * 1000.0f, tkr(r, 2) * 1000.0f, tkr(r, 3) * 1000.0f));
+                                          std::format("{:+.3f} {:+.3f} {:+.3f} {:+.1f}", tkr[r, 0] * 1000.0f, tkr[r, 1] * 1000.0f, tkr[r, 2] * 1000.0f, tkr[r, 3] * 1000.0f));
             }
             tree.text = utf8_from_path(path.filename());
             tree.children = {{"dimensions", std::format("{} {} {}", volume->width, volume->height, volume->depth), {}},
