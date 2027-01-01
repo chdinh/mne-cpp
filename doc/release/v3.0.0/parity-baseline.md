@@ -145,7 +145,7 @@ Tolerance is the range of comparison thresholds the test asserts (`exact` when i
 | `mne.io.read_raw_brainvision` | `read_raw_brainvision (BrainVisionReader) / mne_brain_vision2fiff (CLI)` | equivalent | `test_io_read_raw` | 1e-15 to 1e-06 |
 | `mne.io.read_raw_edf` | `read_raw_edf (EDFReader) / mne_edf2fiff (CLI)` | equivalent | `test_io_edf_python` | 1e-16 to 1e-09 |
 | `mne.io.read_raw_eeglab` | `read_raw_eeglab(), EEGLABReader` | equivalent | `test_io_eeglab_python` | 1e-15 |
-| `mne.io.read_raw_eximia` | `mne_eximia2fiff (CLI)` | equivalent | `test_tool_data_pipeline` | 1e-12 to 5.1e-05 |
+| `mne.io.read_raw_eximia` | `mne_eximia2fiff (CLI)` | equivalent | `test_tool_data_pipeline` | 1e-19 to 5.1e-05 |
 | `mne.io.read_raw_fif` | `read_raw_fif` | equivalent | `test_fiff_raw_formats_python` | 1e-14 to 1e-06 |
 | `mne.io.read_raw_mef` | `read_raw_mef() (MEFReader)` | equivalent | `test_io_mef_python` | exact |
 | `mne.io.read_raw_snirf` | `read_raw_snirf(), SNIRFReader` | equivalent | `test_io_snirf_python` | 1e-14 |
