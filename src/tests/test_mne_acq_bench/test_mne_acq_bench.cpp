@@ -219,10 +219,12 @@ void TestMneAcqBench::measuresTheSelectedRows()
     MNE_COMPARE(sustained.value(std::string("blocks")).to_int(), 524);
     MNE_COMPARE(sustained.value(std::string("lost")).to_int(), 0);
     const auto& cpu = rows.at("cpu_sustained_float32_1000_ch");
-    constexpr int bytes = 8 * 524 * 16 * 1000 * 4;
+    // Eight trials, and more until the CPU clock has advanced far enough to measure their cost
+    const int trials = cpu.value("trials").to_int();
+    const double bytes = trials * 524.0 * 16 * 1000 * 4;
     MNE_COMPARE(cpu.value("unit").to_std_string(), std::string("s/GB"));
-    MNE_COMPARE(cpu.value("trials").to_int(), 8);
-    MNE_COMPARE(cpu.value("processed_bytes").to_int(), bytes);
+    MNE_VERIFY(trials >= 8);
+    MNE_COMPARE(cpu.value("processed_bytes").to_double(), bytes);
     MNE_VERIFY(cpu.value("cpu_seconds").to_double() > 0.0);
     MNE_VERIFY(std::abs(cpu.value("value").to_double() - cpu.value("cpu_seconds").to_double() * 1e9 / bytes) < 1e-12);
     // 32 MiB of 64 int16 channels in blocks of 512 samples: 512 blocks, all in the file; flat out the recorder may

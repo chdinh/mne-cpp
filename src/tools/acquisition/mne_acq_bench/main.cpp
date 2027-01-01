@@ -803,7 +803,14 @@ std::vector<Metric> run(const Settings& s)
     const auto sustainedRun = [&](CpuPair cpus, CpuMeasurement* cpu) {
         const StreamCase sustained{1000, SampleFormat::Float32, Feed::Copy, true, 0.0, bytes / 8, wide, cpus};
         StreamResult bestRun{};
-        for (int r = 0; r < streams.repeats; ++r) {
+        // Windows charges CPU time in ticks of 15.6 ms. Add trials until ten ticks bound the error of the CPU cost to
+        // about 10 %; they take no part in the best rate, though a loss in one of them still fails the row.
+        constexpr double kCpuSeconds = 0.16;
+        const auto cpuDeadline = Clock::now() + 5s;
+        const auto moreCpu = [&] {
+            return cpu && cpu->trials > 0 && cpu->seconds < kCpuSeconds && Clock::now() < cpuDeadline;
+        };
+        for (int r = 0; r < streams.repeats || moreCpu(); ++r) {
             const StreamResult run = onOwnThread([&] { return streamThroughput(sustained); });
             // Individual 32 MiB trials can be shorter than one CPU clock
             // tick. Accumulate transfer windows only, excluding setup and teardown.
@@ -812,7 +819,7 @@ std::vector<Metric> run(const Settings& s)
                 cpu->bytes += run.counts.samples * sustained.channels * bytes_per_sample(sustained.format);
                 ++cpu->trials;
             }
-            if (r == 0 || run.gigabytesPerSecond < 0.0 || run.gigabytesPerSecond > bestRun.gigabytesPerSecond) {
+            if (r == 0 || run.gigabytesPerSecond < 0.0 || (r < streams.repeats && run.gigabytesPerSecond > bestRun.gigabytesPerSecond)) {
                 bestRun = run;
             }
             if (bestRun.gigabytesPerSecond < 0.0) {
@@ -825,7 +832,7 @@ std::vector<Metric> run(const Settings& s)
         CpuMeasurement cpu;
         const StreamResult bestSustained = sustainedRun(kUnpinned, &cpu);
         metrics.push_back({"sustained_float32_1000_ch_2_readers", bestSustained.gigabytesPerSecond, "GB/s", true, 2.0, bestSustained.counts});
-        const bool valid = cpu.trials == streams.repeats && cpu.bytes > 0 && cpu.seconds > 0.0;
+        const bool valid = cpu.trials >= streams.repeats && cpu.bytes > 0 && cpu.seconds > 0.0;
         const double secondsPerGB = valid ? cpu.seconds * 1e9 / static_cast<double>(cpu.bytes) : -1.0;
         // Preserve the stream failure even if --rows selected only CPU cost.
         Metric cost{"cpu_sustained_float32_1000_ch", secondsPerGB, "s/GB", false};

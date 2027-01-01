@@ -57,6 +57,8 @@ the time the ring can hold, `capacity_samples` divided by its sample rate.
 
 The `cpu_sustained_float32_1000_ch` row records process CPU time across
 the transfer windows of all repeated trials. Setup and teardown are excluded.
+A CPU clock can advance in steps as long as a whole trial (15.6 ms on Windows),
+so short runs add trials until it has measured at least 0.16 s. `trials` counts them.
 Its value in seconds per gigabyte is `cpu_seconds * 1e9 / processed_bytes`.
 This includes kernel and user time for all threads. The paired throughput
 row still describes the fastest complete transfer.
