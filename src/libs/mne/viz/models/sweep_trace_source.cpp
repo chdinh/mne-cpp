@@ -52,7 +52,8 @@ std::string type_label(const ChannelInfo& info)
         case FIFFV_SEEG_CH:
             return "SEEG";
         case FIFFV_FNIRS_CH:
-            return info.chpos.coil_type == FIFFV_COIL_FNIRS_HBO ? "HbO" : info.chpos.coil_type == FIFFV_COIL_FNIRS_HBR ? "HbR" : "fNIRS";
+            return info.chpos.coil_type == FIFFV_COIL_FNIRS_HBO ? "HbO" : info.chpos.coil_type == FIFFV_COIL_FNIRS_HBR ? "HbR"
+                                                                                                                       : "fNIRS";
         case FIFFV_EOG_CH:
             return "EOG";
         case FIFFV_ECG_CH:

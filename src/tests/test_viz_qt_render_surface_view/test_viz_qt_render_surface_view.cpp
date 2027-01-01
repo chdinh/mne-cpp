@@ -226,7 +226,7 @@ struct PixelTarget
     /** Draws a frame with @p renderer and reads the target back. */
     Image frame(RhiFrameRenderer& renderer, RenderSurfaceClient& client)
     {
-        return draw([&](QRhiCommandBuffer* cb) {
+        return draw([&](auto* cb) {
             const GPUFrame frame = client.frame(RhiFrameRenderer::frameTarget(rhi.get(), target.get(), 2.0));
             renderer.render(rhi.get(), target.get(), cb, frame, client.resources());
         });
@@ -234,7 +234,7 @@ struct PixelTarget
 
     Image frame(RenderSurfaceView& view)
     {
-        return draw([&](QRhiCommandBuffer* cb) { view.renderFrame(rhi.get(), target.get(), cb); });
+        return draw([&](auto* cb) { view.renderFrame(rhi.get(), target.get(), cb); });
     }
 
     template<class Draw>
@@ -438,7 +438,7 @@ void TestVizQtSurfaceView::view_knowsTheThemeFonts()
 
 void TestVizQtSurfaceView::view_replacesClientTextures()
 {
-    PixelTarget target(QSize(1280, 800));
+    PixelTarget target({1280, 800});
     if (!target.rhi) {
         QSKIP("No offscreen QRhi with pixels");
     }
@@ -476,7 +476,7 @@ void TestVizQtSurfaceView::view_rendersFrames()
 
     // Rendering a frame asks the client for one at the target's pixel size: traces, overlays and the four
     // figures around them, at twice the density of the widget
-    NullTarget target(QSize(1280, 800));
+    NullTarget target({1280, 800});
     QVERIFY(target.frame(view));
     QCOMPARE(browser.frames, 1);
     QCOMPARE(browser.last.pixel_width, 1280);
@@ -614,7 +614,7 @@ void TestVizQtSurfaceView::renderer_drawsOnlyDamage()
 {
     // A composed frame knows its damage: the renderer draws the first frame whole, then only what changed
     Workbench bench(m_buffer);
-    NullTarget target(QSize(1280, 800));
+    NullTarget target({1280, 800});
     RhiFrameRenderer renderer;
     renderer.addShaderPrefix(":/disp/shaders/viewers/helpers/shaders/");
     renderer.addShaderPrefix(":/");
@@ -643,7 +643,7 @@ void TestVizQtSurfaceView::renderer_drawsOnlyDamage()
 
 void TestVizQtSurfaceView::renderer_matchesSoftware()
 {
-    PixelTarget target(QSize(1280, 800));
+    PixelTarget target({1280, 800});
     if (!target.rhi) {
         QSKIP("No QRhi with pixels on this platform without a window");
     }
@@ -992,7 +992,7 @@ void TestVizQtSurfaceView::brainScene_rendersInTheView()
         QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier, QPoint(480, 300));
         QCOMPARE(scene.visualizationEditTarget(), 3);
 
-        NullTarget target(QSize(1280, 800));
+        NullTarget target({1280, 800});
         QVERIFY(target.frame(view));
         QVERIFY(scene.frames >= 1);
         QCOMPARE(scene.last.pixel_width, 1280);
