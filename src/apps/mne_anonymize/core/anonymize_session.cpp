@@ -634,9 +634,9 @@ std::expected<AnonymizeSession::Plan, CommandError> AnonymizeSession::plan(const
 std::expected<AnonymizeWritten, CommandError> AnonymizeSession::write_part(const std::string& input, const std::string& target, const AnonymizeOptions& options,
                                                                            const std::map<std::string, std::string>& names)
 {
-    const bool inPlace = target == input;
-    // Over the input the file is written next to it first and moved over it once it is complete
-    const std::string written = inPlace ? target + ".mne_anonymize.part" : target;
+    // The file gets its name once it is complete: what a failed run leaves could still identify the person, and it must
+    // not replace an earlier output or the input
+    const std::string written = target + ".mne_anonymize.part";
     std::unique_ptr<ByteStream> in = m_access->open_read(input);
     if (!in) {
         Log::critical("Problem opening the input file: {}", input);
@@ -651,11 +651,11 @@ std::expected<AnonymizeWritten, CommandError> AnonymizeSession::write_part(const
     result.file = input;
     result.output = target;
     result.report = anonymize_stream(std::move(in), std::move(out), options, input, written, names);
-    if (result.report.ok && inPlace && !m_access->replace(written, target)) {
+    if (result.report.ok && !m_access->replace(written, target)) {
         result.report.ok = false;
         result.report.log.push_back(AnonymizeLogEntry{"error", std::format("cannot move {} over {}", written, target), input});
     }
-    if (!result.report.ok && inPlace) {
+    if (!result.report.ok) {
         m_access->remove(written);
     }
     for (const AnonymizeLogEntry& entry : result.report.log) {

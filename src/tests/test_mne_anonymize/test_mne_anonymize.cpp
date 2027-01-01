@@ -426,6 +426,7 @@ public:
     void testSplitOutput();
     void testDeleteInputFile();
     void testDeleteInputFileFails();
+    void testFailureKeepsTheEarlierOutput();
     void testInPlace();
     void testNonAsciiHisId();
     void testHelpNamesValueKinds();
@@ -745,6 +746,33 @@ void TestMneAnonymize::testSplitOutput()
         stream->close();
     }
 
+    // Asked to delete the input, the tool deletes each part: the second one identifies the person just as well
+    const TemporaryDirectory deleting;
+    const TemporaryDirectory replacing;
+    MNE_VERIFY(deleting.is_valid() && replacing.is_valid());
+    for (const auto& name : names) {
+        MNE_VERIFY(std::filesystem::copy_file(dir.file_path(name), deleting.file_path(name)));
+        MNE_VERIFY(std::filesystem::copy_file(dir.file_path(name), replacing.file_path(name)));
+    }
+    SettingsControllerCl remover(toArgs({"mne_anonymize", "--no-gui", "--in", utf8_from_path(deleting.file_path(names.front())), "--delete_input_file_after", "--avoid_delete_confirmation"}));
+    MNE_COMPARE(remover.run(), 0);
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        MNE_VERIFY(!std::filesystem::exists(deleting.file_path(names[i])) && std::filesystem::exists(deleting.file_path(outputs[i])));
+    }
+    // In place, both parts are anonymized and still name each other
+    const auto first = utf8_from_path(replacing.file_path(names.front()));
+    SettingsControllerCl replacer(toArgs({"mne_anonymize", "--no-gui", "--in", first, "--out", first, "--avoid_delete_confirmation"}));
+    MNE_COMPARE(replacer.run(), 0);
+    MNE_COMPARE(fileNames(replacing.path()).size(), names.size());
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        auto replaced = FileByteStream::open(replacing.file_path(names[i]), FileByteStream::Mode::Read);
+        MNE_VERIFY(replaced);
+        const auto outline = read_fiff_outline(*replaced);
+        MNE_VERIFY(outline.ok && outline.measurement_date == 946684800000000LL);
+        MNE_COMPARE(outline.references.size(), std::size_t{1});
+        MNE_COMPARE(outline.references.front().file, names[1 - i]);
+    }
+
     // Selecting the second part without --out must produce a self-contained recording, starting at part zero.
     SettingsControllerCl controller(toArgs({"mne_anonymize", "--no-gui", "--in", utf8_from_path(dir.file_path(names.back()))}));
     MNE_COMPARE(controller.run(), 0);
@@ -848,6 +876,25 @@ void TestMneAnonymize::testInPlace()
 
 //=============================================================================================================
 
+void TestMneAnonymize::testFailureKeepsTheEarlierOutput()
+{
+    // A recording cut off in the middle: what was written until then must not pass for an anonymized file
+    const mne::TemporaryDirectory tempDir;
+    MNE_VERIFY(tempDir.is_valid());
+    const std::optional<std::string> whole = mne::test::read_file(sampleRawFile());
+    MNE_VERIFY(whole.has_value());
+    const std::string cut = mne::utf8_from_path(tempDir.file_path("cut_raw.fif"));
+    const std::string output = mne::utf8_from_path(tempDir.file_path("earlier_raw.fif"));
+    MNE_VERIFY(mne::test::write_file(cut, whole->substr(0, whole->size() / 2)));
+    MNE_VERIFY(mne::test::write_file(output, "an earlier result"));
+    SettingsControllerCl controller(toArgs({"mne_anonymize", "--no-gui", "--in", cut, "--out", output}));
+    MNE_COMPARE(controller.run(), 1);
+    MNE_COMPARE(mne::test::read_file(output).value_or(""), std::string("an earlier result"));
+    MNE_COMPARE(fileNames(tempDir.path()).size(), 2);
+}
+
+//=============================================================================================================
+
 void TestMneAnonymize::testDeleteInputFileFails()
 {
     // An input in a folder that refuses deletions stays, and the output is written all the same
@@ -858,12 +905,18 @@ void TestMneAnonymize::testDeleteInputFileFails()
     const std::string sFileInTest = mne::utf8_from_path((locked / "testing2.fif"));
     const std::string sFileOutTest(mne::utf8_from_path(tempDir.file_path("testing2_anonymized.fif")));
     MNE_VERIFY(mne::test::copy_file(sampleRawFile(), sFileInTest));
+#ifdef _WIN32
+    // Folder permissions do not guard deletions, but a file that a program has open cannot be deleted
+    const std::ifstream held(mne::path_from_utf8(sFileInTest), std::ios::binary);
+    MNE_VERIFY(held.is_open());
+#endif
     std::filesystem::permissions(locked, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
     const auto unlock = [&locked] {
         std::filesystem::permissions(locked, std::filesystem::perms::owner_all);
     };
+#ifndef _WIN32
     {
-        // Administrators (and Windows, where folder permissions do not guard deletions) delete regardless
+        // Administrators delete regardless
         const std::filesystem::path probe = locked / "probe";
         if (std::ofstream(probe).is_open()) {
             std::error_code error;
@@ -872,12 +925,14 @@ void TestMneAnonymize::testDeleteInputFileFails()
             MNE_SKIP("This account can delete files in a read-only folder.");
         }
     }
+#endif
 
     MNEANONYMIZE::SettingsControllerCl controller(
         toArgs({"mne_anonymize", "--in", sFileInTest, "--out", sFileOutTest, "--no-gui", "--delete_input_file_after", "--avoid_delete_confirmation"}));
     const int code = controller.run();
     unlock();
-    MNE_COMPARE(code, 0);
+    // The identifiable recording still exists, so this is no success
+    MNE_COMPARE(code, 1);
     MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(sFileInTest)));
     MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(sFileOutTest)));
 }
@@ -1480,4 +1535,4 @@ void TestMneAnonymize::testHelpNamesValueKinds()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneAnonymize, MNE_TEST(testAnonymizerDefaultsAndRequiredFiles), MNE_TEST(testAnonymizerConfiguration), MNE_TEST(testAnonymizerCopyAndMove), MNE_TEST(testCommandLineConfiguration), MNE_TEST(testCommandLineOffsetsAndInvalidPaths), MNE_TEST(testCompactedAndSingleDashOptions), MNE_TEST(testMeasurementDateOffsetAcrossDst), MNE_TEST(testDefaultOutput), MNE_TEST(testSplitOutput), MNE_TEST(testDeleteInputFile), MNE_TEST(testDeleteInputFileFails), MNE_TEST(testInPlace), MNE_TEST(testNonAsciiHisId), MNE_TEST(testHelpNamesValueKinds), MNE_TEST(testDefaultAnonymizationOfTags), MNE_TEST(testMnePythonOracleDefault), MNE_TEST(testMnePythonOracleDaysback), MNE_TEST(testAllTagsVerbose), MNE_TEST(testAllTagsKeptAndInvalidOptions), MNE_TEST(testUnusualHeaders), MNE_TEST(testCommandLineExitCodes), MNE_TEST(testDeleteConfirmation), MNE_TEST(testInPlaceConfirmation), MNE_TEST(compareMeasureDateOffsetOption))
+MNE_TEST_MAIN(TestMneAnonymize, MNE_TEST(testAnonymizerDefaultsAndRequiredFiles), MNE_TEST(testAnonymizerConfiguration), MNE_TEST(testAnonymizerCopyAndMove), MNE_TEST(testCommandLineConfiguration), MNE_TEST(testCommandLineOffsetsAndInvalidPaths), MNE_TEST(testCompactedAndSingleDashOptions), MNE_TEST(testMeasurementDateOffsetAcrossDst), MNE_TEST(testDefaultOutput), MNE_TEST(testSplitOutput), MNE_TEST(testDeleteInputFile), MNE_TEST(testDeleteInputFileFails), MNE_TEST(testFailureKeepsTheEarlierOutput), MNE_TEST(testInPlace), MNE_TEST(testNonAsciiHisId), MNE_TEST(testHelpNamesValueKinds), MNE_TEST(testDefaultAnonymizationOfTags), MNE_TEST(testMnePythonOracleDefault), MNE_TEST(testMnePythonOracleDaysback), MNE_TEST(testAllTagsVerbose), MNE_TEST(testAllTagsKeptAndInvalidOptions), MNE_TEST(testUnusualHeaders), MNE_TEST(testCommandLineExitCodes), MNE_TEST(testDeleteConfirmation), MNE_TEST(testInPlaceConfirmation), MNE_TEST(compareMeasureDateOffsetOption))

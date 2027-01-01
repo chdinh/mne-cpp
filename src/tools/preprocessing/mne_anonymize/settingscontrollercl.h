@@ -166,6 +166,14 @@ private:
 
     //=========================================================================================================
     /**
+     * @return A sentence that names the parts of the original recording deleteInputFile() could not delete.
+     *
+     * @since 3.0.0
+     */
+    std::string remainingInput() const;
+
+    //=========================================================================================================
+    /**
      * This function checks if the user has requested to have the input file deleted and if the deletion has been
      * confirmed by the user througha  command line prompt. This command line promt can be bypassed through the
      * m_bDeleteInputFileConfirmation flag, which is accessed through the setDeleteInputFileAfterConfirmation public
@@ -248,12 +256,14 @@ protected:
     bool m_bHisIdSpecified;              /**< User specified a "his_id" field to be used if that info is present in the input file.*/
 
 private:
-    bool m_bVerboseMode;         /**< Show header when executing.*/
-    bool m_bSilentMode;          /**< Avoid any message to the user.*/
-    bool m_bInOutFileNamesEqual; /**< Flags user's request to have both input and output files with the same name.*/
-    bool m_bInputFileDeleted;    /**< Flags if the input file has been deleted. */
-    bool m_bOutFileRenamed;      /**< Flags if the output file has been renamed to match the name the input file had. */
-    bool m_bAllowMri = false;    /**< Write a file with MRI data, from which a face can be reconstructed. */
+    bool m_bVerboseMode;                                 /**< Show header when executing.*/
+    bool m_bSilentMode;                                  /**< Avoid any message to the user.*/
+    bool m_bInOutFileNamesEqual;                         /**< Flags user's request to have both input and output files with the same name.*/
+    bool m_bInputFileDeleted;                            /**< Flags if the input file has been deleted. */
+    std::vector<std::filesystem::path> m_inputParts;     /**< The recording as read: one file, or the linked parts of a split one. */
+    std::vector<std::filesystem::path> m_remainingParts; /**< Parts that were to be deleted and still exist. */
+    bool m_bOutFileRenamed;                              /**< Flags if the output file has been renamed to match the name the input file had. */
+    bool m_bAllowMri = false;                            /**< Write a file with MRI data, from which a face can be reconstructed. */
 };
 
 } // namespace MNEANONYMIZE

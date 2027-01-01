@@ -458,7 +458,7 @@ int SettingsControllerCl::run()
     params.insert("file", m_pAnonymizer->getFileNameIn());
     // Without --out the output is the command's own, so a later part of a split recording writes the whole recording
     // after its first part
-    const bool replace = m_parser.json_output() && m_bInOutFileNamesEqual;
+    const bool replace = m_bInOutFileNamesEqual && (m_parser.json_output() || !m_bDeleteInputFileConfirmation);
     if (replace) {
         params.insert("output", m_pAnonymizer->getFileNameIn());
         params.insert("overwrite", true);
@@ -475,6 +475,9 @@ int SettingsControllerCl::run()
         mne::Log::critical("Error. Program ends now.");
         return 1;
     }
+    for (const auto& part : (*done)["written"].to_array()) {
+        m_inputParts.push_back(mne::path_from_utf8(part["file"].to_std_string()));
+    }
 
     if (m_parser.json_output()) {
         const auto written = (*done)["written"].to_array();
@@ -490,18 +493,29 @@ int SettingsControllerCl::run()
         if (!replace && checkDeleteInputFile()) {
             deleteInputFile();
             if (!m_bInputFileDeleted) {
-                return m_parser.fail("io_error", "Output was written but the original could not be deleted.");
+                return m_parser.fail("io_error", "Output was written but the original could not be deleted.", remainingInput());
             }
         }
         m_parser.print_result(mne::JSONObject{{"parts", static_cast<std::int64_t>(written.size())}, {"bytes", bytes}, {"contains_mri", mri}, {"input_deleted", m_bInputFileDeleted}, {"in_place", replace}});
         return 0;
     }
-    if (checkDeleteInputFile()) {
-        deleteInputFile();
+    if (replace) {
+        m_fiOutFile = absolutePath(m_fiInFile);
+    } else {
+        if (checkDeleteInputFile()) {
+            deleteInputFile();
+        }
+        if (checkRenameOutputFile()) {
+            renameOutputFileAsInputFile();
+            if (!m_bOutFileRenamed) {
+                return 1;
+            }
+        }
     }
-
-    if (checkRenameOutputFile()) {
-        renameOutputFileAsInputFile();
+    if (!m_remainingParts.empty()) {
+        // The person asked for the identifiable recording to be gone: a script must not take this for a success
+        mne::Log::critical("{} The anonymized recording is {}.", remainingInput(), mne::utf8_from_path(absolutePath(m_fiOutFile)));
+        return 1;
     }
 
     if (!m_bSilentMode) {
@@ -559,13 +573,34 @@ bool SettingsControllerCl::checkDeleteInputFile()
 
 void SettingsControllerCl::deleteInputFile()
 {
-    const std::filesystem::path inFile = absolutePath(m_fiInFile);
-    std::error_code error;
-    if ((m_bInputFileDeleted = std::filesystem::remove(inFile, error))) {
-        printIfVerbose("Input file deleted.");
+    m_remainingParts.clear();
+    if (m_bInOutFileNamesEqual && m_inputParts.size() > 1) {
+        // The parts name each other, so giving the output the name of the input would break their links
+        mne::Log::critical("Replace the linked parts of a split recording with --avoid_delete_confirmation, or choose another --out.");
+        m_remainingParts = m_inputParts;
     } else {
-        mne::Log::critical("Unable to delete the input file: {}", mne::utf8_from_path(inFile));
+        for (const auto& part : m_inputParts) {
+            std::error_code error;
+            if (!std::filesystem::remove(part, error)) {
+                m_remainingParts.push_back(part);
+            }
+        }
     }
+    m_bInputFileDeleted = m_remainingParts.empty();
+    if (m_bInputFileDeleted) {
+        printIfVerbose("Input file deleted.");
+    }
+}
+
+//=============================================================================================================
+
+std::string SettingsControllerCl::remainingInput() const
+{
+    std::string files;
+    for (const auto& part : m_remainingParts) {
+        files += (files.empty() ? "" : ", ") + mne::utf8_from_path(part);
+    }
+    return std::format("The original recording still exists and may identify the person. Delete it by hand: {}.", files);
 }
 
 //=============================================================================================================
