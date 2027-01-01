@@ -150,13 +150,19 @@ std::optional<scan2x::ScanPluginReference> reference(const char* plugin)
     return loaded;
 }
 
-/** Compares @p actual with the reference array @p name within its tolerance. */
-bool matches_array(const scan2x::ScanPluginReference& ref, const std::string& name, const Eigen::MatrixXd& actual)
+/** Compares @p actual with the reference array @p name within its tolerance, except for the rows @p changed. */
+bool matches_array(const scan2x::ScanPluginReference& ref, const std::string& name, const Eigen::MatrixXd& actual, const std::vector<int>& changed = {})
 {
     std::string error;
-    const auto expected = ref.array(name, error);
+    auto expected = ref.array(name, error);
     if (!expected) {
         return check(false, std::format("{}: {}", name, error));
+    }
+    // Rows whose values 3.0 changed on purpose; the caller checks them on their own
+    for (const int row : changed) {
+        if (row < actual.rows() && row < expected->rows()) {
+            expected->row(row) = actual.row(row);
+        }
     }
     const bool equal = scan2x::matches(actual, *expected, ref.tolerance_of(name), error); // before its message is formatted
     return check(equal, std::format("{} equals the 2.x reference{}", name, error.empty() ? "" : ": " + error));
@@ -322,7 +328,25 @@ void evoked_stream_equals_averaging()
         }
         check(naveEqual, std::format("{}: nave per code equals 2.x", id));
         check(fileEqual, std::format("{}: the evoked responses equal the 2.x evoked file within {}", id, fileTolerance.reason));
-        matches_array(*ref, std::string(id) + "/rms", rms);
+        // 2.x subtracted the baseline from the trigger channels too. A trigger code is a digital value: the epochs of
+        // MNE-Python keep it, and the average of STI 014 at time zero is the code of the event.
+        std::vector<int> triggers;
+        if (std::string_view(id) == "baseline_reject") {
+            for (int row = 0; row < data->info->nchan; ++row) {
+                if (data->info->chs[static_cast<std::size_t>(row)].kind == FIFFV_STIM_CH) {
+                    triggers.push_back(row);
+                }
+            }
+            const int trigger = index_of(data->info->ch_names, "STI 014");
+            bool codes = trigger >= 0 && !latest.evoked.empty();
+            for (const Evoked& evoked : latest.evoked) {
+                Eigen::Index zero = 0;
+                evoked.times.cwiseAbs().minCoeff(&zero);
+                codes = codes && evoked.data(trigger, zero) == std::stod(evoked.comment);
+            }
+            check(codes, std::format("{}: the baseline leaves the code of the event on STI 014 at time zero", id));
+        }
+        matches_array(*ref, std::string(id) + "/rms", rms, triggers);
     }
 }
 
