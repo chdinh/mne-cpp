@@ -55,36 +55,6 @@ using namespace Eigen;
 namespace
 {
 
-/**
- * Combines the covariances of the definitions of one description as MNE-C (compute_cov.c) does: every definition is
- * a category whose sums of squares add up, normalised by the samples of all of them, as mne.compute_covariance does
- * for several event types.
- *
- * @param[in] covs           The covariance of each definition, as Covariance::compute_from_epochs gives it.
- * @param[in] epochSamples   The samples of one epoch of each definition.
- * @param[in] removeMean     Whether the evoked response of every event code was removed.
- * @return The combined covariance.
- */
-Covariance combineDefinitions(const std::vector<Covariance>& covs, const std::vector<int>& epochSamples, bool removeMean)
-{
-    Covariance combined = covs.front();
-    MatrixXd sum = MatrixXd::Zero(combined.dim, combined.dim);
-    double norm = 0.0;
-    int samples = 0;
-    for (std::size_t k = 0; k < covs.size(); ++k) {
-        // compute_from_epochs: nfree is the number of samples less one, the norm without the mean
-        // samples x (epochs - 1) of every event code
-        const int total = covs[k].nfree + 1;
-        const double weight = removeMean ? total - epochSamples[k] : total - 1;
-        sum += covs[k].data * weight;
-        norm += weight;
-        samples += total;
-    }
-    combined.data = sum / (removeMean ? norm : samples - 1.0);
-    combined.nfree = samples - 1;
-    return combined;
-}
-
 /** @return The MEG and EEG channels of @p info, those of an MNE-C covariance matrix (mne_ch_selection_meg_eeg). */
 StringList megEegChannels(const Info& info)
 {
@@ -719,42 +689,13 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
             }
             const CovDescription& covDesc = *parsedCov;
 
-            // Compute covariance per definition, then combine
-            std::vector<Covariance> defCovs;
-            std::vector<int> defEpochSamples;
-            std::string covLog = "Computing covariance matrix\n";
-
-            for (int d = 0; d < std::ssize(covDesc.defs); ++d) {
-                const CovDefinition& def = covDesc.defs[d];
-
-                // Convert event codes from unsigned to int
-                const std::vector<int> eventCodes(def.events.begin(), def.events.end());
-
-                Covariance defCov = Covariance::compute_from_epochs(
-                    raw, fiffEvents.events, eventCodes,
-                    def.tmin, def.tmax,
-                    def.bmin, def.bmax,
-                    def.doBaseline,
-                    covDesc.removeSampleMean,
-                    def.ignore,
-                    def.delay,
-                    &covDesc.rej);
-
-                if (defCov.dim > 0) {
-                    defCovs.push_back(defCov);
-                    defEpochSamples.push_back(static_cast<int>(std::lround(def.tmax * raw.info.sfreq) - std::lround(def.tmin * raw.info.sfreq) + 1));
-                    std::format_to(std::back_inserter(covLog), "  Definition {}: {} degrees of freedom\n", d + 1, defCov.nfree);
-                }
-            }
-
             Covariance cov;
-            if ((settings.strictInputs || !fiffEvents.empty()) && defCovs.size() != covDesc.defs.size()) {
-                Log::critical("One or more covariance definitions in {} yielded no data.", covDescFile);
+            std::string covLog;
+            if (auto computed = Covariance::compute_from_description(raw, fiffEvents.events, covDesc, covLog)) {
+                cov = computed->pick_channels(megEegChannels(raw.info));
+            } else if (settings.strictInputs || !fiffEvents.empty()) {
+                Log::critical("{}: {}", covDescFile, computed.error().what());
                 return 1;
-            }
-            if (!defCovs.empty()) {
-                cov = combineDefinitions(defCovs, defEpochSamples, covDesc.removeSampleMean);
-                cov = cov.pick_channels(megEegChannels(raw.info));
             }
 
             if (cov.dim > 0) {

@@ -9,6 +9,9 @@ All notable changes to MNE-CPP will be documented in this file.
 - `mne_anonymize` ends with an error and names the files if the original recording could not be deleted. It
   deletes every part of a split recording, and a failed run leaves no partial output and keeps an earlier one.
 - `mne_inverse_operator` refuses a noise covariance of which the SSP projectors leave nothing, instead of crashing.
+- `mne_process_raw` weights the definitions of a covariance description by the samples left after removing the mean of
+  each event code, as MNE-Python does. Descriptions with several definitions, one of them with several events, gave
+  another noise covariance before. `Covariance::compute_from_description()` offers the same in C++.
 - Combining the noise covariances of several recordings requires the same channels in the same order and the same
   projectors, not just the same size, and keeps the bad channels of every recording.
 - `run_process()` reports crashed programs on Windows.

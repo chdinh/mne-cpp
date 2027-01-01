@@ -26,6 +26,7 @@
 #include "covariance.h"
 
 #include "channel_name.h"
+#include "covariance_description.h"
 #include "evoked_set.h"
 #include "info_base.h"
 #include "raw.h"
@@ -45,6 +46,8 @@
 
 #include <memory>
 #include <algorithm>
+#include <cmath>
+#include <format>
 #include <iterator>
 #include <vector>
 #include <utility>
@@ -371,47 +374,80 @@ Covariance Covariance::regularize(const Info& p_info, double p_fRegMag, double p
 
 //=============================================================================================================
 
-Covariance Covariance::compute_from_epochs(const Raw& raw,
-                                           const MatrixXi& events,
-                                           const std::vector<int>& eventCodes,
-                                           float tmin,
-                                           float tmax,
-                                           float bmin,
-                                           float bmax,
-                                           bool doBaseline,
-                                           bool removeMean,
-                                           unsigned int ignoreMask,
-                                           float delay,
-                                           const RejectionParams* rej)
+namespace
 {
-    Covariance cov;
-    float sfreq = raw.info.sfreq;
-    int nchan = raw.info.nchan;
 
-    int minSamp = static_cast<int>(std::round(tmin * sfreq));
-    int maxSamp = static_cast<int>(std::round(tmax * sfreq));
-    int ns = maxSamp - minSamp + 1;
-    int delaySamp = static_cast<int>(std::round(delay * sfreq));
+/** Sums of squares and products of epochs, which add up over event codes and definitions of different length. */
+struct EpochScatter
+{
+    MatrixXd products;
+    double norm = 0.0; /**< Samples less those the removed means take. */
+    int samples = 0;
+    int epochs = 0;
 
-    if (ns <= 0) {
-        Log::warning("[Covariance::compute_from_epochs] Invalid time window.");
+    void add(const std::vector<std::vector<MatrixXd>>& groups, bool removeMean)
+    {
+        for (const std::vector<MatrixXd>& codeEpochs : groups) {
+            if (codeEpochs.empty())
+                continue;
+            MatrixXd sum = MatrixXd::Zero(products.rows(), codeEpochs.front().cols());
+            for (const MatrixXd& epoch : codeEpochs) {
+                products += epoch * epoch.transpose();
+                sum += epoch;
+                samples += static_cast<int>(epoch.cols());
+            }
+            epochs += static_cast<int>(codeEpochs.size());
+            if (removeMean) {
+                // As mne.compute_covariance(keep_sample_mean=False) and MNE-C compute_cov: subtract each code's evoked response
+                products -= sum * sum.transpose() / static_cast<double>(codeEpochs.size());
+                norm += static_cast<double>(sum.cols()) * (codeEpochs.size() - 1);
+            }
+        }
+    }
+
+    [[nodiscard]] Covariance covariance(const Info& info, bool removeMean) const
+    {
+        Covariance cov;
+        if (samples < 2) {
+            Log::warning("[Covariance::compute_from_epochs] Not enough data.");
+            return cov;
+        }
+        if (removeMean && norm <= 0.0) {
+            Log::warning("[Covariance::compute_from_epochs] Removing the sample mean needs two epochs of one event code.");
+            return cov;
+        }
+        cov.data = products / (removeMean ? norm : static_cast<double>(samples - 1));
+        cov.kind = FIFFV_MNE_NOISE_COV;
+        cov.dim = info.nchan;
+        cov.names = info.ch_names;
+        cov.nfree = samples - 1;
+        cov.bads = info.bads;
+        cov.projs = info.projs;
+        Log::info("[Covariance::compute_from_epochs] Computed: {} channels, {} epochs, {} total samples.", info.nchan, epochs, samples);
         return cov;
     }
+};
 
-    int bminSamp = 0, bmaxSamp = 0;
-    if (doBaseline) {
-        bminSamp = static_cast<int>(std::round(bmin * sfreq)) - minSamp;
-        bmaxSamp = static_cast<int>(std::round(bmax * sfreq)) - minSamp;
+/** @return The accepted epochs of @p def, grouped by event code. */
+std::vector<std::vector<MatrixXd>> accepted_epochs(const Raw& raw, const MatrixXi& events, const CovDefinition& def, const RejectionParams* rej)
+{
+    const float sfreq = raw.info.sfreq;
+    const int minSamp = static_cast<int>(std::round(def.tmin * sfreq));
+    const int maxSamp = static_cast<int>(std::round(def.tmax * sfreq));
+    const int delaySamp = static_cast<int>(std::round(def.delay * sfreq));
+    std::vector<std::vector<MatrixXd>> epochs(def.events.size());
+
+    if (maxSamp < minSamp) {
+        Log::warning("[Covariance::compute_from_epochs] Invalid time window.");
+        return epochs;
     }
 
-    // The accepted epochs, grouped by event code
-    std::vector<std::vector<MatrixXd>> epochs(eventCodes.size());
     for (int k = 0; k < events.rows(); ++k) {
-        int evFrom = events(k, 1) & ~static_cast<int>(ignoreMask);
-        int evTo = events(k, 2) & ~static_cast<int>(ignoreMask);
+        int evFrom = events(k, 1) & ~static_cast<int>(def.ignore);
+        int evTo = events(k, 2) & ~static_cast<int>(def.ignore);
 
-        const auto codeIt = std::ranges::find(eventCodes, evTo);
-        const int iCode = evFrom == 0 && codeIt != eventCodes.end() ? static_cast<int>(codeIt - eventCodes.begin()) : -1;
+        const auto codeIt = std::ranges::find(def.events, static_cast<unsigned int>(evTo));
+        const int iCode = evFrom == 0 && codeIt != def.events.end() ? static_cast<int>(codeIt - def.events.begin()) : -1;
         if (iCode < 0)
             continue;
 
@@ -434,12 +470,12 @@ Covariance Covariance::compute_from_epochs(const Raw& raw,
         }
 
         // Baseline subtraction
-        if (doBaseline) {
-            int bminIdx = std::max(0, bminSamp);
-            int bmaxIdx = std::min(static_cast<int>(epochData.cols()) - 1, bmaxSamp);
+        if (def.doBaseline) {
+            int bminIdx = std::max(0, static_cast<int>(std::round(def.bmin * sfreq)) - minSamp);
+            int bmaxIdx = std::min(static_cast<int>(epochData.cols()) - 1, static_cast<int>(std::round(def.bmax * sfreq)) - minSamp);
             if (bmaxIdx >= bminIdx) {
                 int nBase = bmaxIdx - bminIdx + 1;
-                for (int c = 0; c < nchan; ++c) {
+                for (int c = 0; c < raw.info.nchan; ++c) {
                     double baseVal = epochData.row(c).segment(bminIdx, nBase).mean();
                     epochData.row(c).array() -= baseVal;
                 }
@@ -448,8 +484,28 @@ Covariance Covariance::compute_from_epochs(const Raw& raw,
 
         epochs[iCode].push_back(epochData);
     }
+    return epochs;
+}
 
-    return compute_from_epochs(epochs, raw.info, removeMean);
+} // namespace
+
+//=============================================================================================================
+
+Covariance Covariance::compute_from_epochs(const Raw& raw,
+                                           const MatrixXi& events,
+                                           const std::vector<int>& eventCodes,
+                                           float tmin,
+                                           float tmax,
+                                           float bmin,
+                                           float bmax,
+                                           bool doBaseline,
+                                           bool removeMean,
+                                           unsigned int ignoreMask,
+                                           float delay,
+                                           const RejectionParams* rej)
+{
+    const CovDefinition def{.events = {eventCodes.begin(), eventCodes.end()}, .ignore = ignoreMask, .delay = delay, .tmin = tmin, .tmax = tmax, .bmin = bmin, .bmax = bmax, .doBaseline = doBaseline};
+    return compute_from_epochs(accepted_epochs(raw, events, def, rej), raw.info, removeMean);
 }
 
 //=============================================================================================================
@@ -458,49 +514,31 @@ Covariance Covariance::compute_from_epochs(const std::vector<std::vector<MatrixX
                                            const Info& info,
                                            bool removeMean)
 {
-    Covariance cov;
-    const int nchan = info.nchan;
-    MatrixXd covAccum = MatrixXd::Zero(nchan, nchan);
-    int totalSamples = 0;
-    int nEpochs = 0;
-    double norm = 0.0;
-    for (const std::vector<MatrixXd>& codeEpochs : epochs) {
-        if (codeEpochs.empty())
-            continue;
-        MatrixXd sum = MatrixXd::Zero(nchan, codeEpochs.front().cols());
-        for (const MatrixXd& epoch : codeEpochs) {
-            covAccum += epoch * epoch.transpose();
-            sum += epoch;
-            totalSamples += static_cast<int>(epoch.cols());
+    EpochScatter scatter{.products = MatrixXd::Zero(info.nchan, info.nchan)};
+    scatter.add(epochs, removeMean);
+    return scatter.covariance(info, removeMean);
+}
+
+//=============================================================================================================
+
+Expected<Covariance> Covariance::compute_from_description(const Raw& raw, const MatrixXi& events, const CovDescription& description, std::string& log)
+{
+    if (description.defs.empty()) {
+        return fail(ErrorCode::InvalidArgument, "The covariance description has no definition.");
+    }
+    EpochScatter scatter{.products = MatrixXd::Zero(raw.info.nchan, raw.info.nchan)};
+    log = "Computing covariance matrix\n";
+    for (std::size_t d = 0; d < description.defs.size(); ++d) {
+        const double norm = scatter.norm;
+        const int samples = scatter.samples;
+        scatter.add(accepted_epochs(raw, events, description.defs[d], &description.rej), description.removeSampleMean);
+        if (scatter.samples - samples < 2 || (description.removeSampleMean && scatter.norm <= norm)) {
+            return fail(ErrorCode::InvalidArgument, "Covariance definition {} yielded no data. Check its events, time window and rejection limits{}.", d + 1,
+                        description.removeSampleMean ? ", and that one event code has two epochs to remove their mean from" : "");
         }
-        nEpochs += static_cast<int>(codeEpochs.size());
-        if (removeMean) {
-            // As mne.compute_covariance(keep_sample_mean=False) and MNE-C compute_cov: subtract each code's evoked response
-            covAccum -= sum * sum.transpose() / static_cast<double>(codeEpochs.size());
-            norm += static_cast<double>(sum.cols()) * (codeEpochs.size() - 1);
-        }
+        std::format_to(std::back_inserter(log), "  Definition {}: {} degrees of freedom\n", d + 1, scatter.samples - samples - 1);
     }
-
-    if (totalSamples < 2) {
-        Log::warning("[Covariance::compute_from_epochs] Not enough data.");
-        return cov;
-    }
-    if (removeMean && norm <= 0.0) {
-        Log::warning("[Covariance::compute_from_epochs] Removing the sample mean needs two epochs of one event code.");
-        return cov;
-    }
-    cov.data = covAccum / (removeMean ? norm : static_cast<double>(totalSamples - 1));
-
-    cov.kind = FIFFV_MNE_NOISE_COV;
-    cov.dim = nchan;
-    cov.names = info.ch_names;
-    cov.nfree = totalSamples - 1;
-    cov.bads = info.bads;
-    cov.projs = info.projs;
-
-    Log::info("[Covariance::compute_from_epochs] Computed: {} channels, {} epochs, {} total samples.", nchan, nEpochs, totalSamples);
-
-    return cov;
+    return scatter.covariance(raw.info, description.removeSampleMean);
 }
 
 //=============================================================================================================

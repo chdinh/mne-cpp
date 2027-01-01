@@ -18,7 +18,9 @@
 #include "../../tools/preprocessing/mne_process_raw/batchprocessor.h"
 #include <mne/core/events.h>
 #include <mne/io/fiff/fiff_events_io.h>
+#include <mne/core/covariance.h>
 #include <mne/core/evoked_set.h>
+#include <mne/io/fiff/fiff_cov_io.h>
 #include <mne/io/fiff/fiff_evoked_io.h>
 #include <mne/core/raw.h>
 #include <mne/core/info.h>
@@ -37,6 +39,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cmath>
 #include <format>
 #include <string>
 #include <filesystem>
@@ -83,10 +86,15 @@ public:
     void testRunInvalidCovarianceDescription();
     void testRunDetectsEventsWithoutMask();
     void testRunGrandAverageWeightsByNave();
+    void testRunCombinesRecordings();
+    void testRunRefusesMixedRecordings();
 
     void cleanupTestCase();
 
 private:
+    std::string recording(const char* name, int epochs, double mean, double deviation, const mne::StringList& channels = {"EEG 001", "EEG 002"});
+    std::string description(const char* name, const std::string& text);
+
     std::string m_sResourcePath;
     mne::TemporaryDirectory m_tempDir;
 };
@@ -410,10 +418,142 @@ void TestBatchProcessor::testRunGrandAverageWeightsByNave()
 
 //=============================================================================================================
 
+// Two EEG channels at 100 Hz, the second twice the first, constant in every second. Epoch k is mean + deviation or
+// mean - deviation in turn, in units of 2^-20 V (about 1 uV), with a trigger 0.5 s into it.
+std::string TestBatchProcessor::recording(const char* name, int epochs, double mean, double deviation, const mne::StringList& channels)
+{
+    Info info;
+    info.nchan = 3;
+    info.sfreq = 100.0f;
+    info.lowpass = 50.0f;
+    info.highpass = 0.0f;
+    for (const std::string& label : {channels[0], channels[1], std::string("STI 014")}) {
+        const bool stim = label == "STI 014";
+        ChannelInfo channel;
+        channel.kind = stim ? FIFFV_STIM_CH : FIFFV_EEG_CH;
+        channel.unit = stim ? FIFF_UNIT_NONE : FIFF_UNIT_V;
+        channel.unit_mul = FIFF_UNITM_NONE;
+        channel.cal = channel.range = 1.0f;
+        channel.ch_name = label;
+        channel.scanNo = channel.logNo = static_cast<int>(info.chs.size()) + 1;
+        info.ch_names.push_back(label);
+        info.chs.push_back(channel);
+    }
+    std::vector<float> samples(static_cast<std::size_t>(epochs) * 100 * 3);
+    for (std::size_t i = 0; i < samples.size() / 3; ++i) {
+        const double value = (mean + ((i / 100) % 2 == 0 ? deviation : -deviation)) * 0x1p-20;
+        samples[3 * i] = static_cast<float>(value);
+        samples[3 * i + 1] = static_cast<float>(2 * value);
+        samples[3 * i + 2] = i % 100 >= 50 && i % 100 < 55 ? 1.0f : 0.0f;
+    }
+    const auto path = m_tempDir.file_path(name);
+    FIFFRawWriter writer;
+    const bool written = writer.begin(path, info, {}) && writer.append(0, RawBlockView(samples.data(), 3, epochs * 100, 1, 3)) && writer.finish();
+    return written ? utf8_from_path(path) : std::string();
+}
+
+std::string TestBatchProcessor::description(const char* name, const std::string& text)
+{
+    const auto path = m_tempDir.file_path(name);
+    return write_text_file(path, text) ? utf8_from_path(path) : std::string();
+}
+
+//=============================================================================================================
+
+void TestBatchProcessor::testRunCombinesRecordings()
+{
+    // 4 epochs of 8 +- 1 and 6 epochs of 18 +- 3, 11 samples each
+    ProcessingSettings settings;
+    settings.rawFiles = {recording("first_raw.fif", 4, 8, 1), recording("second_raw.fif", 6, 18, 3)};
+    settings.aveFiles = {description("both.ave", "average {\n category {\n name \"Tone\"\n event 1\n tmin 0\n tmax 0.1\n }\n}\n")};
+    settings.covFiles = {description("both.cov", "cov {\n def {\n event 1\n tmin 0\n tmax 0.1\n }\n}\n")};
+    settings.saveCovTag = "-cov";
+    settings.grandAveFile = utf8_from_path(m_tempDir.file_path("both-ave.fif"));
+    settings.grandCovFile = utf8_from_path(m_tempDir.file_path("both-cov.fif"));
+    JSONObject result;
+    MNE_COMPARE(BatchProcessor::run(settings, &result), 0);
+    MNE_COMPARE(result["runs"][0]["nave"][0].to_int(), 4);
+    MNE_COMPARE(result["runs"][1]["nave"][0].to_int(), 6);
+
+    // (4 * 8 + 6 * 18) / 10 = 14, not the 13 of equal weights
+    const auto grand = read_evokeds(path_from_utf8(settings.grandAveFile));
+    MNE_VERIFY(grand && grand->evoked.size() == 1);
+    const Evoked& average = grand->evoked.front();
+    MNE_COMPARE(average.nave, 10);
+    MNE_COMPARE(average.comment, std::string("Tone"));
+    MNE_COMPARE(average.data.cols(), 11);
+    for (Eigen::Index t = 0; t < average.data.cols(); ++t) {
+        MNE_VERIFY(std::abs(average.data(0, t) - 14 * 0x1p-20) <= 1e-6 * 14 * 0x1p-20);
+        MNE_VERIFY(std::abs(average.data(1, t) - 28 * 0x1p-20) <= 1e-6 * 28 * 0x1p-20);
+    }
+
+    // Removing the mean leaves 11 * (n - 1) of the 11 * n samples: 44 / 33 = 4 / 3 and 594 / 55 = 10.8
+    const auto check = [](const std::string& file, double variance, int nfree) {
+        const auto cov = read_cov(path_from_utf8(file));
+        MNE_VERIFY(cov);
+        MNE_COMPARE(cov->names, (mne::StringList{"EEG 001", "EEG 002"}));
+        MNE_COMPARE(cov->nfree, nfree);
+        const double unit = variance * 0x1p-40;
+        MNE_VERIFY(std::abs(cov->data(0, 0) - unit) <= 1e-9 * unit);
+        MNE_VERIFY(std::abs(cov->data(0, 1) - 2 * unit) <= 1e-9 * unit);
+        MNE_VERIFY(std::abs(cov->data(1, 1) - 4 * unit) <= 1e-9 * unit);
+    };
+    check(utf8_from_path(m_tempDir.file_path("first-cov.fif")), 4.0 / 3.0, 43);
+    check(utf8_from_path(m_tempDir.file_path("second-cov.fif")), 10.8, 65);
+    check(settings.grandCovFile, (43 * 4.0 / 3.0 + 65 * 10.8) / 108, 108);
+}
+
+//=============================================================================================================
+
+void TestBatchProcessor::testRunRefusesMixedRecordings()
+{
+    const std::string first = recording("a_raw.fif", 4, 8, 1);
+    const std::string swapped = recording("b_raw.fif", 4, 8, 1, {"EEG 002", "EEG 001"});
+    const std::string ave = description("mixed.ave", "average {\n category {\n name \"Tone\"\n event 1\n tmin 0\n tmax 0.1\n }\n}\n");
+    const std::string cov = description("mixed.cov", "cov {\n def {\n event 1\n tmin 0\n tmax 0.1\n }\n}\n");
+    const auto target = m_tempDir.file_path("mixed.fif");
+
+    // The same number of channels in another order must not be averaged into each other
+    ProcessingSettings averages;
+    averages.rawFiles = {first, swapped};
+    averages.aveFiles = {ave};
+    averages.grandAveFile = utf8_from_path(target);
+    MNE_COMPARE(BatchProcessor::run(averages), 1);
+    MNE_VERIFY(!std::filesystem::exists(target));
+    ProcessingSettings covariances;
+    covariances.rawFiles = {first, swapped};
+    covariances.covFiles = {cov};
+    covariances.grandCovFile = utf8_from_path(target);
+    MNE_COMPARE(BatchProcessor::run(covariances), 1);
+    MNE_VERIFY(!std::filesystem::exists(target));
+
+    // Nor may two runs write one file, or a result replace a recording
+    covariances.rawFiles = {first, first};
+    covariances.grandCovFile.clear();
+    covariances.saveCovTag = "-cov";
+    MNE_COMPARE(BatchProcessor::run(covariances), 1);
+    averages.rawFiles = {first, first};
+    averages.grandAveFile = first;
+    const auto size = std::filesystem::file_size(path_from_utf8(first));
+    MNE_COMPARE(BatchProcessor::run(averages), 1);
+    MNE_COMPARE(std::filesystem::file_size(path_from_utf8(first)), size);
+    MNE_VERIFY(read_raw_fif(path_from_utf8(first)));
+
+    // A definition without epochs is not left out silently
+    ProcessingSettings missing;
+    missing.rawFiles = {first};
+    missing.covFiles = {description("missing.cov", "cov {\n def {\n event 1\n tmin 0\n tmax 0.1\n }\n def {\n event 2\n tmin 0\n tmax 0.1\n }\n}\n")};
+    missing.saveCovTag = "-missing-cov";
+    MNE_COMPARE(BatchProcessor::run(missing), 1);
+    MNE_VERIFY(!std::filesystem::exists(m_tempDir.file_path("a-missing-cov.fif")));
+}
+
+//=============================================================================================================
+
 void TestBatchProcessor::cleanupTestCase()
 {
 }
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestBatchProcessor, MNE_TEST(testComposeSaveNamesBasic), MNE_TEST(testComposeSaveNamesStripRawSuffix), MNE_TEST(testComposeSaveNamesStripFifSuffix), MNE_TEST(testComposeSaveNamesStripSssSuffix), MNE_TEST(testComposeSaveNamesStripDir), MNE_TEST(testComposeSaveNamesEmptyTag), MNE_TEST(testComposeSaveNamesEmptyRawName), MNE_TEST(testWriteLogBasic), MNE_TEST(testWriteLogEmptyParams), MNE_TEST(testWriteLogOpenFailure), MNE_TEST(testRunNoRawFiles), MNE_TEST(testRunInvalidRawFile), MNE_TEST(testRunWithSampleData), MNE_TEST(testRunSaveFilteredData), MNE_TEST(testRunWideTriggers), MNE_TEST(testRunInvalidAverageDescription), MNE_TEST(testRunInvalidCovarianceDescription), MNE_TEST(testRunDetectsEventsWithoutMask), MNE_TEST(testRunGrandAverageWeightsByNave))
+MNE_TEST_MAIN(TestBatchProcessor, MNE_TEST(testComposeSaveNamesBasic), MNE_TEST(testComposeSaveNamesStripRawSuffix), MNE_TEST(testComposeSaveNamesStripFifSuffix), MNE_TEST(testComposeSaveNamesStripSssSuffix), MNE_TEST(testComposeSaveNamesStripDir), MNE_TEST(testComposeSaveNamesEmptyTag), MNE_TEST(testComposeSaveNamesEmptyRawName), MNE_TEST(testWriteLogBasic), MNE_TEST(testWriteLogEmptyParams), MNE_TEST(testWriteLogOpenFailure), MNE_TEST(testRunNoRawFiles), MNE_TEST(testRunInvalidRawFile), MNE_TEST(testRunWithSampleData), MNE_TEST(testRunSaveFilteredData), MNE_TEST(testRunWideTriggers), MNE_TEST(testRunInvalidAverageDescription), MNE_TEST(testRunInvalidCovarianceDescription), MNE_TEST(testRunDetectsEventsWithoutMask), MNE_TEST(testRunGrandAverageWeightsByNave), MNE_TEST(testRunCombinesRecordings), MNE_TEST(testRunRefusesMixedRecordings))

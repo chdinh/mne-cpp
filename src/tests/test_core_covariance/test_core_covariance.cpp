@@ -21,6 +21,7 @@
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 #include <mne/core/covariance.h>
+#include <mne/core/covariance_description.h>
 #include <mne/io/fiff/fiff_cov_io.h>
 #include <mne/core/raw.h>
 #include <mne/core/average_description.h>
@@ -145,6 +146,7 @@ public:
     void computeFromEpochs_sampleRaw();
     void computeFromEpochs_matchesPython_data();
     void computeFromEpochs_matchesPython();
+    void computeFromDescription_matchesPython();
     void saveRoundTrip_computedCovariance();
     void cleanupTestCase();
 
@@ -322,6 +324,47 @@ void TestCoreCovariance::computeFromEpochs_matchesPython()
 
 //=============================================================================================================
 
+void TestCoreCovariance::computeFromDescription_matchesPython()
+{
+    // mne.compute_covariance([epochs of {1, 2}, epochs of {3}], keep_sample_mean=not removed, method="empirical",
+    // rank="full") with mne.Epochs(raw, find_events(raw), tmin=-0.2, tmax=0, baseline=None, proj=False, picks="all")
+    // (mne 1.13.2). C[MEG0113], C[EEG001], C[MEG0113,EEG001]. The first definition removes two means, not one.
+    const std::filesystem::path rawFile = mne::path_from_utf8(sampleDataPath() + "/sample_audvis_trunc_raw.fif");
+    if (!std::filesystem::exists(rawFile)) {
+        MNE_SKIP("Sample raw file not found");
+    }
+    const Raw raw = read_raw_fif(rawFile).value();
+    const MatrixXi events = deriveStimEvents(raw);
+    CovDescription description;
+    description.rej.megGradReject = description.rej.megMagReject = description.rej.eegReject = description.rej.eogReject = 0.0f;
+    description.defs = {{.events = {1, 2}}, {.events = {3}}};
+    for (const bool removed : {true, false}) {
+        description.removeSampleMean = removed;
+        const Vector3d ref = removed ? Vector3d(3.920175359593101e-23, 2.099009984156558e-09, 1.143528549410246e-16)
+                                     : Vector3d(1.4655727680715256e-22, 1.9576187803228697e-09, 9.387243025224753e-17);
+        std::string log;
+        const auto cov = Covariance::compute_from_description(raw, events, description, log);
+        MNE_VERIFY2(cov, cov ? "" : cov.error().what());
+        MNE_COMPARE(cov->nfree, 1097);
+        MNE_VERIFY2(log.contains("Definition 1: 731") && log.contains("Definition 2: 365"), log.c_str());
+        const int i = mne::index_of(cov->names, "MEG 0113");
+        const int e = mne::index_of(cov->names, "EEG 001");
+        const Vector3d got(cov->data(i, i), cov->data(e, e), cov->data(i, e));
+        for (int k = 0; k < 3; ++k)
+            MNE_VERIFY2(std::abs(got[k] - ref[k]) <= 1e-6 * std::abs(ref[k]), std::format("entry {}: {:.17g} vs {:.17g}", k, got[k], ref[k]));
+    }
+
+    // A definition without data is an error, not a covariance of the others
+    std::string log;
+    description.defs[1].events = {99};
+    const auto missing = Covariance::compute_from_description(raw, events, description, log);
+    MNE_VERIFY(!missing && std::string(missing.error().what()).contains("definition 2"));
+    description.defs.clear();
+    MNE_VERIFY(!Covariance::compute_from_description(raw, events, description, log));
+}
+
+//=============================================================================================================
+
 void TestCoreCovariance::saveRoundTrip_computedCovariance()
 {
     const std::filesystem::path rawFile = mne::path_from_utf8(sampleDataPath() + "/sample_audvis_trunc_raw.fif");
@@ -384,4 +427,4 @@ void TestCoreCovariance::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestCoreCovariance, MNE_TEST(compareData), MNE_TEST(compareKind), MNE_TEST(compareDiag), MNE_TEST(compareDim), MNE_TEST(compareNfree), MNE_TEST(computeFromEpochs_sampleRaw), MNE_TEST_DATA(computeFromEpochs_matchesPython), MNE_TEST(saveRoundTrip_computedCovariance))
+MNE_TEST_MAIN(TestCoreCovariance, MNE_TEST(compareData), MNE_TEST(compareKind), MNE_TEST(compareDiag), MNE_TEST(compareDim), MNE_TEST(compareNfree), MNE_TEST(computeFromEpochs_sampleRaw), MNE_TEST_DATA(computeFromEpochs_matchesPython), MNE_TEST(computeFromDescription_matchesPython), MNE_TEST(saveRoundTrip_computedCovariance))

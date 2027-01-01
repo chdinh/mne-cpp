@@ -36,6 +36,7 @@
 #include "core_global.h"
 #include "info.h"
 #include "projection.h"
+#include <mne/base/error.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -66,6 +67,7 @@ namespace mne
 
 class Raw;
 struct RejectionParams;
+struct CovDescription;
 
 //=============================================================================================================
 /**
@@ -189,6 +191,23 @@ public:
     static Covariance compute_from_epochs(const std::vector<std::vector<Eigen::MatrixXd>>& epochs,
                                           const Info& info,
                                           bool removeMean = true);
+
+    //=========================================================================================================
+    /**
+     * Compute the noise covariance matrix of a description as one estimate over all its definitions, which may differ in
+     * their time windows. The sums of squares of all event codes add up before they are divided by the samples, as in
+     * mne.compute_covariance() with a list of epochs.
+     *
+     * @param[in] raw           The raw data.
+     * @param[in] events        Event matrix (nEvents x 3): [sample, before, after].
+     * @param[in] description   The definitions, the rejection limits and whether to remove the mean of each event code.
+     * @param[out] log          The degrees of freedom of each definition, as text.
+     *
+     * @return The computed noise covariance matrix, or an error if one of the definitions yields no data.
+     *
+     * @since 3.0.0
+     */
+    [[nodiscard]] static Expected<Covariance> compute_from_description(const Raw& raw, const Eigen::MatrixXi& events, const CovDescription& description, std::string& log);
 
     //=========================================================================================================
     /**
