@@ -65,6 +65,7 @@ set(SOURCES
   xml.cpp
   log.cpp
   process.cpp
+  gif_writer.cpp
   raster_image.cpp
   running_process.cpp
   sha256.cpp
@@ -97,6 +98,7 @@ set(HEADERS
   placement_issue.h
   portable_random.h
   process.h
+  gif_writer.h
   raster_image.h
   realtime.h
   running_process.h

@@ -6,6 +6,17 @@ All notable changes to MNE-CPP will be documented in this file.
 
 - A run of fixed length in MNE Scan decides only on its own samples. The UBM observer could use samples the source
   delivered after the end of the run, so the final decision depended on the speed of the computer.
+- The movie of MNE Analyze is an animated GIF (`movie.gif`), which browsers, image viewers and slide programs play. The
+  animated PNG it wrote before showed only its first frame in most of them. An export that fails or is cancelled keeps the
+  earlier movie, a shorter one leaves no old frames behind, and the view always returns to the time it had. Long movies
+  no longer fill the memory: `GIFWriter` writes each frame as it comes and replaces `RasterImage::encode_apng()`.
+- Coordinate transforms read from FIFF files get a computed inverse, as in MNE-Python. Files exist whose stored inverse
+  belongs to another transform, among them those earlier versions wrote after an ICP alignment, and placed points up to
+  3 mm off in that direction.
+- `Transform` holds its matrices as `Transform3D<float>` and no longer exposes Eigen: `matrix_view(t.trans)[row, column]`
+  reads an element, and `apply_trans()` and `procrustes_align()` borrow views. The last row is always 0 0 0 1.
+- `HPIFit::storeHeadPosition()` stores the quaternion with a positive scalar part, as the MaxFilter format requires.
+  Rotations of more than 120 degrees could be read as their opposite.
 - `Transform::procrustes_align()` never returns a mirror image. With three points, such as the fiducials, half the
   results exchanged left and right, though the points themselves matched. Weights count in the centroids too, as in
   MNE-Python, so a heavier nasion is fitted correctly in the alignment of head and MRI.
@@ -4156,7 +4167,7 @@ The cookbook of MNE Analyze continues after Alignment with six steps, each as un
 background jobs: the forward solution (from the transform in memory, `ForwardSolverSettings::mri_head_t`), the noise
 covariance, the inverse operator and estimates (MNE, dSPM, sLORETA, eLORETA), label time courses of the aparc labels
 (`mean`, `mean_flip`, `pca_flip`, `max`), the morph to fsaverage (`SourceMorph::computeSurface`, as
-`mne.compute_source_morph`) and movies (PNG frames and an animated PNG, `RasterImage::encode_apng`). Against MNE-Python
+`mne.compute_source_morph`) and movies (PNG frames and an animated GIF). Against MNE-Python
 1.11 on the sample data: forward gain within 6e-6 of the largest entry with the same 3732/3766 sources; covariances
 within 5e-9; the operator's singular values within 4e-7; every method with the same peak sample, vertex and label;
 label time courses within 3e-8; the morph matrix with the same 668249 non-zeros. The auditory N100 (Left Auditory,

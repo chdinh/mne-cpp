@@ -634,64 +634,6 @@ std::vector<std::uint8_t> RasterImage::encode_png(const std::vector<PNGText>& te
 
 //=============================================================================================================
 
-Expected<std::vector<std::uint8_t>> RasterImage::encode_apng(std::span<const RasterImage> frames, int delay_ms, const std::vector<PNGText>& text)
-{
-    if (frames.empty()) {
-        return fail(ErrorCode::InvalidArgument, "an animated PNG needs at least one frame");
-    }
-    if (delay_ms < 1 || delay_ms > 65535) {
-        return fail(ErrorCode::InvalidArgument, "the delay of a frame must be 1 to 65535 ms, not {}", delay_ms);
-    }
-    const int width = frames.front().width();
-    const int height = frames.front().height();
-    for (const RasterImage& frame : frames) {
-        if (frame.width() != width || frame.height() != height) {
-            return fail(ErrorCode::InvalidArgument, "the frames of an animated PNG must have one size: {} x {} and {} x {}", width, height, frame.width(), frame.height());
-        }
-    }
-    // The chunks of the first frame before its image data (IHDR, text), the animation control, then every frame with
-    // its frame control; the image data of the first frame is the default image
-    const std::vector<std::uint8_t> first = frames.front().encode_png(text);
-    std::size_t idat = kPngSignature.size();
-    while (idat + 8 <= first.size() && std::string_view(reinterpret_cast<const char*>(first.data() + idat + 4), 4) != "IDAT") {
-        idat += 12 + readBig32(first, idat);
-    }
-    std::vector<std::uint8_t> png(first.begin(), first.begin() + static_cast<std::ptrdiff_t>(idat));
-    std::vector<std::uint8_t> control;
-    appendBig32(control, static_cast<std::uint32_t>(frames.size()));
-    appendBig32(control, 0); // loop forever
-    appendChunk(png, "acTL", control);
-    std::uint32_t sequence = 0;
-    for (std::size_t f = 0; f < frames.size(); ++f) {
-        std::vector<std::uint8_t> frameControl;
-        appendBig32(frameControl, sequence++);
-        appendBig32(frameControl, static_cast<std::uint32_t>(width));
-        appendBig32(frameControl, static_cast<std::uint32_t>(height));
-        appendBig32(frameControl, 0);
-        appendBig32(frameControl, 0);
-        frameControl.push_back(static_cast<std::uint8_t>(delay_ms >> 8));
-        frameControl.push_back(static_cast<std::uint8_t>(delay_ms & 0xFF));
-        frameControl.push_back(1000 >> 8);
-        frameControl.push_back(1000 & 0xFF);
-        frameControl.push_back(0); // dispose: none
-        frameControl.push_back(0); // blend: source
-        appendChunk(png, "fcTL", frameControl);
-        const std::vector<std::uint8_t> data = compressedRows(frames[f].m_rgb, width, height);
-        if (f == 0) {
-            appendChunk(png, "IDAT", data);
-        } else {
-            std::vector<std::uint8_t> frameData;
-            appendBig32(frameData, sequence++);
-            frameData.insert(frameData.end(), data.begin(), data.end());
-            appendChunk(png, "fdAT", frameData);
-        }
-    }
-    appendChunk(png, "IEND", {});
-    return png;
-}
-
-//=============================================================================================================
-
 Expected<RasterImage> RasterImage::decode_png(std::span<const std::uint8_t> png)
 {
     if (!hasPngSignature(png)) {

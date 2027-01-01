@@ -31,6 +31,7 @@
 #include "ed25519.h"
 #include "endian.h"
 #include "error.h"
+#include "gif_writer.h"
 #include "json.h"
 #include "json_stream_parser.h"
 #include "latest_value.h"

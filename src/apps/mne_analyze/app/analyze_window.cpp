@@ -2287,7 +2287,7 @@ void AnalyzeWindow::register_movie_command()
     movie.group = "Movie";
     movie.menu_path = "Movie/Export Movie\xE2\x80\xA6";
     movie.description = "Draws the estimate on the brain tile over time, as mne.viz.Brain.save_movie does: one frame every step from tmin to tmax (the "
-                        "sample nearest each time), written as numbered PNG frames and an animated PNG that plays them in a loop, into a folder next to the "
+                        "sample nearest each time), written as numbered PNG frames and an animated GIF (movie.gif) that plays them in a loop, into a folder next to the "
                         "evoked responses (<stem>-<method>-<condition>-<subject>-movie). The view keeps its time.";
     movie.params = JSONObject{
         {"type", "object"},
@@ -2298,7 +2298,7 @@ void AnalyzeWindow::register_movie_command()
                     {"width", JSONObject{{"type", "integer"}, {"title", "Width"}, {"default", 800}, {"minimum", 64}, {"maximum", 3840}, {"description", "Width of a frame in pixels."}}},
                     {"height", JSONObject{{"type", "integer"}, {"title", "Height"}, {"default", 600}, {"minimum", 64}, {"maximum", 2160}, {"description", "Height of a frame in pixels."}}},
                     {"delay_ms",
-                     JSONObject{{"type", "integer"}, {"title", "Frame time"}, {"default", 100}, {"minimum", 10}, {"maximum", 5000}, {"x-unit", "ms"}, {"description", "How long the animation shows each frame."}}},
+                     JSONObject{{"type", "integer"}, {"title", "Frame time"}, {"default", 100}, {"minimum", 20}, {"maximum", 5000}, {"x-unit", "ms"}, {"description", "How long the animation shows each frame, in steps of 10 ms."}}},
                     {"folder", JSONObject{{"type", "string"}, {"title", "Folder"}, {"default", ""}, {"description", "Where to write it; empty for a folder next to the evoked responses."}}},
                     {"overwrite", JSONObject{{"type", "boolean"}, {"title", "Overwrite"}, {"default", false}, {"description", "Replace a movie that exists."}}}}},
         {"additionalProperties", false}};
@@ -2323,7 +2323,7 @@ void AnalyzeWindow::register_movie_command()
                                            "-movie")
                           : path_from_utf8(given);
         std::error_code error;
-        if (std::filesystem::exists(folder / "movie.png", error) && !params["overwrite"].to_bool(false)) {
+        if (std::filesystem::exists(folder / "movie.gif", error) && !params["overwrite"].to_bool(false)) {
             return std::unexpected(CommandError{"exists", std::format("{} holds a movie", utf8_from_path(folder)), "Allow overwrite, or give another folder."});
         }
         std::filesystem::create_directories(folder, error);
@@ -2342,10 +2342,34 @@ void AnalyzeWindow::register_movie_command()
         JobPlan job;
         job.label = std::format("Exporting a movie of {} frames", times.size());
         // A frame: the view goes to its time on the window's thread and the brain tile is drawn there
-        job.work = [this, application = &m_application, alive = std::weak_ptr<bool>(m_alive), times, width, height, delay, folder, caption](
+        job.work = [this, application = &m_application, alive = std::weak_ptr<bool>(m_alive), times, width, height, delay, folder, caption, shownTime](
                        const JobContext& context) -> std::expected<JSONValue, CommandError> {
-            std::vector<RasterImage> frames;
-            JSONArray files;
+            // The view goes back to the time it had, however the job ends
+            const std::shared_ptr<void> restore(nullptr, [this, application, alive, shownTime](void*) {
+                application->post([this, alive, shownTime]() {
+                    if (!alive.expired()) {
+                        AnalyzeViewState view = m_session.view();
+                        view.time = shownTime;
+                        m_session.set_view(std::move(view));
+                    }
+                });
+            });
+            // The movie is made in a folder of its own, so a cancelled or failed export keeps the previous one
+            const std::filesystem::path making = folder / ".movie-in-progress";
+            std::error_code fsError;
+            std::filesystem::remove_all(making, fsError);
+            std::filesystem::create_directories(making, fsError);
+            const std::shared_ptr<void> tidy(nullptr, [making](void*) {
+                std::error_code ignored;
+                std::filesystem::remove_all(making, ignored);
+            });
+            const auto cannot_write = [](const Error& why) {
+                return std::unexpected(CommandError{"io_error", why.what(), "give a folder you may write in (folder)"});
+            };
+            std::optional<Expected<GIFWriter>> animation;
+            std::vector<std::filesystem::path> names;
+            int shownWidth = 0;
+            int shownHeight = 0;
             JSONArray times_ms;
             for (std::size_t f = 0; f < times.size(); ++f) {
                 auto promise = std::make_shared<std::promise<std::optional<Image>>>();
@@ -2382,36 +2406,62 @@ void AnalyzeWindow::register_movie_command()
                 const std::string stamp = std::format("{:.1f} ms", times[f] * 1000.0);
                 frame.draw_text(13, 31, stamp, {0, 0, 0}, 3);
                 frame.draw_text(12, 30, stamp, {255, 255, 255}, 3);
-                const std::filesystem::path file = folder / path_from_utf8(std::format("frame-{:03d}.png", f));
-                if (Expected<void> saved = frame.save_png(file, {{"Description", std::format("{} at {:.1f} ms", caption, times[f] * 1000.0)}, {"Software", "MNE Analyze"}}); !saved) {
-                    return std::unexpected(CommandError{"io_error", saved.error().what(), "give a folder you may write in (folder)"});
+                names.push_back(path_from_utf8(std::format("frame-{:03d}.png", f)));
+                if (Expected<void> saved = frame.save_png(making / names.back(), {{"Description", std::format("{} at {:.1f} ms", caption, times[f] * 1000.0)}, {"Software", "MNE Analyze"}}); !saved) {
+                    return cannot_write(saved.error());
                 }
-                files.append(utf8_from_path(file));
+                if (!animation) {
+                    shownWidth = frame.width();
+                    shownHeight = frame.height();
+                    animation.emplace(GIFWriter::create(making / "movie.gif", shownWidth, shownHeight, delay, caption));
+                }
+                if (!*animation) {
+                    return cannot_write(animation->error());
+                }
+                if (Expected<void> added = (*animation)->add(frame); !added) {
+                    return cannot_write(added.error());
+                }
                 times_ms.append(times[f] * 1000.0);
-                frames.push_back(std::move(frame));
                 context.progress(0.95 * static_cast<double>(f + 1) / static_cast<double>(times.size()), std::format("Frame {} of {} at {:.0f} ms", f + 1, times.size(), times[f] * 1000.0));
             }
-            context.progress(0.97, "Writing the animated PNG");
-            const Expected<std::vector<std::uint8_t>> animated = RasterImage::encode_apng(frames, delay, {{"Description", caption}, {"Software", "MNE Analyze"}});
-            if (!animated) {
-                return std::unexpected(CommandError{"failed", animated.error().what(), "export fewer or smaller frames (tmin, tmax, step, width, height)"});
+            context.progress(0.97, "Writing the animation");
+            if (!animation) {
+                return std::unexpected(CommandError{"failed", "the movie has no frames", {}});
             }
-            const std::filesystem::path animation = folder / "movie.png";
-            if (Expected<void> written = write_file_bytes(animation, std::as_bytes(std::span(*animated))); !written) {
-                return std::unexpected(CommandError{"io_error", written.error().what(), "give a folder you may write in (folder)"});
+            if (Expected<void> finished = (*animation)->finish(); !finished) {
+                return cannot_write(finished.error());
+            }
+            // Complete: the frames of an earlier movie, which may have had more of them, make way for the new ones
+            std::vector<std::filesystem::path> earlier;
+            for (std::filesystem::directory_iterator entry(folder, fsError), end; !fsError && entry != end; entry.increment(fsError)) {
+                const std::string name = utf8_from_path(entry->path().filename());
+                if (name.size() == 13 && name.starts_with("frame-") && name.ends_with(".png") && std::ranges::all_of(name.substr(6, 3), [](char c) { return c >= '0' && c <= '9'; })) {
+                    earlier.push_back(entry->path());
+                }
+            }
+            for (const std::filesystem::path& file : earlier) {
+                std::filesystem::remove(file, fsError);
+            }
+            names.emplace_back("movie.gif");
+            JSONArray files;
+            for (const std::filesystem::path& name : names) {
+                std::filesystem::rename(making / name, folder / name, fsError);
+                if (fsError) {
+                    return std::unexpected(CommandError{"io_error", std::format("cannot write {}: {}", utf8_from_path(folder / name), fsError.message()), "give a folder you may write in (folder)"});
+                }
+                if (name.extension() == ".png") {
+                    files.append(utf8_from_path(folder / name));
+                }
             }
             return JSONValue(JSONObject{{"folder", utf8_from_path(folder)},
-                                        {"frames", static_cast<std::int64_t>(frames.size())},
+                                        {"frames", static_cast<std::int64_t>(times.size())},
                                         {"times_ms", times_ms},
                                         {"files", files},
-                                        {"animation", utf8_from_path(animation)},
-                                        {"width", frames.front().width()},
-                                        {"height", frames.front().height()}});
+                                        {"animation", utf8_from_path(folder / "movie.gif")},
+                                        {"width", shownWidth},
+                                        {"height", shownHeight}});
         };
-        job.finish = [this, shownTime](const JSONValue& result) -> std::expected<JSONValue, CommandError> {
-            AnalyzeViewState view = m_session.view();
-            view.time = shownTime;
-            m_session.set_view(std::move(view));
+        job.finish = [this](const JSONValue& result) -> std::expected<JSONValue, CommandError> {
             m_lastMovie = result.to_object(JSONObject());
             m_session.set_step("movie");
             return result;

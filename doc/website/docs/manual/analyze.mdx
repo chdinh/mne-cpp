@@ -930,8 +930,9 @@ operator of the sample data; the values agree to 10⁻⁵ of the peak.
 
 The **Movie** step writes the estimate on the brain tile over time, as `Brain.save_movie` does
 (`analyze.movie.export`, a job): one frame every step from the start to the end time (the sample nearest each time),
-each with its time in the corner, as numbered PNG frames and an animated PNG (`movie.png`) that plays them in a loop,
-into a folder next to the evoked responses. The view keeps the time it had.
+each with its time in the corner, as numbered PNG frames and an animated GIF (`movie.gif`) that plays them in a loop
+in browsers, image viewers and slides, into a folder next to the evoked responses. The view keeps the time it had. If you
+cancel the export, an earlier movie in that folder stays as it was.
 
 ![The Movie step](/img/manual/auto/mne-analyze/step-movie.png)
 

@@ -55,6 +55,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -66,6 +67,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -376,7 +378,7 @@ void check_coreg(ControlClient& client, const std::filesystem::path& sample, con
     const JSONValue saved = call(client, "analyze.coreg.save", JSONObject{{"file", utf8_from_path(transFile)}});
     CHECK(!saved["id"].to_std_string().empty());
     const Expected<Transform> written = read_trans(transFile, FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
-    CHECK(written.has_value() && (written->trans.cast<double>() - matrix_of(stages["refit_icp"]["head_mri_t"])).cwiseAbs().maxCoeff() < 1e-6);
+    CHECK(written.has_value() && (Eigen::Map<const Eigen::Matrix4f>(written->trans.data()).cast<double>() - matrix_of(stages["refit_icp"]["head_mri_t"])).cwiseAbs().maxCoeff() < 1e-6);
     CHECK(client.call("analyze.coreg.save", JSONObject{{"file", utf8_from_path(transFile)}}).error().code == "exists");
     const std::filesystem::path fiducialsFile = dir / "sample-fiducials.fif";
     CHECK(!call(client, "analyze.coreg.fiducials.save", JSONObject{{"file", utf8_from_path(fiducialsFile)}}).is_null());
@@ -769,6 +771,10 @@ void check_cookbook(ControlClient& client, const std::filesystem::path& sample, 
     // Movie: the dSPM from 50 to 150 ms in frames of 10 ms, as PNG frames and an animated PNG; the view keeps its time
     const double shownTime = call(client, "analyze.view.state")["time"].to_double();
     const std::filesystem::path movieFolder = shots / "mne_analyze_headless_movie";
+    // A longer movie was there before; the user's own picture beside it is not part of it
+    std::filesystem::create_directories(movieFolder);
+    std::ofstream(movieFolder / "frame-099.png") << "earlier";
+    std::ofstream(movieFolder / "mine.png") << "own";
     const JSONValue movie = run_job(client, "analyze.movie.export",
                                     JSONObject{{"tmin", 0.05}, {"tmax", 0.15}, {"step", 0.01}, {"width", 640}, {"height", 480}, {"folder", utf8_from_path(movieFolder)}, {"overwrite", true}});
     CHECK(movie["state"].to_std_string() == "done" && movie["result"]["frames"].to_integer() == 11);
@@ -778,8 +784,13 @@ void check_cookbook(ControlClient& client, const std::filesystem::path& sample, 
         const Expected<RasterImage> image = RasterImage::load_png(path_from_utf8(frame.to_std_string()));
         CHECK(image.has_value() && image->width() == 640 && image->height() == 480);
     }
-    const Expected<RasterImage> animation = RasterImage::load_png(path_from_utf8(movie["result"]["animation"].to_std_string()));
-    CHECK(animation.has_value() && animation->width() == 640);
+    const Expected<std::vector<std::byte>> animation = read_file_bytes(path_from_utf8(movie["result"]["animation"].to_std_string()));
+    CHECK(animation.has_value() && animation->size() > 1000);
+    // GIF89a of 640 x 480 pixels, complete
+    constexpr std::array<unsigned char, 10> kStart{'G', 'I', 'F', '8', '9', 'a', 0x80, 0x02, 0xE0, 0x01};
+    CHECK(std::ranges::equal(std::span(*animation).first(kStart.size()), std::as_bytes(std::span(kStart))) && animation->back() == std::byte{0x3B});
+    CHECK(!std::filesystem::exists(movieFolder / "frame-099.png") && std::filesystem::exists(movieFolder / "mine.png"));
+    CHECK(!std::filesystem::exists(movieFolder / ".movie-in-progress"));
     CHECK(near(call(client, "analyze.view.state")["time"].to_double(), shownTime, 1e-9));
     CHECK(call(client, "ui.inspect")["state"]["movie"]["frames"].to_integer() == 11);
     std::printf("movie step: %lld frames in %s\n", static_cast<long long>(movie["result"]["frames"].to_integer()), utf8_from_path(movieFolder).c_str());

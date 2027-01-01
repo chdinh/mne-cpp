@@ -17,6 +17,7 @@
 
 #include "../common/mne_test.h"
 #include "qt_png_files.h"
+#include <mne/base/gif_writer.h>
 #include <mne/base/raster_image.h>
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
@@ -29,9 +30,13 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <numbers>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -149,7 +154,7 @@ public:
     void savePngReportsUnwritablePaths();
     void pngTextRoundTripsAndQtReadsIt();
     void pngTextReadsQtWrittenChunks();
-    void animatedPngHoldsEveryFrame();
+    void animatedGifHoldsEveryFrame();
 };
 
 //=============================================================================================================
@@ -411,81 +416,195 @@ void TestBaseRasterImage::pngTextReadsQtWrittenChunks()
 
 //=============================================================================================================
 
-void TestBaseRasterImage::animatedPngHoldsEveryFrame()
+namespace
 {
-    // Three frames of one colour each, a pixel marking where they differ
-    std::vector<RasterImage> frames;
-    for (const RGB color : {RGB{200, 30, 40}, RGB{20, 160, 60}, RGB{10, 20, 230}}) {
-        RasterImage frame(7, 4, color);
-        frame.set_pixel(static_cast<int>(frames.size()), 1, {255, 255, 255});
-        frames.push_back(std::move(frame));
-    }
-    const Expected<std::vector<std::uint8_t>> apng = RasterImage::encode_apng(frames, 125, {{"Description", "movie"}});
-    MNE_VERIFY(apng.has_value());
 
-    // The chunks: header and text, the animation control, a frame control before every frame, the first frame's data
-    // the default image and the others' in fdAT with increasing sequence numbers
-    const auto big32 = [&apng](std::size_t at) {
-        return (std::uint32_t{(*apng)[at]} << 24) | (std::uint32_t{(*apng)[at + 1]} << 16) | (std::uint32_t{(*apng)[at + 2]} << 8) | std::uint32_t{(*apng)[at + 3]};
+/** The frames of a GIF as 24-bit pixels and their times in hundredths of a second, decoded as the format says. */
+struct DecodedGif
+{
+    std::vector<std::vector<std::uint8_t>> frames;
+    std::vector<int> delays;
+    std::string comment;
+    bool loops = false;
+    bool complete = false;
+};
+
+DecodedGif decode_gif(const std::vector<std::uint8_t>& gif)
+{
+    DecodedGif decoded;
+    const auto word = [&gif](std::size_t at) {
+        return gif[at] | (gif[at + 1] << 8);
     };
-    std::vector<std::string> types;
-    std::vector<std::vector<std::uint8_t>> frameData;
-    std::vector<std::uint32_t> sequence;
-    std::vector<std::uint8_t> header;
-    for (std::size_t at = 8; at + 12 <= apng->size();) {
-        const std::uint32_t length = big32(at);
-        const std::string type(reinterpret_cast<const char*>(apng->data() + at + 4), 4);
-        const auto body = apng->begin() + static_cast<std::ptrdiff_t>(at + 8);
-        types.push_back(type);
-        if (type == "IHDR") {
-            header.assign(apng->begin() + static_cast<std::ptrdiff_t>(at), body + length + 4);
-        } else if (type == "acTL") {
-            MNE_COMPARE(big32(at + 8), std::uint32_t{3});
-            MNE_COMPARE(big32(at + 12), std::uint32_t{0});
-        } else if (type == "fcTL") {
-            sequence.push_back(big32(at + 8));
-            MNE_COMPARE(big32(at + 12), std::uint32_t{7});
-            MNE_COMPARE(big32(at + 16), std::uint32_t{4});
-            MNE_COMPARE((std::uint32_t{(*apng)[at + 28]} << 8) | (*apng)[at + 29], std::uint32_t{125});
-            MNE_COMPARE((std::uint32_t{(*apng)[at + 30]} << 8) | (*apng)[at + 31], std::uint32_t{1000});
-        } else if (type == "IDAT") {
-            frameData.emplace_back(body, body + length);
-        } else if (type == "fdAT") {
-            sequence.push_back(big32(at + 8));
-            frameData.emplace_back(body + 4, body + length);
+    std::size_t at = 13; // header, size and no common palette
+    const auto blocks = [&]() {
+        std::vector<std::uint8_t> data;
+        while (gif.at(at) != 0) {
+            data.insert(data.end(), gif.begin() + static_cast<std::ptrdiff_t>(at + 1), gif.begin() + static_cast<std::ptrdiff_t>(at + 1 + gif[at]));
+            at += 1 + gif[at];
         }
-        at += 12 + length;
+        ++at;
+        return data;
+    };
+    while (at < gif.size()) {
+        if (gif[at] == 0x3B) {
+            decoded.complete = at + 1 == gif.size();
+            return decoded;
+        }
+        if (gif[at] == 0x21) {
+            const int kind = gif[at + 1];
+            at += 2;
+            const std::vector<std::uint8_t> data = blocks();
+            if (kind == 0xF9) {
+                decoded.delays.push_back(data[1] | (data[2] << 8));
+            } else if (kind == 0xFE) {
+                decoded.comment.assign(data.begin(), data.end());
+            } else {
+                decoded.loops = std::string(data.begin(), data.begin() + 11) == "NETSCAPE2.0" && data[12] == 0 && data[13] == 0;
+            }
+            continue;
+        }
+        const std::size_t pixels = static_cast<std::size_t>(word(at + 5)) * static_cast<std::size_t>(word(at + 7));
+        const std::size_t colours = std::size_t{2} << (gif[at + 9] & 7);
+        const std::size_t palette = at + 10;
+        at = palette + 3 * colours;
+        const int bits = gif[at++];
+        const std::vector<std::uint8_t> data = blocks();
+        const int clear = 1 << bits;
+        std::vector<std::vector<std::uint8_t>> table;
+        const auto reset = [&]() {
+            table.assign(static_cast<std::size_t>(clear + 2), {});
+            for (int c = 0; c < clear; ++c) {
+                table[static_cast<std::size_t>(c)] = {static_cast<std::uint8_t>(c)};
+            }
+        };
+        reset();
+        std::vector<std::uint8_t> indices;
+        std::vector<std::uint8_t> previous;
+        int codeBits = bits + 1;
+        for (std::size_t bit = 0; bit + static_cast<std::size_t>(codeBits) <= 8 * data.size();) {
+            int code = 0;
+            for (int b = 0; b < codeBits; ++b, ++bit) {
+                code |= ((data[bit / 8] >> (bit % 8)) & 1) << b;
+            }
+            if (code == clear) {
+                reset();
+                previous.clear();
+                codeBits = bits + 1;
+                continue;
+            }
+            if (code == clear + 1) {
+                break;
+            }
+            std::vector<std::uint8_t> entry = static_cast<std::size_t>(code) < table.size() ? table[static_cast<std::size_t>(code)] : previous;
+            if (static_cast<std::size_t>(code) == table.size()) {
+                entry.push_back(previous.front());
+            }
+            if (!previous.empty() && table.size() < 4096) {
+                previous.push_back(entry.front());
+                table.push_back(previous);
+            }
+            indices.insert(indices.end(), entry.begin(), entry.end());
+            previous = std::move(entry);
+            if (table.size() == std::size_t{1} << codeBits && codeBits < 12) {
+                ++codeBits;
+            }
+        }
+        std::vector<std::uint8_t> rgb;
+        for (const std::uint8_t index : indices) {
+            rgb.insert(rgb.end(), gif.begin() + static_cast<std::ptrdiff_t>(palette + 3 * std::size_t{index}), gif.begin() + static_cast<std::ptrdiff_t>(palette + 3 * std::size_t{index} + 3));
+        }
+        if (rgb.size() != 3 * pixels) {
+            return decoded; // incomplete
+        }
+        decoded.frames.push_back(std::move(rgb));
     }
-    MNE_COMPARE(types, (std::vector<std::string>{"IHDR", "tEXt", "acTL", "fcTL", "IDAT", "fcTL", "fdAT", "fcTL", "fdAT", "IEND"}));
-    MNE_COMPARE(sequence, (std::vector<std::uint32_t>{0, 1, 2, 3, 4}));
+    return decoded;
+}
 
-    // Every frame's data decodes to its pixels; viewers without animation show the first frame
-    const Expected<RasterImage> still = RasterImage::decode_png(*apng);
-    MNE_VERIFY(still.has_value());
-    MNE_VERIFY(std::ranges::equal(still->rgb(), frames[0].rgb()));
-    MNE_VERIFY(well_formed_rgb(*apng, 7, 4));
-    MNE_COMPARE(still->pixel(0, 0), (RGB{200, 30, 40}));
+std::vector<std::uint8_t> bytes_of(const std::filesystem::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+} // namespace
+
+void TestBaseRasterImage::animatedGifHoldsEveryFrame()
+{
+    const mne::TemporaryDirectory dir("test_gif");
+    const auto path = dir.file_path("movie.gif");
+
+    // Up to 256 colours are exact: two colours, all greys in long runs, and greys at random, which fill the code table
+    std::mt19937 random(1);
+    std::vector<RasterImage> frames;
+    frames.emplace_back(97, 61, RGB{200, 30, 40});
+    frames.back().set_pixel(3, 1, {255, 255, 255});
+    frames.emplace_back(97, 61, RGB{0, 0, 0});
+    frames.emplace_back(97, 61, RGB{0, 0, 0});
+    for (int y = 0; y < 61; ++y) {
+        for (int x = 0; x < 97; ++x) {
+            const auto run = static_cast<std::uint8_t>((97 * y + x) / 24);
+            const auto noise = static_cast<std::uint8_t>(random() % 256);
+            frames[1].set_pixel(x, y, {run, run, run});
+            frames[2].set_pixel(x, y, {noise, noise, noise});
+        }
+    }
+    {
+        auto movie = mne::GIFWriter::create(path, 97, 61, 125, "dSPM");
+        MNE_VERIFY(movie.has_value());
+        for (const RasterImage& frame : frames) {
+            MNE_VERIFY(movie->add(frame).has_value());
+        }
+        MNE_VERIFY(!movie->add(RasterImage(3, 3)).has_value());
+        MNE_VERIFY(!std::filesystem::exists(path)); // under its name only once it is complete
+        MNE_VERIFY(movie->finish().has_value());
+    }
+    const DecodedGif decoded = decode_gif(bytes_of(path));
+    MNE_VERIFY(decoded.complete && decoded.loops);
+    MNE_COMPARE(decoded.comment, std::string("dSPM"));
+    MNE_COMPARE(decoded.delays, (std::vector<int>{13, 13, 13})); // 125 ms in steps of 10 ms
+    MNE_COMPARE(decoded.frames.size(), frames.size());
     for (std::size_t f = 0; f < frames.size(); ++f) {
-        std::vector<std::uint8_t> png{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
-        png.insert(png.end(), header.begin(), header.end());
-        const auto length = static_cast<std::uint32_t>(frameData[f].size());
-        png.insert(png.end(), {static_cast<std::uint8_t>(length >> 24), static_cast<std::uint8_t>(length >> 16), static_cast<std::uint8_t>(length >> 8), static_cast<std::uint8_t>(length)});
-        png.insert(png.end(), {'I', 'D', 'A', 'T'});
-        png.insert(png.end(), frameData[f].begin(), frameData[f].end());
-        png.insert(png.end(), {0, 0, 0, 0, 0, 0, 0, 0, 'I', 'E', 'N', 'D', 0, 0, 0, 0});
-        const Expected<RasterImage> decoded = RasterImage::decode_png(png);
-        MNE_VERIFY(decoded.has_value());
-        MNE_VERIFY(std::ranges::equal(decoded->rgb(), frames[f].rgb()));
+        MNE_VERIFY(std::ranges::equal(decoded.frames[f], frames[f].rgb()));
     }
 
-    // No frames, frames of two sizes or a delay out of range are refused
-    MNE_VERIFY(!RasterImage::encode_apng({}, 100).has_value());
-    frames.emplace_back(3, 3);
-    MNE_VERIFY(!RasterImage::encode_apng(frames, 100).has_value());
-    frames.pop_back();
-    MNE_VERIFY(!RasterImage::encode_apng(frames, 0).has_value());
+    // More colours become the nearest of 256: a heat map over grey, as the brain views show it
+    RasterImage map(160, 120, RGB{255, 255, 255});
+    for (int y = 0; y < 120; ++y) {
+        for (int x = 0; x < 160; ++x) {
+            const double grey = 120.0 + 60.0 * std::sin(x / 7.0) * std::cos(y / 9.0);
+            const double heat = std::exp(-((x - 80) * (x - 80) + (y - 60) * (y - 60)) / 900.0);
+            map.set_pixel(x, y, {static_cast<std::uint8_t>(grey + (255 - grey) * heat), static_cast<std::uint8_t>(grey * (1 - heat) + 255 * heat * heat), static_cast<std::uint8_t>(grey * (1 - heat))});
+        }
+    }
+    auto coloured = mne::GIFWriter::create(path, 160, 120, 100);
+    MNE_VERIFY(coloured && coloured->add(map).has_value() && coloured->finish().has_value());
+    const DecodedGif reduced = decode_gif(bytes_of(path));
+    MNE_COMPARE(reduced.frames.size(), std::size_t{1});
+    int largest = 0;
+    for (std::size_t k = 0; k < map.rgb().size(); ++k) {
+        largest = std::max(largest, std::abs(int{reduced.frames[0][k]} - int{map.rgb()[k]}));
+    }
+    MNE_VERIFY2(largest <= 12, std::format("largest difference {}", largest));
+
+    // An animation that is not finished leaves the earlier one, and nothing beside it
+    const std::vector<std::uint8_t> earlier = bytes_of(path);
+    {
+        auto cancelled = mne::GIFWriter::create(path, 160, 120, 100);
+        MNE_VERIFY(cancelled && cancelled->add(map).has_value());
+    }
+    MNE_VERIFY(bytes_of(path) == earlier);
+    MNE_COMPARE(std::distance(std::filesystem::directory_iterator(dir.path()), {}), std::ptrdiff_t{1});
+
+    // No frames, sizes and times GIF has no room for, and a folder that does not exist are refused
+    auto empty = mne::GIFWriter::create(path, 4, 4, 100);
+    MNE_VERIFY(empty && !empty->finish().has_value());
+    MNE_VERIFY(!mne::GIFWriter::create(path, 0, 4, 100).has_value());
+    MNE_VERIFY(!mne::GIFWriter::create(path, 4, 70000, 100).has_value());
+    MNE_VERIFY(!mne::GIFWriter::create(path, 4, 4, 10).has_value());
+    MNE_VERIFY(!mne::GIFWriter::create(dir.path() / "none" / "movie.gif", 4, 4, 100).has_value());
 }
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestBaseRasterImage, MNE_TEST(pngDecodesToTheSamePixels), MNE_TEST(decodePngReadsOwnAndForeignFiles), MNE_TEST(alignedRectangleCoversWholePixels), MNE_TEST(triangleCoverageMatchesItsArea), MNE_TEST(overlappingPolygonUsesTheNonZeroRule), MNE_TEST(textDrawsTheGlyphs), MNE_TEST(translucentPolygonBlendsWithWhatIsUnderneath), MNE_TEST(blendPixelMixesByAlpha), MNE_TEST(overlappingPolygonsBlendOnce), MNE_TEST(savePngReportsUnwritablePaths), MNE_TEST(pngTextRoundTripsAndQtReadsIt), MNE_TEST(pngTextReadsQtWrittenChunks), MNE_TEST(animatedPngHoldsEveryFrame))
+MNE_TEST_MAIN(TestBaseRasterImage, MNE_TEST(pngDecodesToTheSamePixels), MNE_TEST(decodePngReadsOwnAndForeignFiles), MNE_TEST(alignedRectangleCoversWholePixels), MNE_TEST(triangleCoverageMatchesItsArea), MNE_TEST(overlappingPolygonUsesTheNonZeroRule), MNE_TEST(textDrawsTheGlyphs), MNE_TEST(translucentPolygonBlendsWithWhatIsUnderneath), MNE_TEST(blendPixelMixesByAlpha), MNE_TEST(overlappingPolygonsBlendOnce), MNE_TEST(savePngReportsUnwritablePaths), MNE_TEST(pngTextRoundTripsAndQtReadsIt), MNE_TEST(pngTextReadsQtWrittenChunks), MNE_TEST(animatedGifHoldsEveryFrame))
