@@ -2304,7 +2304,7 @@
         "test_viz_qt_render_surface_view",
         "test_viz_qt_viewers2"
       ],
-      "tokens": 1140,
+      "tokens": 1133,
       "testing_tokens": 497
     },
     "units": {
@@ -5499,15 +5499,15 @@
         ]
       },
       "test_viz_qt_render_surface_view": {
-        "tokens": 324,
+        "tokens": 317,
         "by_category": {
           "containers": 1,
           "files": 8,
           "global": 40,
-          "gui": 48,
+          "gui": 46,
           "logging": 2,
           "objects_signals": 4,
-          "other": 48,
+          "other": 43,
           "strings": 27,
           "testing": 146
         },
