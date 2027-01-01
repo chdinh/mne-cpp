@@ -94,7 +94,7 @@ const std::vector<ControlClientInfo> connected = channel ? (*channel)->clients()
 
 The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.
 
-````cpp title="src/examples/ex_engine_live/main.cpp, line 374"
+````cpp title="src/examples/ex_engine_live/main.cpp, line 375"
 ApplicationInstance instance; // as find_instances() reads it from instances/<application>-<pid>.json
 instance.application = "ex_engine_live";
 instance.pid = current_process_id();

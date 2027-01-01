@@ -71,7 +71,7 @@ const std::vector<ControlClientInfo> connected = channel ? (*channel)->clients()
 
 The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.
 
-````cpp title="src/examples/ex_engine_live/main.cpp, line 385"
+````cpp title="src/examples/ex_engine_live/main.cpp, line 386"
 ControlTrace receipt;
 const CommandOutcome granted = agent ? (*agent)->call("pipeline/filter/h_freq", JSONObject{{"value", 30.0}}, std::chrono::seconds(5), receipt) : CommandOutcome(std::unexpected(CommandError{}));
 const std::vector<ControlClientInfo> connected = channel ? (*channel)->clients() : std::vector<ControlClientInfo>{};

@@ -43,7 +43,7 @@ std::println("  agent settings: {}", JSONDocument(settings).to_json(JSONDocument
 
 The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.
 
-````cpp title="src/examples/ex_engine_live/main.cpp, line 414"
+````cpp title="src/examples/ex_engine_live/main.cpp, line 415"
 // A product with its own gateway names its own entry in the agent's settings, so that it never touches the
 // server "mne" of MNE-CPP. This is the JSON a person pastes; add_mcp_client_entry() writes it for them.
 const McpServerIdentity laboratory{.name = "lab", .program = "lab_mcp"};

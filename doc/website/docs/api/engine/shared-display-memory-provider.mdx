@@ -111,7 +111,7 @@ Creates a segment "&lt;prefix&gt;-&lt;n&gt;" for a ring, with the next free numb
 
 The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.
 
-````cpp title="src/examples/ex_engine_live/main.cpp, line 342"
+````cpp title="src/examples/ex_engine_live/main.cpp, line 343"
 // The acquisition service puts its display rings in named shared memory; a window in another process maps a ring
 // by its name and reads it, without the samples passing the control channel
 auto sharedMemory = std::make_shared<SharedDisplayMemoryProvider>();

@@ -107,7 +107,7 @@ const EngineExpected<void> addedDouble = application.add_undoable_command(Comman
 
 The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.
 
-````cpp title="src/examples/ex_engine_live/main.cpp, line 377"
+````cpp title="src/examples/ex_engine_live/main.cpp, line 378"
 instance.port = channel ? (*channel)->port() : 0;
 instance.token = channel ? (*channel)->token() : std::string();
 auto agent = ControlClient::connect(instance, "assistant", ControlClientKind::Agent);

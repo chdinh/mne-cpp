@@ -176,7 +176,7 @@ BlockResult process(std::span<const BlockView> inputs, std::span<const BlockWrit
 
 The live engine: parameters changed while a graph runs, a view fed without blocking, results read on any thread, and the command registry that publishes all of it.
 
-````cpp title="src/examples/ex_engine_live/main.cpp, line 345"
+````cpp title="src/examples/ex_engine_live/main.cpp, line 346"
 DisplayOutput sharedView(DisplayOutput::Settings{.decimation = 1, .picks = {eeg}, .seconds = 1.0, .name = "service/eeg", .memory = sharedMemory});
 const std::vector<SignalInfo> sharedInput{{.channels = data.rows(), .sfreq = sfreq, .info = nullptr, .geometry = {}}};
 const bool sharedPrepared = sharedView.prepare(sharedInput, 64).has_value();
