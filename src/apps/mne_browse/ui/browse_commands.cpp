@@ -1297,7 +1297,7 @@ void BrowseCommands::add_recording_commands()
                          }
                          const auto written = m_session.write_raw(path_from_utf8(path), filtered, projected, params["precision"].to_std_string() == "double", dropOff, range);
                          if (!written) {
-                             return std::unexpected(failed(written.error(), "Keep the source open and retry with a different filename or precision."));
+                             return std::unexpected(failed(written.error(), "Choose a file in an existing, writable folder that is not the open recording. Use double precision if 32-bit samples would change a stimulus code."));
                          }
                          int on = 0;
                          int off = 0;

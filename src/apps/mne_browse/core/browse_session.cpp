@@ -1054,11 +1054,12 @@ Expected<void> BrowseSession::check_export_destination(const std::filesystem::pa
         return fail(ErrorCode::NotFound, "no recording is open");
     }
     // A different name may still point to the source via a hard link, symlink or relative path.
+    // Ask for the status first: for a file that does not exist yet libc++ reports not_supported from equivalent().
     std::error_code error;
-    if (std::filesystem::equivalent(path, m_file, error)) {
+    if (std::filesystem::exists(path, error) && std::filesystem::equivalent(path, m_file, error)) {
         return fail(ErrorCode::InvalidArgument, "choose a different file to avoid overwriting the open recording");
     }
-    if (error && error != std::errc::no_such_file_or_directory) {
+    if (error) {
         return fail(ErrorCode::Io, "cannot check the destination {}: {}", utf8_from_path(path), error.message());
     }
     return {};
