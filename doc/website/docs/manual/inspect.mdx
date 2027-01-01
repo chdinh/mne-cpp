@@ -179,8 +179,8 @@ or marks a channel bad.
 | `inspect.check.bad_channels` | Marked channels from BIDS or the FIFF header, plus unmarked candidates flagged in at least half the complete windows |
 | `inspect.check.segments` | Counts of flat and noisy channel windows, with up to 64 examples in chronological order, inclusive FIFF sample bounds and SI amplitudes |
 | `inspect.check.line_noise` | Mean Welch power density in each sensor type near 50 and 60 Hz. A flag means at least 10 dB above the mean of the bins two steps to either side |
-| `inspect.check.events` | Changes to nonzero codes, including a nonzero first sample. Preference is STI 014, STI101, STI 101, then the first remaining stimulus channel. No channel gives an unavailable count |
-| `inspect.check.hpi` | Digitized HPI points, available coil frequencies and maximum displacement from the first recorded head translation in mm when all three FIFF translation channels exist |
+| `inspect.check.events` | Changes to nonzero codes, including a nonzero first sample. Preference is STI101, STI 101, STI 014, then the first remaining stimulus channel. No channel gives an unavailable count |
+| `inspect.check.hpi` | Digitized HPI points, available coil frequencies and maximum displacement from the first recorded head translation in mm when all three FIFF translation channels exist. Samples without a fitted position (all rotation and translation parameters zero) are left out |
 | `inspect.check.coordinates` | Channel and digitization coordinate frames and transform directions. A missing MEG device-to-head transform raises a flag |
 
 For amplitude and power, Inspect excludes marked channels and uses whole, nonoverlapping

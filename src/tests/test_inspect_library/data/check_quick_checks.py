@@ -41,6 +41,10 @@ def check(path, result):
     kinds = (FIFF.FIFFV_QUAT_4, FIFF.FIFFV_QUAT_5, FIFF.FIFFV_QUAT_6)
     if all(k in channels for k in kinds):
         positions = raw.get_data([channels[k] for k in kinds])
+        rotations = (FIFF.FIFFV_QUAT_1, FIFF.FIFFV_QUAT_2, FIFF.FIFFV_QUAT_3)
+        if all(k in channels for k in rotations):
+            fitted = np.any(np.vstack([positions, raw.get_data([channels[k] for k in rotations])]) != 0, axis=0)
+            positions = positions[:, fitted]
         motion = 1000 * np.linalg.norm(positions - positions[:, :1], axis=0).max()
         np.testing.assert_allclose(hpi["max_translation_mm"], motion, rtol=1e-12)
     else:
@@ -49,7 +53,7 @@ def check(path, result):
     triggers = checks["events"]
     stim = [raw.ch_names[i] for i in mne.pick_types(info, meg=False, stim=True, exclude="bads")]
     if stim:
-        channel = next(name for name in ["STI 014", "STI101", "STI 101", *stim] if name in stim)
+        channel = next(name for name in ["STI101", "STI 101", "STI 014", *stim] if name in stim)
         np.testing.assert_equal(triggers["channel"], channel)
         events = mne.find_events(raw, stim_channel=channel, consecutive=True, initial_event=True, shortest_event=1, verbose=False)
         codes, counts = np.unique(events[:, 2], return_counts=True)

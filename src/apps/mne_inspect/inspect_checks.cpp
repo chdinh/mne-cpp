@@ -126,17 +126,34 @@ JSONObject coordinates(const Info& info)
 
 struct Movement
 {
-    std::array<std::optional<std::size_t>, 3> rows{};
+    std::array<std::optional<std::size_t>, 6> rows{}; // q1 to q3 (rotation), q4 to q6 (translation)
+    std::array<double, 6> scale{};                    // to metres for the translation
     std::array<double, 3> first{};
     std::optional<double> maximum;
 
+    // The unit of a translation is the metre. MNE-Python's maxwell_filter stores metres without a unit but with the
+    // multiplier "deci"; a multiplier of no unit has no meaning, so it is not applied. That of a real unit is.
+    bool add(const ChannelInfo& ch, std::size_t row)
+    {
+        const auto i = static_cast<std::size_t>(ch.kind - FIFFV_QUAT_1);
+        const bool metres = ch.unit == FIFF_UNIT_M;
+        if (rows[i] || (!metres && ch.unit != FIFF_UNIT_NONE))
+            return false;
+        rows[i] = row;
+        scale[i] = metres ? std::pow(10.0, ch.unit_mul) : 1.0;
+        return true;
+    }
+
     bool observe(const Matrix<double>& block, std::size_t j)
     {
-        if (!rows[0] || !rows[1] || !rows[2])
+        if (!rows[3] || !rows[4] || !rows[5])
+            return true;
+        // All six parameters are exactly zero while no position was fitted, e.g. before the coils are switched on
+        if (rows[0] && rows[1] && rows[2] && std::ranges::all_of(rows, [&](const auto& row) { return block[*row, j] == 0.0; }))
             return true;
         std::array<double, 3> delta{};
         for (std::size_t i = 0; i < 3; ++i) {
-            const double value = block[*rows[i], j];
+            const double value = scale[i + 3] * block[*rows[i + 3], j];
             if (!std::isfinite(value))
                 return false;
             if (!maximum)
@@ -230,7 +247,8 @@ Expected<JSONObject> mne::inspect_quick_checks(const InspectLibraryItem& item)
     Triggers triggers;
     Movement movement;
     const auto priority = [](const std::string& name) {
-        return name == "STI 014" ? 3 : (name == "STI101" ? 2 : (name == "STI 101" ? 1 : 0));
+        // As default_stim_channel(): the 16-bit sum channel of newer systems before the one of older systems
+        return name == "STI101" ? 3 : (name == "STI 101" ? 2 : (name == "STI 014" ? 1 : 0));
     };
     for (std::size_t i = 0; i < info.chs.size(); ++i) {
         const auto& ch = info.chs[i];
@@ -238,12 +256,8 @@ Expected<JSONObject> mne::inspect_quick_checks(const InspectLibraryItem& item)
             continue;
         if (ch.kind == FIFFV_STIM_CH && (!triggers.row || priority(ch.ch_name) > priority(info.ch_names[*triggers.row])))
             triggers.row = i;
-        if (ch.kind >= FIFFV_QUAT_4 && ch.kind <= FIFFV_QUAT_6) {
-            auto& row = movement.rows[static_cast<std::size_t>(ch.kind - FIFFV_QUAT_4)];
-            if (row || ch.unit_mul != 0)
-                return fail(ErrorCode::InvalidArgument, "Ambiguous head translation channel {}", ch.ch_name);
-            row = i;
-        }
+        if (ch.kind >= FIFFV_QUAT_1 && ch.kind <= FIFFV_QUAT_6 && !movement.add(ch, i))
+            return fail(ErrorCode::InvalidArgument, "Ambiguous head position channel {}", ch.ch_name);
         const auto type = info.channel_type(static_cast<int>(i));
         for (std::size_t group = 0; group < modalities.size(); ++group) {
             if (type != modalities[group].type)

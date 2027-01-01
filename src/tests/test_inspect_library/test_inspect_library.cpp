@@ -39,6 +39,8 @@
 #include <mne/inv/source_estimate.h>
 #include <mne/io/bids/bids_dataset.h>
 #include <mne/io/bids/bids_path.h>
+#include <mne/io/fiff/fiff_constants.h>
+#include <mne/io/fiff/fiff_stream.h>
 #include <mne/viz/app/application.h>
 #include <mne/viz/app/application_frame.h>
 #include <mne/viz/figures/display_list.h>
@@ -60,7 +62,9 @@
 #include <cstdio>
 #include <deque>
 #include <filesystem>
+#include <format>
 #include <functional>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -169,6 +173,108 @@ double hot_fraction(const RasterImage& image)
 }
 
 /** Runs what the application was handed until the scan of the library's metadata ended; returns whether it did. */
+// A recording of 600 samples at 256 Hz from sample 700: the head position channels q1 to q6 as MNE-Python's
+// maxwell_filter stores them (metres, no unit, multiplier "deci"), one EEG channel and two stimulus channels.
+struct HeadPositionRecording
+{
+    static constexpr int kSamples = 600;
+    Info info;
+    std::vector<double> data = std::vector<double>(static_cast<std::size_t>(9 * kSamples)); // physical values, channel by channel
+
+    HeadPositionRecording()
+    {
+        info.sfreq = 256.0f;
+        for (int i = 0; i < 6; ++i) {
+            add(std::format("CHPI{:03}", i + 1), FIFFV_QUAT_1 + i, FIFF_UNIT_NONE, -1, 1e-4f);
+        }
+        add("EEG 001", FIFFV_EEG_CH, FIFF_UNIT_V, 0, 1e-6f);
+        add("STI 014", FIFFV_STIM_CH, FIFF_UNIT_NONE, 0, 1.0f);
+        add("STI101", FIFFV_STIM_CH, FIFF_UNIT_NONE, 0, 1.0f);
+        // No position for 100 samples, then one, and from sample 400 on the same moved by 3 mm in x and 4 mm in y
+        fill(0, 100, kSamples, 0.1);
+        fill(3, 100, 400, 0.010);
+        fill(3, 400, kSamples, 0.013);
+        fill(4, 100, 400, 0.020);
+        fill(4, 400, kSamples, 0.024);
+        fill(5, 100, kSamples, 0.060);
+        for (int s = 0; s < kSamples; ++s) {
+            at(6, s) = 1e-5 * std::sin(0.3 * s);
+        }
+        fill(7, 50, 55, 5.0);
+        fill(8, 50, 55, 300.0);
+        fill(8, 200, 205, 7.0);
+    }
+
+    double& at(int channel, int sample)
+    {
+        return data[static_cast<std::size_t>(channel * kSamples + sample)];
+    }
+
+    void fill(int channel, int from, int to, double value)
+    {
+        for (int s = from; s < to; ++s) {
+            at(channel, s) = value;
+        }
+    }
+
+    void add(const std::string& name, int kind, int unit, int multiplier, float cal)
+    {
+        ChannelInfo channel;
+        channel.ch_name = name;
+        channel.kind = kind;
+        channel.unit = unit;
+        channel.unit_mul = multiplier;
+        channel.range = 1.0f;
+        channel.cal = cal;
+        channel.scanNo = static_cast<int>(info.chs.size()) + 1;
+        channel.logNo = channel.scanNo;
+        info.chs.push_back(channel);
+        info.ch_names.push_back(name);
+        info.nchan = static_cast<int>(info.chs.size());
+    }
+
+    Expected<JSONObject> check(const std::filesystem::path& path) const
+    {
+        auto stream = FIFFStream::start_file(path);
+        if (!stream) {
+            return fail(ErrorCode::Io, "cannot write {}", utf8_from_path(path));
+        }
+        const fiff_int_t channels = info.nchan;
+        const fiff_int_t first = 700;
+        stream->start_block(FIFFB_MEAS);
+        stream->start_block(FIFFB_MEAS_INFO);
+        stream->write_int(FIFF_NCHAN, &channels);
+        stream->write_float(FIFF_SFREQ, &info.sfreq);
+        for (const auto& channel : info.chs) {
+            stream->write_ch_info(channel);
+        }
+        if (!info.bads.empty()) {
+            stream->start_block(FIFFB_MNE_BAD_CHANNELS);
+            stream->write_name_list(FIFF_MNE_CH_NAME_LIST, info.bads);
+            stream->end_block(FIFFB_MNE_BAD_CHANNELS);
+        }
+        stream->end_block(FIFFB_MEAS_INFO);
+        stream->start_block(FIFFB_RAW_DATA);
+        stream->write_int(FIFF_FIRST_SAMPLE, &first);
+        // Samples are stored one after the other, divided by the calibration of their channel
+        std::vector<double> stored;
+        stored.reserve(data.size());
+        for (std::size_t s = 0; s < static_cast<std::size_t>(kSamples); ++s) {
+            for (std::size_t c = 0; c < info.chs.size(); ++c) {
+                stored.push_back(data[c * kSamples + s] / static_cast<double>(info.chs[c].cal));
+            }
+        }
+        stream->write_double(FIFF_DATA_BUFFER, stored.data(), static_cast<fiff_int_t>(stored.size()));
+        stream->end_block(FIFFB_RAW_DATA);
+        stream->end_block(FIFFB_MEAS);
+        stream->end_file();
+        stream.reset();
+        InspectLibraryItem item;
+        item.path = path;
+        return inspect_quick_checks(item);
+    }
+};
+
 bool settle_scan(viz::Application& application, const InspectLibrarySession& session, std::string job = {})
 {
     if (job.empty()) {
@@ -239,6 +345,8 @@ public:
     void previewsInBackgroundAndCached();
     void commands();
     void quickChecks();
+    void checksHeadPosition();
+    void checksRefuseDamagedRecordings();
     void libraryWindow();
     void libraryWindowOfAFolder();
 
@@ -1142,6 +1250,87 @@ void TestInspectLibrary::quickChecks()
     MNE_VERIFY(session.checks(hpi) && session.checks(raw));
     MNE_VERIFY(application.run("inspect.library.close"));
     MNE_VERIFY(!session.checks(hpi) && !session.checks(raw));
+}
+
+//=============================================================================================================
+
+void TestInspectLibrary::checksHeadPosition()
+{
+    const auto file = m_dir.path() / "head_raw.fif";
+    const auto movement = [&file](const HeadPositionRecording& recording) {
+        const auto result = recording.check(file);
+        return result ? result->value("checks")[4]["max_translation_mm"] : JSONValue(result.error().what());
+    };
+    // 3 mm and 4 mm are 5 mm. The zeros before the first fit are no position, which would be 68 mm away.
+    const HeadPositionRecording python;
+    const auto moved = movement(python);
+    MNE_VERIFY2(std::abs(moved.to_double(-1.0) - 5.0) < 1e-4, std::string(moved.to_string()));
+
+    // A multiplier of a real unit counts: the same positions in millimetres
+    HeadPositionRecording millimetres;
+    for (std::size_t i = 3; i < 6; ++i) {
+        millimetres.info.chs[i].unit = FIFF_UNIT_M;
+        millimetres.info.chs[i].unit_mul = FIFF_UNITM_M;
+    }
+    for (int s = 0; s < HeadPositionRecording::kSamples; ++s) {
+        for (int c = 3; c < 6; ++c) {
+            millimetres.at(c, s) *= 1000.0;
+        }
+    }
+    MNE_VERIFY(std::abs(movement(millimetres).to_double(-1.0) - 5.0) < 1e-4);
+
+    // Without any fit there is no movement to report
+    HeadPositionRecording none;
+    for (int c = 0; c < 6; ++c) {
+        none.fill(c, 0, HeadPositionRecording::kSamples, 0.0);
+    }
+    MNE_VERIFY(movement(none).is_null());
+
+    HeadPositionRecording tesla;
+    tesla.info.chs[3].unit = FIFF_UNIT_T;
+    MNE_VERIFY(movement(tesla).to_string().contains("Ambiguous head position channel CHPI004"));
+    HeadPositionRecording twice;
+    twice.info.chs[4].kind = FIFFV_QUAT_4;
+    MNE_VERIFY(movement(twice).to_string().contains("Ambiguous head position channel CHPI005"));
+
+    // The sum channel of newer systems holds the codes that do not fit into STI 014
+    const auto triggers = [&file](const HeadPositionRecording& recording) {
+        const auto result = recording.check(file);
+        return result ? result->value("checks")[3] : JSONValue();
+    };
+    const auto all = triggers(python);
+    MNE_COMPARE(all["channel"].to_std_string(), std::string("STI101"));
+    MNE_COMPARE(all["total"].to_int(), 2);
+    MNE_COMPARE(all["first_sample"].to_int(), 750);
+    MNE_COMPARE(all["last_sample"].to_int(), 900);
+    HeadPositionRecording marked;
+    marked.info.bads = {"STI101"};
+    MNE_COMPARE(triggers(marked)["channel"].to_std_string(), std::string("STI 014"));
+    MNE_COMPARE(triggers(marked)["total"].to_int(), 1);
+}
+
+//=============================================================================================================
+
+void TestInspectLibrary::checksRefuseDamagedRecordings()
+{
+    const auto file = m_dir.path() / "damaged_raw.fif";
+    const auto refusal = [&file](const HeadPositionRecording& recording) {
+        const auto result = recording.check(file);
+        return result ? std::string("accepted") : std::string(result.error().what());
+    };
+    // Each message names the channel or the sample on the clock of the recording
+    HeadPositionRecording code;
+    code.at(8, 300) = -4.0;
+    MNE_COMPARE(refusal(code), std::string("Invalid stimulus code at sample 1000"));
+    HeadPositionRecording position;
+    position.at(4, 310) = std::numeric_limits<double>::infinity();
+    MNE_COMPARE(refusal(position), std::string("Invalid head translation at sample 1010"));
+    HeadPositionRecording eeg;
+    eeg.at(6, 320) = std::numeric_limits<double>::quiet_NaN();
+    MNE_COMPARE(refusal(eeg), std::string("Nonfinite EEG 001 at sample 1020"));
+    HeadPositionRecording unit;
+    unit.info.chs[6].unit_mul = FIFF_UNITM_MU;
+    MNE_COMPARE(refusal(unit), std::string("Expected V for EEG 001"));
 }
 
 //=============================================================================================================
