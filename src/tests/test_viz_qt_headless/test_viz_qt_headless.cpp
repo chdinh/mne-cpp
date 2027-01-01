@@ -89,7 +89,7 @@ private slots:
     void interpolation_interpolateSignalRef()
     {
         // Create a simple 3x3 interpolation matrix (identity-like)
-        SparseMatrix<float> mat(3, 3);
+        Eigen::SparseMatrix<float> mat(3, 3);
         mat.insert(0, 0) = 1.0f;
         mat.insert(1, 1) = 1.0f;
         mat.insert(2, 2) = 1.0f;
@@ -105,7 +105,7 @@ private slots:
 
     void interpolation_interpolateSignalSPtr()
     {
-        auto mat = std::make_shared<SparseMatrix<float>>(3, 3);
+        auto mat = std::make_shared<Eigen::SparseMatrix<float>>(3, 3);
         mat->insert(0, 0) = 0.5f;
         mat->insert(0, 1) = 0.5f;
         mat->insert(1, 1) = 1.0f;

@@ -150,7 +150,7 @@ void TestInterpolation::testDimensionsForInterpolation()
 {
     // create weight matrix from distance table
     std::shared_ptr<MatrixXd> pDistTable = GeometryInfo::scdc(smallSurface.rr, smallSurface.neighbor_vert, vSmallSubset);
-    std::shared_ptr<SparseMatrix<float>> pTestWeightMatrix = MeshInterpolation::createInterpolationMat(vSmallSubset,
+    std::shared_ptr<Eigen::SparseMatrix<float>> pTestWeightMatrix = MeshInterpolation::createInterpolationMat(vSmallSubset,
                                                                                                        pDistTable,
                                                                                                        MeshInterpolation::linear);
 
@@ -188,7 +188,7 @@ void TestInterpolation::testSumOfRow()
                                     FIFFV_MEG_CH);
 
     // weight matrix creation
-    std::shared_ptr<SparseMatrix<float>> pW = MeshInterpolation::createInterpolationMat(vMappedSubSet,
+    std::shared_ptr<Eigen::SparseMatrix<float>> pW = MeshInterpolation::createInterpolationMat(vMappedSubSet,
                                                                                         pDistanceMatrix,
                                                                                         MeshInterpolation::linear,
                                                                                         0.20);
@@ -226,7 +226,7 @@ void TestInterpolation::testEmptyInputsForWeightMatrix()
 
     // ---------- empty distance table ----------
     std::shared_ptr<MatrixXd> pEmptypDistTable = std::make_shared<MatrixXd>();
-    std::shared_ptr<SparseMatrix<float>> pResultMat = MeshInterpolation::createInterpolationMat(vSmallSubset,
+    std::shared_ptr<Eigen::SparseMatrix<float>> pResultMat = MeshInterpolation::createInterpolationMat(vSmallSubset,
                                                                                                 pEmptypDistTable,
                                                                                                 MeshInterpolation::linear,
                                                                                                 0.03);

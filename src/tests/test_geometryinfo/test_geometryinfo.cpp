@@ -230,7 +230,7 @@ void TestGeometryInfo::testSourcesOutsideMesh()
     };
     // The sources off the mesh are reported with the stable code example runs count (T19.6)
     LogCapture capture;
-    std::shared_ptr<SparseMatrix<float>> pInterp = GeometryInfo::scdcInterpolationMat(matVertices, vecNeighbors, vecSources, linear, 10.0);
+    std::shared_ptr<Eigen::SparseMatrix<float>> pInterp = GeometryInfo::scdcInterpolationMat(matVertices, vecNeighbors, vecSources, linear, 10.0);
     MNE_COMPARE(capture.count(Log::Level::Warning, placement_issue_tag(PlacementIssue::SourceOffMesh)), 1);
     MNE_VERIFY(pInterp);
     MNE_COMPARE(pInterp->rows(), 4);

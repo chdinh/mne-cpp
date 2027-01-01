@@ -118,7 +118,7 @@ private:
      * Build a simple identity-like sparse matrix (nVerts x nSources).
      * Each source maps to one vertex with weight 1.0.
      */
-    std::shared_ptr<SparseMatrix<float>> makeIdentityInterpMat(int nVerts, int nSources);
+    std::shared_ptr<Eigen::SparseMatrix<float>> makeIdentityInterpMat(int nVerts, int nSources);
 
     int m_iNumSourcesLh = 10; /**< Test LH source count. */
     int m_iNumSourcesRh = 8;  /**< Test RH source count. */
@@ -141,9 +141,9 @@ void TestRtSourceStreaming::initTestCase()
 
 //=============================================================================================================
 
-std::shared_ptr<SparseMatrix<float>> TestRtSourceStreaming::makeIdentityInterpMat(int nVerts, int nSources)
+std::shared_ptr<Eigen::SparseMatrix<float>> TestRtSourceStreaming::makeIdentityInterpMat(int nVerts, int nSources)
 {
-    auto mat = std::make_shared<SparseMatrix<float>>(nVerts, nSources);
+    auto mat = std::make_shared<Eigen::SparseMatrix<float>>(nVerts, nSources);
     std::vector<Triplet<float>> triplets;
     for (int s = 0; s < nSources && s < nVerts; ++s) {
         triplets.push_back(Triplet<float>(s, s, 1.0f));
