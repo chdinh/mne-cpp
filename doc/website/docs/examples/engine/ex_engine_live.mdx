@@ -84,6 +84,8 @@ The documented classes this example uses most:
 - [Engine](../../api/engine/engine-class.mdx)
 - [EvokedStream](../../api/engine/evoked-stream.mdx)
 - [FilterStream](../../api/engine/filter-stream.mdx)
+- [McpServerCommand](../../api/engine/mcp-server-command.mdx)
+- [McpServerIdentity](../../api/engine/mcp-server-identity.mdx)
 - [NodeParameterInfo](../../api/engine/node-parameter-info.mdx)
 - [OperationRegistry](../../api/engine/operation-registry.mdx)
 - [ParameterChange](../../api/engine/parameter-change.mdx)
@@ -145,6 +147,7 @@ The documented classes this example uses most:
 #include <mne/base/base.h>
 #include <mne/core/core.h>
 #include <mne/engine/engine.h>
+#include <mne/engine/mcp_clients.h>
 #include <mne/io/io.h>
 #include <mne/viz/viz.h>
 
@@ -516,6 +519,17 @@ int main(int argc, char* argv[])
     //! [engine_live_agent_grant]
     ok &= expect(caller.grant.allows(EffectConfigure) && !caller.grant.allows(EffectStimulate) && session.allows(EffectStimulate) && !policyRefused.allows(EffectConfigure),
                  "A remembered grant lets agents configure but not stimulate; the session grant also stimulates; a refusal allows nothing");
+
+    //! [engine_live_mcp_server]
+    // A product with its own gateway names its own entry in the agent's settings, so that it never touches the
+    // server "mne" of MNE-CPP. This is the JSON a person pastes; add_mcp_client_entry() writes it for them.
+    const McpServerIdentity laboratory{.name = "lab", .program = "lab_mcp"};
+    const McpServerCommand gateway{.command = "/opt/lab/bin/lab_mcp", .args = {"--read-root", "/data/study"}};
+    const JSONObject settings = mcp_client_snippet(McpClient::ClaudeCode, gateway, laboratory);
+    std::println("  agent settings: {}", JSONDocument(settings).to_json(JSONDocument::Compact));
+    //! [engine_live_mcp_server]
+    ok &= expect(settings["mcpServers"]["lab"]["command"].to_std_string() == gateway.command && settings["mcpServers"].to_object().size() == 1,
+                 "The product's agent settings name its own gateway and leave the server of MNE-CPP alone");
 
     //! [engine_live_recording]
     // RecordingOutput records its input to FIFF on threads of its own (FIFFRecorder); markers and changes by clients

@@ -389,4 +389,12 @@ build processed 136 of 163 predictions. It dropped 27 jobs and reported zero enc
 The bounded worker queue therefore failed the lossless acquisition check. There is no complete
 score or latency result for this run. Recheck on an idle host before comparing sustained throughput.
 
-These are diagnostic results under load. Pretrained accuracy and the G20 latency criterion remain open.
+Both modalities were repeated on the idle host later that day at `c79f6ec0e9`, with the same two inference
+threads and no change to the queue or the tolerances. **EEG passed:** all 163 windows were processed without a
+drop and matched the reference (maximum score error 1.02e-11). Median, p99 and maximum commit-to-publication
+times were 458, 498 and 501 ms, scheduled arrival to publication had a p99 of 505 ms, and none of the 468 blocks
+was committed late (maximum producer delay 16.3 ms). **MEG failed:** 91 of 163 windows were processed and 72
+dropped, without encoder errors. At one window per second this host needs about 1.8 s per MEG window, so the
+failure is compute time and not host load.
+
+These are diagnostic results with seeded weights. Pretrained accuracy and the G20 latency criterion remain open.
