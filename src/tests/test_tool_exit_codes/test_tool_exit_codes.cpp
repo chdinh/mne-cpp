@@ -966,6 +966,11 @@ void TestToolExitCodes::rejectedFileOperations_data()
     refuse("mne_smooth", {"--src", space, "--stc", input, "--out", out, "--hemi", "left"}, "Choose --hemi lh or --hemi rh");
 
     // Preprocessing
+    refuse("mne_anonymize", {"--json", "--bogus"}, "bogus");
+    refuse("mne_anonymize", {"--json"}, "Specify a FIFF recording with --in");
+    refuse("mne_anonymize", {"--in", raw, "--out", out, "--progress", "loud"}, "--progress");
+    refuse("mne_anonymize", {"--json", "--in", m_sMissingFile, "--out", out}, "Check that the input is a file");
+    refuse("mne_anonymize", {"--json", "--in", input, "--out", out}, "Anonymization failed");
     refuse("mne_compensate_data", {"--in", input, "--out", input, "--grade", "0"}, "preserve the input recording", raw);
     refuse("mne_dacq_annotator", {"--meas", raw, "--out", out, "--stim-ch", "STI 014", "--thresh", "0"}, "--thresh must be a positive number");
     reject("mne_rename_channels", "empty alias file", {"--fif", raw, "--alias", input}, "\n", "No aliases read");

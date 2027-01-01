@@ -17,11 +17,17 @@
 
 #include <mne/base/base.h>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdint>
 #include <filesystem>
@@ -49,7 +55,7 @@ int main(int argc, char* argv[])
     parser.add_option({{"delay"}, "Milliseconds per step.", "ms", "50", CommandLineValueInfo::integer(0, 60000)});
     parser.add_option({{"in"}, "A file to read; its size is reported.", "file", {}, CommandLineValueInfo::input_file()});
     parser.add_option({{"out"}, "The file to write the number of steps into.", "file", {}, CommandLineValueInfo::output_file()});
-    parser.add_option({{"mode"}, "How to end.", "mode", "succeed", CommandLineValueInfo::one_of({"succeed", "fail", "empty", "mixed", "multiple", "incomplete", "wrong_type", "difference"})});
+    parser.add_option({{"mode"}, "How to end.", "mode", "succeed", CommandLineValueInfo::one_of({"succeed", "fail", "empty", "mixed", "multiple", "incomplete", "wrong_type", "difference", "crash", "verbose"})});
     parser.add_option({{"weight"}, "Weights to add up; may be repeated.", "w", {}, CommandLineValueInfo{.type = CommandLineType::Number, .repeatable = true}});
     parser.add_positional_argument("label", "A text the result repeats.");
     parser.add_json_option(JSONObject{{"type", "object"},
@@ -80,6 +86,21 @@ int main(int argc, char* argv[])
     if (mode == "incomplete" || mode == "wrong_type") {
         std::fputs(mode == "incomplete" ? "{}\n" : "{\"steps\":\"three\"}\n", stdout);
         return 0;
+    }
+    if (mode == "crash") {
+        // Ended as by a crash, but without the report of the system
+#ifdef _WIN32
+        TerminateProcess(GetCurrentProcess(), 0xC0000005U); // STATUS_ACCESS_VIOLATION
+#else
+        std::raise(SIGKILL);
+#endif
+    }
+    if (mode == "verbose") {
+        // 30003 bytes of two-byte letters behind one of a single byte, so that an even limit falls inside a letter
+        std::fputs("a", stderr);
+        for (int i = 0; i < 15001; ++i) {
+            std::fputs("\xC3\xA4", stderr);
+        }
     }
     if (mode == "difference") {
         std::fputs("{\"steps\":3}\n", stdout);

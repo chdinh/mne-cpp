@@ -581,6 +581,7 @@ public:
     void drivesSyntheticControls();
     void describesItselfAndOffersTheTools();
     void refusesToolsWithoutConsent();
+    void keepsSubjectToolsInsideTheGrant();
     void reportsProgressAndServesTasks();
     void runsBatchesWithIndividualPermissions();
     void revokesActiveSessions();
@@ -684,6 +685,16 @@ void TestMneMcp::dispatchesInstalledCommands()
         MNE_VERIFY(rejected.std_out.empty());
         MNE_COMPARE(JSONDocument::from_json(rejected.std_err).object()["code"].to_string(), std::string("usage"));
     }
+
+    // For people: the commands under the name of their group, the help without arguments, a hint for a stray word
+    const auto text = dispatch({"list"});
+    MNE_VERIFY(text.ok());
+    MNE_VERIFY(text.std_out.contains(commands[0]["group"].to_std_string()) && text.std_out.contains("  mne mcp"));
+    const auto help = dispatch({});
+    MNE_VERIFY(help.ok() && help.std_out.contains("mne list"));
+    const auto stray = dispatch({"list", "everything"});
+    MNE_COMPARE(stray.exit_code, 2);
+    MNE_VERIFY(stray.std_err.contains("without additional arguments"));
 
     // Exercise the real transport. The command must enter the gateway's stdio loop without a text preamble.
     Gateway gateway;
@@ -1136,7 +1147,9 @@ void TestMneMcp::pollsScanEvents()
     const auto type = gateway.request("events/list")["result"]["events"][0].to_object();
     MNE_COMPARE(type["name"].to_string(), std::string_view("scan.event"));
     MNE_COMPARE(type["delivery"][0].to_string(), std::string_view("poll"));
+    MNE_COMPARE(gateway.request("events/list", JSONObject{{"cursor", "next"}})["error"]["code"].to_int(), -32602);
     MNE_COMPARE(gateway.request("events/stream")["error"]["code"].to_int(), -32026);
+    MNE_COMPARE(gateway.request("events/poll")["error"]["code"].to_int(), -32602);
     MNE_COMPARE(gateway.request("events/poll", JSONObject{{"name", "unknown"}})["error"]["code"].to_int(), -32023);
     JSONObject options{{"name", "scan.event"}, {"arguments", JSONObject{{"instance", application.id()}}}};
     const auto poll = [&]() {
@@ -1185,9 +1198,40 @@ void TestMneMcp::pollsScanEvents()
     };
     MNE_VERIFY(application.registry().add(*log, true));
     MNE_COMPARE(poll()["error"]["code"].to_int(), -32024);
+
+    // A log that contradicts itself is an error. Events are never made up or passed on unchecked.
+    options.insert("cursor", initial["cursor"]);
+    options.remove("maxAgeMs");
+    const JSONObject valid{{"sequence", 2}, {"kind", "marker"}, {"severity", "info"}, {"sample", 12302}, {"time", "2026-01-02T03:04:06.010Z"}};
+    const auto answers = [&](const JSONObject& reply) {
+        log->handler = [reply](const JSONObject&) -> CommandOutcome {
+            return JSONValue(reply);
+        };
+        return application.registry().add(*log, true) ? poll() : JSONObject{};
+    };
+    MNE_COMPARE(answers(JSONObject{{"last", 2}, {"events", JSONArray{valid}}})["result"]["events"].to_array().size(), std::size_t{1});
+    MNE_COMPARE(answers(JSONObject{{"events", JSONArray{}}})["error"]["code"].to_int(), -32000);
+    MNE_COMPARE(answers(JSONObject{{"last", 2}})["error"]["code"].to_int(), -32000);
+    for (const auto& [key, wrong] : {std::pair<const char*, JSONValue>{"sequence", 3}, {"sequence", 1}, {"time", "yesterday"}, {"sample", "first"}, {"kind", 7}}) {
+        auto broken = valid;
+        broken.insert(key, wrong);
+        MNE_VERIFY2(answers(JSONObject{{"last", 2}, {"events", JSONArray{broken}}})["error"]["message"].to_string().contains("invalid event"), key);
+    }
+    log->handler = [](const JSONObject&) -> CommandOutcome {
+        return std::unexpected(CommandError{"io", "The log cannot be read", {}});
+    };
+    MNE_VERIFY(application.registry().add(*log, true));
+    MNE_COMPARE(poll()["error"]["code"].to_int(), -32000);
+    // A cursor ahead of the log belongs to another run of the session
+    options.insert("cursor", initial["cursor"].to_std_string().substr(0, initial["cursor"].to_std_string().rfind('/') + 1) + "99");
+    const auto ahead = answers(JSONObject{{"last", 2}, {"events", JSONArray{}}})["result"].to_object();
+    MNE_VERIFY(ahead["truncated"].to_bool() && ahead["events"].to_array().empty());
+    options.insert("arguments", JSONObject{{"instance", "mne_scan-0"}});
+    MNE_COMPARE(poll()["error"]["code"].to_int(), -32023);
     const auto legacy = gateway.request("initialize", JSONObject{{"protocolVersion", "2025-11-25"}}, false);
     MNE_VERIFY(!legacy["result"]["capabilities"]["extensions"].to_object().contains(extension));
     MNE_COMPARE(gateway.request("events/list", {}, false)["error"]["code"].to_int(), -32601);
+    MNE_COMPARE(gateway.finish(), 0);
 }
 
 //=============================================================================================================
@@ -2340,6 +2384,18 @@ void TestMneMcp::refusesToolsWithoutConsent()
     MNE_VERIFY(failed["content"][0]["text"].to_string().find("--mode succeed") != std::string::npos);
     MNE_COMPARE(granted.finish(), 0);
 
+    // A crash, a hanging tool and a flood of messages are told apart, and the client gets a bounded, valid text
+    Gateway limited;
+    MNE_VERIFY(limited.start({"--no-apps", "--no-tools", "--tool", tool, "--write-root", mne::utf8_from_path(writable.path()), "--tool-timeout", "3"}, true));
+    MNE_COMPARE(error_code(limited.call("mne_tool_mcp_fake_tool", JSONObject{{"mode", "crash"}})), std::string("crashed"));
+    MNE_COMPARE(error_code(limited.call("mne_tool_mcp_fake_tool", JSONObject{{"steps", 1}, {"delay", 30000}})), std::string("timeout"));
+    const JSONObject verbose = limited.call("mne_tool_mcp_fake_tool", JSONObject{{"mode", "verbose"}, {"delay", 0}});
+    MNE_VERIFY(!verbose["isError"].to_bool(true) && verbose["structuredContent"]["truncated"].to_bool());
+    const std::string kept = verbose["structuredContent"]["stderr"].to_std_string();
+    MNE_COMPARE(kept.size(), std::size_t{1 + 2 * 9999} + std::string("\n…").size());
+    MNE_VERIFY(kept.ends_with("ä\n…"));
+    MNE_COMPARE(limited.finish(), 0);
+
     // In-place FIFF edits and subject-tree outputs need a write grant even though they also read input data.
     const auto rename = executable("mne_rename_channels");
     const auto setup = executable("mne_setup_mri");
@@ -2358,6 +2414,61 @@ void TestMneMcp::refusesToolsWithoutConsent()
         MNE_COMPARE(error_code(editing.call("mne_tool_setup_mri", JSONObject{{"subject", "sample"}, {"subjects-dir", writable.path().string()}, {"mri", JSONArray{outside.string()}}})), std::string("forbidden"));
         MNE_COMPARE(editing.finish(), 0);
     }
+}
+
+//=============================================================================================================
+
+void TestMneMcp::keepsSubjectToolsInsideTheGrant()
+{
+    namespace fs = std::filesystem;
+    const auto setup = executable("mne_setup_mri");
+    const auto watershed = executable("mne_watershed_bem");
+    if (!fs::exists(setup) || !fs::exists(watershed)) {
+        MNE_SKIP("mne_setup_mri and mne_watershed_bem are not built");
+    }
+    mne::TemporaryDirectory granted;
+    mne::TemporaryDirectory elsewhere;
+    MNE_VERIFY(granted.is_valid() && elsewhere.is_valid());
+    const auto subjects = granted.path() / "subjects";
+    const auto sample = subjects / "sample";
+    MNE_VERIFY(fs::create_directories(sample / "mri") && fs::create_directories(subjects / "other"));
+
+    // Only the folder of one subject is granted
+    Gateway gateway;
+    MNE_VERIFY(gateway.start({"--no-apps", "--no-tools", "--tool", utf8_from_path(setup), "--tool", utf8_from_path(watershed), "--write-root", utf8_from_path(sample)}, true));
+    const auto code = [&](const char* tool, const std::string& subject, JSONObject more = {}) {
+        more.insert("subject", subject);
+        more.insert("subjects-dir", utf8_from_path(subjects));
+        return error_code(gateway.call(tool, more));
+    };
+    // The tool itself finds no MRI there, so the call passed the permission check
+    MNE_COMPARE(code("mne_tool_setup_mri", "sample"), std::string("mri"));
+    MNE_COMPARE(code("mne_tool_setup_mri", "sample", JSONObject{{"mri", JSONArray{"T1.mgz"}}}), std::string("mri"));
+    for (const char* tool : {"mne_tool_setup_mri", "mne_tool_watershed_bem"}) {
+        MNE_COMPARE(code(tool, "other"), std::string("forbidden"));
+        for (const char* name : {"", ".", "..", "../other", "sample/../other", "C:other"}) {
+            MNE_VERIFY2(code(tool, name) == "invalid_params", name);
+        }
+    }
+    MNE_COMPARE(code("mne_tool_setup_mri", "sample", JSONObject{{"mri", JSONArray{utf8_from_path(elsewhere.path() / "T1.mgz")}}}), std::string("forbidden"));
+
+    // A linked folder inside the granted subject must not lead the output out of it
+    std::error_code error;
+    fs::create_directory_symlink(elsewhere.path(), sample / "mri" / "T1-neuromag", error);
+    if (error) {
+        MNE_COMPARE(gateway.finish(), 0);
+        MNE_SKIP("this account cannot create symbolic links");
+    }
+    MNE_COMPARE(code("mne_tool_setup_mri", "sample", JSONObject{{"mri", JSONArray{"T1.mgz"}}}), std::string("forbidden"));
+    fs::create_directory_symlink(elsewhere.path(), sample / "bem", error);
+    MNE_VERIFY(!error);
+    MNE_COMPARE(code("mne_tool_watershed_bem", "sample"), std::string("forbidden"));
+    MNE_VERIFY(fs::remove_all(sample / "mri") > 0);
+    fs::create_directory_symlink(elsewhere.path(), sample / "mri", error);
+    MNE_VERIFY(!error);
+    MNE_COMPARE(code("mne_tool_setup_mri", "sample"), std::string("forbidden"));
+    MNE_VERIFY(fs::is_empty(elsewhere.path()));
+    MNE_COMPARE(gateway.finish(), 0);
 }
 
 //=============================================================================================================
@@ -2812,4 +2923,4 @@ void TestMneMcp::reportsBrokenToolsAndApplications()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(discoversAnalysisSkills), MNE_TEST(negotiatesBrowserApps), MNE_TEST(pollsScanEvents), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(drivesSyntheticControls), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(runsBatchesWithIndividualPermissions), MNE_TEST(revokesActiveSessions), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))
+MNE_TEST_MAIN(TestMneMcp, MNE_TEST(commandLine), MNE_TEST(dispatchesInstalledCommands), MNE_TEST(readsLocalRecordings), MNE_TEST(discoversAnalysisSkills), MNE_TEST(negotiatesBrowserApps), MNE_TEST(pollsScanEvents), MNE_TEST(configuresClients), MNE_TEST(listsToolsWithoutApplications), MNE_TEST(checksProtocolVersionsAndMessages), MNE_TEST(servesTheInitializeHandshake), MNE_TEST(generatesToolsFromTheRegistry), MNE_TEST(observesAndIsRefusedUntilGranted), MNE_TEST(logsToolCalls), MNE_TEST(addressesControlsParametersAndCommands), MNE_TEST(reportsRegistryChangesAndResourceUpdates), MNE_TEST(waitsAndCancels), MNE_TEST(choosesAmongSeveralApplications), MNE_TEST(remembersRegistries), MNE_TEST(agentControlsTheScanService), MNE_TEST(drivesSyntheticControls), MNE_TEST(describesItselfAndOffersTheTools), MNE_TEST(refusesToolsWithoutConsent), MNE_TEST(keepsSubjectToolsInsideTheGrant), MNE_TEST(reportsProgressAndServesTasks), MNE_TEST(runsBatchesWithIndividualPermissions), MNE_TEST(revokesActiveSessions), MNE_TEST(startsApplicationsOnDemand), MNE_TEST(leavesTheUsersInstanceAlone), MNE_TEST(reportsBrokenToolsAndApplications))
