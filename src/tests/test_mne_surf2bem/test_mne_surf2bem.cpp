@@ -29,17 +29,20 @@
 
 #include "../common/mne_test.h"
 #include "../common/test_files.h"
+#include <mne/base/json.h>
 #include <mne/base/process.h>
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
 #include <mne/fwd/bem/bem_surface_set.h>
 #include <mne/fwd/bem/bem_surface.h>
 #include <mne/base/temporary_directory.h>
+#include <mne/core/constants.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cmath>
 #include <format>
 #include <vector>
 #include <string>
@@ -95,6 +98,7 @@ public:
     void testShiftOracle();
     void testArgumentErrors();
     void testInputErrors();
+    void testJsonResult();
 
     void cleanupTestCase();
 
@@ -795,6 +799,73 @@ void TestMneSurf2Bem::testInputErrors()
 
 //=============================================================================================================
 
+void TestMneSurf2Bem::testJsonResult()
+{
+    if (!m_bAppAvailable) {
+        MNE_SKIP("mne_surf2bem executable not found");
+    }
+
+    // The layers are reported as written, from the outside in: head, skull, brain, each with its own conductivity and extent in m
+    const std::string out = mne::utf8_from_path(m_tempDir.file_path("json-bem.fif"));
+    MNE_COMPARE(run({"--surf", dataFile("head.surf"), "--id", "4", "--sigma", "0.31",
+                     "--surf", dataFile("brain.surf"), "--id", "1", "--sigma", "0.33",
+                     "--surf", dataFile("skull.surf"), "--id", "3",
+                     "--checkmore", "--progress", "none", "--json", "--fif", out}),
+                0);
+    const auto result = JSONDocument::from_json(m_sLastOutput).object();
+    MNE_VERIFY2(result["layers"].is_array(), m_sLastOutput);
+    MNE_VERIFY(result["files"].to_array() == JSONArray{out});
+    MNE_VERIFY(result["topology_checked"].to_bool() && result["thickness_checked"].to_bool());
+    const auto written = BEMSurfaceSet::read(path_from_utf8(out));
+    MNE_VERIFY(written.has_value());
+    const auto layers = result["layers"].to_array();
+    MNE_COMPARE(layers.size(), std::size_t{3});
+    const int ids[] = {4, 3, 1};
+    for (std::size_t k = 0; k < 3; ++k) {
+        const BEMSurface& surf = (*written)[k];
+        MNE_COMPARE(layers[k]["id"].to_int(), ids[k]);
+        MNE_COMPARE(layers[k]["id"].to_int(), static_cast<int>(surf.id));
+        MNE_COMPARE(layers[k]["vertices"].to_int(), static_cast<int>(surf.np));
+        MNE_COMPARE(layers[k]["triangles"].to_int(), static_cast<int>(surf.ntri));
+        MNE_COMPARE(layers[k]["fiff_coord_frame"].to_int(), FIFFV_COORD_MRI);
+        for (int axis = 0; axis < 3; ++axis) {
+            const auto i = static_cast<std::size_t>(axis);
+            MNE_VERIFY(std::abs(layers[k]["min_m"][i].to_double() - static_cast<double>(surf.rr.col(axis).minCoeff())) < 1e-7);
+            MNE_VERIFY(std::abs(layers[k]["max_m"][i].to_double() - static_cast<double>(surf.rr.col(axis).maxCoeff())) < 1e-7);
+        }
+    }
+    MNE_VERIFY(std::abs(layers[0]["conductivity_S_per_m"].to_double() - 0.31) < 1e-7);
+    MNE_VERIFY(!layers[1].to_object().contains("conductivity_S_per_m"));
+    MNE_VERIFY(std::abs(layers[2]["conductivity_S_per_m"].to_double() - 0.33) < 1e-7);
+
+    // Nothing is written and nothing was checked
+    MNE_COMPARE(run({"--surf", dataFile("head.surf"), "--id", "4", "--json"}), 0);
+    const auto dry = JSONDocument::from_json(m_sLastOutput).object();
+    MNE_VERIFY(dry["files"].to_array().empty() && !dry["topology_checked"].to_bool(true) && !dry["thickness_checked"].to_bool(true));
+
+    // A failure is one JSON object that names the cause, not log lines
+    const auto fails = [this](const mne::StringList& args, const char* code, std::string_view reason) {
+        MNE_VERIFY(run(args) != 0);
+        const auto error = JSONDocument::from_json(m_sLastOutput).object();
+        MNE_COMPARE(error["type"].to_string(), std::string("error"));
+        MNE_COMPARE(error["code"].to_string(), std::string(code));
+        MNE_VERIFY2(error["message"].to_string().contains(reason), m_sLastOutput);
+    };
+    fails({"--json", "--surf", dataFile("head.surf"), "--shift", "inf"}, "usage", "finite shift in mm");
+    const auto copy = mne::utf8_from_path(m_tempDir.file_path("own_output.surf"));
+    MNE_VERIFY(std::filesystem::copy_file(path_from_utf8(dataFile("head.surf")), path_from_utf8(copy)));
+    const auto bytes = std::filesystem::file_size(path_from_utf8(copy));
+    fails({"--json", "--surf", copy, "--id", "4", "--fif", copy}, "conversion", "distinct from the input");
+    MNE_COMPARE(std::filesystem::file_size(path_from_utf8(copy)), bytes);
+
+    // A tetrahedron of 100 mm without its last face is no closed surface, so a solid angle is missing
+    const std::string open = mne::utf8_from_path(m_tempDir.file_path("open.tri"));
+    static_cast<void>(mne::test::write_file(open, "4\n0 0 0\n100 0 0\n0 100 0\n0 0 100\n3\n1 3 2\n1 2 4\n1 4 3\n"));
+    fails({"--json", "--tri", open, "--id", "4", "--check"}, "conversion", "is not complete");
+}
+
+//=============================================================================================================
+
 void TestMneSurf2Bem::cleanupTestCase()
 {
 }
@@ -803,4 +874,4 @@ void TestMneSurf2Bem::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneSurf2Bem, MNE_TEST(testHelp), MNE_TEST(testVersion), MNE_TEST(testNoArgs), MNE_TEST(testMissingInputFile), MNE_TEST(testSingleSurfConversion), MNE_TEST(testMultiSurfConversion), MNE_TEST(testSurfConversionWithCheck), MNE_TEST(testOverwriteOutput), MNE_TEST(testThreeLayerOracle), MNE_TEST(testTriOracle), MNE_TEST(testShiftOracle), MNE_TEST(testArgumentErrors), MNE_TEST(testInputErrors))
+MNE_TEST_MAIN(TestMneSurf2Bem, MNE_TEST(testHelp), MNE_TEST(testVersion), MNE_TEST(testNoArgs), MNE_TEST(testMissingInputFile), MNE_TEST(testSingleSurfConversion), MNE_TEST(testMultiSurfConversion), MNE_TEST(testSurfConversionWithCheck), MNE_TEST(testOverwriteOutput), MNE_TEST(testThreeLayerOracle), MNE_TEST(testTriOracle), MNE_TEST(testShiftOracle), MNE_TEST(testArgumentErrors), MNE_TEST(testInputErrors), MNE_TEST(testJsonResult))

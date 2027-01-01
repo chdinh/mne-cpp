@@ -509,6 +509,87 @@ public:
         }
     }
 
+    void testInsert4DCompAlignment()
+    {
+        if (!toolExists("mne_insert_4D_comp"))
+            MNE_SKIP("mne_insert_4D_comp not found");
+        const std::string rawFile = m_sResourcePath + "MEG/sample/sample_audvis_trunc_raw.fif";
+        if (!std::filesystem::exists(mne::path_from_utf8(rawFile)))
+            MNE_SKIP("Raw data not available");
+
+        const auto write = [this](const char* name, const std::string& content) {
+            const std::string file = mne::utf8_from_path(m_tempDir.file_path(name));
+            static_cast<void>(mne::test::write_file(file, content));
+            return file;
+        };
+        const auto raw = mne::read_raw_fif(rawFile).value();
+        std::string values;
+        for (int i = raw.first_samp; i <= raw.last_samp; ++i) {
+            values += "1e-12 -2e-12\n";
+        }
+        const std::string data = write("align-data.txt", values);
+        const std::string out = mne::utf8_from_path(m_tempDir.file_path("aligned_raw.fif"));
+        const auto insert = [&](const std::string& refpos, const std::string& megpos, const std::string& output) {
+            std::filesystem::remove(mne::path_from_utf8(output));
+            return invokeTool("mne_insert_4D_comp", {"--in", rawFile, "--ref", data, "--refpos", refpos, "--megpos", megpos, "--out", output, "--json"}, 120000);
+        };
+
+        // The device frame is the reference frame turned by 90 degrees about z and moved by (10, -20, 30) mm:
+        // (x, y, z) -> (10 - y, x - 20, z + 30). Three landmarks lie in one plane, where a mirror image fits as well.
+        const std::string references = "MCx 100 0 50\nMCy -40 60 20\n";
+        const std::string refpos = write("refpos.txt", "# name x y z in mm\n" + references + "nasion 0 90 0\nleft -70 0 0\nright 80 0 0\n");
+        const std::string megpos = write("megpos.txt", "right 10 60 30\nnasion -80 -20 30\nleft 10 -90 30\n");
+        const auto aligned = insert(refpos, megpos, out);
+        MNE_VERIFY2(aligned.exit_code == 0, aligned.std_err);
+        const auto result = mne::JSONDocument::from_json(aligned.std_out).object();
+        MNE_COMPARE(result["landmarks"].to_int(), 3);
+        MNE_COMPARE(result["reference_channels"].to_int(), 2);
+        MNE_COMPARE(result["reference_unit"].to_string(), std::string("T"));
+        MNE_VERIFY(result["alignment_rms_m"].to_double() < 1e-7);
+        const double expected[2][3] = {{0.010, 0.080, 0.080}, {-0.050, -0.060, 0.050}};
+        const auto merged = mne::read_raw_fif(out).value();
+        for (std::size_t k = 0; k < 2; ++k) {
+            const auto& channel = merged.info.chs[static_cast<std::size_t>(raw.info.nchan) + k];
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                MNE_VERIFY(std::abs(result["device_positions_m"][k][axis].to_double() - expected[k][axis]) < 1e-7);
+                MNE_VERIFY(std::abs(static_cast<double>(channel.chpos.r0(static_cast<int>(axis))) - expected[k][axis]) < 1e-7);
+            }
+        }
+        Eigen::MatrixXd samples, times;
+        MNE_VERIFY(merged.read_raw_segment(samples, times, merged.first_samp, merged.first_samp + 9));
+        MNE_VERIFY(std::abs(samples(raw.info.nchan, 0) - 1e-12) < 1e-19 && std::abs(samples(raw.info.nchan + 1, 9) + 2e-12) < 1e-19);
+
+        // A rigid fit cannot absorb a size that differs by 10 %. What remains is 10 % of the distance of each
+        // landmark to their centroid: 0.1 * 50 * sqrt(2) mm for the corners of a square of 100 mm.
+        const std::string square = write("square.txt", references + "a 50 50 0\nb -50 50 0\nc -50 -50 0\nd 50 -50 0\n");
+        const std::string larger = write("larger.txt", "a 55 55 0\nb -55 55 0\nc -55 -55 0\nd 55 -55 0\n");
+        const auto scaled = insert(square, larger, mne::utf8_from_path(m_tempDir.file_path("scaled_raw.fif")));
+        MNE_VERIFY2(scaled.exit_code == 0, scaled.std_err);
+        MNE_VERIFY(std::abs(mne::JSONDocument::from_json(scaled.std_out)["alignment_rms_m"].to_double() - 0.005 * std::sqrt(2.0)) < 1e-7);
+
+        const auto refuses = [&](const mne::ProcessResult& run, std::string_view reason) {
+            MNE_COMPARE(run.exit_code, 1);
+            // Notes about the recording may come first. The error object is the last line.
+            const std::string_view lines = mne::trimmed(run.std_err);
+            const auto error = mne::JSONDocument::from_json(std::string(lines.substr(lines.rfind('\n') + 1)));
+            MNE_VERIFY2(error["message"].to_string().contains(reason), run.std_err);
+        };
+        const std::string bad = mne::utf8_from_path(m_tempDir.file_path("refused_raw.fif"));
+        refuses(insert(refpos, write("two.txt", "nasion -80 -20 30\nleft 10 -90 30\n"), bad), "at least three matching");
+        refuses(insert(refpos, write("unknown.txt", "nasion -80 -20 30\nleft 10 -90 30\ninion 0 0 0\n"), bad), "Missing matching landmark inion");
+        refuses(insert(write("line.txt", references + "a 0 0 0\nb 10 0 0\nc 20 0 0\n"), write("line-meg.txt", "a 0 0 0\nb 10 0 0\nc 20 0 0\n"), bad), "non-collinear");
+        refuses(insert(write("one.txt", "MCx 100 0 50\n"), megpos, bad), "every reference");
+        refuses(insert(write("twice.txt", references + "MCx 0 0 0\n"), megpos, bad), "unique name");
+        refuses(insert(write("huge.txt", references + "nasion 1e60 0 0\n"), megpos, bad), "unique name and x y z");
+        refuses(insert(mne::utf8_from_path(m_tempDir.file_path("absent.txt")), megpos, bad), "every reference");
+        MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(bad)));
+
+        // The merged file already has REF001, and no input may be overwritten
+        refuses(invokeTool("mne_insert_4D_comp", {"--in", out, "--ref", data, "--out", bad, "--json"}, 120000), "REF001 already exists");
+        refuses(invokeTool("mne_insert_4D_comp", {"--in", out, "--ref", data, "--out", data, "--json"}, 120000), "distinct from the recording");
+        MNE_COMPARE(mne::test::file_size(data), values.size());
+    }
+
     //=========================================================================================================
     // mne_sensor_locations
     //=========================================================================================================
@@ -3429,6 +3510,6 @@ public:
     }
 };
 
-MNE_TEST_MAIN(TestToolDataPipeline, MNE_TEST(testRawToBidsTriggerClock), MNE_TEST(testProcessRawHelp), MNE_TEST(testProcessRawSaveData), MNE_TEST(testEpochs2MatValidation), MNE_TEST(testEpochs2MatRoundTrip), MNE_TEST(testCompensateDataHelp), MNE_TEST(testFixMagCoilTypesHelp), MNE_TEST(testRenameChannelsHelp), MNE_TEST(testAddToMeasInfoHelp), MNE_TEST(testCreateCompDataHelp), MNE_TEST(testInsert4DCompHelp), MNE_TEST(testInsert4DComp), MNE_TEST(testSensorLocations), MNE_TEST(testEvokedDataSummary), MNE_TEST(testTransformPointsRoundTrip), MNE_TEST(testAddTriggers), MNE_TEST(testFixStim14KeepsLowByteOfSti014), MNE_TEST(testFixStim14KeepsLow16BitsOfSti101), MNE_TEST(testToggleSkipsTurnsSkipsOffAndOn), MNE_TEST(testListProj), MNE_TEST(testListCoilDefinitions), MNE_TEST(testAverageEstimates), MNE_TEST(testConvertSurfaceHelp), MNE_TEST(testConvertDigDataHelp), MNE_TEST(testRaw2MatHelp), MNE_TEST(testBrainVision2FiffHelp), MNE_TEST(testCtf2FiffHelp), MNE_TEST(testCtfDig2FiffHelp), MNE_TEST(testEximia2FiffMatchesPython), MNE_TEST(testEximia2FiffDigitizer), MNE_TEST(testKit2FiffHelp), MNE_TEST(testTufts2FiffHelp), MNE_TEST(testMakeCorSetHelp), MNE_TEST(testForwardSolutionHelp), MNE_TEST(testPrepareBemModelHelp), MNE_TEST(testMakeSphereBemHelp), MNE_TEST(testAverageForwardSolutionsHelp), MNE_TEST(testAddPatchInfoHelp), MNE_TEST(testAnnot2LabelsHelp), MNE_TEST(testMakeMorphMapsHelp), MNE_TEST(testMorphLabelsHelp), MNE_TEST(testSimuHelp), MNE_TEST(testSetupForwardModelHelp), MNE_TEST(testVolumeData2MriHelp), MNE_TEST(testCheckSurfaceRun), MNE_TEST(testSensitivityMapNorm), MNE_TEST(testSensitivityMapSvd), MNE_TEST(testListBemExtended), MNE_TEST(testCompareFifDifferentFiles), MNE_TEST(testCollectTransformsRun), MNE_TEST(testEdf2FiffConvert), MNE_TEST(testBrainVisionCalibrationAndMarkers), MNE_TEST(testBrainVision2FiffConvert), MNE_TEST(testRaw2MatConvert), MNE_TEST(testRenderRawAndBrain), MNE_TEST(testConvertSurfaceToTri), MNE_TEST(testConvertSurfaceToFif), MNE_TEST(testConvertSurfaceToSmf), MNE_TEST(testProcessRawEventsOut), MNE_TEST(testProcessRawFilter), MNE_TEST(testProcessRawDecim), MNE_TEST(testProcessRawProjon), MNE_TEST(testProcessRawAllEvents), MNE_TEST(testSimuBasic), MNE_TEST(testSimuWithCov), MNE_TEST(testAnnot2LabelsConvert), MNE_TEST(testSurf2BemConvert), MNE_TEST(testSurf2BemCheck), MNE_TEST(testInverseOperatorAssemble), MNE_TEST(testComputeMne), MNE_TEST(testComputeMneDspm), MNE_TEST(testComputeMneSloreta), MNE_TEST(testComputeMneFwdMode), MNE_TEST(testMapData), MNE_TEST(testLabelSsp), MNE_TEST(testComputeCmne), MNE_TEST(testDipoleFitApplication), MNE_TEST(testMakeMovie), MNE_TEST(testVolumeData2Mri), MNE_TEST(testVolumeSourceSpaceIsReadable), MNE_TEST(testMakeUniformStc), MNE_TEST(testMakeUniformStcRejectsBadInput), MNE_TEST(testProcessStc), MNE_TEST(testComputeRawInverse), MNE_TEST(testCov2Proj), MNE_TEST(testShowFiffVerbose), MNE_TEST(testShowFiffBlocks), MNE_TEST(testShowEvoked), MNE_TEST(testShowCovariance), MNE_TEST(testShowFiffBem), MNE_TEST(testShowFiffFwd), MNE_TEST(testListSourceSpace), MNE_TEST(testListSourceSpaceVert), MNE_TEST(testListSourceSpaceDip), MNE_TEST(testMakeSphereBemRun), MNE_TEST(testMakeScalpSurfacesRun), MNE_TEST(testPrepareBemModelRun), MNE_TEST(testAddPatchInfoRun), MNE_TEST(testAverageForwardSolutionsRun), MNE_TEST(testMakeEegLayout), MNE_TEST(testMarkBadChannels), MNE_TEST(testCompareFifSameFile), MNE_TEST(testConvertDigDataRun), MNE_TEST(testFixMagCoilTypesRun), MNE_TEST(testMakeSourceSpace), MNE_TEST(testComputeRawInverseDspm), MNE_TEST(testComputeRawInverseSloreta), MNE_TEST(testComputeRawInverseNormalComp), MNE_TEST(testProcessRawAnon), MNE_TEST(testCompensateDataSameGrade), MNE_TEST(testRenameChannelsJson), MNE_TEST(testRenameChannelsRun), MNE_TEST(testConvertSurfaceTriToFif), MNE_TEST(testConvertSurfaceFifToTri), MNE_TEST(testShowFiffSrc), MNE_TEST(testListBemSol), MNE_TEST(testListBem3Layer), MNE_TEST(testCheckSurface3Layer), MNE_TEST(testCollectTransformsEvoked), MNE_TEST(testConvertSurfaceMeters), MNE_TEST(testMakeSourceSpaceOct), MNE_TEST(testProcessRawFilterCustomWidth), MNE_TEST(testProcessRawFilterDecim), MNE_TEST(testAnnot2LabelsRh), MNE_TEST(testCompareFifEvCov), MNE_TEST(testShowFiffWithTag), MNE_TEST(testConvertNcov), MNE_TEST(testDacqAnnotatorEventRoundTrip), MNE_TEST(testCheckEegLocations))
+MNE_TEST_MAIN(TestToolDataPipeline, MNE_TEST(testRawToBidsTriggerClock), MNE_TEST(testProcessRawHelp), MNE_TEST(testProcessRawSaveData), MNE_TEST(testEpochs2MatValidation), MNE_TEST(testEpochs2MatRoundTrip), MNE_TEST(testCompensateDataHelp), MNE_TEST(testFixMagCoilTypesHelp), MNE_TEST(testRenameChannelsHelp), MNE_TEST(testAddToMeasInfoHelp), MNE_TEST(testCreateCompDataHelp), MNE_TEST(testInsert4DCompHelp), MNE_TEST(testInsert4DComp), MNE_TEST(testInsert4DCompAlignment), MNE_TEST(testSensorLocations), MNE_TEST(testEvokedDataSummary), MNE_TEST(testTransformPointsRoundTrip), MNE_TEST(testAddTriggers), MNE_TEST(testFixStim14KeepsLowByteOfSti014), MNE_TEST(testFixStim14KeepsLow16BitsOfSti101), MNE_TEST(testToggleSkipsTurnsSkipsOffAndOn), MNE_TEST(testListProj), MNE_TEST(testListCoilDefinitions), MNE_TEST(testAverageEstimates), MNE_TEST(testConvertSurfaceHelp), MNE_TEST(testConvertDigDataHelp), MNE_TEST(testRaw2MatHelp), MNE_TEST(testBrainVision2FiffHelp), MNE_TEST(testCtf2FiffHelp), MNE_TEST(testCtfDig2FiffHelp), MNE_TEST(testEximia2FiffMatchesPython), MNE_TEST(testEximia2FiffDigitizer), MNE_TEST(testKit2FiffHelp), MNE_TEST(testTufts2FiffHelp), MNE_TEST(testMakeCorSetHelp), MNE_TEST(testForwardSolutionHelp), MNE_TEST(testPrepareBemModelHelp), MNE_TEST(testMakeSphereBemHelp), MNE_TEST(testAverageForwardSolutionsHelp), MNE_TEST(testAddPatchInfoHelp), MNE_TEST(testAnnot2LabelsHelp), MNE_TEST(testMakeMorphMapsHelp), MNE_TEST(testMorphLabelsHelp), MNE_TEST(testSimuHelp), MNE_TEST(testSetupForwardModelHelp), MNE_TEST(testVolumeData2MriHelp), MNE_TEST(testCheckSurfaceRun), MNE_TEST(testSensitivityMapNorm), MNE_TEST(testSensitivityMapSvd), MNE_TEST(testListBemExtended), MNE_TEST(testCompareFifDifferentFiles), MNE_TEST(testCollectTransformsRun), MNE_TEST(testEdf2FiffConvert), MNE_TEST(testBrainVisionCalibrationAndMarkers), MNE_TEST(testBrainVision2FiffConvert), MNE_TEST(testRaw2MatConvert), MNE_TEST(testRenderRawAndBrain), MNE_TEST(testConvertSurfaceToTri), MNE_TEST(testConvertSurfaceToFif), MNE_TEST(testConvertSurfaceToSmf), MNE_TEST(testProcessRawEventsOut), MNE_TEST(testProcessRawFilter), MNE_TEST(testProcessRawDecim), MNE_TEST(testProcessRawProjon), MNE_TEST(testProcessRawAllEvents), MNE_TEST(testSimuBasic), MNE_TEST(testSimuWithCov), MNE_TEST(testAnnot2LabelsConvert), MNE_TEST(testSurf2BemConvert), MNE_TEST(testSurf2BemCheck), MNE_TEST(testInverseOperatorAssemble), MNE_TEST(testComputeMne), MNE_TEST(testComputeMneDspm), MNE_TEST(testComputeMneSloreta), MNE_TEST(testComputeMneFwdMode), MNE_TEST(testMapData), MNE_TEST(testLabelSsp), MNE_TEST(testComputeCmne), MNE_TEST(testDipoleFitApplication), MNE_TEST(testMakeMovie), MNE_TEST(testVolumeData2Mri), MNE_TEST(testVolumeSourceSpaceIsReadable), MNE_TEST(testMakeUniformStc), MNE_TEST(testMakeUniformStcRejectsBadInput), MNE_TEST(testProcessStc), MNE_TEST(testComputeRawInverse), MNE_TEST(testCov2Proj), MNE_TEST(testShowFiffVerbose), MNE_TEST(testShowFiffBlocks), MNE_TEST(testShowEvoked), MNE_TEST(testShowCovariance), MNE_TEST(testShowFiffBem), MNE_TEST(testShowFiffFwd), MNE_TEST(testListSourceSpace), MNE_TEST(testListSourceSpaceVert), MNE_TEST(testListSourceSpaceDip), MNE_TEST(testMakeSphereBemRun), MNE_TEST(testMakeScalpSurfacesRun), MNE_TEST(testPrepareBemModelRun), MNE_TEST(testAddPatchInfoRun), MNE_TEST(testAverageForwardSolutionsRun), MNE_TEST(testMakeEegLayout), MNE_TEST(testMarkBadChannels), MNE_TEST(testCompareFifSameFile), MNE_TEST(testConvertDigDataRun), MNE_TEST(testFixMagCoilTypesRun), MNE_TEST(testMakeSourceSpace), MNE_TEST(testComputeRawInverseDspm), MNE_TEST(testComputeRawInverseSloreta), MNE_TEST(testComputeRawInverseNormalComp), MNE_TEST(testProcessRawAnon), MNE_TEST(testCompensateDataSameGrade), MNE_TEST(testRenameChannelsJson), MNE_TEST(testRenameChannelsRun), MNE_TEST(testConvertSurfaceTriToFif), MNE_TEST(testConvertSurfaceFifToTri), MNE_TEST(testShowFiffSrc), MNE_TEST(testListBemSol), MNE_TEST(testListBem3Layer), MNE_TEST(testCheckSurface3Layer), MNE_TEST(testCollectTransformsEvoked), MNE_TEST(testConvertSurfaceMeters), MNE_TEST(testMakeSourceSpaceOct), MNE_TEST(testProcessRawFilterCustomWidth), MNE_TEST(testProcessRawFilterDecim), MNE_TEST(testAnnot2LabelsRh), MNE_TEST(testCompareFifEvCov), MNE_TEST(testShowFiffWithTag), MNE_TEST(testConvertNcov), MNE_TEST(testDacqAnnotatorEventRoundTrip), MNE_TEST(testCheckEegLocations))
 
 #include <vector>

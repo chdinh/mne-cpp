@@ -46,7 +46,6 @@ MNESurf2BemSettings::MNESurf2BemSettings(int* argc, char** argv)
 : m_iCoordFrame(FIFFV_COORD_MRI)
 , m_bCheck(false)
 , m_bCheckMore(false)
-, m_bForce(false)
 {
     //
     // The original C tool used a custom positional argument parser where
@@ -260,7 +259,8 @@ MNESurf2BemSettings::MNESurf2BemSettings(int* argc, char** argv)
             }
             m_surfaces.back().shift = val / 1000.0f;
         } else if (arg == "--force") {
-            m_bForce = true;
+            // For scripts of the C tool, which refused defective surfaces. Here only --check looks for defects.
+            continue;
         } else if (arg == "--check") {
             m_bCheck = true;
         } else if (arg == "--checkmore") {
@@ -308,13 +308,6 @@ bool MNESurf2BemSettings::check() const
 bool MNESurf2BemSettings::checkMore() const
 {
     return m_bCheckMore;
-}
-
-//=============================================================================================================
-
-bool MNESurf2BemSettings::force() const
-{
-    return m_bForce;
 }
 
 //=============================================================================================================

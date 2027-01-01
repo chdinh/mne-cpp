@@ -114,15 +114,6 @@ public:
      */
     static bool checkSurfaceSize(const mne::BEMSurface& surf);
 
-    //=========================================================================================================
-    /**
-     * Reports the minimum and maximum triangle areas for a surface.
-     *
-     * @param[in] surf  The BEM surface.
-     * @param[in] name  Display name for the surface.
-     */
-    static void reportTriangleAreas(const mne::BEMSurface& surf, const std::string& name);
-
 private:
     //=========================================================================================================
     /**

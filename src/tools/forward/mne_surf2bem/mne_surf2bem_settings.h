@@ -128,14 +128,6 @@ public:
 
     //=========================================================================================================
     /**
-     * Returns whether to force-load surfaces with topological defects.
-     *
-     * @return True if --force was specified.
-     */
-    bool force() const;
-
-    //=========================================================================================================
-    /**
      * Returns whether the process should exit immediately (e.g., --help or --version).
      *
      * @return True if the constructor encountered --help, --version, or an error.
@@ -156,7 +148,6 @@ private:
     int m_iCoordFrame;                    /**< Coordinate frame for ASCII files. */
     bool m_bCheck;                        /**< Perform topology checks. */
     bool m_bCheckMore;                    /**< Perform thickness checks. */
-    bool m_bForce;                        /**< Force-load despite defects. */
     bool m_bShouldExit = false;           /**< True when the app should exit immediately. */
     int m_iExitCode = 0;                  /**< Exit code when m_bShouldExit is true. */
 };

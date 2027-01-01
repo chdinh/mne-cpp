@@ -71,8 +71,6 @@ int Surf2Bem::run(const CommandLineParser& parser)
         return 1;
     }
 
-    // Downsampling to an icosahedron subdivision is not implemented; ignoring --ico would write a BEM of a
-    // different density than requested
     for (const SurfaceInput& input : inputs) {
         std::error_code ec;
         if (!m_settings.outputFile().empty() && std::filesystem::equivalent(path_from_utf8(input.fileName), path_from_utf8(m_settings.outputFile()), ec)) {

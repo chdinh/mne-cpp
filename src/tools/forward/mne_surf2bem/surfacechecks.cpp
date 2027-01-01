@@ -234,18 +234,3 @@ bool SurfaceChecks::checkSurfaceSize(const BEMSurface& surf)
     }
     return true;
 }
-
-//=============================================================================================================
-
-void SurfaceChecks::reportTriangleAreas(const BEMSurface& surf, const std::string& name)
-{
-    if (surf.tri_area.size() == 0) {
-        Log::info("No triangle area data available for {}", name);
-        return;
-    }
-
-    double minArea = surf.tri_area.minCoeff();
-    double maxArea = surf.tri_area.maxCoeff();
-
-    Log::info("Triangle areas on {} surface: {:8.3f} ... {:8.3f} mm^2", name, 1e6 * minArea, 1e6 * maxArea);
-}
