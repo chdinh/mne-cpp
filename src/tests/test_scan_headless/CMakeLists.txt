@@ -27,6 +27,10 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
   mne_io
   mne_scan_core
 )
+if(TARGET mne_ml_onnx)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE
+        MNE_UBM_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../test_ml_ubm_encoder/data/")
+endif()
 
 # The test starts the service process
 add_dependencies(${PROJECT_NAME} mne_scan)

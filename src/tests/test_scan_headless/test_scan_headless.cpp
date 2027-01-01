@@ -31,6 +31,7 @@
 #include "scan_client.h"
 #include "scan_session.h"
 #include "scan_ubm_replay.h"
+#include "scan_ubm_stream.h"
 #include "scan_ubm_windows.h"
 #include <mne/engine/command_schema.h>
 #include <mne/base/byte_stream.h>
@@ -157,6 +158,7 @@ public:
     void replaysImagery();
     void replaysP300();
     void replaysFrozenProbe();
+    void observesALiveStream();
     void slidingWindowClock();
     void rejectsInvalidReplay();
     void servesItsWindowToGrantedAgents();
@@ -476,6 +478,84 @@ void TestScanHeadless::replaysFrozenProbe()
 
 //=============================================================================================================
 
+void TestScanHeadless::observesALiveStream()
+{
+#ifndef MNE_UBM_TEST_DATA
+    MNE_SKIP("mne_scan is built without the ONNX backend");
+#else
+    using Stream = ScanUBMStream;
+    constexpr double unit = 0x1p-20;
+    constexpr std::int64_t trainingEnd = 137;
+    const std::string model = MNE_UBM_TEST_DATA "test_only_eeg_moments.onnx";
+
+    // Silence becomes (0 - 1) / 2 = -0.5 and (0 + 1) / 1 = 1. The encoder returns the mean and the mean square of each
+    // channel, which average to 0.25 and 0.625. The score of condition 2 is 4 * 0.25 + 16 * 0.625 - 10 = 1 against 0.
+    const std::vector<Stream::Channel> channels{{"EEG 001", unit, 2 * unit, {-0.04f, 0, 0.07f}, trainingEnd},
+                                                {"EEG 002", -unit, unit, {0.04f, 0, 0.07f}, trainingEnd}};
+    const JSONObject features{{"model_id", "universal-brain-xtiny-eeg"}, {"mne_cpp.device", "eeg"}, {"mne_cpp.weights", "random initialisation, seed 0"}, {"mne_cpp.weights_licence", "none (random initialisation)"}, {"mne_cpp.weights_sha256", ""}, {"mne_cpp.attribution", ""}, {"feature_id", Stream::recipe(channels)}, {"dimensions", 2}};
+    const JSONObject probe{{"schema", "mne-cpp.ubm-linear-probe/1"}, {"features", features}, {"condition_ids", JSONArray{7, 2}}, {"training_end", trainingEnd}, {"shrinkage", 0.1}, {"origin", JSONArray{0, 0}}, {"weights", JSONArray{4, 16}}, {"bias", JSONArray{0, -10}}};
+    const Stream::Calibration calibration{channels, JSONDocument(probe).to_json()};
+    const auto calibrationFile = m_dir.file_path("live-calibration.json");
+    MNE_VERIFY(write_text_file(calibrationFile, JSONDocument(calibration.toJson()).to_json()));
+
+    const auto project = [&](const char* name, int blocks) {
+        const JSONObject source{{"id", "eeg"}, {"type", "stream_source"}, {"reference", true}, {"attributes", JSONObject{{"uri", "synthetic://?eeg=2&stim=0&sfreq=200&block=61&speed=8&noise=0&alpha=0&interval=0"}}}};
+        const JSONObject setup{{"name", "ubm"}, {"sources", JSONArray{source}}, {"graph", JSONObject{{"nodes", JSONArray{}}}}, {"execution", JSONObject{{"block_size", 61}, {"max_blocks", blocks}}}};
+        const auto file = m_dir.file_path(name);
+        return write_text_file(file, JSONDocument(JSONObject{{"mna_version", "1.0"}, {"name", "ubm"}, {"setups", JSONArray{setup}}}).to_json()) ? utf8_from_path(file) : std::string();
+    };
+    // One window of eight seconds fits into 40 blocks, none into two
+    const std::string whole = project("live.mna", 40);
+    const std::string tooShort = project("live-short.mna", 2);
+    MNE_VERIFY(!whole.empty() && !tooShort.empty());
+    const auto run = [&](const std::string& file, const std::string& encoder, const std::string& frozen, bool json) {
+        std::vector<std::string> args{"--headless", file, "--ubm-stream", "eeg", "--ubm-calibration", frozen, "--ubm-model", encoder, "--ubm-stride-samples", "813"};
+        if (json) {
+            args.emplace_back("--json");
+        }
+        ProcessOptions options;
+        options.timeout = 60s;
+        return run_process(mne_scan(), args, options);
+    };
+    const std::string frozen = utf8_from_path(calibrationFile);
+
+    const auto observed = run(whole, model, frozen, true);
+    MNE_VERIFY2(observed.ok(), (observed.std_out + observed.std_err).c_str());
+    const auto lines = json_lines(observed.std_out);
+    MNE_VERIFY(!lines.contains("error") && lines.contains("result"));
+    const auto result = lines.find("result")->second;
+    MNE_COMPARE(result["status"]["run"]["samples"].to_integer(), 40 * 61);
+    const auto latest = result["ubm_final"]["latest"].to_object();
+    MNE_COMPARE(latest["predicted"].to_integer(-1), 2);
+    MNE_VERIFY((latest["scores"].to_array() == JSONArray{0.0, 1.0}));
+    MNE_COMPARE(latest["begin_sample"].to_integer(-1), trainingEnd);
+    MNE_COMPARE(latest["anchor_sample"].to_integer(-1), trainingEnd + 400);
+    MNE_COMPARE(latest["end_sample"].to_integer(-1), trainingEnd + 1600);
+
+    // The same for a reader
+    const auto text = run(whole, model, frozen, false);
+    MNE_VERIFY2(text.ok(), (text.std_out + text.std_err).c_str());
+    MNE_VERIFY2((text.std_out + text.std_err).contains("final UBM condition 2 at sample 537 (200 Hz)"), (text.std_out + text.std_err).c_str());
+
+    // A run without a complete window has no result to report, and must not look like a success
+    const auto code = [&](const ProcessResult& failed) {
+        const auto said = json_lines(failed.std_out);
+        const auto error = said.find("error");
+        return std::format("{} {}", failed.exit_code, error == said.end() ? "none" : error->second["code"].to_std_string());
+    };
+    const auto incomplete = run(tooShort, model, frozen, true);
+    MNE_COMPARE(code(incomplete), std::string("1 ubm"));
+    MNE_VERIFY(json_lines(incomplete.std_out).find("result")->second["ubm_final"]["latest"].is_null());
+
+    // Neither a model that is no encoder nor a file that is missing gets as far as the source
+    MNE_COMPARE(code(run(whole, MNE_UBM_TEST_DATA "ubm_wrong_names.onnx", frozen, true)), std::string("1 model"));
+    MNE_COMPARE(code(run(whole, utf8_from_path(m_dir.file_path("none.onnx")), frozen, true)), std::string("1 model"));
+    MNE_COMPARE(code(run(whole, model, utf8_from_path(m_dir.file_path("none.json")), true)), std::string("1 io_error"));
+#endif
+}
+
+//=============================================================================================================
+
 void TestScanHeadless::slidingWindowClock()
 {
     // At 250.25 Hz, two seconds span 500.5 samples. Round offsets before adding the 64-bit origin.
@@ -759,4 +839,4 @@ void TestScanHeadless::averagesTheSampleRecordingLikeTheFile()
     MNE_VERIFY(covariance->nfree > 166000);
 }
 
-MNE_TEST_MAIN(TestScanHeadless, MNE_TEST(reportsUsageErrors), MNE_TEST(replaysAlpha), MNE_TEST(replaysImagery), MNE_TEST(replaysP300), MNE_TEST(replaysFrozenProbe), MNE_TEST(slidingWindowClock), MNE_TEST(rejectsInvalidReplay), MNE_TEST(servesItsWindowToGrantedAgents), MNE_TEST(averagesTheSampleRecordingLikeTheFile))
+MNE_TEST_MAIN(TestScanHeadless, MNE_TEST(reportsUsageErrors), MNE_TEST(replaysAlpha), MNE_TEST(replaysImagery), MNE_TEST(replaysP300), MNE_TEST(replaysFrozenProbe), MNE_TEST(observesALiveStream), MNE_TEST(slidingWindowClock), MNE_TEST(rejectsInvalidReplay), MNE_TEST(servesItsWindowToGrantedAgents), MNE_TEST(averagesTheSampleRecordingLikeTheFile))
