@@ -27,7 +27,7 @@ CI evidence: https://github.com/chdinh/mne-cpp/actions/runs/52242053008 (commit 
 | Requirement | Tests |
 |---|---:|
 | freesurfer | 6 |
-| python | 18 |
+| python | 17 |
 | sample-data | 62 |
 | test-data | 135 |
 | GUI (`QTEST_MAIN`) | 3 |

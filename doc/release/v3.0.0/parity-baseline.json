@@ -168,6 +168,7 @@
         "test_ml_ubm_encoder_python",
         "test_mne_acq_tool_oracle",
         "test_mne_anonymize",
+        "test_mne_compute_raw_inverse",
         "test_mne_flash_bem",
         "test_mne_forward_ops",
         "test_mne_label_python",
@@ -207,7 +208,6 @@
         "test_crossval_covariance",
         "test_ml_model_trainer",
         "test_mne_acq_tool",
-        "test_mne_compute_raw_inverse",
         "test_mne_launcher",
         "test_pybridge_python_runner"
       ]

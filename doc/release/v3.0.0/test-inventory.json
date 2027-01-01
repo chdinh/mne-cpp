@@ -23,7 +23,7 @@
     "without_timeout": 0,
     "requirements": {
       "freesurfer": 6,
-      "python": 18,
+      "python": 17,
       "sample-data": 62,
       "test-data": 135
     },
@@ -10135,16 +10135,16 @@
       ],
       "labels": [
         "integration",
+        "parity",
         "requires-data"
       ],
       "timeout": 300,
       "requirements": [
-        "python",
         "sample-data",
         "test-data"
       ],
       "gui": false,
-      "qskip_sites": 12,
+      "qskip_sites": 9,
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
