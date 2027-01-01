@@ -96,21 +96,21 @@ namespace mne
  */
 struct StreamRecorderOptions
 {
-    std::size_t bufferSamples = 0;           /**< Samples per block handed to the writer, the unit flushed to disk; 0 = 1 s. */
-    std::uint64_t splitBytes = 0;            /**< Size at which the file is split where the format splits (FIFF, at most 2 GiB); 0 for the format's limit. */
-    bool directIo = true;                    /**< Bypass the page cache where the format and the file system allow it. */
-    bool durable = true;                     /**< Make every block durable before the next one (crash safety). */
-    DeviceDescription device;                /**< Source, for the device info of the file, e.g. AcquisitionDevice::description(). */
-    ThreadPolicy thread;                     /**< Placement and priority of the recorder's reader thread. */
-    std::string datasetName;                 /**< BIDS recordings: Name in a newly created dataset_description.json */
-    std::optional<DigPointSet> dig;          /**< Replaces the digitization of the stream's measurement info. */
-    std::optional<Transform> devHeadT;       /**< Replaces its device to head transform, e.g. by that of an HPI fit. */
-    bool stimChannel = false;                /**< Add the stim channel "STI 101" with the event codes when the stream has none (MNE's convention, FIFFRecorder's default). */
-    bool streamEvents = true;                /**< Record the events of the stream; false records only those of addEvent() (a BIDS session that maps the events of another modality). */
-    bool closeAtEndOfStream = true;          /**< Complete the file when the stream ends; false keeps it open for annotate() and addEvent() until stop() (RecordingSession). */
-    std::optional<RawSampleType> sampleType; /**< Stored type where the format offers a choice; none for the stream's own type where the format stores it as is (FIFF, XDF), else the format's default (BrainVision float32). */
-    bool gating = false;                     /**< Let an unpaced replay wait for disk writes. Leave off for live hardware. @since 3.0.0 */
-    double resolution = 0.0;                 /**< BrainVision Int16: physical units per bit in SI units; 0 for 0.1 uV. */
+    std::size_t bufferSamples = 0;               /**< Samples per block handed to the writer, the unit flushed to disk; 0 = 1 s. */
+    std::uint64_t splitBytes = 0;                /**< Size at which the file is split where the format splits (FIFF, at most 2 GiB); 0 for the format's limit. */
+    bool directIo = true;                        /**< Bypass the page cache where the format and the file system allow it. */
+    bool durable = true;                         /**< Make every block durable before the next one (crash safety). */
+    DeviceDescription device;                    /**< Source, for the device info of the file, e.g. AcquisitionDevice::description(). */
+    ThreadPolicy thread;                         /**< Placement and priority of the recorder's reader thread. */
+    std::string datasetName;                     /**< BIDS recordings: Name in a newly created dataset_description.json */
+    std::optional<DigPointSet> dig;              /**< Replaces the digitization of the stream's measurement info. */
+    std::optional<Transform> devHeadT;           /**< Replaces its device to head transform, e.g. by that of an HPI fit. */
+    bool stimChannel = false;                    /**< Add the stim channel "STI 101" with the event codes when the stream has none (MNE's convention, FIFFRecorder's default). */
+    bool streamEvents = true;                    /**< Record the events of the stream; false records only those of addEvent() (a BIDS session that maps the events of another modality). */
+    bool closeAtEndOfStream = true;              /**< Complete the file when the stream ends; false keeps it open for annotate() and addEvent() until stop() (RecordingSession). */
+    std::optional<RawSampleType> sampleType;     /**< Stored type where the format offers a choice; none for the stream's own type where the format stores it as is (FIFF, XDF), else the format's default (BrainVision float32). */
+    bool gating = false;                         /**< Let an unpaced replay wait for disk writes. Leave off for live hardware. @since 3.0.0 */
+    double resolution = 0.0;                     /**< BrainVision Int16: physical units per bit in SI units; 0 for 0.1 uV. */
     std::map<std::size_t, double> impedanceOhms; /**< BIDS impedance by input channel index in ohms. */
 };
 

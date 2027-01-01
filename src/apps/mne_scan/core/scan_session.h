@@ -565,12 +565,12 @@ public:
 private:
     struct DeviceSlot
     {
-        std::string uri;                           /**< URI it was opened with (resolved). */
-        std::string setup_uri;                     /**< URI a setup source named it by, before resolving. */
-        std::string preset;                        /**< Preset it was opened by; empty for a URI. */
-        std::shared_ptr<AcquisitionDevice> device; /**< The device. */
-        bool started = false;                      /**< Started by start(). */
-        JSONObject impedance;                      /**< Latest check, including a failed attempt. */
+        std::string uri;                                                /**< URI it was opened with (resolved). */
+        std::string setup_uri;                                          /**< URI a setup source named it by, before resolving. */
+        std::string preset;                                             /**< Preset it was opened by; empty for a URI. */
+        std::shared_ptr<AcquisitionDevice> device;                      /**< The device. */
+        bool started = false;                                           /**< Started by start(). */
+        JSONObject impedance;                                           /**< Latest check, including a failed attempt. */
         std::vector<std::shared_ptr<const StreamInfo>> measuredStreams; /**< Device stream order, including outputs. */
     };
     struct SourceEvents;

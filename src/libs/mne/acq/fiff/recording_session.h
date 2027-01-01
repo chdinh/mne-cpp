@@ -102,17 +102,17 @@ enum class SessionEegFormat : std::uint8_t
  */
 struct RecordingSessionOptions
 {
-    SessionEegFormat eeg = SessionEegFormat::FIFF; /**< The format of EEG streams. */
-    std::size_t eventStream = 0;                   /**< The stream whose events every modality gets. */
-    std::size_t bufferSamples = 0;                 /**< Samples per block of every recorder; 0 = 1 s of its stream. */
-    bool directIo = true;                          /**< Bypass the page cache where the format allows it. */
-    ThreadPolicy thread;                           /**< Placement and priority of the recorders' reader threads. */
-    std::string datasetName;                       /**< Name in a newly created dataset_description.json. */
-    std::optional<DigPointSet> dig;                /**< Head digitization to use in FIFF. */
-    std::optional<Transform> devHeadT;             /**< Device-to-head transform to use in FIFF. */
-    std::vector<DeviceDescription> devices;        /**< The device of each stream, in stream order; empty for none. */
-    bool gating = false;                           /**< Allow replay producers to wait for every recorder. Leave disabled for live hardware. @since 3.0.0 */
-    std::vector<std::optional<DigPointSet>> channelDig; /**< Explicitly channel-ordered EEG points per input, if known. */
+    SessionEegFormat eeg = SessionEegFormat::FIFF;            /**< The format of EEG streams. */
+    std::size_t eventStream = 0;                              /**< The stream whose events every modality gets. */
+    std::size_t bufferSamples = 0;                            /**< Samples per block of every recorder; 0 = 1 s of its stream. */
+    bool directIo = true;                                     /**< Bypass the page cache where the format allows it. */
+    ThreadPolicy thread;                                      /**< Placement and priority of the recorders' reader threads. */
+    std::string datasetName;                                  /**< Name in a newly created dataset_description.json. */
+    std::optional<DigPointSet> dig;                           /**< Head digitization to use in FIFF. */
+    std::optional<Transform> devHeadT;                        /**< Device-to-head transform to use in FIFF. */
+    std::vector<DeviceDescription> devices;                   /**< The device of each stream, in stream order; empty for none. */
+    bool gating = false;                                      /**< Allow replay producers to wait for every recorder. Leave disabled for live hardware. @since 3.0.0 */
+    std::vector<std::optional<DigPointSet>> channelDig;       /**< Explicitly channel-ordered EEG points per input, if known. */
     std::vector<std::map<std::size_t, double>> impedanceOhms; /**< Optional measured ohms per input, keyed by its channel index. */
 };
 
