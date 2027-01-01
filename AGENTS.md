@@ -1,101 +1,117 @@
-# Agent Instructions
+# MNE-CPP agent guide
 
-Guidance for coding agents working in this repository. [contr-style.mdx](doc/website/docs/development/contr-style.mdx)
-has the full conventions and templates; read the part you need, when you need it. The
-[3.0 requirements and decisions](doc/dev-notes/v3.0.0-requirements.md) are authoritative for 3.0: search that file for
-the task or decision (`T11.3`, `D45`), do not read it whole. Recheck the current SHA and evidence before claiming a
-gate has passed.
+**User experience is the top product priority.** Make MNE-CPP beautiful and a pleasure to use, from the first
+website visit to the code researchers write every day. Start with the task someone wants to finish. Carry the
+same scientific language, units and visual conventions from the example to the application and the API.
 
-## Commands
+**Scientific correctness is non-negotiable.** A wrong result takes priority over features, schedules and
+every other gate. Once the science is right, optimize runtime, then compile time. Measure both.
+
+## Design from the user's side
+
+- **Library** — Write the call site first. A researcher familiar with NumPy and MNE-Python should recognize
+  the formula in idiomatic C++, e.g. `const auto residual = y - A * x;`. Make units, axes and ownership clear.
+- **Apps and figures** — Look at the rendered result at its intended size. Where does the eye go first?
+  Can someone read the units, find the next action by keyboard and recover from an error without losing work?
+  Check hierarchy, typography, spacing and contrast in empty, loading and populated views.
+- **CLI** — Read the command and its output. Try a mistake. The error should tell the user how to fix it.
+  Check defaults, units and exit codes. Keep progress separate from JSON and validate real results against the schema.
+- **Docs and examples** — Follow the links, run the example and check that it delivers what the page promises.
+
+## Test user journeys through MCP
+
+Use the application's command registry and `mne_mcp` to exercise the same operations a person uses.
+Run the affected MCP contract tests. Give each scenario in `src/tests/workflows/` a goal and observable
+outcomes. For example, after “Mark EEG 001 as bad”, check the channel list, the visible mark and undo.
+
+1. **Verify behavior.** [Replay the journey](doc/website/docs/development/writingtest.mdx#live-mcp-journeys)
+   with sample data or a simulator. Inspect screenshots, numerical results, placement and saved files.
+   Check that a refused action leaves state intact. Only the operator can grant access.
+2. **Test discoverability.** Give the [agent runner](doc/website/docs/development/writingtest.mdx#agent-runner)
+   (`scripts/workflows/run_agent.py`) the goal and files without reference commands. Use retries and dead ends
+   to improve names, defaults and recovery. Add a regression for each fix. Report unjudged steps separately.
+   Automated checks complement usability testing with people.
 
 ```bash
-./init.sh                                          # configure once, into build/developer-<linkage>
-python3 scripts/build/dev.py build test_core_info  # BUILD OK, or the first distinct errors with file and line
-python3 scripts/build/dev.py test '^test_core_'    # TEST OK, or the failed checks; names skipped test functions
-python3 scripts/quality/check_format.py --fix      # clang-format 21.1.8 and include sections of changed files
-python3 scripts/build/dev.py check                 # every static gate of CI, prints only what fails
+python3 scripts/workflows/run_scenarios.py --bin out/Release/bin --out build/journeys --scenario mne-browse/live-journey
 ```
 
-- Use `dev.py` instead of raw `cmake --build`, `ninja` or `ctest`: it removes progress, notes and template
-  backtraces and keeps the full log in the build directory. Search that log, do not print it.
-- While iterating, build and run only the affected targets. Run everything the change can affect before you finish.
-- One build at a time per build directory. Do not edit headers while a build of the same tree runs.
-- Warnings are errors to fix at their source, not to suppress. MSVC, GCC, Clang, Apple Clang and Emscripten all build
-  this code.
-- Search by symbol and read the header before the implementation. [.ignore](.ignore) hides generated pages, release
-  evidence and test oracles from `rg`; add `--no-ignore-dot` when you need them. Never print `.fif`, `.edf`, oracle
-  JSON or whole logs.
+## Verify the science (D45)
 
-## Where things are
+- Establish the expected result independently. Compare with MNE-Python where applicable, otherwise use an
+  analytical reference. Add a regression that exposes the defect. Never loosen tolerances, baselines or gates.
+- Check values, physical units, sampling clocks, event offsets and channel order. For source estimates verify
+  the peak time, vertex, anatomical label and MRI position. Keep vertex, source, cluster and label IDs distinct.
+- Identify device, head and MRI frames before combining positions. Check transform direction. Treat missing
+  or mismatched transforms, off-mesh sources and empty clusters as errors.
+- Inspect every figure against expected anatomy. For the sample data, check auditory responses on the superior
+  temporal gyrus, visual responses along the calcarine cortex and sensors over the helmet region of the scalp.
 
-| Path | Contents |
-|---|---|
-| `src/libs/mne/<lib>/` | Libraries: `base` `math` `core` `io` `fs` `mri` `channels` `dsp` `fwd` `inv` `connectivity` `stats` `ml` `acq` `engine` `network` `viz` `mna` `pybridge` |
-| `src/apps/`, `src/tools/<group>/`, `src/examples/` | Applications, command-line tools, examples |
-| `src/tests/test_<lib>_<unit>/` | One CTest target per directory, named like it |
-| `scripts/quality/`, `scripts/parity/` | Gates with their `*_policy.json`, comparison with MNE-Python |
-| `doc/website/docs/` | Website; `docs/api/` and the example pages are generated, never edit them |
+## Keep native C++23 expressive and fast
 
-After changing a public header, an example or a tool's options, regenerate what depends on it; `dev.py check` names the
-command.
+- Choose types by meaning. `Matrix` and `Vector` own data. Borrow operands with `MatrixView` or `VectorView`.
+  `VectorView<T>` aliases `std::span<T>`. Use the former for a vector in a formula, the latter for a buffer of samples.
+  For `n > 1` centred real observations in columns, write `X * X.T() / (n - 1)`. Use `.H()` for conjugate transpose.
+- Keep Eigen private to math implementation files and Qt behind the UI backend boundary. Keep SDK
+  headers small and self-contained. Link only what each target uses.
+- Validate dimensions, strides, capacity arithmetic and buffer lifetimes at boundaries. Preallocate kernels
+  and queues. Real-time callbacks must never allocate, lock, block or log. Surface gaps and overruns explicitly.
+- Measure before and after on the same workload. For streams, include tail latency, allocations and dropped
+  samples at the target rate. For shared headers, measure rebuild cost. Fix warnings at their source on MSVC,
+  GCC, Clang, Apple Clang and Emscripten. Keep a portable path for platform-specific optimizations.
 
-## Scientific correctness
+## Reduce dependencies and preserve evidence
 
-Non-negotiable, above features, schedules and every other gate (D45). A change is not done until its results are
-verified, and a correctness defect preempts other work. Passing builds and tests are not enough:
+- Prefer the standard library and existing MNE-CPP code. Remove unused dependencies and isolate optional
+  backends. Before replacing a validated component, compare accuracy, failure modes, performance and
+  maintenance cost. Get maintainer agreement on library or dependency changes, including SDK and ABI impact.
+- For use in Class III device projects, follow the [medical device process](doc/website/docs/development/medical-device.mdx).
+  Trace safety-relevant changes from requirement and risk control to test evidence. Keep the third-party
+  inventory (SOUP) and generated SBOM current. Never imply that MNE-CPP itself is certified.
 
-- Compare results with MNE-Python where it has a counterpart, including where they land (peak vertex, label, MRI
-  position), not only matrices; elsewhere use a closed form. Never loosen a tolerance or baseline to pass.
-- Look at every figure you produce and check it against the expected anatomy (auditory responses on the superior
-  temporal gyrus, visual responses on the calcarine cortex, sensors over the helmet region of the scalp).
-- Treat warnings about placement as errors: sources off the mesh, empty clusters, missing or mismatched coordinate
-  transforms.
-- Keep vertex indices, source indices and cluster or label ids apart, and know the coordinate frame (device, head,
-  MRI) of every position you combine.
-- Tests that need data skip when `resources/data/mne-cpp-test-data` is empty. Run
-  `python3 scripts/data/link_test_data.py --check` before trusting a test run. A link made by that script is marked
-  skip-worktree; without the mark `git reset --hard`, `git checkout -- .` and `git stash` replace it with an empty
-  directory.
+## Work in focused steps
 
-## Priorities
+Check the worktree, branch and existing edits. For 3.0, search the [requirements and decisions](doc/dev-notes/v3.0.0-requirements.md)
+by task or decision ID. Preserve acceptance criteria and explicit deferrals. Read the relevant header and a
+caller before the implementation. Use [conventions and templates](doc/website/docs/development/contr-style.mdx) as needed.
 
-**User experience is the top product priority**: part of the work, not a polish pass before release. Review the task
-as its user:
+- Libraries live in `src/libs/mne/<lib>`, consumers in `src/apps`, `src/tools/<group>` and `src/examples`,
+  tests in `src/tests/test_<unit>`. Find checks in `scripts/quality` and comparisons in `scripts/parity`.
+- Use `rg --no-ignore-dot` for release evidence, generated pages or test fixtures hidden by `.ignore`.
+  Never dump recordings, oracle JSON or whole logs. Batch related edits.
 
-- Library: expressive, idiomatic C++ that researchers who know Python, NumPy and MNE-Python can read. Start with the
-  call site: familiar scientific names, explicit units and shapes, no conversion boilerplate around the formula.
-- CLI: predictable defaults, explicit units, actionable errors. Read the command and its output.
-- Website, docs, examples: follow the links, run the example, check that the result is what the page promises.
-- Applications and figures: inspect the rendered result for hierarchy, typography, spacing and accessibility, and the
-  path through loading, empty states, errors and recovery. Use the same scientific terms everywhere.
+Use `scripts/build/dev.py` instead of raw CMake, Ninja or CTest output. Build and test the affected targets
+first. Read the summary, distinct warnings, errors and skipped checks. Search `dev-build.log` or `dev-test.log`
+in the build directory only for details the summary omits.
 
-Engineering trade-offs, in this order: scientific correctness (values, units, timing, placement), runtime performance
-(measure representative workloads, allocations and latency on real-time paths), compile time (small public headers).
+```bash
+./init.sh                                       # Only for a new build tree. Default build/developer-dynamic
+python3 scripts/data/link_test_data.py --check  # Before trusting data-dependent tests
+python3 scripts/build/dev.py build test_core_info
+python3 scripts/build/dev.py test '^test_core_info$'
+python3 scripts/quality/check_format.py --list  # Includes untracked files under src/ except src/3rdparty/
+python3 scripts/quality/check_format.py         # Pin clang-format==21.1.8
+python3 scripts/build/dev.py check              # Static Quality checks. Add --unit-tests for script tests
+```
 
-## Code rules
+- Replace the example target and regex with yours. Select a tree via `-B <dir>` after `build` or `test`, or set
+  `MNE_BUILD_DIR`. Use `-n 5` to limit diagnostics. Run one build per directory and leave headers untouched
+  during compilation.
+- Preserve the test-data link and its skip-worktree flag. Confirm the intended tests ran. Cover affected
+  consumers and regenerate API pages, examples and command references from their sources.
+- Review the diff. Report what changed, what passed, what skipped or failed and what remains unverified.
+  Verify the current SHA and evidence before declaring a gate passed.
 
-- **Libraries:** prefer an existing library or a subdirectory of it. Adding or removing a library or a third-party
-  dependency needs the maintainer's agreement first.
-- **Linear algebra:** native C++23 `Matrix`/`Vector` own mathematical objects, `MatrixView`/`VectorView` borrow them,
-  `std::span` borrows samples, indices and buffers (`VectorView<T>` is an alias of it: choose the clearer spelling). No
-  consumer adapters. Eigen stays private to math implementation files: not in other libraries, tools, examples, tests or
-  new SDK headers. Write offline formulas as expressions (`y - A * x`, `X * X.T() / (n - 1)` for centred real samples,
-  `.H()` where the transpose must conjugate); use preallocated kernels on real-time paths, which neither allocate nor lock.
-- **Includes:** examples, tools and applications include one access header per library (`#include <mne/core/core.h>`);
-  library code includes the exact header of each class, never another library's access header; tests include the headers
-  of the unit they test. `check_format.py --fix` writes the section banners; keep `//====` lines as they are.
-- **Naming:** classes `MyClass`, member functions `myFunction`, free functions `my_function`, members
-  `m_typeMeaningfulName`, guards `<MODULE>_<FILE>_H`. Document new APIs with Doxygen including `@since` (the version in
-  `src/CMakeLists.txt`).
-- **New files** start with the SPDX header; copy it from a recent neighbour (`@file`, `@author`, `@since`, `@date`,
-  `@brief`; copyright holder `MNE-CPP Authors`). The author is the requesting contributor only, also in scripts and build
-  files: take it from `git -c user.useConfigOnly=true var GIT_AUTHOR_IDENT`, and ask if it is missing or someone else's.
-- **Credit:** keep existing contributors' credits when editing their work. In project, application and release histories,
-  credit contributors across generations from the project's credits and the original papers; a byline or the latest
-  rewrite does not establish sole authorship.
-- No formatting-only changes to unrelated code.
+## Keep changes consistent
 
-## Commits
-
-Prefix commit messages and PR titles with `FIX:`, `ENH:`, `MAINT:`, `DOC:`, `TEST:` or `CI:`; target `staging`. Commit
-with the contributor's own Git identity. Never append co-author trailers.
+- Apps, tools and examples include one access header per library, e.g. `<mne/core/core.h>`. Library code and
+  tests include exact unit headers. Run `check_format.py --fix` only if every listed file belongs to this task.
+  Otherwise isolate the change first. Preserve `//====` separators and avoid unrelated formatting.
+- Use `MyClass`, `myFunction` for members, `my_function` for free functions, `m_typeMeaningfulName` for fields
+  and `<MODULE>_<FILE>_H` guards. Document APIs with Doxygen and `@since` from `src/CMakeLists.txt`.
+- Follow the [SPDX header template](doc/website/docs/development/contr-style.mdx#file-header).
+  Use `MNE-CPP Authors` for copyright. Use only the requesting contributor’s name and email for commits
+  and new file bylines, including scripts and build files. Check `git -c user.useConfigOnly=true var GIT_AUTHOR_IDENT`.
+  Ask if missing or mismatched. Preserve prior credits and cite project histories and original papers.
+- Target `staging`. Prefix commits and PR titles with `FIX:`, `ENH:`, `MAINT:`, `DOC:`, `TEST:` or `CI:`.
+  Never append co-author trailers.
