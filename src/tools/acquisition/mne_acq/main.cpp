@@ -107,6 +107,7 @@ const char* kindName(StreamChannelKind kind)
                                              "accelerometer", "gyroscope", "temperature", "timestamp", "marker",
                                              "mr_receive", "stim_current", "stim_voltage", "magnetic_stim", "audio", "light",
                                              "trigger_out", "mr_transmit", "mr_gradient", "rf_switch", "clock_sync", "misc", "position", "orientation"};
+    static_assert(std::size(kNames) == static_cast<std::size_t>(StreamChannelKind::Orientation) + 1);
     const auto index = static_cast<std::size_t>(kind);
     return index < std::size(kNames) ? kNames[index] : "other";
 }
@@ -115,6 +116,7 @@ std::string unitName(const StreamChannelInfo& channel)
 {
     static constexpr const char* kUnits[] = {"?", "", "V", "A", "T", "T/m", "Am", "m/s^2", "rad/s", "degC",
                                              "s", "Ohm", "W", "Pa", "M", "m"};
+    static_assert(std::size(kUnits) == static_cast<std::size_t>(StreamUnit::Meter) + 1);
     const auto index = static_cast<std::size_t>(channel.unit);
     std::string unit = index < std::size(kUnits) ? kUnits[index] : "?";
     if (channel.unitExponent != 0 && !unit.empty()) {

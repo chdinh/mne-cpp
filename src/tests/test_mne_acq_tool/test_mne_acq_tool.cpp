@@ -49,6 +49,7 @@
 #include <filesystem>
 #include <utility>
 #include <regex>
+#include <sstream>
 #include <string_view>
 
 //=============================================================================================================
@@ -256,6 +257,10 @@ public:
     void listShowsSchemesAndSources();
     void infoShowsStreamsAndChannels();
     void infoFailsOnBadUri();
+    void infoReadsTheFirstBlock();
+    void reportsJson();
+    void findsRecordingsInAFolder();
+    void explainsRefusals();
     void recordWritesTheSource();
     void recordFormats();
     void recordStopsOnTerminate();
@@ -352,6 +357,144 @@ void TestMneAcqTool::infoFailsOnBadUri()
     MNE_COMPARE(runTool({std::string("info"), std::string("fiff:///does/not/exist_raw.fif")}).exitCode, 2);
 }
 
+
+//=============================================================================================================
+
+void TestMneAcqTool::infoReadsTheFirstBlock()
+{
+    // The bare simulator is the first exercise of the documentation: the values shown are those of the source, in volts
+    const ToolResult info = runTool({"info", "synthetic://"});
+    MNE_VERIFY2(info.exitCode == 0, info.err);
+    const Source source = readSource("synthetic://?duration=1&realtime=0");
+    MNE_VERIFY2(info.out.contains(std::format("First block: {} channels x 8 samples at ", source.names.size())), info.out);
+    const std::string label = source.names.front() + " [V]:";
+    const auto at = info.out.find(label);
+    MNE_VERIFY2(at != std::string::npos, info.out);
+    std::istringstream values(info.out.substr(at + label.size()));
+    for (std::size_t s = 0; s < 8; ++s) {
+        const double want = source.values[s * source.names.size()];
+        double got = 0.0;
+        MNE_VERIFY(values >> got);
+        MNE_VERIFY2(std::abs(got - want) <= 1e-8 * std::abs(want), std::format("sample {}: {} != {}", s, got, want));
+    }
+    // A configured simulator is only described
+    MNE_VERIFY(!runTool({"info", "synthetic://?eeg=3"}).out.contains("First block"));
+}
+
+//=============================================================================================================
+
+void TestMneAcqTool::reportsJson()
+{
+    const mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const auto reply = [](mne::StringList arguments, int exitCode = 0) {
+        arguments.emplace_back("--json");
+        const ToolResult result = runTool(arguments);
+        if (result.exitCode != exitCode) {
+            return mne::JSONObject{{"command", std::format("exit code {}: {}", result.exitCode, result.err)}};
+        }
+        return mne::JSONDocument::from_json(result.out).object();
+    };
+
+    const auto list = reply({"list", "--timeout", "0.2"});
+    MNE_COMPARE(list["command"].to_std_string(), std::string("list"));
+    const auto names = [](const mne::JSONArray& rows, std::string_view key) {
+        mne::StringList values;
+        for (const auto& row : rows) {
+            values.push_back(row.to_object()[key].to_std_string());
+        }
+        return values;
+    };
+    MNE_VERIFY(mne::index_of(names(list["schemes"].to_array(), "scheme"), "fiff") >= 0);
+    MNE_VERIFY(mne::index_of(names(list["sources"].to_array(), "uri"), "synthetic://") >= 0);
+
+    const auto info = reply({"info", "synthetic://?eeg=3&sfreq=500"});
+    MNE_COMPARE(info["command"].to_std_string(), std::string("info"));
+    MNE_COMPARE(info["backend"].to_std_string(), std::string("synthetic"));
+    const auto stream = info["streams"][0].to_object();
+    MNE_COMPARE(stream["direction"].to_std_string(), std::string("input"));
+    MNE_COMPARE(stream["format"].to_std_string(), std::string("float32"));
+    MNE_COMPARE(stream["sfreq_hz"].to_double(), 500.0);
+    const auto channel = stream["channels"][0].to_object();
+    MNE_COMPARE(channel["name"].to_std_string(), std::string("EEG 001"));
+    MNE_COMPARE(channel["kind"].to_std_string(), std::string("EEG"));
+    MNE_COMPARE(channel["unit"].to_std_string(), std::string("V"));
+
+    const auto path = dir.file_path("json_raw.fif");
+    const auto record = reply({"record", "synthetic://?eeg=2&sfreq=500&duration=1&realtime=0", mne::utf8_from_path(path)});
+    MNE_COMPARE(record["command"].to_std_string(), std::string("record"));
+    const auto recording = record["recordings"][0].to_object();
+    MNE_COMPARE(recording["samples"].to_integer(-1), 500);
+    MNE_COMPARE(recording["lost"].to_integer(-1), 0);
+    MNE_COMPARE(recording["sfreq_hz"].to_double(), 500.0);
+    MNE_VERIFY(std::filesystem::equivalent(mne::path_from_utf8(recording["files"][0].to_std_string()), path));
+
+    const auto code = [&](mne::StringList arguments, int exitCode) {
+        return reply(std::move(arguments), exitCode)["code"].to_std_string();
+    };
+    MNE_COMPARE(code({"frobnicate"}, 1), std::string("usage"));
+    MNE_COMPARE(code({"info", "nope://x"}, 2), std::string("device"));
+}
+
+//=============================================================================================================
+
+void TestMneAcqTool::findsRecordingsInAFolder()
+{
+    const mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::string path = mne::utf8_from_path(dir.file_path("found_raw.fif"));
+    const std::string uri = "synthetic://?eeg=2&sfreq=500&duration=1&realtime=0&seed=3";
+    MNE_COMPARE(runTool({"record", uri, path}).exitCode, 0);
+
+    // The recording is offered as a source, and that very source can be replayed
+    const ToolResult list = runTool({"list", "--timeout", "0.5", "--fiff-dir", mne::utf8_from_path(dir.path()), "--json"});
+    MNE_VERIFY2(list.exitCode == 0, list.err);
+    std::string replay;
+    for (const auto& row : mne::JSONDocument::from_json(list.out).object()["sources"].to_array()) {
+        const std::string source = row.to_object()["uri"].to_std_string();
+        if (source.contains("found_raw.fif")) {
+            replay = source;
+        }
+    }
+    MNE_VERIFY2(!replay.empty(), list.out);
+    const std::string copy = mne::utf8_from_path(dir.file_path("copy_raw.fif"));
+    const ToolResult again = runTool({"record", replay, copy});
+    MNE_VERIFY2(again.exitCode == 0, again.err);
+    const std::string mismatch = compareRecording(copy, uri, 500, 2);
+    MNE_VERIFY2(mismatch.empty(), mismatch);
+
+    MNE_COMPARE(runTool({"list", "--fiff-dir", mne::utf8_from_path(dir.file_path("none"))}).exitCode, 2);
+    MNE_COMPARE(runTool({"list", "--fiff-dir", ""}).exitCode, 1);
+    MNE_COMPARE(runTool({"info", "synthetic://", "--fiff-dir", mne::utf8_from_path(dir.path())}).exitCode, 1);
+}
+
+//=============================================================================================================
+
+void TestMneAcqTool::explainsRefusals()
+{
+    const mne::TemporaryDirectory dir;
+    MNE_VERIFY(dir.is_valid());
+    const std::string eeg = "synthetic://?eeg=2&sfreq=100&duration=1&realtime=0";
+    const auto refuses = [&](const mne::StringList& arguments, int exitCode, std::string_view reason) {
+        const ToolResult result = runTool(arguments, 60000, viewEnvironment());
+        MNE_COMPARE(result.exitCode, exitCode);
+        MNE_VERIFY2(result.err.contains(reason), result.err);
+    };
+    const std::string file = mne::utf8_from_path(dir.file_path("refused"));
+    refuses({"record", eeg, file, "--format", "wav"}, 1, "Unknown format");
+    refuses({"record", eeg, file, "--format", "snirf"}, 2, "No matching input stream");
+    refuses({"record", "nope://x", file}, 2, "nope://");
+    // An existing dataset is never added to
+    refuses({"record", eeg, mne::utf8_from_path(dir.path()), "--format", "bids"}, 1, "new BIDS dataset folder");
+    MNE_VERIFY(std::filesystem::is_empty(dir.path()));
+
+    // Two samples do not fill BrainFlow's packet of three. None is invented and nothing counts as published.
+    refuses({"stream", "synthetic://?eeg=2&sfreq=100&duration=0.02&realtime=0", "--brainflow-multicast", "225.1.1.1:6677"}, 2, "Only 2 samples");
+
+    for (const char* window : {"0", "-1", "inf", "wide"}) {
+        refuses({"view", eeg, "--window", window}, 1, "view window");
+    }
+}
 
 //=============================================================================================================
 
@@ -854,4 +997,4 @@ void TestMneAcqTool::viewReportsUnwritableScreenshot()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestMneAcqTool, MNE_TEST(usageErrors), MNE_TEST(listShowsSchemesAndSources), MNE_TEST(infoShowsStreamsAndChannels), MNE_TEST(infoFailsOnBadUri), MNE_TEST(recordWritesTheSource), MNE_TEST(recordFormats), MNE_TEST(recordStopsOnTerminate), MNE_TEST(recordFailsOnUnwritablePath), MNE_TEST(streamPublishesLsl), MNE_TEST(streamEndsWithTheSource), MNE_TEST(convertBrainFlowFile), MNE_TEST(recordOpticalAmplitude), MNE_TEST(selectsSourceStream), MNE_TEST_DATA(streamPublishesBrainFlow), MNE_TEST(viewShowsLiveTraces), MNE_TEST(viewReportsUnwritableScreenshot))
+MNE_TEST_MAIN(TestMneAcqTool, MNE_TEST(usageErrors), MNE_TEST(listShowsSchemesAndSources), MNE_TEST(infoShowsStreamsAndChannels), MNE_TEST(infoFailsOnBadUri), MNE_TEST(infoReadsTheFirstBlock), MNE_TEST(reportsJson), MNE_TEST(findsRecordingsInAFolder), MNE_TEST(explainsRefusals), MNE_TEST(recordWritesTheSource), MNE_TEST(recordFormats), MNE_TEST(recordStopsOnTerminate), MNE_TEST(recordFailsOnUnwritablePath), MNE_TEST(streamPublishesLsl), MNE_TEST(streamEndsWithTheSource), MNE_TEST(convertBrainFlowFile), MNE_TEST(recordOpticalAmplitude), MNE_TEST(selectsSourceStream), MNE_TEST_DATA(streamPublishesBrainFlow), MNE_TEST(viewShowsLiveTraces), MNE_TEST(viewReportsUnwritableScreenshot))
