@@ -24,6 +24,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 # tool that is a target here must be found and run by the test.
 set(CLI_TOOL_TARGETS
     mne_brain_vision2fiff
+    mne_brainflow2fiff
     mne_convert_ctf_markers
     mne_convert_dig_data
     mne_convert_lspcov
@@ -110,6 +111,7 @@ set(CLI_TOOL_TARGETS
     mne_screenshot_regression
     mne_acq_tool
     mne_acq_bench
+    mne_dispatcher
 )
 
 set(BUILT_CLI_TOOLS "")

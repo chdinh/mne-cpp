@@ -128,11 +128,8 @@ std::string kindLabel(const std::string& type)
     if (type == std::string("grad") || type == std::string("mag")) {
         return std::string("MEG");
     }
-    if (type == std::string("stim")) {
-        return std::string("stim");
-    }
-    if (type == std::string("misc")) {
-        return std::string("other");
+    if (type == std::string("stim") || type == std::string("misc")) {
+        return type;
     }
     std::string upper = type;
     std::ranges::transform(upper, upper.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });

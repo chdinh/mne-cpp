@@ -158,7 +158,8 @@ bool matches_array(const scan2x::ScanPluginReference& ref, const std::string& na
     if (!expected) {
         return check(false, std::format("{}: {}", name, error));
     }
-    return check(scan2x::matches(actual, *expected, ref.tolerance_of(name), error), std::format("{} equals the 2.x reference{}", name, error.empty() ? "" : ": " + error));
+    const bool equal = scan2x::matches(actual, *expected, ref.tolerance_of(name), error); // before its message is formatted
+    return check(equal, std::format("{} equals the 2.x reference{}", name, error.empty() ? "" : ": " + error));
 }
 
 /** A node created by NodeRegistry from @p attributes, prepared for one input of @p info in blocks of @p block. */

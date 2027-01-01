@@ -114,11 +114,12 @@ struct ToolContract
     mne::StringList nonexistentInput;           /**< Arguments that name a nonexistent input file. */
     mne::StringList missingInput;               /**< Arguments that omit a required input; empty runs the bare tool. */
     std::map<Check, std::string> notApplicable; /**< Checks the tool cannot satisfy, with the reason. */
+    std::string program{};                      /**< Executable name if it is not the last component of sourceDir. */
 
-    /** The executable name, the last component of the source directory. */
+    /** The executable name: program, or the last component of the source directory. */
     std::string name() const
     {
-        return sourceDir.substr(sourceDir.rfind('/') + 1);
+        return !program.empty() ? program : sourceDir.substr(sourceDir.rfind('/') + 1);
     }
 
     /** This row with @p check marked as not applicable for @p reason. */
@@ -126,6 +127,14 @@ struct ToolContract
     {
         ToolContract row = *this;
         row.notApplicable.insert_or_assign(check, reason);
+        return row;
+    }
+
+    /** This row for an executable named @p executable. */
+    ToolContract named(const std::string& executable) const
+    {
+        ToolContract row = *this;
+        row.program = executable;
         return row;
     }
 
@@ -159,7 +168,13 @@ const std::vector<ToolContract>& contractTable()
             .without(Check::MissingInput, "a benchmark: without arguments it runs its full suite on synthetic data")
             .without(Check::NonexistentInput, "reads no input file; --json names an output"),
 
+        // The dispatcher, built in src/tools itself: it ends with the exit code of the command it runs
+        tool("tools", {"edf2fiff", "--fileIn", M + ".edf", "--fileOut", O})
+            .named("mne")
+            .without(Check::MissingInput, "without a command it prints its help, as git does"),
+
         // Conversion
+        tool("tools/conversion/mne_brainflow2fiff", {"--board", "ganglion", "--fileIn", M, "--fileOut", O + ".fif"}),
         tool("tools/conversion/mne_brain_vision2fiff", {"--vhdr", M, "--out", O}),
         tool("tools/conversion/mne_convert_ctf_markers", {"--markers", M, "--sfreq", "1000", "--out", O}),
         tool("tools/conversion/mne_convert_dig_data", {"--fif", M, "--hptsout", O}),
