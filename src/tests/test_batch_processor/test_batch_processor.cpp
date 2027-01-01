@@ -482,7 +482,7 @@ void TestBatchProcessor::testRunCombinesRecordings()
     MNE_COMPARE(average.nave, 10);
     MNE_COMPARE(average.comment, std::string("Tone"));
     MNE_COMPARE(average.data.cols(), 11);
-    for (Eigen::Index t = 0; t < average.data.cols(); ++t) {
+    for (int t = 0; t < 11; ++t) {
         MNE_VERIFY(std::abs(average.data(0, t) - 14 * 0x1p-20) <= 1e-6 * 14 * 0x1p-20);
         MNE_VERIFY(std::abs(average.data(1, t) - 28 * 0x1p-20) <= 1e-6 * 28 * 0x1p-20);
     }
