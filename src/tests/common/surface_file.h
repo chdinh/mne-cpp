@@ -22,15 +22,10 @@
 #include <mne/base/byte_stream.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -48,14 +43,14 @@ namespace mne::test
  * Writes a FreeSurfer triangle surface.
  *
  * @param[in] path   The file, e.g. lh.white.
- * @param[in] rrMm   Vertices in mm.
- * @param[in] tris   Vertex indices of the triangles, counted from 0.
+ * @param[in] rrMm   Vertices in mm, a matrix of three columns.
+ * @param[in] tris   Vertex indices of the triangles, counted from 0, a matrix of three columns.
  *
  * @return Whether the file was written.
  *
  * @since 3.0.0
  */
-inline bool write_surface(const std::filesystem::path& path, const Eigen::MatrixX3f& rrMm, const Eigen::MatrixX3i& tris)
+bool write_surface(const std::filesystem::path& path, const auto& rrMm, const auto& tris)
 {
     const std::unique_ptr<FileByteStream> file = FileByteStream::open(path, FileByteStream::Mode::Write);
     if (!file)
@@ -65,9 +60,10 @@ inline bool write_surface(const std::filesystem::path& path, const Eigen::Matrix
                                     "created by the tests of MNE-CPP\n\n";
     bool ok = file->write(header.data(), header.size()) == header.size();
     ok = ok && file->write_big_endian(static_cast<std::int32_t>(rrMm.rows())) && file->write_big_endian(static_cast<std::int32_t>(tris.rows()));
-    for (Eigen::Index k = 0; k < rrMm.rows(); ++k)
-        ok = ok && file->write_big_endian(rrMm(k, 0)) && file->write_big_endian(rrMm(k, 1)) && file->write_big_endian(rrMm(k, 2));
-    for (Eigen::Index k = 0; k < tris.rows(); ++k)
+    for (std::ptrdiff_t k = 0; k < rrMm.rows(); ++k)
+        ok = ok && file->write_big_endian(static_cast<float>(rrMm(k, 0))) && file->write_big_endian(static_cast<float>(rrMm(k, 1))) &&
+            file->write_big_endian(static_cast<float>(rrMm(k, 2)));
+    for (std::ptrdiff_t k = 0; k < tris.rows(); ++k)
         ok = ok && file->write_big_endian(static_cast<std::int32_t>(tris(k, 0))) && file->write_big_endian(static_cast<std::int32_t>(tris(k, 1))) &&
             file->write_big_endian(static_cast<std::int32_t>(tris(k, 2)));
     return ok;
