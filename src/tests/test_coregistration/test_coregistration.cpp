@@ -184,7 +184,7 @@ void TestCoregistration::compareFitMatchedPoints()
 void TestCoregistration::comparePerformIcp()
 {
     // The inverse stored in the reference file is not that of its transform: an earlier performIcp() left the inverse of
-    // a previous transform. Only the transform itself is the reference, as for MNE-Python, which skips stored inverses.
+    // a previous transform. Only the transform itself is the reference: the inverse is redundant.
     const mne::Transform reference(transPerformICPRef.from, transPerformICPRef.to, Matrix4f(transPerformICPRef.trans));
     MNE_VERIFY(reference == transPerformICP);
     // The inverse is that of the result, not of the transform the iterations started from

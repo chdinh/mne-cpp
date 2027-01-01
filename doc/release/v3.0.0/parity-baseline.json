@@ -93,7 +93,6 @@
         "test_core_info",
         "test_core_projection_python",
         "test_core_transform",
-        "test_coregistration",
         "test_digitize_core",
         "test_dipole_fit_python",
         "test_dsp_annotate_artifact",
