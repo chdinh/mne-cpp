@@ -203,7 +203,9 @@ private:
     {
         mne::ProcessOptions options;
         options.timeout = std::chrono::milliseconds(timeoutMs);
-        return mne::run_process(mne::path_from_utf8(program), args, options);
+        mne::ProcessResult result = mne::run_process(mne::path_from_utf8(program), args, options);
+        std::erase(result.std_out, '\r'); // the C runtime of Windows writes line ends as CR LF
+        return result;
     }
     /** Runs mne_mna_bids_converter with @p args in @p workDir; returns its exit code, -1 if it did not finish. */
     int runConverter(const mne::StringList& args, const std::string& workDir = {}, std::string* output = nullptr) const;

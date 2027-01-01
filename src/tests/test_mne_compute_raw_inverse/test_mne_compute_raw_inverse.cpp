@@ -42,6 +42,7 @@
 
 #include <format>
 #include <string>
+#include <tuple>
 #include <algorithm>
 #include <filesystem>
 #include <utility>
@@ -95,11 +96,6 @@ private:
     std::string findDataPath();
     /** Locate the mne_compute_raw_inverse executable. */
     std::string findExecutable();
-    /** Locate python with mne installed. */
-    std::string findPython();
-    /** Locate the generate_reference_stc.py helper. */
-    std::string findGenerateScript();
-
     /** Run the application with the given arguments. Returns exit code. */
     int runApp(const mne::StringList& args, std::string& stdoutStr, int timeoutMs = 300000);
 
@@ -197,60 +193,6 @@ std::string TestMneComputeRawInverse::findExecutable()
     // Absolute fallbacks
     candidates.push_back(appDir + "/../../Release/apps/" + exeName);
     candidates.push_back(mne::test::home_path() + "/Programming/mne-cpp/out/Release/apps/" + exeName);
-
-    for (const std::string& path : candidates) {
-        if (std::filesystem::exists(mne::path_from_utf8(path))) {
-            return mne::utf8_from_path(std::filesystem::absolute(mne::path_from_utf8(path)));
-        }
-    }
-    return std::string();
-}
-
-//=============================================================================================================
-
-std::string TestMneComputeRawInverse::findPython()
-{
-    mne::StringList candidates;
-    candidates.push_back("python3");
-    candidates.push_back("python");
-    candidates.push_back("python3.14");
-    candidates.push_back("python3.13");
-    candidates.push_back("python3.12");
-    candidates.push_back("python3.11");
-    candidates.push_back("python3.10");
-
-    for (const std::string& py : candidates) {
-        mne::ProcessOptions options;
-        options.timeout = std::chrono::milliseconds(10000);
-        const mne::ProcessResult proc = mne::run_process(mne::path_from_utf8(py), mne::StringList{"-c", "import mne; print(mne.__version__)"}, options);
-        if (proc.ok()) {
-            return py;
-        }
-    }
-    return std::string();
-}
-
-//=============================================================================================================
-
-std::string TestMneComputeRawInverse::findGenerateScript()
-{
-    mne::StringList candidates;
-    std::string appDir = mne::utf8_from_path(mne::executable_dir());
-
-    // Relative to test executable (several levels up into source tree)
-    candidates.push_back(appDir + "/../../../src/tests/test_compute_raw_inverse/generate_reference_stc.py");
-    candidates.push_back(appDir + "/../../../../src/tests/test_compute_raw_inverse/generate_reference_stc.py");
-
-    // Relative to this source file at compile time
-    std::string thisFile(__FILE__);
-    const std::string_view name = "test_mne_compute_raw_inverse/test_mne_compute_raw_inverse.cpp";
-    if (const std::size_t at = thisFile.find(name); at != std::string::npos) {
-        thisFile.replace(at, name.size(), "test_compute_raw_inverse/generate_reference_stc.py");
-    }
-    candidates.push_back(thisFile);
-
-    // Absolute fallback
-    candidates.push_back(mne::test::home_path() + "/Programming/mne-cpp/src/tests/test_compute_raw_inverse/generate_reference_stc.py");
 
     for (const std::string& path : candidates) {
         if (std::filesystem::exists(mne::path_from_utf8(path))) {
@@ -675,31 +617,20 @@ void TestMneComputeRawInverse::testMatchesMnePython()
 
     printf(">>>>>>>>>>>>>>>>>>>>>>>>> Test Matches MNE-Python >>>>>>>>>>>>>>>>>>>>>>>>>\n");
 
-    // --- 1. Find Python with MNE ---
-    std::string python = findPython();
-    if (python.empty()) {
-        MNE_SKIP("Python with MNE not found. Install mne-python to run this test.");
-        return;
-    }
+    // mne.minimum_norm.apply_inverse (dSPM, lambda2 = 1/9, no baseline) on the same evoked response and inverse
+    // operator, produced by test_compute_raw_inverse/make_raw_inverse_fixtures.py (mne 1.13.2)
+    const std::string pyDir = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/parity/compute_raw_inverse";
+    MNE_VERIFY2(std::filesystem::exists(mne::path_from_utf8(pyDir + "/ref-lh.stc")) && std::filesystem::exists(mne::path_from_utf8(pyDir + "/ref-rh.stc")),
+                ("MNE-Python reference STCs missing in " + pyDir));
 
-    std::string script = findGenerateScript();
-    if (script.empty()) {
-        MNE_SKIP("generate_reference_stc.py not found.");
-        return;
-    }
-    printf("  Python: %s\n", python.c_str());
-    printf("  Script: %s\n", script.c_str());
-
-    // --- 2. Create temp directory ---
+    // --- 1. Create temp directory ---
     mne::TemporaryDirectory tmpDir;
     MNE_VERIFY2(tmpDir.is_valid(), "Failed to create temp dir");
 
     std::string cppDir = mne::utf8_from_path(tmpDir.file_path("cpp"));
-    std::string pyDir = mne::utf8_from_path(tmpDir.file_path("python"));
     std::filesystem::create_directories(mne::path_from_utf8(cppDir));
-    std::filesystem::create_directories(mne::path_from_utf8(pyDir));
 
-    // --- 3. Run mne_compute_raw_inverse (dSPM, SNR=3, set 0, no baseline) ---
+    // --- 2. Run mne_compute_raw_inverse (dSPM, SNR=3, set 0, no baseline) ---
     std::string outBase = cppDir + "/result";
     {
         mne::StringList args;
@@ -723,30 +654,14 @@ void TestMneComputeRawInverse::testMatchesMnePython()
     MNE_VERIFY2(findStcPair(outBase, cppLhPath, cppRhPath),
                 ("C++ STC pair not found for prefix: " + outBase));
 
-    // --- 4. Generate mne-python reference ---
-    printf("  Generating mne-python reference STCs...\n");
-    {
-        mne::ProcessOptions options;
-        options.timeout = std::chrono::milliseconds(120000);
-        const mne::ProcessResult proc = mne::test::run_process_merged(mne::path_from_utf8(python), mne::StringList{script, pyDir, m_sDataPath}, options);
-        const std::string& pyOut = proc.std_out;
-        for (const std::string& line : mne::split(pyOut, '\n')) {
-            printf("    %s\n", line.c_str());
-        }
-        if (proc.timed_out || proc.exit_code != 0) {
-            MNE_SKIP("mne-python reference generation failed");
-            return;
-        }
-    }
-
-    // --- 5. Read both sets of STCs ---
+    // --- 3. Read both sets of STCs ---
     SourceEstimate cppLh, cppRh, pyLh, pyRh;
     MNE_VERIFY2(readStc(cppLhPath, cppLh), "Failed to read C++ LH");
     MNE_VERIFY2(readStc(cppRhPath, cppRh), "Failed to read C++ RH");
     MNE_VERIFY2(readStc(pyDir + "/ref-lh.stc", pyLh), "Failed to read Python LH");
     MNE_VERIFY2(readStc(pyDir + "/ref-rh.stc", pyRh), "Failed to read Python RH");
 
-    // --- 6. Compare LH ---
+    // --- 4. Compare LH ---
     printf("\n  === Left Hemisphere ===\n");
     printf("  C++:    %d vertices, %d times\n", (int)cppLh.data.rows(), (int)cppLh.data.cols());
     printf("  Python: %d vertices, %d times\n", (int)pyLh.data.rows(), (int)pyLh.data.cols());
@@ -768,7 +683,7 @@ void TestMneComputeRawInverse::testMatchesMnePython()
     MNE_VERIFY2(corrLh > 0.999, std::format("LH correlation too low: {}", corrLh));
     MNE_VERIFY2(relErrLh < 0.01, std::format("LH relative error too high: {}", relErrLh));
 
-    // --- 7. Compare RH ---
+    // --- 5. Compare RH ---
     printf("\n  === Right Hemisphere ===\n");
     printf("  C++:    %d vertices, %d times\n", (int)cppRh.data.rows(), (int)cppRh.data.cols());
     printf("  Python: %d vertices, %d times\n", (int)pyRh.data.rows(), (int)pyRh.data.cols());
@@ -789,6 +704,20 @@ void TestMneComputeRawInverse::testMatchesMnePython()
 
     MNE_VERIFY2(corrRh > 0.999, std::format("RH correlation too low: {}", corrRh));
     MNE_VERIFY2(relErrRh < 0.01, std::format("RH relative error too high: {}", relErrRh));
+
+    // --- 6. The peak of each hemisphere is at the same vertex and time ---
+    for (const auto& [cpp, python, hemisphere] : {std::tuple{&cppLh, &pyLh, "LH"}, std::tuple{&cppRh, &pyRh, "RH"}}) {
+        Index cppVertex = 0;
+        Index cppTime = 0;
+        Index pyVertex = 0;
+        Index pyTime = 0;
+        cpp->data.cwiseAbs().maxCoeff(&cppVertex, &cppTime);
+        python->data.cwiseAbs().maxCoeff(&pyVertex, &pyTime);
+        printf("  %s peak: row %d at %.4f s, MNE-Python row %d at %.4f s\n", hemisphere, (int)cppVertex, cpp->tmin + (double)cppTime * cpp->tstep,
+               (int)pyVertex, python->tmin + (double)pyTime * python->tstep);
+        MNE_VERIFY2(cppVertex == pyVertex && cppTime == pyTime, std::format("{} peak at another vertex or time than in MNE-Python", hemisphere));
+        MNE_VERIFY2(std::abs(cpp->tmin - python->tmin) < 1e-3f && std::abs(cpp->tstep - python->tstep) < 1e-6f, std::format("{} time axis differs", hemisphere));
+    }
 
     printf("\n  === Summary ===\n");
     printf("  LH: corr=%.10f, relErr=%.2e\n", corrLh, relErrLh);
