@@ -286,6 +286,26 @@ public:
             MNE_VERIFY(invalid.exit_code != 0 && invalid.std_out.empty());
             MNE_VERIFY(!std::filesystem::exists(dataset / "sub-01" / "eeg" / "sub-01_task-pulses_run-04_eeg.fif"));
         }
+
+        // What the dataset holds is not replaced by accident, nor left with the events of another export
+        const auto exported = mne::path_from_utf8(result["file"].to_string());
+        const auto stored = mne::test::read_file(mne::utf8_from_path(exported));
+        const auto table = mne::test::read_file(mne::utf8_from_path(file));
+        MNE_VERIFY(stored.has_value() && table.has_value());
+        const auto refuses = [&](const std::string& raw, const mne::StringList& options, const std::string& message) {
+            mne::StringList arguments = {"--raw", raw, "--bids-root", mne::utf8_from_path(dataset), "--subject", "01", "--task", "pulses", "--run", "01"};
+            arguments.insert(arguments.end(), options.begin(), options.end());
+            const auto refused = invokeTool("mne_raw_to_bids", arguments);
+            MNE_VERIFY2(refused.exit_code != 0, message);
+            MNE_VERIFY2(refused.std_err.contains(message), refused.std_err);
+            MNE_VERIFY(mne::test::read_file(mne::utf8_from_path(exported)) == stored);
+            MNE_VERIFY(mne::test::read_file(mne::utf8_from_path(file)) == table);
+        };
+        refuses(source, {}, "exists without --overwrite");
+        refuses(source, {"--overwrite"}, "already has events.tsv");
+        refuses(mne::utf8_from_path(exported), {"--overwrite"}, "distinct from the original recording");
+        refuses(source, {"--overwrite", "--tmin", "1", "--tmax", "0.5"}, "select no samples");
+        refuses(source, {"--overwrite", "--tmin", "early"}, "tmin");
     }
 
     void testProcessRawHelp()
