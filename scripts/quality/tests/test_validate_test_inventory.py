@@ -154,6 +154,49 @@ class TestAddTestRegistration(ValidatorTestCase):
         self.assertTrue(entries["test_alpha"].has_add_test)
 
 
+class TestListedFunctions(ValidatorTestCase):
+    SOURCE = """class TestAlpha
+{
+    void initTestCase();
+    void runs();
+    void rows_data();
+    void rows();
+    void forgotten();
+    void forgottenInline()
+    {
+    }
+    template<typename T>
+    void helper()
+    {
+    }
+    void shared()
+    {
+    }
+};
+
+void TestAlpha::runs()
+{
+    shared();
+}
+
+void TestAlpha::forgotten()
+{
+}
+
+MNE_TEST_MAIN(TestAlpha, MNE_TEST(runs),
+              MNE_TEST_DATA(rows))
+"""
+
+    def test_a_function_missing_from_the_list_is_an_error(self) -> None:
+        self.assertEqual(vti.unlisted_test_functions(self.SOURCE), ["forgotten", "forgottenInline"])
+        self.fixture.add_test_dir("test_alpha")
+        (self.fixture.testframes / "test_alpha" / "test_alpha.cpp").write_text(self.SOURCE, encoding="utf-8")
+        entries, _ = self.fixture.collect()
+        findings = vti.check_listed_functions(entries)
+        self.assertEqual([f.code for f in findings], ["TI017"])
+        self.assertIn("forgotten, test_alpha.cpp: forgottenInline", findings[0].message)
+
+
 class TestMneAddTest(ValidatorTestCase):
     def test_helper_call_counts_as_registration_with_metadata(self) -> None:
         self.fixture.add_test_dir(

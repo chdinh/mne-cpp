@@ -24,6 +24,7 @@ neighbouring ones that keep the inventory trustworthy as it grows:
 * every ``test_*`` directory is either registered or explicitly excused,
 * every registered directory actually calls ``add_test()``,
 * nobody re-introduces a per-test output-directory override,
+* every function of a test class is listed in ``MNE_TEST_MAIN`` (or called by one that is),
 * test names are unique and match their directory,
 * labels come from the agreed vocabulary and timeouts stay inside sane bounds,
 * ``doc/api_registry.json`` test references resolve to a test that really runs,
@@ -99,6 +100,9 @@ _ADD_TEST_NAME_RE = re.compile(r"\badd_test\s*\(\s*NAME\s+([^\s)]+)", re.IGNOREC
 _MNE_ADD_TEST_RE = re.compile(r"\bmne_add_test\s*\(", re.IGNORECASE)
 # A word that may name a target: not a path component, file name or option value.
 _WORD_RE = re.compile(r"(?<![\w/.-])[A-Za-z_][A-Za-z0-9_]*(?![\w/.-])")
+_TEST_MAIN_RE = re.compile(r"^MNE_TEST_MAIN\(", re.MULTILINE)
+_TEST_FUNCTION_RE = re.compile(r"(?<!>\n)^    void (?P<name>\w+)\(\)(?:;|\s*\n?\s*\{)", re.MULTILINE)
+_TEST_FIXTURE_FUNCTIONS = {"initTestCase", "cleanupTestCase", "init", "cleanup"}
 _RETURN_WHEN_SKIPPED_RE = re.compile(r"\bif\s*\(\s*MNE_TEST_SKIPPED\s*\)\s*return\s*\(\s*\)", re.IGNORECASE)
 _IF_TARGET_BLOCK_RE = re.compile(r"\bif\s*\(\s*TARGET\s+[^)]*\).*?\bendif\s*\(\s*\)", re.IGNORECASE | re.DOTALL)
 _REQUIRES_TARGETS_ARGS_RE = re.compile(
@@ -175,6 +179,7 @@ class TestEntry:
     guarded_registration: bool = False
     placeholder_assertions: int = 0
     shared_scratch_files: list[str] = field(default_factory=list)
+    unlisted_functions: list[str] = field(default_factory=list)
     words: set[str] = field(default_factory=set)
     requires_targets: list[str] = field(default_factory=list)
     returns_when_skipped: bool = False
@@ -275,6 +280,27 @@ def parse_registered_directories(root_cmake: Path) -> list[str]:
     return _ADD_SUBDIRECTORY_RE.findall(text)
 
 
+def unlisted_test_functions(source: str) -> list[str]:
+    """Functions of a test class that MNE_TEST_MAIN does not list and no other code names, so they never run."""
+    main = _TEST_MAIN_RE.search(source)
+    if not main:
+        return []
+    listed = _call_arguments(source, main.end() - 1)
+    suite = listed.split(",", 1)[0].strip()
+    declaration = re.search(rf"^class {re.escape(suite)}\b[^;{{]*\{{(?P<body>.*?)^\}};", source, re.M | re.S)
+    if not declaration:
+        return []
+    found = []
+    for match in _TEST_FUNCTION_RE.finditer(declaration["body"]):
+        name = match["name"]
+        if name in _TEST_FIXTURE_FUNCTIONS or (name.endswith("_data") and re.search(rf"\b{name[:-5]}\b", listed)):
+            continue
+        outside = re.sub(rf"^void\s+{re.escape(suite)}::{name}\(", "", source, flags=re.M)
+        if len(re.findall(rf"\b{name}\b", outside)) == 1:  # the declaration itself
+            found.append(name)
+    return found
+
+
 def parse_leaf(directory: Path) -> TestEntry:
     entry = TestEntry(name=directory.name, directory=directory.name)
     entry.placeholder_assertions = sum(
@@ -285,6 +311,11 @@ def parse_leaf(directory: Path) -> TestEntry:
         for source in sorted(directory.glob("*.cpp"))
         for match in _SHARED_SCRATCH_RE.findall(source.read_text(encoding="utf-8", errors="replace"))
         if "XXXXXX" not in (name := next(group for group in match if group))
+    ]
+    entry.unlisted_functions = [
+        f"{source.name}: {name}"
+        for source in sorted(directory.glob("*.cpp"))
+        for name in unlisted_test_functions(source.read_text(encoding="utf-8", errors="replace"))
     ]
     cmake = directory / "CMakeLists.txt"
     if not cmake.is_file():
@@ -594,6 +625,20 @@ def check_shared_scratch_files(entries: dict[str, TestEntry]) -> list[Finding]:
         )
         for name, entry in sorted(entries.items())
         if entry.shared_scratch_files
+    ]
+
+
+def check_listed_functions(entries: dict[str, TestEntry]) -> list[Finding]:
+    """A test function missing from MNE_TEST_MAIN compiles and never runs, and its test still passes."""
+    return [
+        error(
+            "TI017",
+            f"src/tests/{entry.directory}",
+            f"'{name}' defines test functions that never run ({', '.join(entry.unlisted_functions)}); "
+            "list them in MNE_TEST_MAIN with MNE_TEST(...).",
+        )
+        for name, entry in sorted(entries.items())
+        if entry.unlisted_functions
     ]
 
 
@@ -945,6 +990,7 @@ def run(args: argparse.Namespace) -> int:
     findings += check_example_application_targets(testframes_dir.parent / "examples", app_targets)
     findings += check_output_directory_overrides(entries)
     findings += check_shared_scratch_files(entries)
+    findings += check_listed_functions(entries)
     findings += check_names(entries)
     findings += check_labels(entries, policy)
     findings += check_timeouts(entries, policy)

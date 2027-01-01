@@ -68,7 +68,7 @@ public:
     void testGetSensors();
     void testGetSensors_bads();
     void testCheckForUpdates_sensors();
-    void testCheckForUpdates_data();
+    void testCheckForUpdates_samples();
     void testCheckForUpdates_projectors();
     void cleanupTestCase();
 
@@ -334,7 +334,7 @@ void TestHPIDataUpdater::testCheckForUpdates_sensors()
 
 //=============================================================================================================
 
-void TestHPIDataUpdater::testCheckForUpdates_data()
+void TestHPIDataUpdater::testCheckForUpdates_samples()
 {
     HPIDataUpdater hpiData = HPIDataUpdater(m_pInfo);
     m_pInfo->bads.push_back("MEG0113");
@@ -394,6 +394,6 @@ void TestHPIDataUpdater::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestHPIDataUpdater, MNE_TEST(testPrepareProj_size), MNE_TEST(testprepareDataAndProjectors), MNE_TEST(testprepareDataAndProjectors_bads), MNE_TEST(testPrepareData_bads), MNE_TEST(testPrepareData), MNE_TEST(testGetSensors), MNE_TEST(testGetSensors_bads), MNE_TEST(testCheckForUpdates_sensors), MNE_TEST(testCheckForUpdates_projectors))
+MNE_TEST_MAIN(TestHPIDataUpdater, MNE_TEST(testPrepareProj_size), MNE_TEST(testprepareDataAndProjectors), MNE_TEST(testprepareDataAndProjectors_bads), MNE_TEST(testPrepareData_bads), MNE_TEST(testPrepareData), MNE_TEST(testGetSensors), MNE_TEST(testGetSensors_bads), MNE_TEST(testCheckForUpdates_sensors), MNE_TEST(testCheckForUpdates_samples), MNE_TEST(testCheckForUpdates_projectors))
 
 #include <vector>

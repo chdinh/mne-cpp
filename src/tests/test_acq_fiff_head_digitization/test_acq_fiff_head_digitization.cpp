@@ -817,4 +817,4 @@ private:
 
 MNE_TEST_MAIN(TestAcqFiffHeadDigitization, MNE_TEST(rasToNeuromagEqualsMnePython), MNE_TEST(sampleRecoveredWhileTheHeadMoves), MNE_TEST(savedAsMnePythonAndMneBidsWriteIt),
               MNE_TEST(fiducialAsymmetryFires), MNE_TEST(farFromHeadShapeFires), MNE_TEST(farFromMontageFires), MNE_TEST(movedReferenceFires),
-              MNE_TEST(orderRepeatRemoveSkip), MNE_TEST(refusedInput))
+              MNE_TEST(orderRepeatRemoveSkip), MNE_TEST(reassignKeepsThePosition), MNE_TEST(refusedInput))
