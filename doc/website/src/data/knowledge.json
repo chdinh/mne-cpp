@@ -1749,6 +1749,7 @@
         "viz",
         "mri",
         "core",
+        "math",
         "base"
       ],
       "tasks": [

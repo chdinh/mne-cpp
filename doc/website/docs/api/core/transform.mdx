@@ -111,6 +111,31 @@ Constructs a coordinate transformation from a 4×4 homogeneous matrix.
 
 ---
 
+### Transform(from, to, matrix)
+
+Constructs a coordinate transformation from a native 4×4 homogeneous matrix.
+
+**Parameters:**
+
+- **from** : *int*
+  Source coordinate system.
+
+- **to** : *int*
+  Destination coordinate system.
+
+- **matrix** : *const std::array&lt; float, 16 &gt; &*
+  The forward transform, column-major, translation in metres: a `Transform3D<float>`.
+
+---
+
+### matrix()
+
+**Returns:**
+
+- *std::array&lt; float, 16 &gt;* — The forward transform as a native column-major matrix, translation in metres: a `Transform3D<float>`.
+
+---
+
 ### ~Transform()
 
 Destroys the coordinate transformation descriptor.
@@ -398,7 +423,9 @@ Constructs a coordinate transformation from cardinal points (LPA, Nasion, RPA).
 
 ### procrustes_align(from_frame, to_frame, fromp, top, w, max_diff)
 
-Performs a Procrustes alignment between two sets of corresponding 3D points.
+Performs a Procrustes alignment between two sets of corresponding 3D points: the rotation and translation with the smallest weighted sum of squared distances.
+
+Three points suffice if they are not on a line. The result is never a mirror image.
 
 **Parameters:**
 
@@ -415,7 +442,7 @@ Performs a Procrustes alignment between two sets of corresponding 3D points.
   Point locations in the destination frame (np×3 matrix).
 
 - **w** : *const Eigen::VectorXf &*
-  Weights (np elements), or empty vector for equal weight.
+  Weights (np elements, none negative), or empty vector for equal weight.
 
 - **max_diff** : *float*
   Maximum allowed difference between transformed and target.

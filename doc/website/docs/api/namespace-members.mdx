@@ -7,7 +7,7 @@ sidebar_position: 6
 
 # Namespace Members
 
-Index of 864 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
+Index of 880 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
 
 - **acq_build_date_time** `[fn]` in [mne](/docs/api/core/)
 - **acq_build_hash** `[fn]` in [mne](/docs/api/core/)
@@ -194,6 +194,7 @@ landmarks, offset, theta): in the RAS axes of the image (mm), centred on the nas
 - **dipoleFitFuncs** `[type]` in [mne](/docs/api/core/) — Pointer alias for dipoleFitFuncsRec, used throughout the dipole fitting module.
 - **DipoleFitProgress** `[type]` in [mne](/docs/api/core/) — Told how far a dipole fit has come: the fraction done, 0 to 1, and what it does.
 - **disable_background** `[fn]` in [mne](/docs/api/core/) — Switches the background process off: the setting, the registration at login, and the running process ends.
+- **dot** `[fn]` in [mne](/docs/api/core/)
 - **downsample_bem_surface** `[fn]` in [mne](/docs/api/core/) — Reduces a BEM surface with canonical MNE icosahedral connectivity.
 - **drop_channels** `[fn]` in [mne](/docs/api/core/) — Removes channels as raw.drop_channels(ch_names).
 - **ed25519_public_key** `[fn]` in [mne](/docs/api/core/)
@@ -354,6 +355,7 @@ n_dipoles) and mne.beamformer.trap_music do: the channels the forward solution, 
 h_freq): the QRS detector of find_ecg_events on the source band-passed `l_freq` - `h_freq`.
 - **ica_find_eog_events** `[fn]` in [mne](/docs/api/core/) — Finds the eye blinks in an [`ICA`](/docs/api/dsp/ica) source as mne.preprocessing.ica_find_eog_events(raw, eog_source, l_freq, h_freq): the peaks of the source band-passed `l_freq` - `h_freq`, as find_eog_events.
 - **ICAComponentLabel** `[enum]` in [mne](/docs/api/core/) — Categorical label assigned to a single [`ICA`](/docs/api/dsp/ica) component.
+- **identity_transform** `[fn]` in [mne](/docs/api/core/)
 - **IEEGLeadType** `[enum]` in [mne](/docs/api/core/) — Kind of lead a contact sits on.
 - **IEEGSurfaceMapMode** `[enum]` in [mne](/docs/api/core/) — How the weights of contacts near one vertex combine; the modes of MNE-Python's stc_near_sensors.
 - **iequals** `[fn]` in [mne](/docs/api/core/)
@@ -378,6 +380,7 @@ h_freq): the QRS detector of find_ecg_events on the source band-passed `l_freq` 
 - **InstallScope** `[enum]` in [mne](/docs/api/core/) — For whom components are installed.
 - **instances_dir** `[fn]` in [mne](/docs/api/core/)
 - **interpolate_bads** `[fn]` in [mne](/docs/api/core/) — Interpolates the bad EEG channels as inst.interpolate_bads(reset_bads, origin=origin, exclude=exclude) does for EEG (method "spline"): every bad EEG channel from the good EEG channels not in `exclude` by `make_interpolation_matrix()` about the origin, by default the sphere fitted to the head shape (`fit_sphere_to_headshape()`).
+- **inverse** `[fn]` in [mne](/docs/api/core/) — Inverts a 4 by 4 matrix by elimination with row pivoting, in double precision for either type.
 - **inverse_rank_one_update** `[fn]` in [mne](/docs/api/core/) — Turns the inverse of a symmetric matrix A into the inverse of A + alpha u uᵀ in place, by the Sherman-Morrison formula: A⁻¹ - alpha (A⁻¹u)(A⁻¹u)ᵀ / (1 + alpha uᵀA⁻¹u).
 - **InverseMethod** `[enum]` in [mne](/docs/api/core/) — Enumerates the inverse estimation method that produced a source estimate.
 - **is_complex** `[fn]` in [mne](/docs/api/core/)
@@ -424,15 +427,24 @@ h_freq): the QRS detector of find_ecg_events on the source band-passed `l_freq` 
 - **make_raw_writer** `[fn]` in [mne](/docs/api/core/) — Creates the writer of a file from the extension of its name (in any letter case):
 - **make_sphara_projector** `[fn]` in [mne](/docs/api/core/) — Constructs a SPHARA operator.
 - **make_standard_montage** `[fn]` in [mne](/docs/api/core/) — Makes a standard EEG montage of MNE-Python's positions, as mne.channels.make_standard_montage does.
+- **make_transform** `[fn]` in [mne](/docs/api/core/)
 - **map_range_exact** `[fn]` in [mne](/docs/api/core/) — The samples of `to` whose instants lie in the time span of samples [`first`, `end`) of `from`, e.g.
 - **map_sample** `[fn]` in [mne](/docs/api/core/) — Maps a sample of one stream to the sample of another stream at the same physical time through host time, so the result carries both clocks' uncertainty.
 - **map_sample_exact** `[fn]` in [mne](/docs/api/core/) — Maps `sample` of stream `from`, shifted by `offsetTicks`, to the stream `to` of the same domain.
 - **Mat3** `[type]` in [mne](/docs/api/core/) — Column-major 3 by 3 linear map.
 - **Mat4** `[type]` in [mne](/docs/api/core/) — Column-major 4 by 4 matrix.
 - **MATLABClass** `[enum]` in [mne](/docs/api/core/) — The MATLAB class of a variable, as its MATLAB_class attribute names it.
+- **matmul** `[fn]` in [mne](/docs/api/core/)
+- **matrix_cast** `[fn]` in [mne](/docs/api/core/)
 - **MATRIX_CODING_CCS** `[var]` in [mne](/docs/api/core/) — MATRIX_CODING_CCS encoding.
 - **MATRIX_CODING_DENSE** `[var]` in [mne](/docs/api/core/) — MATRIX_CODING_DENSE encoding.
 - **MATRIX_CODING_RCS** `[var]` in [mne](/docs/api/core/) — MATRIX_CODING_RCS encoding.
+- **matrix_view** `[fn]` in [mne](/docs/api/core/) — Borrows a fixed matrix as a view, for access by row and column: matrix_view(transform)[0, 3].
+- **matrix_view** `[fn]` in [mne](/docs/api/core/) — Borrows a fixed matrix as a view, for access by row and column: matrix_view(transform)[0, 3].
+- **matrix_view** `[fn]` in [mne](/docs/api/core/) — Borrows a fixed matrix as a view, for access by row and column: matrix_view(transform)[0, 3].
+- **matrix_view** `[fn]` in [mne](/docs/api/core/) — Borrows a fixed matrix as a view, for access by row and column: matrix_view(transform)[0, 3].
+- **matrix_view** `[fn]` in [mne](/docs/api/core/) — A view of a temporary would dangle.
+- **matrix_view** `[fn]` in [mne](/docs/api/core/) — A view of a temporary would dangle.
 - **MatrixDau16** `[type]` in [mne](/docs/api/core/)
 - **MatrixShort** `[type]` in [mne](/docs/api/core/)
 - **MatrixView** `[type]` in [mne](/docs/api/core/) — Borrowed contiguous columns.
@@ -503,6 +515,7 @@ cross_talk, st_duration, st_correlation, ...): SSS, or tSSS with st_duration, at
 - **NodeParameterType** `[enum]` in [mne](/docs/api/core/) — Type of a node parameter's value.
 - **NodeParameterValue** `[type]` in [mne](/docs/api/core/) — A node parameter's value: nothing, a flag, an integer, a number, a text or a list of numbers.
 - **NodeState** `[enum]` in [mne](/docs/api/core/) — How a node runs now.
+- **norm** `[fn]` in [mne](/docs/api/core/)
 - **NOT_TRANSPOSED** `[var]` in [mne](/docs/api/core/) — Defines NOT_TRANSPOSED.
 - **notch_method_name** `[fn]` in [mne](/docs/api/core/)
 - **NotchMethod** `[enum]` in [mne](/docs/api/core/) — The method of the notch filter.
@@ -812,6 +825,9 @@ cross_talk, st_duration, st_correlation, ...): SSS, or tSSS with st_duration, at
 - **tokenize** `[fn]` in [mne](/docs/api/core/) — Serialise an [`SourceEstimate`](/docs/api/inv/source-estimate) into a flat token sequence.
 - **transfer_error** `[fn]` in [mne](/docs/api/core/) — Says why curl could not read or download a URL, in words for people: a file the server does not have (HTTP 404 or 410), another answer of the server, no network or an unknown name, no connection, no answer in time, a failed secure connection; curl's own words only for anything else.
 - **Transform3D** `[type]` in [mne](/docs/api/core/) — Homogeneous transform of column vectors, translation at indices 12, 13 and 14.
+- **transform_column** `[fn]` in [mne](/docs/api/core/)
+- **transform_direction** `[fn]` in [mne](/docs/api/core/) — Maps a direction: the translation does not apply.
+- **transform_point** `[fn]` in [mne](/docs/api/core/)
 - **TriggerEdgeDirection** `[enum]` in [mne](/docs/api/core/) — Which flanks the gradient detector finds.
 - **trimmed** `[fn]` in [mne](/docs/api/core/)
 - **trusted_key_from_hex** `[fn]` in [mne](/docs/api/core/)
