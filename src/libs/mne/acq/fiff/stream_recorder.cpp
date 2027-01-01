@@ -768,6 +768,7 @@ struct StreamRecorder::Impl
         write.overwrite = true;
         write.copyData = false;
         write.datasetName = options.datasetName;
+        write.impedanceOhms = options.impedanceOhms;
         if (data.write(bids, {}, write).root().empty()) {
             return StreamError(StreamErrorCode::DeviceIo, "cannot write the BIDS sidecars of " + utf8_from_path(firstPath));
         }

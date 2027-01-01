@@ -1150,7 +1150,24 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
             return result;
         }
 
-        if (!BIDSChannel::write_tsv(channelsPath, buildChannelRecords(raw.info))) {
+        auto channelRecords = buildChannelRecords(raw.info);
+        if (!options.impedanceOhms.empty()) {
+            for (const auto& [index, ohms] : options.impedanceOhms) {
+                if (index >= channelRecords.size() || !std::isfinite(ohms) || ohms < 0.0) {
+                    Log::warning("[BIDSRawData::write] Invalid impedance or channel index {}", index);
+                    return result;
+                }
+                channelRecords[index].impedanceKOhm = std::format("{}", ohms / 1000.0);
+            }
+            auto dictionary = channelsPath;
+            dictionary.replace_extension(".json");
+            const JSONObject description{{"impedance_kohm", JSONObject{{"Description", "Electrode impedance before acquisition"}, {"Units", "kOhm"}}}};
+            if ((!options.overwrite && fileExists(dictionary)) || !write_text_file(dictionary, JSONDocument(description).to_json())) {
+                Log::warning("[BIDSRawData::write] Failed to write channels.json");
+                return result;
+            }
+        }
+        if (!BIDSChannel::write_tsv(channelsPath, channelRecords)) {
             mne::Log::warning("[BIDSRawData::write] Failed to write channels.tsv");
             return result;
         }
@@ -1165,6 +1182,18 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
         std::vector<BIDSElectrode> electrodeRecords;
         if (bidsPath.datatype() == "eeg" || bidsPath.datatype() == "ieeg") {
             electrodeRecords = buildElectrodeRecords(raw.info, positionScale);
+            // The electrode table omits trigger and auxiliary rows, unlike channels.tsv.
+            std::size_t electrode = 0;
+            for (std::size_t i = 0; i < raw.info.chs.size(); ++i) {
+                const int kind = raw.info.chs[i].kind;
+                if (kind != FIFFV_EEG_CH && kind != FIFFV_ECOG_CH && kind != FIFFV_SEEG_CH && kind != FIFFV_DBS_CH) {
+                    continue;
+                }
+                if (const auto found = options.impedanceOhms.find(i); found != options.impedanceOhms.end()) {
+                    electrodeRecords.at(electrode).impedance = std::format("{}", found->second / 1000.0);
+                }
+                ++electrode;
+            }
         }
         // Electrodes without any position say nothing a channels.tsv does not.
         if (std::ranges::none_of(electrodeRecords, [](const BIDSElectrode& e) { return e.x != "n/a"; }))

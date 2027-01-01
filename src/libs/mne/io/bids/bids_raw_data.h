@@ -100,6 +100,7 @@ public:
         bool copyData{true};     /**< Copy the raw data file into the BIDS directory.
                                          If false, only sidecars are written. */
         std::string datasetName; /**< Name for dataset_description.json (defaults to "[Unspecified]"). */
+        std::map<std::size_t, double> impedanceOhms; /**< Measured impedance in ohms by row of raw.info.chs. */
     };
 
     //=========================================================================================================

@@ -212,6 +212,7 @@ void TestRecordingSession::recordsEegAndFnirs()
     options.eeg = format;
     options.datasetName = "Recording session test";
     options.devices = {device->description(), device->description()};
+    options.impedanceOhms = {{{0, 9999.0}, {2, 10001.0}, {3, 10000.0}}, {}};
     auto session = RecordingSession::start(device->streams(), bids, options);
     MNE_VERIFY2(static_cast<bool>(session), session ? std::string() : session.error().text());
     MNE_VERIFY(session->isRecording());
@@ -236,6 +237,12 @@ void TestRecordingSession::recordsEegAndFnirs()
     const std::filesystem::path nirsFile = session1 / "nirs" / "sub-01_ses-1_task-oddball_nirs.snirf";
     MNE_COMPARE(modalities[0].file, eegFile);
     MNE_COMPARE(modalities[1].file, nirsFile);
+    const auto contacts = rows(session1 / (fiff ? "meg" : "eeg") / "sub-01_ses-1_task-oddball_channels.tsv");
+    MNE_VERIFY(contacts.size() >= 4);
+    MNE_COMPARE(std::string(BIDSTSVFile::value(contacts[0], "impedance_kohm")), std::string("9.999"));
+    MNE_COMPARE(std::string(BIDSTSVFile::value(contacts[1], "impedance_kohm")), std::string("n/a"));
+    MNE_COMPARE(std::string(BIDSTSVFile::value(contacts[2], "impedance_kohm")), std::string("10.001"));
+    MNE_COMPARE(std::string(BIDSTSVFile::value(contacts[3], "impedance_kohm")), std::string("10"));
 
     // The data: FIFF and SNIRF exactly, BrainVision within float32 in steps of 0.1 uV.
     const Raw eegRaw = (fiff ? read_raw_fif(eegFile) : read_raw_brainvision(eegFile)).value_or(Raw());

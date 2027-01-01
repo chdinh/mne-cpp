@@ -68,6 +68,7 @@ struct IOSHARED_EXPORT BIDSChannel
     std::string description;       /**< Free-text description (OPTIONAL). */
     std::string source, detector;  /**< NIRS source and detector optodes, e.g. "S1" and "D2" (REQUIRED for nirs). @since 3.0.0 */
     std::string wavelengthNominal; /**< NIRS: the nominal wavelength in nm, "n/a" for haemoglobin (REQUIRED for nirs). @since 3.0.0 */
+    std::string impedanceKOhm;     /**< Measured electrode impedance in kΩ, empty when absent. */
 
     /**
      * @brief Read a BIDS *_channels.tsv file.

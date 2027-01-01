@@ -225,10 +225,16 @@ StreamExpected<RecordingSession> RecordingSession::start(std::span<const SampleS
         recorder.directIo = options.directIo;
         recorder.thread = options.thread;
         recorder.datasetName = options.datasetName;
+        if (i < options.impedanceOhms.size()) {
+            recorder.impedanceOhms = options.impedanceOhms[i];
+        }
         recorder.stimChannel = extension == ".fif"; // MNE's convention for FIFF
         if (extension == ".fif") {
             recorder.dig = options.dig;
             recorder.devHeadT = options.devHeadT;
+        }
+        if (i < options.channelDig.size() && options.channelDig[i] && extension == ".vhdr") {
+            recorder.dig = options.channelDig[i];
         }
         recorder.streamEvents = i == options.eventStream;
         recorder.closeAtEndOfStream = false; // the events of the event stream come at stop()

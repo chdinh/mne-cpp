@@ -68,6 +68,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <map>
 #include <vector>
 
 //=============================================================================================================
@@ -111,6 +112,8 @@ struct RecordingSessionOptions
     std::optional<Transform> devHeadT;             /**< Device-to-head transform to use in FIFF. */
     std::vector<DeviceDescription> devices;        /**< The device of each stream, in stream order; empty for none. */
     bool gating = false;                           /**< Allow replay producers to wait for every recorder. Leave disabled for live hardware. @since 3.0.0 */
+    std::vector<std::optional<DigPointSet>> channelDig; /**< Explicitly channel-ordered EEG points per input, if known. */
+    std::vector<std::map<std::size_t, double>> impedanceOhms; /**< Optional measured ohms per input, keyed by its channel index. */
 };
 
 //=============================================================================================================

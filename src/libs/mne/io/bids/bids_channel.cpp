@@ -65,6 +65,7 @@ std::vector<BIDSChannel> BIDSChannel::read_tsv(const std::filesystem::path& path
         ch.highCutoff = naToEmpty(BIDSTSVFile::value(row, "high_cutoff"));
         ch.notch = naToEmpty(BIDSTSVFile::value(row, "notch"));
         ch.status = naToEmpty(BIDSTSVFile::value(row, "status"));
+        ch.impedanceKOhm = naToEmpty(BIDSTSVFile::value(row, "impedance_kohm"));
         ch.description = naToEmpty(BIDSTSVFile::value(row, "description"));
         ch.source = naToEmpty(BIDSTSVFile::value(row, "source"));
         ch.detector = naToEmpty(BIDSTSVFile::value(row, "detector"));
@@ -83,6 +84,10 @@ bool BIDSChannel::write_tsv(const std::filesystem::path& path,
     const bool nirs = std::ranges::any_of(channels, [](const BIDSChannel& ch) { return !ch.source.empty(); });
     std::vector<std::string> headers{"name", "type", "units", "sampling_frequency", "low_cutoff",
                                      "high_cutoff", "notch", "status", "description"};
+    const bool impedances = std::ranges::any_of(channels, [](const BIDSChannel& ch) { return !ch.impedanceKOhm.empty(); });
+    if (impedances) {
+        headers.emplace_back("impedance_kohm");
+    }
     if (nirs) {
         std::erase(headers, "notch"); // Not a standard NIRS column.
         headers.insert(headers.begin() + 2, {"source", "detector", "wavelength_nominal"});
@@ -101,6 +106,9 @@ bool BIDSChannel::write_tsv(const std::filesystem::path& path,
                         {"notch", ch.notch},
                         {"status", ch.status},
                         {"description", ch.description}});
+        if (impedances) {
+            rows.back()["impedance_kohm"] = ch.impedanceKOhm.empty() ? "n/a" : ch.impedanceKOhm;
+        }
         if (nirs) {
             rows.back()["source"] = ch.source.empty() ? std::string("n/a") : ch.source;
             rows.back()["detector"] = ch.detector.empty() ? std::string("n/a") : ch.detector;

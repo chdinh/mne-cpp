@@ -22,6 +22,7 @@
 #include "scan_p300_replay.h"
 #include "scan_result_summary.h"
 #include "scan_ubm_replay.h"
+#include <set>
 #include <digitize_commands.h>
 #include <digitize_session.h>
 #include <mne/acq/acq.h>
@@ -926,7 +927,7 @@ void ScanSession::register_commands()
          .description = "Measures the electrode impedances of a device; not while acquiring (the amplifier injects a test current).",
          .kind = CommandKind::Command,
          .params = object_schema(JSONObject{{"name", string_schema("The device; empty for the first one.")}}),
-         .result = result_schema("{\"device\", \"electrodes\": [{\"channel\", \"name\", \"ohms\"}]}."),
+         .result = result_schema("{device, time_utc, state, electrodes: [{stream, channel, name, ohms (null if unavailable)}]}."),
          .when = "idle|ready|stopped",
          .enabled = state_is({kIdle, kReady, kStopped}),
          .effects = EffectConfigure | EffectStimulate,
@@ -1539,6 +1540,8 @@ EngineExpected<void> ScanSession::reopen_devices_locked()
 {
     for (auto& [name, slot] : m_devices) {
         m_registry.remove_prefix(std::format("devices/{}/", name));
+        slot.impedance = {};
+        slot.measuredStreams.clear();
         slot.device->close();
         auto opened = DeviceRegistry::instance().open(slot.uri);
         if (!opened) {
@@ -1556,39 +1559,75 @@ EngineExpected<void> ScanSession::reopen_devices_locked()
 
 EngineExpected<JSONObject> ScanSession::measure_impedances(const std::string& name)
 {
-    std::shared_ptr<AcquisitionDevice> device;
-    std::string deviceName = name;
-    {
-        const std::lock_guard lock(m_mutex);
-        if (m_state.load() == kRunning) {
-            return engine_error(EngineErrorCode::Busy, "stop the acquisition before measuring impedances");
-        }
-        const auto it = name.empty() ? m_devices.begin() : m_devices.find(name);
-        if (it == m_devices.end()) {
-            return engine_error(EngineErrorCode::UnknownData, name.empty() ? std::string("no device is open") : std::format("no device '{}' is open", name));
-        }
-        deviceName = it->first;
-        device = it->second.device;
+    // The idle check and the physical measurement are one operation with respect to start, close and reopen.
+    const std::lock_guard lock(m_mutex);
+    if (m_state.load() == kRunning) {
+        return engine_error(EngineErrorCode::Busy, "stop the acquisition before measuring impedances");
     }
-    auto measured = device->measureImpedances();
+    if (m_state.load() == kStopped && (name.empty() || m_devices.contains(name))) {
+        // A new run reopens ended inputs. Check the new descriptors now, without starting acquisition.
+        if (auto prepared = prepare_start_locked(); !prepared) {
+            return std::unexpected(prepared.error());
+        }
+    }
+    const auto it = name.empty() ? m_devices.begin() : m_devices.find(name);
+    if (it == m_devices.end()) {
+        return engine_error(EngineErrorCode::UnknownData, name.empty() ? std::string("no device is open") : std::format("no device '{}' is open", name));
+    }
+    const auto& deviceName = it->first;
+    auto& slot = it->second;
+    slot.measuredStreams.clear();
+    const auto now = format_iso8601(std::chrono::time_point_cast<std::chrono::milliseconds>(std::chrono::system_clock::now()), true);
+    slot.impedance = JSONObject{{"device", deviceName}, {"time_utc", now}, {"state", "failed"}, {"electrodes", JSONArray{}}};
+    auto measured = slot.device->measureImpedances();
     if (!measured) {
         return engine_error(EngineErrorCode::Source, std::format("'{}' cannot measure impedances: {}", deviceName, measured.error().text()));
     }
-    const std::span<const SampleStream> streams = device->streams();
+    for (const auto& stream : slot.device->streams()) {
+        slot.measuredStreams.push_back(stream.info());
+    }
     JSONArray electrodes;
+    std::set<std::pair<std::size_t, std::size_t>> seen;
     for (const ElectrodeImpedance& electrode : *measured) {
-        std::string channel = std::format("{}", electrode.channel + 1);
-        const std::shared_ptr<const StreamInfo> info = electrode.stream < streams.size() ? streams[electrode.stream].info() : nullptr;
-        if (info && electrode.channel < info->channels.size()) {
-            channel = info->channels[electrode.channel].name;
+        const auto info = electrode.stream < slot.measuredStreams.size() ? slot.measuredStreams[electrode.stream] : nullptr;
+        if (!info || info->direction != StreamDirection::Input || electrode.channel >= info->channels.size() ||
+            !seen.emplace(electrode.stream, electrode.channel).second) {
+            return engine_error(EngineErrorCode::Source, "invalid or duplicate impedance channel");
         }
+        const bool valid = std::isfinite(electrode.ohms) && electrode.ohms >= 0.0;
         electrodes.append(JSONObject{{"stream", static_cast<std::int64_t>(electrode.stream)},
                                      {"channel", static_cast<std::int64_t>(electrode.channel)},
-                                     {"name", channel},
-                                     {"ohms", electrode.ohms}});
+                                     {"name", info->channels[electrode.channel].name},
+                                     {"ohms", valid ? JSONValue(electrode.ohms) : JSONValue(nullptr)}});
     }
+    slot.impedance.insert("state", "measured");
+    slot.impedance.insert("electrodes", electrodes);
     log("device", "info", std::format("Impedances of '{}' measured: {} electrodes", deviceName, measured->size()), JSONObject{{"name", deviceName}});
-    return JSONObject{{"device", deviceName}, {"electrodes", electrodes}};
+    return slot.impedance;
+}
+
+//=============================================================================================================
+
+JSONObject ScanSession::last_impedances(std::string_view name) const
+{
+    const std::lock_guard lock(m_mutex);
+    const auto it = m_devices.find(name);
+    if (it == m_devices.end()) {
+        return {};
+    }
+    const auto& slot = it->second;
+    if (slot.impedance["state"].to_string() == "measured") {
+        const auto streams = slot.device->streams();
+        if (streams.size() != slot.measuredStreams.size()) {
+            return {};
+        }
+        for (std::size_t i = 0; i < streams.size(); ++i) {
+            if (streams[i].info() != slot.measuredStreams[i]) {
+                return {};
+            }
+        }
+    }
+    return slot.impedance;
 }
 
 //=============================================================================================================
@@ -2008,10 +2047,26 @@ EngineExpected<JSONObject> ScanSession::start_recording_locked(const std::string
             }
             used.push_back(name);
             const auto& device = found->second.device;
-            for (const auto& stream : device->streams()) {
+            const auto streams = device->streams();
+            for (std::size_t i = 0; i < streams.size(); ++i) {
+                const auto& stream = streams[i];
                 const auto info = stream.info();
                 if (stream.direction() == StreamDirection::Input && info) {
                     inputs.push_back(stream);
+                    auto& dig = sessionOptions.channelDig.emplace_back();
+                    if (m_options.eeg_digitization) {
+                        const std::lock_guard digitizeLock(m_digitizeMutex);
+                        dig = m_options.eeg_digitization(name, found->second.uri, i, *info, m_digitize->digitization());
+                    }
+                    auto& readings = sessionOptions.impedanceOhms.emplace_back();
+                    const auto& slot = found->second;
+                    if (i < slot.measuredStreams.size() && slot.measuredStreams[i] == info) {
+                        for (const auto& row : slot.impedance["electrodes"].to_array()) {
+                            if (row["stream"].to_integer(-1) == static_cast<std::int64_t>(i) && row["ohms"].is_number()) {
+                                readings.emplace(static_cast<std::size_t>(row["channel"].to_integer()), row["ohms"].to_double());
+                            }
+                        }
+                    }
                     sessionOptions.devices.push_back(device->description());
                     deviceRate += info->sfreq * static_cast<double>(info->channelCount()) * sizeof(double);
                 }

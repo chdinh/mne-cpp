@@ -76,6 +76,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <map>
 #include <vector>
 
 //=============================================================================================================
@@ -110,6 +111,7 @@ struct StreamRecorderOptions
     std::optional<RawSampleType> sampleType; /**< Stored type where the format offers a choice; none for the stream's own type where the format stores it as is (FIFF, XDF), else the format's default (BrainVision float32). */
     bool gating = false;                     /**< Let an unpaced replay wait for disk writes. Leave off for live hardware. @since 3.0.0 */
     double resolution = 0.0;                 /**< BrainVision Int16: physical units per bit in SI units; 0 for 0.1 uV. */
+    std::map<std::size_t, double> impedanceOhms; /**< BIDS impedance by input channel index in ohms. */
 };
 
 //=============================================================================================================

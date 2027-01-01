@@ -171,6 +171,8 @@ public:
         bool timing = true;                      /**< Time every block, for observe.latency. */
         bool agents_act = false;                 /**< The operator lets agents on the control channel act from the start of this session (mne_scan --grant-agents); the policy and the consent switch still refuse them. @since 3.0.0 */
         ControlServer::AgentAudit agent_audit{}; /**< Optional audit sink for agent calls, including refusals. */
+        /** BIDS EEG points for a device name, resolved URI and original stream index. Under the session lock; never re-enter the session. */
+        std::function<std::optional<DigPointSet>(std::string_view, std::string_view, std::size_t, const StreamInfo&, const HeadDigitization&)> eeg_digitization{};
     };
 
     //=========================================================================================================
@@ -286,6 +288,9 @@ public:
      * @since 3.0.0
      */
     EngineExpected<JSONObject> measure_impedances(const std::string& name);
+
+    /** Last check for this open device, or empty if none. Does not drive a test current. */
+    [[nodiscard]] JSONObject last_impedances(std::string_view name) const;
 
     /** @return The devices: name, URI, preset, state, streams and counters. */
     [[nodiscard]] JSONArray devices() const;
@@ -558,6 +563,8 @@ private:
         std::string preset;                        /**< Preset it was opened by; empty for a URI. */
         std::shared_ptr<AcquisitionDevice> device; /**< The device. */
         bool started = false;                      /**< Started by start(). */
+        JSONObject impedance;                      /**< Latest check, including a failed attempt. */
+        std::vector<std::shared_ptr<const StreamInfo>> measuredStreams; /**< Device stream order, including outputs. */
     };
     struct SourceEvents;
     struct AgentRecording
