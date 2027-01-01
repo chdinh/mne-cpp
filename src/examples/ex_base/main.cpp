@@ -370,7 +370,14 @@ int main()
     }
     animated = animated && movie->finish().has_value(); // the file gets its name only now
     //! [gif_writer_usage]
-    ok &= expect(animated && std::filesystem::file_size(movieFile) > 800, "GIFWriter wrote an animation of eight frames");
+    // Each frame of the file starts with the same four bytes: its display time follows
+    std::ifstream movieStream(movieFile, std::ios::binary);
+    const std::string movieBytes{std::istreambuf_iterator<char>(movieStream), {}};
+    int frames = 0;
+    for (std::size_t at = movieBytes.find("\x21\xF9\x04\x04"); at != std::string::npos; at = movieBytes.find("\x21\xF9\x04\x04", at + 1)) {
+        ++frames;
+    }
+    ok &= expect(animated && movieBytes.starts_with("GIF89a") && frames == 8, "GIFWriter wrote an animation of eight frames");
 
     //! [process_usage]
     // Qt:   QProcess p; p.start("python3", {"--version"}); p.waitForFinished(5000); p.readAllStandardOutput();

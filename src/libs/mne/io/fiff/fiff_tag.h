@@ -103,6 +103,7 @@
 
 #include <string>
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -730,17 +731,28 @@ inline Transform FIFFTag::to_coord_trans() const
         p_Transform.from = t_pInt32[0];
         p_Transform.to = t_pInt32[1];
 
-        // The file stores the rotation by rows, the translation and then the inverse. The inverse is computed instead, as
-        // MNE-Python does: files exist whose stored one belongs to another transform, which placed points 3 mm off.
-        const std::span<const float> values(reinterpret_cast<const float*>(this->data()) + 2, 12);
-        const auto matrix = matrix_view(p_Transform.trans);
-        for (std::size_t r = 0; r < 3; ++r) {
-            for (std::size_t c = 0; c < 3; ++c) {
-                matrix[r, c] = values[3 * r + c];
+        // The file stores the rotation by rows, the translation and then the same of the inverse
+        const auto read = [](std::span<const float, 12> values, Transform3D<float>& transform) {
+            const auto matrix = matrix_view(transform);
+            for (std::size_t r = 0; r < 3; ++r) {
+                for (std::size_t c = 0; c < 3; ++c) {
+                    matrix[r, c] = values[3 * r + c];
+                }
+                matrix[r, 3] = values[9 + r];
             }
-            matrix[r, 3] = values[9 + r];
+        };
+        const std::span<const float, 24> values(reinterpret_cast<const float*>(this->data()) + 2, 24);
+        read(values.first<12>(), p_Transform.trans);
+        read(values.last<12>(), p_Transform.invtrans);
+
+        // Files exist whose inverse belongs to another transform, which placed points 3 mm off. One that is the inverse
+        // within 1e-6 (1 um) is kept, so that a file read and written again stays the same. MNE-Python ignores it.
+        const Mat4<double> product = matmul(matrix_cast<double>(p_Transform.trans), matrix_cast<double>(p_Transform.invtrans));
+        const Mat4<double> identity = identity_transform<double>();
+        const bool isInverse = std::ranges::equal(product, identity, [](double a, double b) { return std::abs(a - b) <= 1e-6; });
+        if (!isInverse) {
+            Transform::add_inverse(p_Transform);
         }
-        Transform::add_inverse(p_Transform);
 
         return p_Transform;
     }
