@@ -355,8 +355,6 @@ int main(int argc, char* argv[])
     // Read forward solution
     //=========================================================================================================
 
-    if (invName.empty())
-        return parser.fail("usage", "Choose an output path with --inv.");
     std::error_code fileError;
     for (const char* option : {"fwd", "noisecov", "srccov", "proj", "bad"})
         for (const auto& file : parser.values(option))
@@ -489,18 +487,29 @@ int main(int argc, char* argv[])
     //=========================================================================================================
 
     Log::info("\nRegularizing noise covariance (mag={:.3f}, grad={:.3f}, eeg={:.3f})...", magReg, gradReg, eegReg);
-    bool usable = false;
+    int common = 0;
+    const auto hasNoise = [&] {
+        for (Index i = 0; i < noiseCov.data.rows(); ++i) {
+            const auto& name = noiseCov.names[static_cast<std::size_t>(i)];
+            if (noiseCov.data(i, i) > 0 && mne::has_channel(info.ch_names, name) && !mne::has_channel(info.bads, name))
+                return true;
+        }
+        return false;
+    };
     for (int i = 0; i < noiseCov.dim; ++i) {
         const auto& name = noiseCov.names[i];
         if (mne::has_channel(info.ch_names, name) && !mne::has_channel(info.bads, name)) {
             if (noiseCov.data(i, i) < 0)
                 return parser.fail("format", std::format("Negative variance for channel {}.", name));
-            usable = usable || noiseCov.data(i, i) > 0;
+            ++common;
         }
     }
-    if (!usable)
+    if (!hasNoise())
         return parser.fail("format", "No usable forward channels have positive noise variance. Check the sensor selection and covariance.");
+    Log::info("  {} of {} forward channels have a noise estimate.", common, info.nchan);
     noiseCov = noiseCov.regularize(info, magReg, gradReg, eegReg, true);
+    if (!hasNoise())
+        return parser.fail("format", std::format("The SSP projectors leave nothing of the {} channel(s) the covariance and the forward model have in common. Supply a covariance of the modeled sensors.", common));
 
     // If --diagnoise, zero out off-diagonal elements
     if (diagNoise) {

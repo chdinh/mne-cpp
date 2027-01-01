@@ -89,7 +89,7 @@ struct BASESHARED_EXPORT ProcessResult
 {
     bool started = false;   /**< The program was found and started. */
     bool timed_out = false; /**< The program was killed after ProcessOptions::timeout. */
-    bool crashed = false;   /**< The program was ended by a signal. */
+    bool crashed = false;   /**< The program was ended by a signal or, on Windows, by an unhandled exception. */
     bool cancelled = false; /**< The program was killed because ProcessOptions::cancelled said so (since 3.0.0). */
     int exit_code = -1;     /**< The exit code, if the program exited normally. */
     std::string std_out;    /**< Standard output, unless ProcessOptions::on_output took it. */

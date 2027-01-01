@@ -22,6 +22,8 @@
 #include <mne/base/string_utils.h>
 #include <mne/base/temporary_directory.h>
 #ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #include <fcntl.h>
 #include <io.h>
 #include <process.h>
@@ -150,10 +152,9 @@ int child(int argc, char* argv[])
     } else if (mode == "sleep") {
         std::this_thread::sleep_for(10s);
     } else if (mode == "crash") {
-        // Ended by a signal without a crash report (std::abort() opens the system's crash dialog on macOS); Windows has no
-        // SIGKILL and reportsACrash() is skipped there
+        // Ended as by a crash, but without the report of the system (std::abort() opens its dialog on macOS)
 #ifdef _WIN32
-        std::_Exit(3);
+        TerminateProcess(GetCurrentProcess(), 0xC0000005U); // STATUS_ACCESS_VIOLATION
 #else
         std::raise(SIGKILL);
 #endif
@@ -348,14 +349,11 @@ void TestBaseProcess::reportsAMissingProgram()
 
 void TestBaseProcess::reportsACrash()
 {
-#ifdef _WIN32
-    MNE_SKIP("Windows reports a crash as an exit code");
-#else
     const ProcessResult result = runChild({"crash"});
     MNE_VERIFY(result.started);
     MNE_VERIFY(result.crashed);
+    MNE_COMPARE(result.exit_code, -1);
     MNE_VERIFY(!result.ok());
-#endif
 }
 
 //=============================================================================================================

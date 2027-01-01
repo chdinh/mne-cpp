@@ -24,7 +24,8 @@
  * tool without a row fails the test. A few representative successful file
  * operations are exercised as well.
  *
- * Check the exit status and the presence of a diagnostic, not its wording.
+ * Check the exit status and the presence of a diagnostic. For invalid values also check that the message names the
+ * option or condition to change, because that is what the person has to act on.
  * When a command lacks just one required option, check that the diagnostic
  * names that option rather than reporting an unrelated file error. Rejected
  * operations must preserve their input and leave no partial output.
@@ -889,6 +890,106 @@ void TestToolExitCodes::rejectedFileOperations_data()
     reject("mne_sensor_locations", "unsupported frame", {"--meas", meas, "--frame", "mri", "--out", out}, "", "--frame");
     reject("mne_sensor_locations", "output", {"--meas", meas, "--out", blocked}, "", "blocked-output");
     reject("mne_simu", "out-of-range source", {"--fwd", forward + "fwd_a-fwd.fif", "--raw", preproc + "run1_raw.fif", "--source", "99999", "--out", out}, "", "99999");
+
+    // Each message says what to change. The arguments name the input by a copy, so that a tool that overwrites its
+    // input is caught by the comparison of its bytes and harms no fixture.
+    const auto refuse = [&](const std::string& tool, const mne::StringList& arguments, const std::string& message, const std::string& copied = {}) {
+        const auto bytes = copied.empty() ? std::optional<std::string>("1 2 3\n") : mne::test::read_file(copied);
+        MNE_VERIFY2(bytes.has_value(), copied);
+        reject(tool, message, arguments, *bytes, message);
+    };
+    const std::string raw = preproc + "run1_raw.fif";
+    const std::string cov = preproc + "expected_run1-cov.fif";
+    const std::string evoked = preproc + "expected_run1-ave.fif";
+    const std::string fwd = forward + "fwd_a-fwd.fif";
+    const std::string space = forward + "fwd-src.fif";
+    const std::string inverse = MNE_CPP_SOURCE_DIR "/tests/test_tool_inverse_estimates/data/";
+    const std::string inv = inverse + "point-inv.fif";
+
+    // Conversion
+    const mne::StringList bids{"--raw", raw, "--bids-root", out, "--subject", "01", "--task", "x"};
+    refuse("mne_raw_to_bids", {"--raw", raw, "--bids-root", out, "--subject", "s-1", "--task", "x"}, "accepts only ASCII letters and digits");
+    refuse("mne_raw_to_bids", bids + mne::StringList{"--run", "1a"}, "--run must contain digits only");
+    refuse("mne_raw_to_bids", {"--raw", input, "--bids-root", out, "--subject", "01", "--task", "x"}, "Use a FIFF, EDF, BDF or BrainVision header");
+    refuse("mne_raw_to_bids", bids + mne::StringList{"--line-freq", "-50"}, "line-freq");
+    refuse("mne_raw_to_bids", bids + mne::StringList{"--datatype", "fmri"}, "Choose meg, eeg or ieeg");
+    refuse("mne_raw_to_bids", bids + mne::StringList{"--bads", "MEG 9999"}, "Unknown bad channel 'MEG 9999'");
+    refuse("mne_convert_surface", {"--smf", input, "--surfid", "x", "--outfif", out}, "--surfid requires an integer");
+    refuse("mne_convert_surface", {"--smf", input, "--outfif", out, "--outtri", out}, "Specify one output");
+    refuse("mne_convert_surface", {"--outfif", out}, "Specify one input");
+    refuse("mne_convert_surface", {"--smf", input}, "Specify one output with");
+    refuse("mne_convert_surface", {"--smf", input, "--outsmf", input}, "Choose a different output path");
+    refuse("mne_convert_surface", {"--fif", forward + "sphere_fit-bem.fif", "--outsmf", out, "--millimeters"}, "Only text surfaces require a unit override");
+    reject("mne_convert_surface", "repeated vertex", {"--smf", input, "--outfif", out}, smf + "f 1 2 2\n", "Repeated vertex in triangle 2");
+    refuse("mne_convert_dig_data", {"--hpts", input}, "Specify output with --fifout or --hptsout");
+    reject("mne_convert_dig_data", "own output", {"--hpts", input, "--hptsout", input}, "cardinal 1 -70 0 0\ncardinal 2 0 90 0\ncardinal 3 70 0 0\n", "Choose distinct input");
+    reject("mne_ctf_dig2fiff", "own output", {"--ctf", input, "--fif", input}, "# x y z in cm: nasion, left, right\n9 0 0\n0 7 0\n0 -7 0\n", "Choose distinct input");
+    refuse("mne_kit2fiff", {"--sqd", input, "--out", input}, "distinct from the recording");
+    refuse("mne_make_cor_set", {"--mgh", input, "--out", input}, "distinct from the source volume");
+    refuse("mne_mna_bids_converter", {"unpack", input, out}, "Unknown command 'unpack'");
+    refuse("mne_raw2mat", {"--raw", raw, "--out", out, "--from", "-5"}, "absolute sample indices or -1");
+    refuse("mne_tufts2fiff", {"--raw", input, "--out", input}, "distinct from the recording");
+
+    // Forward modeling. The scripts' tools report the log of the step that failed.
+    refuse("mne_make_sphere_bem", {"--out", out, "--ico", "9"}, "--ico must be an integer from 0 to 7");
+    refuse("mne_make_sphere_bem", {"--out", out, "--radii", "80,90", "--conductivity", "0.3,0.3"}, "one or three shells");
+    refuse("mne_average_forward_solutions", {"--fwd", fwd, "--fwd", MNE_CPP_SOURCE_DIR "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif", "--out", out}, "mismatch in");
+    for (const auto* name : {"mne_setup_mri", "mne_watershed_bem", "mne_flash_bem"}) {
+        refuse(name, {"--json", "--subject", "a/b", "--subjects-dir", mne::utf8_from_path(m_tempDir.path())}, "without directory components");
+        refuse(name, {"--json", "--subject", "nobody", "--subjects-dir", mne::utf8_from_path(m_tempDir.path())}, "nobody");
+    }
+    refuse("mne_setup_forward_model", {"--json", "--subject", "nobody", "--subjects-dir", mne::utf8_from_path(m_tempDir.path())}, "nobody");
+    refuse("mne_watershed_bem", {"--json", "--subject", "s", "--subjects-dir", mne::utf8_from_path(m_tempDir.path()), "--volume", "a/b"}, "MRI volume name without directory");
+
+    // Inverse modeling
+    reject("mne_average_estimates", "overwritten description", {"--desc", input, "--out", input}, "1 " + inverse + "none-lh.stc\n", "preserve the description");
+    refuse("mne_compute_cmne", {"--fwd", fwd, "--cov", cov, "--evoked", evoked, "--out", out, "--setno", "-1"}, "--setno must be a nonnegative");
+    refuse("mne_compute_cmne", {"--fwd", fwd, "--cov", cov, "--evoked", evoked, "--out", out, "--method", "LCMV"}, "Compute mode supports --method dSPM only");
+    refuse("mne_compute_cmne", {"--fwd", fwd, "--cov", cov, "--evoked", evoked, "--out", out, "--snr", "0"}, "positive finite --snr");
+    refuse("mne_compute_cmne", {"--fwd", fwd, "--cov", cov, "--evoked", evoked, "--out", out, "--look-back", "0"}, "--look-back must be a positive number");
+    refuse("mne_compute_cmne", {"--mode", "train", "--fwd", fwd, "--cov", cov, "--epochs", raw, "--onnx-out", out, "--method", "LCMV"}, "Choose --method MNE, dSPM, sLORETA or eLORETA");
+    const mne::StringList estimate{"--in", evoked, "--inv", inv, "--out", out};
+    refuse("mne_compute_raw_inverse", estimate + mne::StringList{"--snr", "1e-30"}, "less extreme --snr");
+    refuse("mne_compute_raw_inverse", estimate + mne::StringList{"--label", input, "--labeldir", out}, "Choose either --label or --labeldir");
+    refuse("mne_compute_raw_inverse", estimate + mne::StringList{"--align_z"}, "--labellist with --labeldir");
+    refuse("mne_compute_raw_inverse", estimate + mne::StringList{"--bmin", "0", "--bmax", "-100"}, "increasing, finite baseline");
+    refuse("mne_inverse_operator", {"--fwd", fwd, "--noisecov", cov, "--inv", out, "--fixed", "--loose", "0.2"}, "Choose either --fixed or a nonzero --loose");
+    refuse("mne_inverse_operator", {"--fwd", fwd, "--noisecov", cov, "--inv", out}, "the covariance and the forward model have in common");
+    refuse("mne_label_ssp", {"--fwd", fwd, "--label", forward + "lh.input.label"}, "--out is required");
+    refuse("mne_label_ssp", {"--fwd", input, "--label", forward + "lh.input.label", "--out", input}, "preserve the forward model", fwd);
+    refuse("mne_make_movie", {"--stcin", input, "--inv", inv, "--png", out}, "Choose --stcin or the --inv and --meas pair");
+    refuse("mne_make_movie", {"--inv", inv, "--meas", evoked, "--png", out, "--snr", "0"}, "finite, positive --snr");
+    refuse("mne_make_movie", {"--inv", inv, "--meas", evoked, "--png", out, "--method", "LCMV"}, "Choose --method MNE, dSPM or sLORETA");
+    refuse("mne_make_uniform_stc", {"--src", space, "--out", out, "--hemi", "left"}, "Use --hemi lh or --hemi rh");
+    refuse("mne_map_data", {"--from", evoked, "--to", evoked, "--fwd", fwd, "--out", out, "--snr", "0"}, "finite positive --snr");
+    refuse("mne_sensitivity_map", {"--fwd", input, "--out", input}, "preserve the forward model", fwd);
+    refuse("mne_smooth", {"--src", space, "--stc", input, "--out", out, "--hemi", "left"}, "Choose --hemi lh or --hemi rh");
+
+    // Preprocessing
+    refuse("mne_compensate_data", {"--in", input, "--out", input, "--grade", "0"}, "preserve the input recording", raw);
+    refuse("mne_dacq_annotator", {"--meas", raw, "--out", out, "--stim-ch", "STI 014", "--thresh", "0"}, "--thresh must be a positive number");
+    reject("mne_rename_channels", "empty alias file", {"--fif", raw, "--alias", input}, "\n", "No aliases read");
+    const mne::StringList process{"--raw", raw};
+    refuse("mne_process_raw", process + mne::StringList{"--projevent", "x"}, "nonnegative integer for --projevent");
+    refuse("mne_process_raw", process + mne::StringList{"--highpass", "1e60"}, "Invalid --highpass value");
+    refuse("mne_process_raw", process + mne::StringList{"--lowpass", "1e-60"}, "Invalid --lowpass value");
+    refuse("mne_process_raw", process + mne::StringList{"--filtersize", "4096"}, "positive --filtersize with --highpass or --lowpass");
+    refuse("mne_process_raw", process + mne::StringList{"--highpassw", "1"}, "Set --highpass with --highpassw");
+    refuse("mne_process_raw", process + mne::StringList{"--highpass", "40", "--lowpass", "10"}, "--highpass frequency below --lowpass");
+    refuse("mne_process_raw", process + mne::StringList{"--save", out, "--split", "1"}, "--split above 1 MiB");
+    refuse("mne_process_raw", {"--json"}, "At least one --raw file");
+    refuse("mne_process_raw", process + mne::StringList{"--makeproj", "--proj", raw}, "existing --proj files or create new projectors");
+    refuse("mne_process_raw", process + mne::StringList{"--gave", out}, "Grand outputs require at least two recordings");
+    refuse("mne_process_raw", process + mne::StringList{"--save", out, "--save", out}, "More --save options than --raw inputs");
+    refuse("mne_process_raw", {"--raw", input, "--save", input}, "would overwrite input", raw);
+
+    // Simulation, surfaces and rendering
+    const mne::StringList simulate{"--fwd", fwd, "--raw", raw, "--source", "0", "--out", out};
+    refuse("mne_simu", simulate + mne::StringList{"--duration", "0"}, "at least two samples");
+    refuse("mne_simu", simulate + mne::StringList{"--freq", "1e6"}, "below the Nyquist frequency");
+    refuse("mne_simu", simulate + mne::StringList{"--snr", "1e9"}, "representable amplitude ratio in dB");
+    refuse("mne_add_patch_info", {"--src", input, "--out", input}, "preserve the original source space", space);
+    refuse("mne_annot2labels", {"--subject", "s", "--subjects_dir", out, "--annot", "aparc", "--outdir", out, "--hemi", "left"}, "Use --hemi lh or --hemi rh");
 }
 
 //=============================================================================================================

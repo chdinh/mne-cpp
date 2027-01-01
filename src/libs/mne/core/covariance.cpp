@@ -343,8 +343,14 @@ Covariance Covariance::regularize(const Info& p_info, double p_fRegMag, double p
                 }
             }
 
-            double sigma = this_C.diagonal().mean();
-            this_C.diagonal() = this_C.diagonal().array() + reg * sigma; // modify diag inplace
+            // The average reference removes the only direction of a single electrode. MNE-Python refuses such data.
+            // What is left here is zero, which whitening and inverse operators must not take for a noise estimate.
+            if (this_C.rows() == 0) {
+                Log::warning("[Covariance::regularize] The projectors leave no {} component of {} channels.", desc, idx.size());
+            } else {
+                const double sigma = this_C.diagonal().mean();
+                this_C.diagonal() = this_C.diagonal().array() + reg * sigma; // modify diag inplace
+            }
             if (p_bProj && ncomp > 0)
                 this_C = U * (this_C * U.transpose());
 

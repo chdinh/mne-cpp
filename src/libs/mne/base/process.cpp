@@ -453,8 +453,12 @@ ProcessResult mne::run_process(const std::filesystem::path& program, std::span<c
     DWORD exitCode = 0;
     GetExitCodeProcess(info.hProcess, &exitCode);
     CloseHandle(info.hProcess);
-    if (!result.timed_out && !result.cancelled)
-        result.exit_code = static_cast<int>(exitCode);
+    if (!result.timed_out && !result.cancelled) {
+        // An unhandled exception, such as an access violation, ends a process with its NTSTATUS error code
+        result.crashed = exitCode >= 0xC0000000U;
+        if (!result.crashed)
+            result.exit_code = static_cast<int>(exitCode);
+    }
     return result;
 
 #else
