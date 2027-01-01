@@ -3,10 +3,10 @@
   "generated_by": "scripts/quality/audit_api_evidence.py",
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
-    "exported_classes": 640,
+    "exported_classes": 641,
     "exported_free_functions": 600,
     "registered_classes": 959,
-    "exported_not_registered": 0,
+    "exported_not_registered": 1,
     "registered_function_modules": 13,
     "registered_header_only": 306,
     "registered_stale": 0,
@@ -17,8 +17,8 @@
     "registered_with_python_equiv": 164,
     "registered_without_api_page": 10,
     "with_snippet": 746,
-    "public_api_units": 959,
-    "example_eligible": 687,
+    "public_api_units": 960,
+    "example_eligible": 688,
     "example_exempt": 272,
     "eligible_backed_by_registry_example": 687,
     "eligible_used_by_some_example": 46,
@@ -81,10 +81,10 @@
       "with_snippet": 80
     },
     "engine": {
-      "public": 119,
+      "public": 120,
       "registered": 119,
       "with_test": 119,
-      "eligible": 79,
+      "eligible": 80,
       "eligible_with_registry_example": 79,
       "eligible_used_by_example": 0,
       "with_snippet": 81
@@ -10920,6 +10920,25 @@
       "python_equiv": null,
       "example_eligible": false,
       "exempt_reason": "registry: Edits the configuration files of the MCP clients in the user's home folder, which no example may touch; mne_mcp --add-to, --remove-from, --clients and --agents use it, and test_engine_mcp_clients exercises it in temporary home folders."
+    },
+    {
+      "name": "McpServerIdentity",
+      "header": "engine/mcp_clients.h",
+      "library": "engine",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": false,
+      "registry_status": null,
+      "test": null,
+      "test_resolves": false,
+      "example": null,
+      "example_state": "none",
+      "including_examples": [],
+      "snippets": [],
+      "api_page": null,
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
     },
     {
       "name": "BlockView",
