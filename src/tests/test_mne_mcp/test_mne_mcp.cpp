@@ -2434,7 +2434,14 @@ void TestMneMcp::runsBatchesWithIndividualPermissions()
     // become a new grant. No write is attempted until the operator restores the root.
     const auto second = item(JSONObject{{"delay", 0}, {"out", utf8_from_path(secondRoot / "receipt.txt")}});
     const auto pending = gateway.send("tools/call", JSONObject{{"name", "mne_batch"}, {"arguments", JSONObject{{"items", JSONArray{item(JSONObject{{"steps", 2}, {"delay", 750}}), second}}}}, {"_meta", JSONObject{{"progressToken", "root"}}}});
-    MNE_VERIFY(!gateway.notification("notifications/progress", 10s).empty());
+    // The gateway reports progress 0 before the first item checks its grants; the item runs once it reports its own
+    double running = 0.0;
+    while (running <= 0.0) {
+        const JSONObject note = gateway.notification("notifications/progress", 10s);
+        MNE_VERIFY(!note.empty());
+        running = note["params"]["progress"].to_double();
+    }
+    MNE_VERIFY(running < 1.0);
     const auto held = other.file_path("held");
     std::filesystem::rename(secondRoot, held);
     const auto interrupted = gateway.response(pending)["result"].to_object();
