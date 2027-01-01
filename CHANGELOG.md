@@ -4,6 +4,12 @@ All notable changes to MNE-CPP will be documented in this file.
 
 ## [Unreleased]
 
+- Source spaces with the right hemisphere alone use the right surface and its regions. Connectivity nodes,
+  clustered forward and inverse operators and regional sources took those of the left hemisphere before.
+- `mne_anonymize` ends with an error and names the files if the original recording could not be deleted. It
+  deletes every part of a split recording, and a failed run leaves no partial output and keeps an earlier one.
+- `mne_inverse_operator` refuses a noise covariance of which the SSP projectors leave nothing, instead of crashing.
+- `run_process()` reports crashed programs on Windows.
 - FIFF files with both an explicit device-to-head transform and an HPI fit use the explicit one, as
   MNE-Python does. The HPI fit only fills in a missing transform. Head-to-device transforms (BabyMEG)
   are inverted from the stored matrix, and saving a recording keeps its current head position.
