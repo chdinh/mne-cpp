@@ -205,6 +205,32 @@ filtered ones.
 
 ---
 
+### compute_from_description(raw, events, description, log)
+
+Compute the noise covariance matrix of a description as one estimate over all its definitions, which may differ in their time windows.
+
+The sums of squares of all event codes add up before they are divided by the samples, as in mne.compute_covariance() with a list of epochs.
+
+**Parameters:**
+
+- **raw** : *const [Raw](/docs/api/core/raw) &*
+  The raw data.
+
+- **events** : *const Eigen::MatrixXi &*
+  Event matrix (nEvents x 3): [sample, before, after].
+
+- **description** : *const [CovDescription](/docs/api/core/cov-description) &*
+  The definitions, the rejection limits and whether to remove the mean of each event code.
+
+- **log** : *std::string &*
+  The degrees of freedom of each definition, as text.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; [Covariance](/docs/api/core/covariance) &gt;* — The computed noise covariance matrix, or an error if one of the definitions yields no data.
+
+---
+
 ### compute_grand_average(covs)
 
 Compute a weighted grand-average covariance from multiple covariance matrices, weighting each by its degrees of freedom (nfree).
@@ -212,11 +238,11 @@ Compute a weighted grand-average covariance from multiple covariance matrices, w
 **Parameters:**
 
 - **covs** : *const std::vector&lt; [Covariance](/docs/api/core/covariance) &gt; &*
-  List of covariance matrices to combine.
+  List of covariance matrices of the same channels in the same order and the same projectors.
 
 **Returns:**
 
-- *[Covariance](/docs/api/core/covariance)* — The grand-average covariance matrix, or empty [`Covariance`](/docs/api/core/covariance) if covs is empty.
+- *[Covariance](/docs/api/core/covariance)* — The grand-average covariance matrix with the bad channels of all, or an empty [`Covariance`](/docs/api/core/covariance) if covs is empty, if their channels or projectors differ or if they state no degrees of freedom.
 
 ---
 

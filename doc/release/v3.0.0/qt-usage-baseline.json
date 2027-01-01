@@ -2304,8 +2304,8 @@
         "test_viz_qt_render_surface_view",
         "test_viz_qt_viewers2"
       ],
-      "tokens": 1133,
-      "testing_tokens": 493
+      "tokens": 1140,
+      "testing_tokens": 497
     },
     "units": {
       "test_acq_acquisition_device": {
@@ -5499,17 +5499,17 @@
         ]
       },
       "test_viz_qt_render_surface_view": {
-        "tokens": 317,
+        "tokens": 324,
         "by_category": {
           "containers": 1,
           "files": 8,
           "global": 40,
-          "gui": 46,
+          "gui": 48,
           "logging": 2,
           "objects_signals": 4,
-          "other": 47,
+          "other": 48,
           "strings": 27,
-          "testing": 142
+          "testing": 146
         },
         "files": 1,
         "qt_files": 1,

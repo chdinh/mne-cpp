@@ -2861,7 +2861,7 @@
         "test-data"
       ],
       "gui": false,
-      "qskip_sites": 3,
+      "qskip_sites": 4,
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
@@ -11532,7 +11532,7 @@
         "sample-data"
       ],
       "gui": false,
-      "qskip_sites": 2,
+      "qskip_sites": 3,
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
@@ -13475,7 +13475,7 @@
       "timeout": 60,
       "requirements": [],
       "gui": true,
-      "qskip_sites": 1,
+      "qskip_sites": 2,
       "spawns_processes": false,
       "ci_excluded_on": [],
       "ci": {
