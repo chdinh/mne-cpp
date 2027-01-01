@@ -321,7 +321,7 @@ void TestIoRawWriter::writesBrainVision()
         MNE_COMPARE(markers[i + 1].position, static_cast<long>(std::llround(a.onset * 1000.0)) - source.first_samp);
         MNE_COMPARE(markers[i + 1].duration, static_cast<long>(std::llround(a.duration * 1000.0)));
     }
-    // A plausible event on the wrong recording is not a valid association.
+    // The marker file may name another data file, as after renaming. MNE-Python reads it; the reader says so.
     const auto markerFile = std::filesystem::path(path).replace_extension(".vmrk");
     const auto dataName = utf8_from_path(std::filesystem::path(path).replace_extension(".eeg").filename());
     const auto setMarker = [&](const std::string& reference) {
@@ -330,11 +330,14 @@ void TestIoRawWriter::writesBrainVision()
     MNE_VERIFY(setMarker("./" + dataName));
     MNE_VERIFY(reader.open(path));
     MNE_VERIFY(reader.markers().size() == 1 && reader.markers().front().position == 250);
+    MNE_VERIFY(reader.marker_data_file().empty());
     MNE_VERIFY(setMarker("other.eeg"));
-    MNE_VERIFY(!reader.open(path));
-    MNE_VERIFY(reader.markers().empty());
-    MNE_VERIFY(setMarker(dataName + "\nDataFile=" + dataName));
-    MNE_VERIFY(!reader.open(path));
+    MNE_VERIFY(reader.open(path));
+    MNE_VERIFY(reader.markers().size() == 1 && reader.markers().front().position == 250);
+    MNE_COMPARE(reader.marker_data_file(), std::string("other.eeg"));
+    MNE_VERIFY(setMarker(dataName));
+    MNE_VERIFY(reader.open(path));
+    MNE_VERIFY(reader.marker_data_file().empty());
 }
 
 //=============================================================================================================

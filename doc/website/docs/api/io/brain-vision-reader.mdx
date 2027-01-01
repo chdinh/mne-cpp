@@ -159,7 +159,15 @@ Read a segment of raw data.
 
 **Returns:**
 
-- *const std::vector&lt; [BrainVisionMarker](/docs/api/io/brain-vision-marker) &gt; &* — Markers in file order; empty if no marker file was parsed.
+- *const std::vector&lt; [BrainVisionMarker](/docs/api/io/brain-vision-marker) &gt; &* — Markers in file order; empty if no marker file was parsed. They are limited to the recording as MNE-Python limits annotations: 0 &lt;= position &lt;= `sample_count()`, and position + duration is at most `sample_count()`. Markers that lie outside are omitted.
+
+---
+
+### marker_data_file()
+
+**Returns:**
+
+- *const std::string &* — The data file the marker file names if it is not the header's, e.g. after the files were renamed; empty if they agree or it names none. The markers are read either way, as in MNE-Python.
 
 ---
 

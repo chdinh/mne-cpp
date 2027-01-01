@@ -274,6 +274,7 @@ bool BrainVisionReader::open_checked(const std::filesystem::path& path,
     m_sampleCount = 0;
     m_channels.clear();
     m_markers.clear();
+    m_markerDataFile.clear();
     m_measDate.reset();
     const auto header = resolve ? resolve(path) : std::filesystem::path{};
     if (!header.is_absolute() || !parse_header(header)) {
@@ -482,21 +483,21 @@ bool BrainVisionReader::parse_markers(const std::filesystem::path& vmrkPath)
     // Mk<N>=<Type>,<Description>,<Position>,<Duration>,<Channel>[,<Date>]
     *text = decodeText(std::move(*text));
     bool measDateFound = false;
-    bool dataSeen = false;
     bool valid = true;
-    forEachEntry(*text, [this, &measDateFound, &dataSeen, &valid](std::string_view section, std::string_view key, std::string_view entry) {
-        if (valid && iequals(section, "Common Infos") && iequals(key, "DataFile")) {
+    int limited = 0;
+    int omitted = 0;
+    forEachEntry(*text, [this, &measDateFound, &valid, &limited, &omitted](std::string_view section, std::string_view key, std::string_view entry) {
+        if (iequals(section, "Common Infos") && iequals(key, "DataFile")) {
             // Resolve lexically only. Never open or probe a path from the marker file.
             const auto named = (m_markerPath.parent_path() / path_from_utf8(entry)).lexically_normal();
             const auto expected = m_dataPath.lexically_normal();
 #ifdef _WIN32
             const bool same = iequals(utf8_from_path(named), utf8_from_path(expected));
 #else
-            const bool same=named==expected;
+            const bool same = named == expected;
 #endif
-            if (std::exchange(dataSeen, true) || entry.contains('\0') || !same) {
-                Log::warning("[BrainVisionReader::parse_markers] The marker file must identify the same DataFile as the header");
-                valid = false;
+            if (!same) {
+                m_markerDataFile = std::string(entry);
             }
             return;
         }
@@ -511,21 +512,32 @@ bool BrainVisionReader::parse_markers(const std::filesystem::path& vmrkPath)
         if (parts.size() < 4 || parts.size() > 6) {
             return fail_marker("expected type, description, position, duration and optional channel and date");
         }
-        const auto position = toLong(parts[2], 0);
+        constexpr long kNoNumber = std::numeric_limits<long>::min();
+        const auto position = toLong(parts[2], kNoNumber);
         const auto duration = parts[3].empty() ? 0L : toLong(parts[3], -1);
         // Some files omit the channel field altogether before a time stamp.
         const bool dateOnly = parts.size() == 5 && parts.back().size() == 20;
         const auto channel = parts.size() < 5 || parts[4].empty() || dateOnly ? 0L : toLong(parts[4], -1);
-        if (position <= 0 || position > m_sampleCount || duration < 0 || duration > m_sampleCount - (position - 1) ||
-            channel < 0 || channel > m_numChannels) {
-            return fail_marker("position, duration or channel outside the recording");
+        if (position == kNoNumber || duration < 0 || channel < 0 || channel > m_numChannels) {
+            return fail_marker("invalid position, duration or channel");
         }
+        // As raw.set_annotations of MNE-Python: a marker that reaches over an end of the recording is limited to it,
+        // one that lies outside is omitted. The eego software, for one, writes impedance checks at position 0.
+        const std::int64_t first = std::int64_t{position} - 1;
+        const std::int64_t last = first + duration;
+        if (last < 0 || first > m_sampleCount) {
+            ++omitted;
+            return;
+        }
+        const std::int64_t from = std::max<std::int64_t>(first, 0);
+        const std::int64_t to = std::min<std::int64_t>(last, m_sampleCount);
+        limited += from != first || to != last;
 
         BrainVisionMarker marker;
         marker.type = decodeCommas(trimmed(parts[0]));
         marker.description = decodeCommas(trimmed(parts[1]));
-        marker.position = position - 1;
-        marker.duration = duration;
+        marker.position = static_cast<long>(from);
+        marker.duration = static_cast<long>(to - from);
         marker.channel = static_cast<int>(channel);
         if ((parts.size() == 6 || dateOnly) && !parts.back().empty()) {
             const auto digits = trimmed(parts.back());
@@ -548,6 +560,13 @@ bool BrainVisionReader::parse_markers(const std::filesystem::path& vmrkPath)
         }
         m_markers.push_back(std::move(marker));
     });
+    if (valid && !m_markerDataFile.empty()) {
+        Log::warning("[BrainVisionReader::parse_markers] {} names the data file {}, not {}. Check that the markers belong to this recording if it was not only renamed.",
+                     utf8_from_path(vmrkPath.filename()), m_markerDataFile, utf8_from_path(m_dataPath.filename()));
+    }
+    if (valid && limited + omitted > 0) {
+        Log::warning("[BrainVisionReader::parse_markers] Limited {} marker(s) to the recording and omitted {} outside it.", limited, omitted);
+    }
     return valid;
 }
 

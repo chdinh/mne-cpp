@@ -992,7 +992,17 @@ void TestMneMcp::readsLocalRecordings()
     const auto copiedPreview = call(JSONObject{{"action", "preview"}, {"handle", copyHandle}, {"channels", JSONArray{"Fp1"}}, {"start", 10}, {"count", 1}});
     MNE_VERIFY(copiedPreview["structuredContent"]["result"]["data"] == bvPreview["structuredContent"]["result"]["data"]);
     MNE_VERIFY(!call(JSONObject{{"action", "close"}, {"handle", copyHandle}})["isError"].to_bool(true));
-    std::ofstream(markerCopy) << "[Common Infos]\nDataFile=other.eeg\n[Marker Infos]\nMk1=Comment,wrong recording,1,1,0\n";
+    MNE_VERIFY(bvMetadata["marker_data_file"].is_string() && bvMetadata["marker_data_file"].to_std_string().empty());
+    // Renamed files keep the old name in the marker file: they open, and inspect tells the client
+    std::ofstream(markerCopy) << "[Common Infos]\nDataFile=other.eeg\n[Marker Infos]\nMk1=Comment,renamed,1,1,0\n";
+    const auto renamed = call(openCopy);
+    MNE_VERIFY2(!renamed["isError"].to_bool(true), text_of(renamed).c_str());
+    const auto renamedHandle = renamed["structuredContent"]["result"]["handle"];
+    const auto renamedDetails = call(JSONObject{{"action", "inspect"}, {"handle", renamedHandle}})["structuredContent"]["result"].to_object();
+    MNE_COMPARE(renamedDetails["marker_data_file"].to_std_string(), std::string("other.eeg"));
+    MNE_COMPARE(renamedDetails["markers"][0]["sample"].to_int(-1), 0);
+    MNE_VERIFY(!call(JSONObject{{"action", "close"}, {"handle", renamedHandle}})["isError"].to_bool(true));
+    std::ofstream(markerCopy) << "[Marker Infos]\nMk1=Comment,no position,x,1,0\n";
     MNE_COMPARE(error_code(call(openCopy)), std::string("invalid_params"));
 
     // Even an authorized source pointer cannot survive into an independent copy.

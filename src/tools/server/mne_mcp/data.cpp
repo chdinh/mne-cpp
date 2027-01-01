@@ -145,6 +145,7 @@ struct Recording
     JSONObject bids;
     std::vector<std::string> bidsUnits;
     std::vector<Dependency> dependencies;
+    std::string markerDataFile;          /**< Data file named by a BrainVision marker file if it is another one. */
     std::vector<std::string> companions; /**< BrainVision data and optional markers, before BIDS metadata. */
 
     bool remember(const fs::path& input)
@@ -423,6 +424,7 @@ MCPData::State::State(const Roots& readRoots, const Roots& writeRoots)
         details.insert(key, array);
     }
     details.insert("companion_files", JSONObject{{"type", "array"}, {"items", text}, {"description", "BrainVision data and optional marker filenames. Confirm both names before copying."}});
+    details.insert("marker_data_file", JSONObject{{"type", "string"}, {"description", "Data file the BrainVision marker file names if it is not the header's, else empty. If set, ask whether the recording was renamed before trusting the markers."}});
     details.insert("bids", JSONObject{{"type", "object"}, {"description", "Inherited BIDS sidecars when supplied. Event sample is absolute, sample_offset and onset_s start at the first stored sample."}});
     add("inspect", "Inspect channels, bads, annotations with absolute sample and relative onset_s, markers, projectors, digitization and inherited BIDS sidecars.",
         object_of(JSONObject{{"handle", handle}}, {"handle"}), details, EffectObserve);
@@ -512,7 +514,7 @@ CommandOutcome MCPData::State::open(const JSONObject& params)
             if (denied) {
                 return refused("A BrainVision header, data file or marker file is unavailable.", "Place all recording files under --read-root without links.");
             }
-            return std::unexpected(CommandError{"invalid_params", "Cannot open the BrainVision recording.", "Check the binary data and marker positions. The header and marker file must identify the same DataFile without duplicate references."});
+            return std::unexpected(CommandError{"invalid_params", "Cannot open the BrainVision recording.", "Check that the header names one data file, that the data hold complete frames and that every marker has a numeric position, duration and channel."});
         }
         for (const auto& part : recording.dependencies) {
             if (part.file != file) {
@@ -522,6 +524,7 @@ CommandOutcome MCPData::State::open(const JSONObject& params)
         for (const auto& marker : reader->markers()) {
             recording.markers.append(JSONObject{{"type", marker.type}, {"description", marker.description}, {"sample", static_cast<std::int64_t>(marker.position)}, {"duration_samples", static_cast<std::int64_t>(marker.duration)}, {"channel", marker.channel}});
         }
+        recording.markerDataFile = reader->marker_data_file();
         recording.raw = reader->to_raw();
         recording.raw.annotations = reader->annotations();
         recording.raw.source = std::make_unique<RawReaderSource>(std::move(reader));
@@ -630,6 +633,7 @@ CommandOutcome MCPData::State::inspect(const JSONObject& params, const Recording
     result.insert("annotations", annotations);
     result.insert("markers", recording.markers);
     result.insert("companion_files", JSONArray::from_string_list(recording.companions));
+    result.insert("marker_data_file", recording.markerDataFile);
     result.insert("projectors", projs);
     result.insert("digitization", points);
     result.insert("bids", recording.bids);

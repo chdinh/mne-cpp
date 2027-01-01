@@ -165,10 +165,24 @@ public:
     std::string_view format_name() const override;
     bool supports_extension(std::string_view extension) const override;
 
-    /** @return Markers in file order; empty if no marker file was parsed. */
+    /**
+     * @return Markers in file order; empty if no marker file was parsed. They are limited to the recording as
+     *         MNE-Python limits annotations: 0 <= position <= sample_count(), and position + duration is at most
+     *         sample_count(). Markers that lie outside are omitted.
+     */
     const std::vector<BrainVisionMarker>& markers() const
     {
         return m_markers;
+    }
+
+    /**
+     * @return The data file the marker file names if it is not the header's, e.g. after the files were renamed;
+     *         empty if they agree or it names none. The markers are read either way, as in MNE-Python.
+     * @since 3.0.0
+     */
+    const std::string& marker_data_file() const
+    {
+        return m_markerDataFile;
     }
 
     /**
@@ -213,6 +227,7 @@ private:
 
     std::vector<BrainVisionChannelInfo> m_channels;
     std::vector<BrainVisionMarker> m_markers;
+    std::string m_markerDataFile;                                               /**< DataFile of the marker file if it differs from the header's. */
     std::optional<std::chrono::sys_time<std::chrono::microseconds>> m_measDate; /**< Date of the first dated New Segment marker. */
 
     std::unique_ptr<mne::FileByteStream> m_dataFile;

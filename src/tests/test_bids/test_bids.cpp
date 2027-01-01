@@ -52,6 +52,7 @@
 #include <cmath>
 #include <utility>
 #include <cstdint>
+#include <optional>
 #include <bit>
 #include <cstddef>
 #include <span>
@@ -1049,7 +1050,20 @@ void TestBids::testBrainVisionReaderMatchesPython()
     MNE_COMPARE(annotated->annotations[0].ch_names, StringList({"A,B"}));
     MNE_COMPARE(annotated->annotations[1].description, std::string("New Segment/"));
     MNE_COMPARE(annotated->annotations[2].onset, 0.006);
-    for (const auto* invalid : {"Stimulus,S,0,1,0", "Stimulus,S,4,2,0", "Stimulus,S,2,1,7", "Stimulus,S,2,xyz,0", "New Segment,,1,1,0,20260231120000000000"}) {
+    // mne.io.read_raw_brainvision (1.13.2) on these four samples: {onset, duration} in samples, or omitted
+    const std::vector<std::pair<std::string, std::optional<std::pair<long, long>>>> limits = {
+        {"0,1", std::pair{0L, 0L}}, {"0,0", std::nullopt}, {"-3,2", std::nullopt}, {"-3,6", std::pair{0L, 2L}}, {"4,1", std::pair{3L, 1L}}, {"4,2", std::pair{3L, 1L}}, {"5,1", std::pair{4L, 0L}}, {"6,1", std::nullopt}};
+    for (const auto& [place, expected] : limits) {
+        MNE_VERIFY(write_bytes(marks, section + "Mk1=Stimulus,S," + place + ",0\n"));
+        const auto limited = read_raw_brainvision(mux);
+        MNE_VERIFY2(limited, place);
+        MNE_VERIFY2(limited->annotations.size() == (expected ? 1U : 0U), place);
+        if (expected) {
+            MNE_VERIFY2(std::abs(limited->annotations[0].onset * limited->info.sfreq - static_cast<double>(expected->first)) < 1e-9, place);
+            MNE_VERIFY2(std::abs(limited->annotations[0].duration * limited->info.sfreq - static_cast<double>(expected->second)) < 1e-9, place);
+        }
+    }
+    for (const auto* invalid : {"Stimulus,S,x,1,0", "Stimulus,S,2,1,7", "Stimulus,S,2,xyz,0", "New Segment,,1,1,0,20260231120000000000"}) {
         MNE_VERIFY(write_bytes(marks, section + "Mk1=" + invalid + "\n"));
         MNE_VERIFY(!read_raw_brainvision(mux));
     }
