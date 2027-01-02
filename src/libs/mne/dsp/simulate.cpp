@@ -207,11 +207,11 @@ Evoked mne::simulate_evoked(
     if (noiseCov.data.size() > 0) {
         // Coloured like mne.simulation.simulate_evoked: the colourer of the prepared covariance (SSP applied,
         // MEG and EEG decomposed separately), so the noise has no MEG-EEG covariance; divided by sqrt(nave).
-        const Covariance prepared = noiseCov.prepare_noise_cov(evoked.info, evoked.info.ch_names);
-        if (prepared.eig.size() != nChan) {
+        if (!std::ranges::all_of(evoked.info.ch_names, [&noiseCov](const std::string& name) { return has_channel(noiseCov.names, name); })) {
             Log::warning("[simulate_evoked] Noise covariance does not cover the forward channels.");
             return evoked;
         }
+        const Covariance prepared = noiseCov.prepare_noise_cov(evoked.info, evoked.info.ch_names);
         const MatrixXd sqrtCov = prepared.eigvec.transpose() * prepared.eig.cwiseMax(0.0).cwiseSqrt().asDiagonal();
 
         std::mt19937 gen(seed);

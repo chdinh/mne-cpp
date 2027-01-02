@@ -94,7 +94,7 @@ void Covariance::clear()
 
 //=============================================================================================================
 
-Covariance Covariance::pick_channels(const StringList& p_include, const StringList& p_exclude)
+Covariance Covariance::pick_channels(const StringList& p_include, const StringList& p_exclude) const
 {
     std::vector<int> sel = InfoBase::pick_channels(this->names, p_include, p_exclude);
     Covariance res; //No deep copy here - since almost everything else is adapted anyway
@@ -106,10 +106,11 @@ Covariance Covariance::pick_channels(const StringList& p_include, const StringLi
     for (std::int32_t k = 0; k < std::ssize(sel); ++k)
         res.names.push_back(this->names[sel[k]]);
 
-    res.data.resize(res.dim, res.dim);
+    // A diagonal covariance holds the variances in one column
+    res.data.resize(res.dim, res.diag ? 1 : res.dim);
     for (std::int32_t i = 0; i < res.dim; ++i)
-        for (std::int32_t j = 0; j < res.dim; ++j)
-            res.data(i, j) = this->data(sel[i], sel[j]);
+        for (std::int32_t j = 0; j < res.data.cols(); ++j)
+            res.data(i, j) = this->data(sel[i], res.diag ? 0 : sel[j]);
     res.projs = this->projs;
 
     for (std::int32_t k = 0; k < static_cast<int>(this->bads.size()); ++k)
@@ -126,32 +127,36 @@ Covariance Covariance::prepare_noise_cov(const Info& p_Info, const StringList& p
 {
     Covariance p_NoiseCov(*this);
 
-    VectorXi C_ch_idx = VectorXi::Zero(p_NoiseCov.names.size());
-    std::int32_t count = 0;
-    for (std::int32_t i = 0; i < static_cast<int>(p_ChNames.size()); ++i) {
-        std::int32_t idx = mne::channel_index(p_NoiseCov.names, p_ChNames[i]);
-        if (idx > -1) {
-            C_ch_idx[count] = idx;
-            ++count;
+    // A channel left out would shift the rows of all that follow against their names
+    std::vector<int> C_ch_idx;
+    StringList missing;
+    for (const std::string& name : p_ChNames) {
+        if (const int idx = mne::channel_index(p_NoiseCov.names, name); idx > -1) {
+            C_ch_idx.push_back(idx);
+        } else {
+            missing.push_back(name);
         }
     }
-    C_ch_idx.conservativeResize(count);
+    if (!missing.empty()) {
+        throw std::invalid_argument("The noise covariance has no channel " + mne::join(missing, ", "));
+    }
+    std::int32_t count = static_cast<std::int32_t>(C_ch_idx.size());
 
-    MatrixXd C(count, count);
-
-    if (!p_NoiseCov.diag)
+    MatrixXd C = MatrixXd::Zero(count, count);
+    if (p_NoiseCov.diag) {
+        for (std::int32_t i = 0; i < count; ++i)
+            C(i, i) = p_NoiseCov.data(C_ch_idx[i], 0);
+    } else {
         for (std::int32_t i = 0; i < count; ++i)
             for (std::int32_t j = 0; j < count; ++j)
-                C(i, j) = p_NoiseCov.data(C_ch_idx(i), C_ch_idx(j));
-    else {
-        Log::warning("Warning in Covariance::prepare_noise_cov: This has to be debugged - not done before!");
-        C = MatrixXd::Zero(count, count);
-        for (std::int32_t i = 0; i < count; ++i)
-            C.diagonal()[i] = p_NoiseCov.data(C_ch_idx(i), 0);
+                C(i, j) = p_NoiseCov.data(C_ch_idx[i], C_ch_idx[j]);
     }
 
+    // The projectors of the measurement and those of the covariance, as mne.cov.prepare_noise_cov
+    std::vector<Projection> projs = p_Info.projs;
+    projs.insert(projs.end(), p_NoiseCov.projs.begin(), p_NoiseCov.projs.end());
     mne::Matrix<double> proj;
-    std::int32_t ncomp = p_Info.make_projector(proj, p_ChNames);
+    std::int32_t ncomp = Projection::make_projector(projs, p_ChNames, proj, p_Info.bads);
 
     //Create the projection operator
     if (ncomp > 0 && std::cmp_equal(proj.extent(0), count)) {
@@ -243,6 +248,11 @@ Covariance Covariance::prepare_noise_cov(const Info& p_Info, const StringList& p
 Covariance Covariance::regularize(const Info& p_info, double p_fRegMag, double p_fRegGrad, double p_fRegEeg, bool p_bProj, StringList p_exclude) const
 {
     Covariance cov(*this);
+    if (cov.diag) {
+        // Regularized with projectors it is diagonal no longer
+        cov.data = MatrixXd(this->data.col(0).asDiagonal());
+        cov.diag = false;
+    }
 
     if (p_exclude.size() == 0) {
         p_exclude = p_info.bads;

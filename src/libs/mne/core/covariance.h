@@ -114,16 +114,18 @@ public:
      * @param[in] p_include  List of channels to include (if empty, include all available). (optional).
      * @param[in] p_exclude  Channels to exclude (if empty, do not exclude any). (optional).
      *
-     * @return Covariance solution restricted to selected channels.
+     * @return Covariance solution restricted to selected channels; a diagonal one stays diagonal.
      */
-    Covariance pick_channels(const StringList& p_include = {}, const StringList& p_exclude = {});
+    Covariance pick_channels(const StringList& p_include = {}, const StringList& p_exclude = {}) const;
 
     //=========================================================================================================
     /**
-     * Prepare noise covariance matrix. Before creating inverse operator.
+     * Prepares the noise covariance for whitening, as mne.cov.prepare_noise_cov: orders it as the channels given,
+     * applies the projectors of the measurement and of the covariance and decomposes MEG and EEG separately.
      *
      * @param[in] p_info     measurement info.
-     * @param[in] p_chNames  Channels which should be taken into account.
+     * @param[in] p_chNames  The channels, all of which the covariance must hold; throws std::invalid_argument naming
+     *                       those it does not.
      *
      * @return the prepared noise covariance matrix.
      */

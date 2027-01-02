@@ -36,6 +36,7 @@
 
 #include <iostream>
 #include <format>
+#include <stdexcept>
 #include <vector>
 #include <string>
 #include <cmath>
@@ -76,8 +77,8 @@ MatrixXi deriveStimEvents(const Raw& raw)
     std::vector<int> picks(1);
     picks = {stimIdx};
 
-    MatrixXd stimData;
-    MatrixXd stimTimes;
+    mne::Matrix<double> stimData;
+    std::vector<double> stimTimes;
     if (!raw.read_raw_segment(stimData, stimTimes, raw.first_samp, raw.last_samp, picks) || stimData.rows() != 1) {
         return MatrixXi();
     }
@@ -139,6 +140,8 @@ public:
 public:
     void initTestCase();
     void compareData();
+    void handlesDiagonalCovariance();
+    void refusesMissingChannels();
     void compareKind();
     void compareDiag();
     void compareDim();
@@ -189,15 +192,68 @@ void TestCoreCovariance::initTestCase()
 
 void TestCoreCovariance::compareData()
 {
-    //Make the values a little bit bigger
-    MatrixXd mDataDiff = covResult.data * 1000000 - covLoaded.data * 1000000;
+    // Each entry on the scale of its two channels, from 1e-24 T^2 to 1e-11 V^2; the reference has five digits
+    const VectorXd deviation = covLoaded.data.diagonal().cwiseSqrt();
+    MNE_VERIFY(deviation.minCoeff() > 0.0);
+    MNE_VERIFY((covResult.data - covLoaded.data).cwiseAbs().cwiseQuotient(deviation * deviation.transpose()).maxCoeff() < 1e-4);
+}
 
-    //    qDebug()<<"abs(covResult.data.sum()) "<<covResult.data.normalized().sum();
-    //    qDebug()<<"abs(covLoaded.data.sum()) "<<covLoaded.data.normalized().sum();
-    //    qDebug()<<"abs(mDataDiff.sum()) "<<abs(mDataDiff.sum());
-    //    qDebug()<<"epsilon "<<epsilon;
+//=============================================================================================================
 
-    MNE_VERIFY(std::abs(mDataDiff.sum()) < dEpsilon);
+void TestCoreCovariance::handlesDiagonalCovariance()
+{
+    // The variances of a diagonal covariance are one column, which was read and written as a square matrix
+    const StringList names = {"EEG 001", "EEG 002", "EEG 003", "EEG 004"};
+    Info info;
+    for (const std::string& name : names) {
+        ChannelInfo channel;
+        channel.ch_name = name;
+        channel.kind = FIFFV_EEG_CH;
+        channel.unit = FIFF_UNIT_V;
+        info.chs.push_back(channel);
+        info.ch_names.push_back(name);
+    }
+    info.nchan = 4;
+    Covariance cov;
+    cov.kind = FIFFV_MNE_NOISE_COV;
+    cov.diag = true;
+    cov.dim = 4;
+    cov.names = names;
+    cov.data = Vector4d(1.0, 2.0, 3.0, 6.0);
+
+    const Covariance picked = cov.pick_channels({"EEG 002", "EEG 004"});
+    MNE_VERIFY(picked.diag && picked.dim == 2);
+    MNE_COMPARE(picked.data, (MatrixXd(Vector2d(2.0, 6.0))));
+
+    // The mean variance is 3: 0.1 * 3 is added to each
+    const Covariance regularized = cov.regularize(info, 0.0, 0.0, 0.1, false);
+    MNE_VERIFY(!regularized.diag);
+    MNE_VERIFY(regularized.data.isApprox(MatrixXd(Vector4d(1.3, 2.3, 3.3, 6.3).asDiagonal()), 1e-15));
+
+    const Covariance prepared = cov.prepare_noise_cov(info, {"EEG 004", "EEG 001"});
+    MNE_VERIFY(!prepared.diag);
+    MNE_COMPARE(prepared.data, (MatrixXd(Vector2d(6.0, 1.0).asDiagonal())));
+    MNE_VERIFY((prepared.eigvec.transpose() * prepared.eig.asDiagonal() * prepared.eigvec).isApprox(prepared.data, 1e-14));
+}
+
+//=============================================================================================================
+
+void TestCoreCovariance::refusesMissingChannels()
+{
+    // The rows after a missing channel were taken for those of their predecessors
+    Covariance cov = covLoaded;
+    const std::string lost = cov.names[5];
+    StringList channels = cov.names;
+    cov.names[5] = "other";
+    Info info;
+    info.ch_names = channels;
+    std::string message;
+    try {
+        cov.prepare_noise_cov(info, channels);
+    } catch (const std::invalid_argument& error) {
+        message = error.what();
+    }
+    MNE_VERIFY2(message.contains(lost), message);
 }
 
 //=============================================================================================================
@@ -427,4 +483,4 @@ void TestCoreCovariance::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestCoreCovariance, MNE_TEST(compareData), MNE_TEST(compareKind), MNE_TEST(compareDiag), MNE_TEST(compareDim), MNE_TEST(compareNfree), MNE_TEST(computeFromEpochs_sampleRaw), MNE_TEST_DATA(computeFromEpochs_matchesPython), MNE_TEST(computeFromDescription_matchesPython), MNE_TEST(saveRoundTrip_computedCovariance))
+MNE_TEST_MAIN(TestCoreCovariance, MNE_TEST(compareData), MNE_TEST(handlesDiagonalCovariance), MNE_TEST(refusesMissingChannels), MNE_TEST(compareKind), MNE_TEST(compareDiag), MNE_TEST(compareDim), MNE_TEST(compareNfree), MNE_TEST(computeFromEpochs_sampleRaw), MNE_TEST_DATA(computeFromEpochs_matchesPython), MNE_TEST(computeFromDescription_matchesPython), MNE_TEST(saveRoundTrip_computedCovariance))
