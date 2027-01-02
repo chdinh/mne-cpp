@@ -132,7 +132,7 @@ if (!mne::read_matrix(maxfilter, data + "/Result/ref_hpiFit_pos.txt") || maxfilt
 
 Fit continuous HPI coils on raw data with SSP and write the head positions for comparison with MaxFilter.
 
-````cpp title="src/examples/ex_hpiFit/main.cpp, line 293"
+````cpp title="src/examples/ex_hpiFit/main.cpp, line 295"
 const auto& matProjectedData = hpiDataUpdater.getProjectedData();
 const auto& matPreparedProjectors = hpiDataUpdater.getProjectors();
 const auto& matCoilsHead = hpiDataUpdater.getHpiDigitizer();

@@ -25,7 +25,7 @@ Field-for-field counterpart of one row of ``mne.Annotations`` in MNE-Python. Ons
 mne::Matrix<int> firstThree(3, 3);
 for (std::size_t row = 0; row < firstThree.extent(0); ++row) {
     for (std::size_t col = 0; col < firstThree.extent(1); ++col) {
-        firstThree[row, col] = events.events(row, col);
+        firstThree[row, col] = events.events[row, col];
     }
 }
 Annotations annotations = annotations_from_events(firstThree, info.sfreq, {{1, "auditory/left"}, {2, "auditory/right"}}, raw.first_samp);
@@ -63,7 +63,7 @@ const auto eventsAgain = events_from_annotations(annotationsBack.select("auditor
 
 Artifact detection and repair with the dsp library on a recording with planted defects.
 
-````cpp title="src/examples/ex_dsp_artifacts/main.cpp, line 112"
+````cpp title="src/examples/ex_dsp_artifacts/main.cpp, line 113"
  * grid, with the channel names on the left, a title above and the time in seconds below.
  */
 viz::DisplayList trace_panel(const std::string& title, const std::string& legend, const MatrixXd& data, double sfreq, const std::vector<viz::TraceBuffer::ChannelSpec>& channels,

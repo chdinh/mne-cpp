@@ -436,7 +436,7 @@ Restrict the forward solution to selected parcellation labels and localize dipol
 Eigen::Vector3f mri_mm(const Forward& fwd, const Position& position)
 {
     if (position.frame() == FIFFV_COORD_MRI) {
-        return 1000.0f * position.r();
+        return 1000.0f * Eigen::Map<const Eigen::Vector3f>(position.r().data());
     }
     mne::Transform toMri = fwd.mri_head_t;
     if (toMri.from == FIFFV_COORD_MRI) {
@@ -457,7 +457,7 @@ Localize dipole pairs window by window with Powell RAP-MUSIC on a clustered forw
 Eigen::Vector3f mri_mm(const Forward& fwd, const Position& position)
 {
     if (position.frame() == FIFFV_COORD_MRI) {
-        return 1000.0f * position.r();
+        return 1000.0f * Eigen::Map<const Eigen::Vector3f>(position.r().data());
     }
     mne::Transform toMri = fwd.mri_head_t;
     if (toMri.from == FIFFV_COORD_MRI) {

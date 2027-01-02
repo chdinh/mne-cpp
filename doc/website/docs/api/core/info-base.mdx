@@ -25,7 +25,7 @@ Owns just the fields needed to interpret a data matrix: `chs`, `ch_names`, `ncha
 Raw raw = read_raw_fif(dir + "/sample_audvis_trunc_raw.fif").value(); // reads the measurement info, raw data is read on demand
 const Info& info = raw.info;                                          // channels, sampling rate, bads, projectors, digitizer, transforms
 const ChannelInfo& first = info.chs[0];
-const RowVectorXi megPicks = info.pick_types(true, false, false, {}, info.bads); // good MEG channels
+const std::vector<int> megPicks = info.pick_types(true, false, false, {}, info.bads); // good MEG channels
 ```
 
 ### Inheritance
@@ -153,7 +153,7 @@ The data channels (MEG including reference MEG, EEG, CSD, sEEG, ECoG, DBS, fNIRS
 
 **Returns:**
 
-- *Eigen::RowVectorXi* — The channel indices in channel order.
+- *std::vector&lt; int &gt;* — The channel indices in channel order.
 
 ---
 
@@ -173,7 +173,7 @@ pick_types(meg="grad", eog=True) is pick(\{"grad", "eog"\}, true).
 
 **Returns:**
 
-- *[Expected](/docs/api/base/expected)&lt; Eigen::RowVectorXi &gt;* — The channel indices, or why there are none (a name that is neither a type nor a channel, types and names mixed, nothing picked).
+- *[Expected](/docs/api/base/expected)&lt; std::vector&lt; int &gt; &gt;* — The channel indices, or why there are none (a name that is neither a type nor a channel, types and names mixed, nothing picked).
 
 ---
 
@@ -195,7 +195,7 @@ Pick desired channels from measurement info
 
 **Parameters:**
 
-- **sel** : *const Eigen::RowVectorXi **
+- **sel** : *const std::vector&lt; int &gt; **
   List of channels to select.
 
 **Returns:**
@@ -229,7 +229,7 @@ Create a selector to pick desired channel types from data
 
 **Returns:**
 
-- *Eigen::RowVectorXi* — the selector matrix (row vector).
+- *std::vector&lt; int &gt;* — the selector matrix (row vector).
 
 ---
 
@@ -262,7 +262,7 @@ Create a selector to pick desired channel types from data Use overloaded pick_ty
 
 **Returns:**
 
-- *Eigen::RowVectorXi* — the selector matrix (row vector).
+- *std::vector&lt; int &gt;* — the selector matrix (row vector).
 
 ---
 
@@ -326,7 +326,7 @@ Indices of the channel names that match a regular expression from their start, l
 
 **Returns:**
 
-- *Eigen::RowVectorXi* — The selector (row vector).
+- *std::vector&lt; int &gt;* — The selector (row vector).
 
 ---
 
@@ -349,7 +349,7 @@ Make a selector to pick desired channels from data
 
 **Returns:**
 
-- *Eigen::RowVectorXi* — the selector matrix (row [`Vector`](/docs/api/math/vector)).
+- *std::vector&lt; int &gt;* — the selector matrix (row [`Vector`](/docs/api/math/vector)).
 
 ---
 

@@ -199,7 +199,7 @@ VectorXd dataCol = data.row(0).transpose();
 VectorXd dataColFtCm = 1e13 * dataCol;
 VectorPlot plot; // the counterpart of MATLAB's plot(v)
 plot.set_data(std::vector<double>(dataColFtCm.data(), dataColFtCm.data() + dataColFtCm.size()));
-plot.set_title(raw.info.ch_names[picks(0)]);
+plot.set_title(raw.info.ch_names[picks[0]]);
 plot.set_x_label("Sample");
 plot.set_y_label("Amplitude [fT/cm]");
 ````

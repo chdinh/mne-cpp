@@ -23,7 +23,8 @@ rank="full" does not exist: the covariance has lost rank by the projection.
 
 ```cpp title="src/examples/ex_dsp_maxwell/main.cpp"
 Forward internalModel;                                      // a gain matrix: the field of the internal moments up to order 3 (15)
-internalModel.sol.data = basis->S_decomp_full.leftCols(15); // one row per MEG channel
+const MatrixXd moments = basis->S_decomp_full.leftCols(15); // one row per MEG channel
+internalModel.sol.data = mne::to_matrix(mne::MatrixView<const double>(moments.data(), static_cast<std::size_t>(moments.rows()), static_cast<std::size_t>(moments.cols())));
 for (const int channel : meg) {
     internalModel.sol.row_names.push_back(info.ch_names[channel]);
 }
@@ -49,7 +50,7 @@ const Expected<std::vector<std::string>> rebuiltByForward = reconstruct_proj(pro
 
 DSP Maxwell filtering: SSS, bad-channel detection, movement compensation, fine calibration and cHPI removal.
 
-````cpp title="src/examples/ex_dsp_maxwell/main.cpp, line 241"
+````cpp title="src/examples/ex_dsp_maxwell/main.cpp, line 242"
 std::vector<Projection> pca(info.projs.begin(), info.projs.begin() + 3); // the empty-room projectors, which leave the EEG alone
 ReconstructionRank rank;
 rank.ranks["meg"] = 15; // the dimension of that field; the Gram matrix of more moments is too ill-conditioned

@@ -4,7 +4,7 @@
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
     "exported_classes": 643,
-    "exported_free_functions": 600,
+    "exported_free_functions": 601,
     "registered_classes": 962,
     "exported_not_registered": 0,
     "registered_function_modules": 13,
@@ -1087,6 +1087,11 @@
     {
       "name": "printable_hed_issues",
       "header": "core/hed_string.h",
+      "library": "core"
+    },
+    {
+      "name": "check_picks",
+      "header": "core/info_base.h",
       "library": "core"
     },
     {

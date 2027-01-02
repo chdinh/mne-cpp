@@ -74,15 +74,13 @@ Pick channels from covariance matrix
 
 **Returns:**
 
-- *[Covariance](/docs/api/core/covariance)* — [`Covariance`](/docs/api/core/covariance) solution restricted to selected channels.
+- *[Covariance](/docs/api/core/covariance)* — [`Covariance`](/docs/api/core/covariance) solution restricted to selected channels; a diagonal one stays diagonal.
 
 ---
 
 ### prepare_noise_cov(p_info, p_chNames)
 
-Prepare noise covariance matrix.
-
-Before creating inverse operator.
+Prepares the noise covariance for whitening, as mne.cov.prepare_noise_cov: orders it as the channels given, applies the projectors of the measurement and of the covariance and decomposes MEG and EEG separately.
 
 **Parameters:**
 
@@ -90,7 +88,7 @@ Before creating inverse operator.
   measurement info.
 
 - **p_chNames** : *const StringList &*
-  Channels which should be taken into account.
+  The channels, all of which the covariance must hold; throws std::invalid_argument naming those it does not.
 
 **Returns:**
 
@@ -143,7 +141,7 @@ Ported from compute_cov.c (MNE-C).
 - **raw** : *const [Raw](/docs/api/core/raw) &*
   The raw data.
 
-- **events** : *const Eigen::MatrixXi &*
+- **events** : *MatrixView&lt; const int &gt;*
   Event matrix (nEvents x 3): [sample, before, after].
 
 - **eventCodes** : *const std::vector&lt; int &gt; &*
@@ -216,7 +214,7 @@ The sums of squares of all event codes add up before they are divided by the sam
 - **raw** : *const [Raw](/docs/api/core/raw) &*
   The raw data.
 
-- **events** : *const Eigen::MatrixXi &*
+- **events** : *MatrixView&lt; const int &gt;*
   Event matrix (nEvents x 3): [sample, before, after].
 
 - **description** : *const [CovDescription](/docs/api/core/cov-description) &*

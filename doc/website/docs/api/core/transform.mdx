@@ -484,9 +484,9 @@ The data model (core) read from FIFF (io): measurement info, channels, digitizer
 bool moved(const PositionSet& from, const mne::Transform& transform, const PositionSet& to)
 {
     for (Index i = 0; i < from.size(); ++i) {
-        const Vec3<float> mapped = transform_point(transform.trans, {from.rr()(i, 0), from.rr()(i, 1), from.rr()(i, 2)});
+        const Vec3<float> mapped = transform_point(transform.trans, {from.rr()[i, 0], from.rr()[i, 1], from.rr()[i, 2]});
         for (Index axis = 0; axis < 3; ++axis) {
-            if (std::abs(mapped[static_cast<std::size_t>(axis)] - to.rr()(i, axis)) > 1e-7f) {
+            if (std::abs(mapped[static_cast<std::size_t>(axis)] - to.rr()[i, axis]) > 1e-7f) {
                 return false;
             }
         }

@@ -390,8 +390,8 @@ Cluster the forward solution by cortical parcellation and compute an MNE, dSPM o
 ````cpp title="src/examples/ex_clustered_inverse_mne/main.cpp, line 367"
 const auto& forwardData = t_Fwd.sol.data;
 const auto& clusteredData = t_clusteredFwd.sol.data;
-double t_dConditionNumber = Linalg::getConditionNumber(MatrixView<const double>(forwardData.data(), forwardData.rows(), forwardData.cols()), s);
-double t_dConditionNumberClustered = Linalg::getConditionNumber(MatrixView<const double>(clusteredData.data(), clusteredData.rows(), clusteredData.cols()), s);
+double t_dConditionNumber = Linalg::getConditionNumber(MatrixView<const double>(forwardData.data_handle(), static_cast<Eigen::Index>(forwardData.extent(0)), static_cast<Eigen::Index>(forwardData.extent(1))), s);
+double t_dConditionNumberClustered = Linalg::getConditionNumber(MatrixView<const double>(clusteredData.data_handle(), static_cast<Eigen::Index>(clusteredData.extent(0)), static_cast<Eigen::Index>(clusteredData.extent(1))), s);
 ````
 
 ### [ex_clustered_inverse_mne_raw](../../examples/inv/ex_clustered_inverse_mne_raw.mdx)
@@ -401,8 +401,8 @@ Average a raw recording and compute an MNE, dSPM or sLORETA estimate with a parc
 ````cpp title="src/examples/ex_clustered_inverse_mne_raw/main.cpp, line 622"
 const auto& forwardData = t_Fwd.sol.data;
 const auto& clusteredData = t_clusteredFwd.sol.data;
-double t_dConditionNumber = Linalg::getConditionNumber(MatrixView<const double>(forwardData.data(), forwardData.rows(), forwardData.cols()), s);
-double t_dConditionNumberClustered = Linalg::getConditionNumber(MatrixView<const double>(clusteredData.data(), clusteredData.rows(), clusteredData.cols()), s);
+double t_dConditionNumber = Linalg::getConditionNumber(MatrixView<const double>(forwardData.data_handle(), static_cast<Eigen::Index>(forwardData.extent(0)), static_cast<Eigen::Index>(forwardData.extent(1))), s);
+double t_dConditionNumberClustered = Linalg::getConditionNumber(MatrixView<const double>(clusteredData.data_handle(), static_cast<Eigen::Index>(clusteredData.extent(0)), static_cast<Eigen::Index>(clusteredData.extent(1))), s);
 ````
 
 ### [ex_math](../../examples/math/ex_math.mdx)

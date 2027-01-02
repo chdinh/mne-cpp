@@ -212,7 +212,7 @@ int main()
 
     MatrixX3f positions(3, 3);
     positions << 0.0f, 0.0f, 0.0f, 0.05f, 0.0f, 0.0f, 0.0f, 0.05f, 0.0f;
-    settings.setNodePositions(PositionSet(positions, FIFFV_COORD_HEAD)); // in m, in head coordinates
+    settings.setNodePositions(PositionSet(mne::MatrixView<const float>(positions.data(), static_cast<std::size_t>(positions.rows()), 3), FIFFV_COORD_HEAD)); // in m, in head coordinates
     //! [connectivity_data_setup]
 
     //! [connectivity_frequency_bins]

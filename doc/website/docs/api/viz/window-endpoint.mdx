@@ -149,9 +149,18 @@ Opens the control channel and writes the instance file.
 
 ### set_agent_audit(audit)
 
-Install the application's audit sink before opening the endpoint.
+Sets where the application records what agents do.
 
-Returns false while open.
+Call it before `open()`, so that no action goes unrecorded.
+
+**Parameters:**
+
+- **audit** : *[ControlServer](/docs/api/engine/control-server)::AgentAudit*
+  Called with every action of an agent.
+
+**Returns:**
+
+- *bool* — Whether it was set; false if the endpoint is open already.
 
 ---
 

@@ -48,7 +48,7 @@ Constructs the origin of an unknown frame (FIFFV_COORD_UNKNOWN).
 
 **Parameters:**
 
-- **r** : *const Eigen::MatrixBase&lt; Derived &gt; &*
+- **r** : *const Vec3&lt; float &gt; &*
   The coordinates, in m.
 
 - **frame** : *std::int32_t*
@@ -60,8 +60,8 @@ Constructs the origin of an unknown frame (FIFFV_COORD_UNKNOWN).
 
 **Parameters:**
 
-- **r** : *const Vec3&lt; float &gt; &*
-  Coordinates in m.
+- **r** : *const [Point](/docs/api/viz/point) &*
+  Coordinates in m: anything with entries [0], [1] and [2], e.g. a vector of another library.
 
 - **frame** : *std::int32_t*
   Coordinate frame (FIFFV_COORD_...).
@@ -72,7 +72,7 @@ Constructs the origin of an unknown frame (FIFFV_COORD_UNKNOWN).
 
 **Returns:**
 
-- *const Eigen::Vector3f &* — The coordinates, in m.
+- *const Vec3&lt; float &gt; &* — The coordinates, in m.
 
 ---
 
@@ -157,7 +157,7 @@ Restrict the forward solution to selected parcellation labels and localize dipol
 Eigen::Vector3f mri_mm(const Forward& fwd, const Position& position)
 {
     if (position.frame() == FIFFV_COORD_MRI) {
-        return 1000.0f * position.r();
+        return 1000.0f * Eigen::Map<const Eigen::Vector3f>(position.r().data());
     }
     mne::Transform toMri = fwd.mri_head_t;
     if (toMri.from == FIFFV_COORD_MRI) {

@@ -57,7 +57,7 @@ Reads a segment from the data buffers of the file, calibrated, compensated and p
 - **to** : *fiff_int_t*
   Last sample to include; -1 for the last sample of the data.
 
-- **sel** : *const Eigen::RowVectorXi &*
+- **sel** : *std::span&lt; const int &gt;*
   Channel selection; empty for all channels.
 
 - **do_debug** : *bool*
@@ -89,7 +89,7 @@ bool want_meg = true;
 bool want_eeg = false;
 bool want_stim = false;
 
-RowVectorXi picks = raw.info.pick_types(want_meg, want_eeg, want_stim, include, raw.info.bads);
+std::vector<int> picks = raw.info.pick_types(want_meg, want_eeg, want_stim, include, raw.info.bads);
 ````
 
 From [ex_read_raw](../../examples/io/ex_read_raw.mdx).

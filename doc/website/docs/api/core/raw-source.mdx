@@ -63,7 +63,7 @@ Reads a segment of the recording, calibrated, compensated and projected as the r
 - **to** : *std::int32_t*
   Last sample to include; -1 for the last sample of the data.
 
-- **sel** : *const Eigen::RowVectorXi &*
+- **sel** : *std::span&lt; const int &gt;*
   Channel selection; empty for all channels.
 
 - **do_debug** : *bool*

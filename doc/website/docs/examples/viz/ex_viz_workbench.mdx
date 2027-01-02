@@ -733,6 +733,7 @@ int main(int argc, char* argv[])
 #include <numbers>
 #include <optional>
 #include <random>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -863,9 +864,9 @@ bool read_sample_raw(const std::filesystem::path& file, ScreenData& data)
     if (picks.empty()) {
         return false;
     }
-    Eigen::RowVectorXi sel(static_cast<Eigen::Index>(picks.size()));
+    std::vector<int> sel(static_cast<Eigen::Index>(picks.size()));
     for (std::size_t i = 0; i < picks.size(); ++i) {
-        sel(static_cast<Eigen::Index>(i)) = picks[i];
+        sel[static_cast<Eigen::Index>(i)] = picks[i];
     }
     const double sfreq = raw->info.sfreq;
     const double start = 42.0;

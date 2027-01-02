@@ -1211,7 +1211,7 @@ function [fid,cals] = fiff_start_writing_raw(name,info,sel)
 - **cals** : *Eigen::RowVectorXd &*
   Stored-to-SI factors (range times cal) in output channel order, after any range reset.
 
-- **sel** : *Eigen::MatrixXi*
+- **sel** : *std::span&lt; const int &gt;*
   Which channels will be included in the output file (optional).
 
 - **bResetRange** : *bool*
@@ -1243,7 +1243,7 @@ in memory.
 - **cals** : *Eigen::RowVectorXd &*
   Stored-to-SI factors (range times cal) in output channel order, after any range reset.
 
-- **sel** : *Eigen::MatrixXi*
+- **sel** : *std::span&lt; const int &gt;*
   Which channels will be included in the output (optional).
 
 - **bResetRange** : *bool*

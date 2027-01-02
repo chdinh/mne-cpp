@@ -191,7 +191,7 @@ A fitted regression from its coefficients, as `read_eog_regression()` restores M
 
 Artifact detection and repair with the dsp library on a recording with planted defects.
 
-````cpp title="src/examples/ex_dsp_artifacts/main.cpp, line 270"
+````cpp title="src/examples/ex_dsp_artifacts/main.cpp, line 271"
 MatrixXd cleaned = data;
 MatrixView<double> eegSamples(cleaned.data(), static_cast<std::size_t>(cleaned.rows()), static_cast<std::size_t>(cleaned.cols()));
 EOGRegression regression;

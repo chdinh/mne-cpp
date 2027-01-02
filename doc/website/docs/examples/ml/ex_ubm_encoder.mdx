@@ -202,9 +202,9 @@ double event_after(const Raw& raw, int id, double after, double fallback)
         return fallback;
     }
     const double sfreq = static_cast<double>(raw.info.sfreq);
-    for (Index e = 0; e < events->events.rows(); ++e) {
-        const double t = static_cast<double>(events->events(e, 0) - raw.first_samp) / sfreq;
-        if (events->events(e, 2) == id && t > after) {
+    for (Index e = 0; e < static_cast<Eigen::Index>(events->events.extent(0)); ++e) {
+        const double t = static_cast<double>(events->events[e, 0] - raw.first_samp) / sfreq;
+        if (events->events[e, 2] == id && t > after) {
             return t;
         }
     }

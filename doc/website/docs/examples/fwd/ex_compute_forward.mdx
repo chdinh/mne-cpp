@@ -219,7 +219,7 @@ int sensor_type(const ChannelInfo& ch)
  */
 void write_sensitivity_figure(const Forward& fwd, const std::filesystem::path& subjectsDir)
 {
-    const MatrixXd& gain = fwd.sol.data;
+    const Eigen::Map<const Eigen::MatrixXd> gain(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1)));
     if (fwd.nsource <= 0 || gain.cols() != 3 * static_cast<Index>(fwd.nsource) || fwd.src.size() != 2) {
         return;
     }
@@ -320,7 +320,7 @@ void write_sensitivity_figure(const Forward& fwd, const std::filesystem::path& s
  */
 void write_dipole_field_figure(const Forward& fwd, const Info& info)
 {
-    const MatrixXd& gain = fwd.sol.data;
+    const Eigen::Map<const Eigen::MatrixXd> gain(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1)));
     if (fwd.nsource <= 0 || gain.cols() != 3 * static_cast<Index>(fwd.nsource) || fwd.src.size() != 2) {
         return;
     }

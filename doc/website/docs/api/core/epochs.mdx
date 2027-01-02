@@ -130,7 +130,7 @@ Reduces all epochs to the selected rows.
 
 **Parameters:**
 
-- **sel** : *const Eigen::RowVectorXi &*
+- **sel** : *std::span&lt; const int &gt;*
   The selected rows to keep.
 
 ---
@@ -146,7 +146,7 @@ Read the epochs from a raw file based on provided events.
 - **raw** : *const [Raw](/docs/api/core/raw) &*
   The raw data.
 
-- **events** : *const Eigen::MatrixXi &*
+- **events** : *MatrixView&lt; const int &gt;*
   The events provided in samples and event kind.
 
 - **tmin** : *float*
@@ -164,7 +164,7 @@ Read the epochs from a raw file based on provided events.
 - **lExcludeChs** : *const StringList &*
   List of channel names to exclude.
 
-- **picks** : *const Eigen::RowVectorXi &*
+- **picks** : *std::span&lt; const int &gt;*
   Which channels to pick.
 
 **Returns:**
@@ -232,7 +232,7 @@ Multi-category offline averaging. Reads epochs from raw data for multiple event 
 - **raw** : *const [Raw](/docs/api/core/raw) &*
   The raw data.
 
-- **events** : *const Eigen::MatrixXi &*
+- **events** : *MatrixView&lt; const int &gt;*
   Event matrix (nEvents x 3): [sample, before, after].
 
 - **eventCodes** : *const std::vector&lt; int &gt; &*
@@ -271,7 +271,7 @@ Convenience function: reads epochs, optionally applies baseline correction and a
 - **raw** : *const [Raw](/docs/api/core/raw) &*
   The raw data.
 
-- **matEvents** : *const Eigen::MatrixXi &*
+- **matEvents** : *MatrixView&lt; const int &gt;*
   The events provided in samples and event kinds.
 
 - **fTMinS** : *float*
@@ -298,7 +298,7 @@ Convenience function: reads epochs, optionally applies baseline correction and a
 - **lExcludeChs** : *const StringList &*
   List of channel names to exclude.
 
-- **vecPicks** : *const Eigen::RowVectorXi &*
+- **vecPicks** : *std::span&lt; const int &gt;*
   Which channels to pick.
 
 **Returns:**

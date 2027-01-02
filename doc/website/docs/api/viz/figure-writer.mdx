@@ -201,8 +201,8 @@ Qt widgets of viz_qt: image map, line plot and time-frequency plot of raw data.
 
 ````cpp title="src/examples/ex_plot_raw/main.cpp, line 176"
 FigureWriter::save(imagesc.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "image_sc", std::format("ImagePlot of {} MEG channels from {} s to {} s.", data.rows(), from, to));
-FigureWriter::save(plot.render(800, 450, FontTextMetrics(FontLibrary::shared())), "plot", std::format("Plot of {} over the same segment.", raw.info.ch_names[picks(0)]));
-FigureWriter::save(tfplot.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "tf_plot", std::format("ImagePlot::set_time_frequency: spectrogram (0-100 Hz) of {}.", raw.info.ch_names[picks(0)]));
+FigureWriter::save(plot.render(800, 450, FontTextMetrics(FontLibrary::shared())), "plot", std::format("Plot of {} over the same segment.", raw.info.ch_names[picks[0]]));
+FigureWriter::save(tfplot.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "tf_plot", std::format("ImagePlot::set_time_frequency: spectrogram (0-100 Hz) of {}.", raw.info.ch_names[picks[0]]));
 if (!FigureWriter::directory().empty()) {
     return 0;
 }

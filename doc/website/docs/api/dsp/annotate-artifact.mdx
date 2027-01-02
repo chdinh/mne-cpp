@@ -38,7 +38,9 @@ const Annotations flatSpans = annotate_amplitude(loose, info, kSFreq, amplitude,
 
 ```cpp title="src/examples/ex_dsp_artifacts/main.cpp"
 AnnotateMuscleZscoreParams muscle; // mne defaults: z > 4 in the 110-140 Hz envelope, gaps < 0.1 s filled
-const Annotations emgBad = annotate_muscle_zscore(emgData, info.pick_info(RowVectorXi::LinSpaced(kEeg, 0, kEeg - 1)), emgSFreq, muscle);
+std::vector<int> firstChannels(static_cast<std::size_t>(kEeg));
+std::iota(firstChannels.begin(), firstChannels.end(), 0);
+const Annotations emgBad = annotate_muscle_zscore(emgData, info.pick_info(firstChannels), emgSFreq, muscle);
 ```
 
 ---
@@ -155,7 +157,7 @@ Annotates the spans of NaN of every channel as mne.preprocessing.annotate_nan(ra
 ### annotate_break(annotations, events, sfreq, first_samp, n_times, min_break_duration, t_start_after_previous, t_stop_before_next, ignore)
 
 ```cpp
-[Expected](/docs/api/base/expected)< [Annotations](/docs/api/core/annotations) > annotate_break(const [Annotations](/docs/api/core/annotations) & annotations, const Eigen::MatrixXi & events, double sfreq, int first_samp, Eigen::Index n_times, double min_break_duration, double t_start_after_previous, double t_stop_before_next, const std::vector< std::string > & ignore);
+[Expected](/docs/api/base/expected)< [Annotations](/docs/api/core/annotations) > annotate_break(const [Annotations](/docs/api/core/annotations) & annotations, MatrixView< const int > events, double sfreq, int first_samp, Eigen::Index n_times, double min_break_duration, double t_start_after_previous, double t_stop_before_next, const std::vector< std::string > & ignore);
 ```
 
 Annotates the breaks between the annotated (or event) spans as mne.preprocessing.annotate_break(raw, events,
@@ -166,7 +168,7 @@ min_break_duration, t_start_after_previous, t_stop_before_next, ignore): the spa
 - **annotations** : *const [Annotations](/docs/api/core/annotations) &*
   The annotations (onsets in s from the first sample); with `events` none.
 
-- **events** : *const Eigen::MatrixXi &*
+- **events** : *MatrixView&lt; const int &gt;*
   If not empty, the events (absolute sample, before, id) instead of the annotations, as annotations of duration 0.
 
 - **sfreq** : *double*

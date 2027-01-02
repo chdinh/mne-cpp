@@ -57,7 +57,7 @@ Compute Welch PSD for every (selected) channel of a data matrix.
 - **window** : *WindowType*
   Window function (default Hann).
 
-- **vecPicks** : *const Eigen::RowVectorXi &*
+- **vecPicks** : *std::span&lt; const int &gt;*
   Channel row indices to process; empty = all channels.
 
 - **bRemoveDc** : *bool*

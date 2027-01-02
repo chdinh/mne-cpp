@@ -57,7 +57,7 @@ Constructs an empty set of an unknown frame (FIFFV_COORD_UNKNOWN).
 
 **Parameters:**
 
-- **rr** : *Eigen::MatrixX3f*
+- **rr** : *MatrixView&lt; const float &gt;*
   The positions, one per row, in m.
 
 - **frame** : *std::int32_t*
@@ -69,7 +69,7 @@ Constructs an empty set of an unknown frame (FIFFV_COORD_UNKNOWN).
 
 **Returns:**
 
-- *const Eigen::MatrixX3f &* — The positions, one per row, in m.
+- *const [Matrix](/docs/api/math/matrix)&lt; float &gt; &* — The positions, one per row, in m.
 
 ---
 
@@ -85,7 +85,7 @@ Constructs an empty set of an unknown frame (FIFFV_COORD_UNKNOWN).
 
 **Returns:**
 
-- *Eigen::Index* — The number of positions.
+- *std::ptrdiff_t* — The number of positions.
 
 ---
 
@@ -101,7 +101,7 @@ Constructs an empty set of an unknown frame (FIFFV_COORD_UNKNOWN).
 
 **Parameters:**
 
-- **i** : *Eigen::Index*
+- **i** : *std::ptrdiff_t*
   Row of the position, 0 to `size()` - 1.
 
 **Returns:**
@@ -173,9 +173,9 @@ The data model (core) read from FIFF (io): measurement info, channels, digitizer
 bool moved(const PositionSet& from, const mne::Transform& transform, const PositionSet& to)
 {
     for (Index i = 0; i < from.size(); ++i) {
-        const Vec3<float> mapped = transform_point(transform.trans, {from.rr()(i, 0), from.rr()(i, 1), from.rr()(i, 2)});
+        const Vec3<float> mapped = transform_point(transform.trans, {from.rr()[i, 0], from.rr()[i, 1], from.rr()[i, 2]});
         for (Index axis = 0; axis < 3; ++axis) {
-            if (std::abs(mapped[static_cast<std::size_t>(axis)] - to.rr()(i, axis)) > 1e-7f) {
+            if (std::abs(mapped[static_cast<std::size_t>(axis)] - to.rr()[i, axis]) > 1e-7f) {
                 return false;
             }
         }
@@ -204,7 +204,7 @@ Engine stream nodes: averaging, covariance, noise spectrum, connectivity, HPI fi
 settings.setSamplingFrequency(256);
 settings.setFFTSize(256);
 settings.setWindowType("hanning");
-settings.setNodePositions(PositionSet(MatrixX3f::Identity(2, 3), FIFFV_COORD_HEAD));
+settings.setNodePositions(PositionSet(mne::MatrixView<const float>(std::array<float, 6>{1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f}.data(), 2, 3), FIFFV_COORD_HEAD));
 settings.setConnectivityMethods({"COH"});
 std::vector<MatrixXd> trials;
 for (int trial = 0; trial < 8; ++trial) {

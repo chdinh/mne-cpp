@@ -80,7 +80,7 @@ Restrict the forward solution to selected parcellation labels and localize dipol
     }
     for (std::size_t s = 0; s < kSources.size(); ++s) {
         if (kSources[s].hemi == located->hemi) {
-            distances[s] = 1000.0 * static_cast<double>((located->position.r() - source_position(fwd, kSources[s]).r()).norm());
+            distances[s] = 1000.0 * static_cast<double>((Eigen::Map<const Eigen::Vector3f>(located->position.r().data()) - Eigen::Map<const Eigen::Vector3f>(source_position(fwd, kSources[s]).r().data())).norm());
         }
     }
     return distances;
@@ -99,7 +99,7 @@ Localize dipole pairs window by window with Powell RAP-MUSIC on a clustered forw
     }
     for (std::size_t s = 0; s < kSources.size(); ++s) {
         if (kSources[s].hemi == located->hemi) {
-            distances[s] = 1000.0 * static_cast<double>((located->position.r() - source_position(fwd, kSources[s]).r()).norm());
+            distances[s] = 1000.0 * static_cast<double>((Eigen::Map<const Eigen::Vector3f>(located->position.r().data()) - Eigen::Map<const Eigen::Vector3f>(source_position(fwd, kSources[s]).r().data())).norm());
         }
     }
     return distances;

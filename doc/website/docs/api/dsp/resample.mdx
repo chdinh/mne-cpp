@@ -72,7 +72,7 @@ The rates are rounded to millihertz and reduced to their lowest terms p/q before
 - **dOldSFreq** : *double*
   Original sampling frequency in Hz.
 
-- **vecPicks** : *const Eigen::RowVectorXi &*
+- **vecPicks** : *std::span&lt; const int &gt;*
   Optional channel indices to resample; if empty all rows are processed. Non-selected rows are zero when the sampling rate changes.
 
 - **iNZeros** : *int*

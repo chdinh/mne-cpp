@@ -23,11 +23,11 @@ Minimal include: `#include <mne/connectivity/metrics/coherence.h>`
 class mne::Coherence
 ```
 
-Computes magnitude-squared coherence between every pair of channels.
+Computes the coherence between every pair of channels.
 
-The actual cross-spectral and auto-spectral accumulation is shared with [`Coherency`](/docs/api/connectivity/coherency); this class only wraps the absolute-value branch and exposes a single `calculate` entry point that returns a [`ConnectivityNetwork`](/docs/api/connectivity/connectivity-network) whose edge weights are the band-averaged |coherency|^2 values in [0, 1].
+The actual cross-spectral and auto-spectral accumulation is shared with [`Coherency`](/docs/api/connectivity/coherency); this class only wraps the absolute-value branch and exposes a single `calculate` entry point that returns a [`ConnectivityNetwork`](/docs/api/connectivity/connectivity-network) whose edge weights are the band-averaged |coherency| values in [0, 1].
 
-Magnitude-squared coherence estimator (symmetric, sensitive to zero-lag coupling).
+[`Coherence`](/docs/api/connectivity/coherence) estimator, |coherency| (symmetric, sensitive to zero-lag coupling).
 
 ```cpp title="src/examples/ex_connectivity_metrics/main.cpp"
 ConnectivityNetwork coherence = Coherence::calculate(settings);

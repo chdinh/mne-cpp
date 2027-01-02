@@ -44,7 +44,7 @@ Constructs an event list.
 
 **Parameters:**
 
-- **events** : *Eigen::MatrixXi*
+- **events** : *[Matrix](/docs/api/math/matrix)&lt; int &gt;*
   [`Events`](/docs/api/core/events), one row [sample, before, after] each.
 
 ---
@@ -210,7 +210,7 @@ Checks whether an event matches an averaging category, as MNE-C's mne_process_ra
 - **cat** : *const [AverageCategory](/docs/api/core/average-category) &*
   The category.
 
-- **events** : *const Eigen::MatrixXi &*
+- **events** : *MatrixView&lt; const int &gt;*
   [`Events`](/docs/api/core/events), one row [sample, before, after] each.
 
 - **event_idx** : *int*
@@ -249,7 +249,7 @@ Find the samples where all stimulus channels change at once, like mne.find_stim_
 
 **Parameters:**
 
-- **stim_data** : *const Eigen::MatrixXi &*
+- **stim_data** : *MatrixView&lt; const int &gt;*
   Stimulus channel data (channels x samples); steps carry the values of the first row.
 
 - **first_samp** : *int*
@@ -322,7 +322,7 @@ const std::string eventPath = utf8_from_path(tmp.file_path("sample-eve.fif"));
 const bool eventsWritten = write_events(eventPath, events).has_value();
 const Events eventsBack = read_events(eventPath).value(); // mne.read_events reads this file too
 // mne.find_events(raw, "STI 014"): 25 events, first [13988, 0, 2], [14172, 0, 3], [14385, 0, 1]
-ok &= expect(events.num_events() == 25 && events.events.row(0) == RowVector3i(13988, 0, 2) && events.events.row(2) == RowVector3i(14385, 0, 1) && eventsWritten && eventsBack.events == events.events,
+ok &= expect(events.num_events() == 25 && Eigen::Map<const Eigen::MatrixXi>(events.events.data_handle(), static_cast<Eigen::Index>(events.events.extent(0)), static_cast<Eigen::Index>(events.events.extent(1))).row(0) == RowVector3i(13988, 0, 2) && Eigen::Map<const Eigen::MatrixXi>(events.events.data_handle(), static_cast<Eigen::Index>(events.events.extent(0)), static_cast<Eigen::Index>(events.events.extent(1))).row(2) == RowVector3i(14385, 0, 1) && eventsWritten && eventsBack.events == events.events,
              "Events: 25 trigger events match mne.find_events and round-trip through -eve.fif");
 ````
 
@@ -349,7 +349,7 @@ ok &= expect(evoked.nave == 6 && near(evoked.data.topRows(306).norm(), 1.9923334
 
 The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in the Light and Dark themes.
 
-````cpp title="src/examples/ex_viz_workbench/mockups.cpp, line 1453"
+````cpp title="src/examples/ex_viz_workbench/mockups.cpp, line 1454"
     return {RailEntry{"sources", Icon::Plug, "Sources", 0, false}, RailEntry{"pipeline", Icon::Pipeline, "Pipeline", 0, false},
             RailEntry{"events", Icon::Flag, "Events", 0, false}, RailEntry{"notes", Icon::Notes, "Notes", 0, false},
             RailEntry{"protocol", Icon::Protocol, "Protocol", 0, false}, RailEntry{"help", Icon::Help, "Help", 0, true},

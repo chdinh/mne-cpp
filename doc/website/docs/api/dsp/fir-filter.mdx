@@ -130,7 +130,7 @@ Apply the filter in a zero-phase forward-backward pass to every row of a matrix.
 - **kernel** : *[FilterKernel](/docs/api/dsp/filter-kernel) &*
   [`FilterKernel`](/docs/api/dsp/filter-kernel).
 
-- **vecPicks** : *const Eigen::RowVectorXi &*
+- **vecPicks** : *std::span&lt; const int &gt;*
   Optional row indices to filter; if empty, all rows are filtered.
 
 **Returns:**

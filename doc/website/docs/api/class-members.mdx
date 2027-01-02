@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10510 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10511 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -1289,7 +1289,7 @@ Index of 10510 public class members (functions, variables, typedefs, enums) acro
 - **closeAtEndOfStream** `[var]` in [StreamRecorderOptions](/docs/api/acq/stream-recorder-options) — Complete the file when the stream ends; false keeps it open for annotate() and addEvent() until stop() ([`RecordingSession`](/docs/api/acq/recording-session)).
 - **closed** `[var]` in [PathShape](/docs/api/viz/path-shape) — Whether the last point connects to the first.
 - **closest** `[var]` in [DigitizerData](/docs/api/core/digitizer-data) — Closest vertex number on the head surface.
-- **closest_point** `[var]` in [DigitizerData](/docs/api/core/digitizer-data) — Closest vertex locations on the head surface (points x 3).
+- **closest_point** `[var]` in [DigitizerData](/docs/api/core/digitizer-data) — Closest vertex locations on the head surface in m.
 - **closestIndex** `[fn]` in [SourceEstimateSession](/docs/api/viz/source-estimate-session)
 - **closestSensorFieldIndex** `[fn]` in [BrainSceneView](/docs/api/viz/brain-scene-view)
 - **closestStcIndex** `[fn]` in [BrainSceneView](/docs/api/viz/brain-scene-view)
@@ -3427,7 +3427,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **get** `[fn]` in [SettingsForm](/docs/api/viz/settings-form)
 - **get_address** `[fn]` in [BoardData](/docs/api/acq/board-data)
 - **get_address** `[fn]` in [BoardData](/docs/api/acq/board-data)
-- **get_annotation_spans** `[fn]` in [Raw](/docs/api/core/raw) — The spans of the annotations from the first sample, as mne.io.Raw.get_annotation_spans: the onsets of `annotations` count in acquisition time, which includes first_samp / sfreq, while the times of the data (`read_raw_segment_times()`, an annotation's place in the recording) start at zero at the first sample.
+- **get_annotation_spans** `[fn]` in [Raw](/docs/api/core/raw) — The spans of the annotations from the first sample, as mne.io.Raw.get_annotation_spans: the onsets of `annotations` count in acquisition time, which includes first_samp / sfreq, as the times of `read_raw_segment_times()` do, while an annotation's place in the recording starts at zero at the first sample.
 - **get_as** `[fn]` in [Engine](/docs/api/engine/engine-class)
 - **get_board_data** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
 - **get_board_data** `[fn]` in [BoardShim](/docs/api/acq/board-shim)
@@ -4930,6 +4930,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **matrix** `[fn]` in [SourceMorph](/docs/api/inv/source-morph)
 - **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix)
 - **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix)
+- **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix) — Writes a matrix row by row, as numpy.array([[...], [...]]): `[`Matrix`](/docs/api/math/matrix)&lt;int&gt;\{\{10, 0, 1\}, \{20, 1, 0\}\}`.
 - **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix)
 - **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix)
 - **Matrix** `[type]` in [SweepBuffer](/docs/api/viz/sweep-buffer) — A layer: channels x window samples, row-major so that a channel's samples are contiguous.
@@ -6516,7 +6517,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **prepare_filter** `[fn]` in [FilterKernel](/docs/api/dsp/filter-kernel) — Prepares a filter kernel to be used wiht a specific data block length.
 - **prepare_forward** `[fn]` in [Forward](/docs/api/fwd/forward) — Prepare forward for assembling the inverse operator.
 - **prepare_inverse_operator** `[fn]` in [InverseOperator](/docs/api/inv/inverse-operator) — Prepare the inverse operator for source estimation.
-- **prepare_noise_cov** `[fn]` in [Covariance](/docs/api/core/covariance) — Prepare noise covariance matrix.
+- **prepare_noise_cov** `[fn]` in [Covariance](/docs/api/core/covariance) — Prepares the noise covariance for whitening, as mne.cov.prepare_noise_cov: orders it as the channels given, applies the projectors of the measurement and of the covariance and decomposes MEG and EEG separately.
 - **prepare_session** `[fn]` in [BoardShim](/docs/api/acq/board-shim) — Prepare the device and inspect its row layout.
 - **prepared_inputs** `[fn]` in [Node](/docs/api/engine/node)
 - **prepared_outputs** `[fn]` in [Node](/docs/api/engine/node)
@@ -6888,7 +6889,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **read_raw_segment_double** `[fn]` in [RawReader](/docs/api/io/raw-reader) — Read a segment of raw data in double precision, which [`RawReaderSource`](/docs/api/io/raw-reader-source) gives its callers.
 - **read_raw_segment_double** `[fn]` in [SNIRFReader](/docs/api/io/snirf-reader) — Read a segment of raw data in double precision, which [`RawReaderSource`](/docs/api/io/raw-reader-source) gives its callers.
 - **read_raw_segment_double** `[fn]` in [XDFReader](/docs/api/io/xdf-reader) — Read a segment of raw data in double precision, which [`RawReaderSource`](/docs/api/io/raw-reader-source) gives its callers.
-- **read_raw_segment_times** `[fn]` in [Raw](/docs/api/core/raw) — Read a specific raw data segment.
+- **read_raw_segment_times** `[fn]` in [Raw](/docs/api/core/raw) — Reads the samples of a time window.
 - **read_recording** `[fn]` in [BIDSDataset](/docs/api/io/bids-dataset) — Reads what the sidecars of one data file say.
 - **read_samples** `[fn]` in [Raw](/docs/api/core/raw) — Read a calibrated sample window into a channels-by-samples matrix.
 - **read_segment** `[fn]` in [FIFFRawSource](/docs/api/io/fiff-raw-source) — Reads a segment from the data buffers of the file, calibrated, compensated and projected as the raw data prescribes.
@@ -7731,7 +7732,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **set_active** `[fn]` in [NetworkEdge](/docs/api/connectivity/network-edge) — Sets the active flag.
 - **set_active** `[fn]` in [ProjectorsPanel](/docs/api/viz/projectors-panel) — Switches a projector, as a click on its check box does.
 - **set_admission** `[fn]` in [CommandRegistry](/docs/api/engine/command-registry) — Sets which entries the registry takes, for every entry added from now on and those it has: an entry the admission withholds is removed, or skipped by `add()` and `add_all()`, which succeed for the others; `find()`, `list()` and `to_json()` do not see it, and `invoke()` answers with the admission's error instead of unknown_command.
-- **set_agent_audit** `[fn]` in [WindowEndpoint](/docs/api/viz/window-endpoint) — Install the application's audit sink before opening the endpoint.
+- **set_agent_audit** `[fn]` in [WindowEndpoint](/docs/api/viz/window-endpoint) — Sets where the application records what agents do.
 - **set_alert_centre_open** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Opens or closes the alert centre.
 - **set_alerts** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Sets the alerts of the alert centre.
 - **set_all_active** `[fn]` in [ProjectorsPanel](/docs/api/viz/projectors-panel) — Switches all projectors.
@@ -8146,7 +8147,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **set_split_x** `[fn]` in [PaneLayout](/docs/api/viz/pane-layout)
 - **set_split_y** `[fn]` in [PaneLayout](/docs/api/viz/pane-layout)
 - **set_status** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Sets the status bar.
-- **set_step_selector** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Present long workflows as one named selector instead of numbered steps.
+- **set_step_selector** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Shows a long workflow as one named selector instead of numbered steps.
 - **set_steps** `[fn]` in [WindowLayout](/docs/api/viz/window-layout)
 - **set_steps** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Sets the workflow steps.
 - **set_stop_edges** `[fn]` in [FilterResponsePlot](/docs/api/viz/filter-response-plot) — Sets the stop-band edges, drawn as dashed markers in the colour of the cut-offs.

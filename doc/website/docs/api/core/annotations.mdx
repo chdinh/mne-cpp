@@ -29,7 +29,7 @@ Read and written under `FIFFB_MNE_ANNOTATIONS` by `FIFFStream::read_annotations(
 mne::Matrix<int> firstThree(3, 3);
 for (std::size_t row = 0; row < firstThree.extent(0); ++row) {
     for (std::size_t col = 0; col < firstThree.extent(1); ++col) {
-        firstThree[row, col] = events.events(row, col);
+        firstThree[row, col] = events.events[row, col];
     }
 }
 Annotations annotations = annotations_from_events(firstThree, info.sfreq, {{1, "auditory/left"}, {2, "auditory/right"}}, raw.first_samp);
@@ -309,7 +309,7 @@ ok &= expect(annotationsWritten && annotationsBack.size() == 4 && std::fabs(anno
 
 Artifact detection and repair with the dsp library on a recording with planted defects.
 
-````cpp title="src/examples/ex_dsp_artifacts/main.cpp, line 320"
+````cpp title="src/examples/ex_dsp_artifacts/main.cpp, line 321"
 AnnotateAmplitudeParams amplitude;
 amplitude.flat = 1e-12; // consecutive samples within 1 pV of each other
 StringList flatChannels;
@@ -322,7 +322,7 @@ ok &= expect(flatSpans.size() == 1 && flatSpans[0].description == "BAD_flat" && 
 
 DSP Maxwell filtering: SSS, bad-channel detection, movement compensation, fine calibration and cHPI removal.
 
-````cpp title="src/examples/ex_dsp_maxwell/main.cpp, line 296"
+````cpp title="src/examples/ex_dsp_maxwell/main.cpp, line 297"
 moving[2].rotation = moving[0].rotation * Eigen::Quaterniond(Eigen::AngleAxisd(10.0 * EIGEN_PI / 180.0, Eigen::Vector3d::UnitZ()));
 AnnotateMovementParams limits;
 limits.rotation_velocity_limit = 5.0; // degrees per s

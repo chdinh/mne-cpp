@@ -31,7 +31,7 @@ Materializes the union of the tags found in `FIFFB_MEAS` / `FIFFB_MEAS_INFO:` `s
 Raw raw = read_raw_fif(dir + "/sample_audvis_trunc_raw.fif").value(); // reads the measurement info, raw data is read on demand
 const Info& info = raw.info;                                          // channels, sampling rate, bads, projectors, digitizer, transforms
 const ChannelInfo& first = info.chs[0];
-const RowVectorXi megPicks = info.pick_types(true, false, false, {}, info.bads); // good MEG channels
+const std::vector<int> megPicks = info.pick_types(true, false, false, {}, info.bads); // good MEG channels
 ```
 
 ### Inheritance
@@ -115,7 +115,7 @@ Make a SSP operator using the meas info
 
 **Parameters:**
 
-- **proj** : *Eigen::MatrixXd &*
+- **proj** : *[Matrix](/docs/api/math/matrix)&lt; double &gt; &*
   The projection operator to apply to the data.
 
 **Returns:**
@@ -132,7 +132,7 @@ Make a SSP operator using the meas info
 
 **Parameters:**
 
-- **proj** : *Eigen::MatrixXd &*
+- **proj** : *[Matrix](/docs/api/math/matrix)&lt; double &gt; &*
   The projection operator to apply to the data.
 
 - **p_chNames** : *const StringList &*
@@ -152,7 +152,7 @@ Pick desired channels from measurement info
 
 **Parameters:**
 
-- **sel** : *const Eigen::RowVectorXi &*
+- **sel** : *std::span&lt; const int &gt;*
   List of channels to select.
 
 **Returns:**

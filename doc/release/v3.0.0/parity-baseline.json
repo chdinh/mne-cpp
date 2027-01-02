@@ -119,6 +119,7 @@
         "test_dsp_universal_brain_python",
         "test_edf2fiff_rwr",
         "test_engine_covariance_stream_python",
+        "test_engine_scan2x_equivalence",
         "test_epochs",
         "test_field_map",
         "test_fiff_core_python",
@@ -378,7 +379,7 @@
       "equivalence": null,
       "test": "test_core_info",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-14 to 1e-10"
+      "tolerance": "1e-14"
     },
     {
       "source": "classes",
@@ -1262,7 +1263,7 @@
       "equivalence": null,
       "test": "test_core_info",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-14 to 1e-10"
+      "tolerance": "1e-14"
     },
     {
       "source": "classes",
@@ -3415,7 +3416,7 @@
       "equivalence": "equivalent",
       "test": "test_core_info",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-14 to 1e-10"
+      "tolerance": "1e-14"
     },
     {
       "source": "parity",
@@ -3465,7 +3466,7 @@
       "equivalence": "equivalent",
       "test": "test_core_info",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-14 to 1e-10"
+      "tolerance": "1e-14"
     },
     {
       "source": "parity",
@@ -3475,7 +3476,7 @@
       "equivalence": null,
       "test": "test_core_info",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-14 to 1e-10"
+      "tolerance": "1e-14"
     },
     {
       "source": "parity",

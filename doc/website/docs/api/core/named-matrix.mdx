@@ -17,7 +17,7 @@ Minimal include: `#include <mne/core/named_matrix.h>`
 class mne::NamedMatrix
 ```
 
-FIFF named matrix: dense / sparse Eigen matrix plus row-name and column-name string lists.
+FIFF named matrix: dense matrix plus row-name and column-name string lists.
 
 Used wherever the on-disk FIFF block pairs a matrix with channel-name metadata: SSP projectors (`FIFFB_PROJ_ITEM`), CTF compensators (`FIFFB_MNE_CTF_COMP_DATA`), forward gain matrices, MNE inverse operators, noise covariances. The name lists let downstream code index the matrix by name instead of by position, which is what the `pick_channels` / `apply_proj` paths rely on.
 
@@ -57,7 +57,7 @@ Constructs named matrix with given parameters.
 - **p_col_names** : *const StringList &*
   Column names.
 
-- **p_data** : *const Eigen::MatrixXd &*
+- **p_data** : *[Matrix](/docs/api/math/matrix)&lt; double &gt;*
   Data of the named matrix.
 
 ---

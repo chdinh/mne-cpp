@@ -435,7 +435,7 @@ int main(int argc, char* argv[])
     const bool written = fwd->write(solPath).has_value();
     //! [compute_fwd_usage]
     // mne _compute_forwards_meeg on the 78 V1 sources: |G| of source 0, x component, over 306 MEG channels
-    ok &= expect(fwd && fwd->nsource == 78 && fwd->sol.data.rows() == 366 && near(fwd->sol.data.col(0).head(306).norm(), 1.2455023232288232e-3, 1e-4),
+    ok &= expect(fwd && fwd->nsource == 78 && static_cast<Eigen::Index>(fwd->sol.data.extent(0)) == 366 && near(Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).col(0).head(306).norm(), 1.2455023232288232e-3, 1e-4),
                  "ForwardSolver: 78 V1 sources, 366 channels, sphere-model gain matches mne");
 
     //! [fwd_read_usage]

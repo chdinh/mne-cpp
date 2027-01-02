@@ -165,7 +165,7 @@ For each category in the description, matching events are epoched from the raw d
 - **desc** : *const [AverageDescription](/docs/api/core/average-description) &*
   The averaging description (categories, rejection, etc.).
 
-- **events** : *const Eigen::MatrixXi &*
+- **events** : *MatrixView&lt; const int &gt;*
   Event matrix (nEvents x 3): [sample, from, to].
 
 - **log** : *std::string &*
@@ -212,7 +212,7 @@ For each row (channel), the mean of the samples in [bminSamp, bminSamp+nBase) is
 
 **Parameters:**
 
-- **epoch** : *Eigen::MatrixXd &*
+- **epoch** : *MatrixView&lt; double &gt;*
   Data matrix (channels x samples) to correct in-place.
 
 - **bminSamp** : *int*
@@ -236,7 +236,7 @@ For each row (channel), the mean of the samples in [bminSamp, bminSamp+nBase) is
 
 The workbench of the new MNE Scan, drawn by mne_viz alone: tiles, command palette, generated panels, in the Light and Dark themes.
 
-````cpp title="src/examples/ex_viz_workbench/mockups.cpp, line 89"
+````cpp title="src/examples/ex_viz_workbench/mockups.cpp, line 90"
 /** Evoked responses in display units, with sensor positions on the head plane. */
 struct EvokedSet
 {

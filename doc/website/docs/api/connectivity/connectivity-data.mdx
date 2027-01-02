@@ -36,7 +36,7 @@ settings.setWindowType("hanning");
 
 MatrixX3f positions(3, 3);
 positions << 0.0f, 0.0f, 0.0f, 0.05f, 0.0f, 0.0f, 0.0f, 0.05f, 0.0f;
-settings.setNodePositions(PositionSet(positions, FIFFV_COORD_HEAD)); // in m, in head coordinates
+settings.setNodePositions(PositionSet(mne::MatrixView<const float>(positions.data(), static_cast<std::size_t>(positions.rows()), 3), FIFFV_COORD_HEAD)); // in m, in head coordinates
 ```
 
 ```cpp title="src/examples/ex_connectivity_metrics/main.cpp"
@@ -112,11 +112,20 @@ Constructs a [`ConnectivityData`](/docs/api/connectivity/connectivity-data) obje
 
 ---
 
-### setSamplingFrequency(iSFreq)
+### setSamplingFrequency(sfreq)
+
+**Parameters:**
+
+- **sfreq** : *double*
+  The sampling frequency of the trials in Hz, e.g. 600.615 for many MEG recordings.
 
 ---
 
 ### getSamplingFrequency()
+
+**Returns:**
+
+- *double* — The sampling frequency of the trials in Hz.
 
 ---
 
@@ -219,7 +228,7 @@ Places one node per picked channel in head coordinates: an EEG electrode at its 
 - **fiffInfo** : *const [Info](/docs/api/core/info) &*
   Measurement info of the channels.
 
-- **picks** : *const Eigen::RowVectorXi &*
+- **picks** : *std::span&lt; const int &gt;*
   The channels, indices into fiffInfo.chs.
 
 **Returns:**
@@ -290,7 +299,7 @@ std::map<std::string, Eigen::Vector4i> mColor;
 
 Benchmark the run time of connectivity methods over channel and sample counts.
 
-````cpp title="src/examples/ex_connectivity_performance/main.cpp, line 122"
+````cpp title="src/examples/ex_connectivity_performance/main.cpp, line 123"
  *
  * @return The median run time in milliseconds.
  */
@@ -298,13 +307,13 @@ double timeMethod(ConnectivityData& settings, const Info& info, const MatrixXd& 
                   int repeats)
 {
     settings.clearAllData();
-    if (const auto placed = settings.setNodePositions(info, RowVectorXi::LinSpaced(channels, 0, channels - 1)); !placed) {
+    std::vector<int> all(static_cast<std::size_t>(channels));
+    std::iota(all.begin(), all.end(), 0);
+    if (const auto placed = settings.setNodePositions(info, all); !placed) {
         Log::warning("The network nodes have no positions: {}", placed.error().what());
     }
     const MatrixXd block = data.topLeftCorner(channels, samples);
     for (int trial = 0; trial < trials; ++trial) {
-        settings.append(block);
-    }
 ````
 
 ### [ex_engine_streams](../../examples/engine/ex_engine_streams.mdx)
@@ -318,7 +327,7 @@ ConnectivityData settings;
 settings.setSamplingFrequency(256);
 settings.setFFTSize(256);
 settings.setWindowType("hanning");
-settings.setNodePositions(PositionSet(MatrixX3f::Identity(2, 3), FIFFV_COORD_HEAD));
+settings.setNodePositions(PositionSet(mne::MatrixView<const float>(std::array<float, 6>{1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f}.data(), 2, 3), FIFFV_COORD_HEAD));
 settings.setConnectivityMethods({"COH"});
 std::vector<MatrixXd> trials;
 for (int trial = 0; trial < 8; ++trial) {

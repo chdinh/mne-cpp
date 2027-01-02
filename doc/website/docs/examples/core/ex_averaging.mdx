@@ -164,13 +164,13 @@ int main(int argc, char* argv[])
     if (!keep_comp)
         raw.apply_gradient_compensation(dest_comp).value();
 
-    RowVectorXi picks;
+    std::vector<int> picks;
     if (pick_all) {
         // Pick all
         picks.resize(raw.info.nchan);
 
         for (int k = 0; k < raw.info.nchan; ++k) {
-            picks(k) = k;
+            picks[k] = k;
         }
     } else {
         StringList include{"STI 014"};
@@ -186,7 +186,7 @@ int main(int argc, char* argv[])
     }
 
     // Read the events
-    MatrixXi events;
+    mne::Matrix<int> events;
     events = read_events(path_from_utf8(t_sEventName)).value().events;
 
     // Read the epochs and reject epochs with EOG higher than 300e-06

@@ -171,9 +171,9 @@ bool near_identity(const Transform3D<float>& transform)
 bool moved(const PositionSet& from, const mne::Transform& transform, const PositionSet& to)
 {
     for (Index i = 0; i < from.size(); ++i) {
-        const Vec3<float> mapped = transform_point(transform.trans, {from.rr()(i, 0), from.rr()(i, 1), from.rr()(i, 2)});
+        const Vec3<float> mapped = transform_point(transform.trans, {from.rr()[i, 0], from.rr()[i, 1], from.rr()[i, 2]});
         for (Index axis = 0; axis < 3; ++axis) {
-            if (std::abs(mapped[static_cast<std::size_t>(axis)] - to.rr()(i, axis)) > 1e-7f) {
+            if (std::abs(mapped[static_cast<std::size_t>(axis)] - to.rr()[i, axis]) > 1e-7f) {
                 return false;
             }
         }
@@ -321,7 +321,7 @@ int main(int argc, char* argv[])
     Raw raw = read_raw_fif(dir + "/sample_audvis_trunc_raw.fif").value(); // reads the measurement info, raw data is read on demand
     const Info& info = raw.info;                                          // channels, sampling rate, bads, projectors, digitizer, transforms
     const ChannelInfo& first = info.chs[0];
-    const RowVectorXi megPicks = info.pick_types(true, false, false, {}, info.bads); // good MEG channels
+    const std::vector<int> megPicks = info.pick_types(true, false, false, {}, info.bads); // good MEG channels
     //! [fiff_info_usage]
     // mne.io.read_raw_fif: 376 channels at 300.307 Hz, bads MEG 2443 + EEG 053, 4 projectors
     ok &= expect(info.nchan == 376 && near(info.sfreq, 300.3074951171875) && info.bads == StringList{"MEG 2443", "EEG 053"} && info.projs.size() == 4 && megPicks.size() == 305 && raw.first_samp == 12900 && raw.last_samp == 18906,
@@ -418,14 +418,14 @@ int main(int argc, char* argv[])
     const Events eventsBack = read_events(eventPath).value(); // mne.read_events reads this file too
     //! [fiff_events_usage]
     // mne.find_events(raw, "STI 014"): 25 events, first [13988, 0, 2], [14172, 0, 3], [14385, 0, 1]
-    ok &= expect(events.num_events() == 25 && events.events.row(0) == RowVector3i(13988, 0, 2) && events.events.row(2) == RowVector3i(14385, 0, 1) && eventsWritten && eventsBack.events == events.events,
+    ok &= expect(events.num_events() == 25 && Eigen::Map<const Eigen::MatrixXi>(events.events.data_handle(), static_cast<Eigen::Index>(events.events.extent(0)), static_cast<Eigen::Index>(events.events.extent(1))).row(0) == RowVector3i(13988, 0, 2) && Eigen::Map<const Eigen::MatrixXi>(events.events.data_handle(), static_cast<Eigen::Index>(events.events.extent(0)), static_cast<Eigen::Index>(events.events.extent(1))).row(2) == RowVector3i(14385, 0, 1) && eventsWritten && eventsBack.events == events.events,
                  "Events: 25 trigger events match mne.find_events and round-trip through -eve.fif");
 
     //! [fiff_annotations_usage]
     mne::Matrix<int> firstThree(3, 3);
     for (std::size_t row = 0; row < firstThree.extent(0); ++row) {
         for (std::size_t col = 0; col < firstThree.extent(1); ++col) {
-            firstThree[row, col] = events.events(row, col);
+            firstThree[row, col] = events.events[row, col];
         }
     }
     Annotations annotations = annotations_from_events(firstThree, info.sfreq, {{1, "auditory/left"}, {2, "auditory/right"}}, raw.first_samp);

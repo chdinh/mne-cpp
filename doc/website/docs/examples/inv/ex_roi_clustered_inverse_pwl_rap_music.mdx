@@ -288,7 +288,7 @@ std::string label_name(const FreeSurferAnnotation& annotation, VertexIndex verte
 Eigen::Vector3f mri_mm(const Forward& fwd, const Position& position)
 {
     if (position.frame() == FIFFV_COORD_MRI) {
-        return 1000.0f * position.r();
+        return 1000.0f * Eigen::Map<const Eigen::Vector3f>(position.r().data());
     }
     mne::Transform toMri = fwd.mri_head_t;
     if (toMri.from == FIFFV_COORD_MRI) {
@@ -299,7 +299,7 @@ Eigen::Vector3f mri_mm(const Forward& fwd, const Position& position)
         Log::warning("{}", moved.error().what());
         return Eigen::Vector3f::Constant(std::numeric_limits<float>::quiet_NaN());
     }
-    return 1000.0f * moved->r();
+    return 1000.0f * Eigen::Map<const Eigen::Vector3f>(moved->r().data());
 }
 
 //=============================================================================================================
@@ -331,7 +331,7 @@ std::array<double, 2> distances_mm(const Forward& fwd, int index)
     }
     for (std::size_t s = 0; s < kSources.size(); ++s) {
         if (kSources[s].hemi == located->hemi) {
-            distances[s] = 1000.0 * static_cast<double>((located->position.r() - source_position(fwd, kSources[s]).r()).norm());
+            distances[s] = 1000.0 * static_cast<double>((Eigen::Map<const Eigen::Vector3f>(located->position.r().data()) - Eigen::Map<const Eigen::Vector3f>(source_position(fwd, kSources[s]).r().data())).norm());
         }
     }
     return distances;
@@ -662,11 +662,11 @@ int main(int argc, char* argv[])
     }
 
     // The EEG channels that are not bad, in the order of the forward solution
-    RowVectorXi picks = raw.info.pick_types(false, true, false, {}, raw.info.bads);
+    std::vector<int> picks = raw.info.pick_types(false, true, false, {}, raw.info.bads);
     StringList pickedNames;
     pickedNames.reserve(static_cast<std::size_t>(picks.size()));
-    for (Eigen::Index k = 0; k < picks.size(); ++k) {
-        pickedNames.push_back(raw.info.ch_names[static_cast<std::size_t>(picks(k))]);
+    for (Eigen::Index k = 0; k < std::ssize(picks); ++k) {
+        pickedNames.push_back(raw.info.ch_names[static_cast<std::size_t>(picks[k])]);
     }
     t_Fwd = t_Fwd.pick_channels(pickedNames);
 
@@ -731,7 +731,7 @@ int main(int argc, char* argv[])
         double nearest = std::numeric_limits<double>::infinity();
         for (std::size_t c = 0; c < info.clusterVertnos.size(); ++c) {
             const Eigen::Vector3f centroid = t_clusteredFwd.src[source.hemi].rr.row(t_clusteredFwd.src[source.hemi].vertno[c].value()).transpose();
-            const double gap = 1000.0 * static_cast<double>((centroid - source_position(t_clusteredFwd, source).r()).norm());
+            const double gap = 1000.0 * static_cast<double>((centroid - Eigen::Map<const Eigen::Vector3f>(source_position(t_clusteredFwd, source).r().data())).norm());
             nearest = std::min(nearest, gap);
             if (std::ranges::find(info.clusterVertnos[c], source.vertex) != info.clusterVertnos[c].end()) {
                 std::cout << std::format("  {} vertex {} lies in the cluster '{}' of {} sources, whose centroid (vertex {}) is {:.1f} mm away", source.hemi == 0 ? "lh" : "rh",

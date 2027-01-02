@@ -75,7 +75,7 @@ Spectrogram of one trial of one channel, chosen in a time-frequency tool panel.
     ImagePlot plot;
     plot.set_colormap("jet");
     plot.set_time_frequency(power, sfreq, 1.0, 50.0, kTmin);
-    plot.set_title(std::format("{}, trial {} of {}", raw->info.ch_names[picks(row)], trial + 1, trials.size()));
+    plot.set_title(std::format("{}, trial {} of {}", raw->info.ch_names[picks[row]], trial + 1, trials.size()));
     return plot;
 };
 ````

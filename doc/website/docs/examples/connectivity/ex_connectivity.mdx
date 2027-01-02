@@ -577,8 +577,8 @@ int main(int argc, char* argv[])
 
     //Set parameters
     std::vector<MatrixXd> matDataList;
-    MatrixXi events;
-    RowVectorXi picks;
+    mne::Matrix<int> events;
+    std::vector<int> picks;
 
     Forward t_clusteredFwd;
     Forward t_Fwd;
@@ -650,12 +650,12 @@ int main(int argc, char* argv[])
             picks = raw.info.pick_types(false, true, false, {}, exclude);
         } else if (containsNoCase(sCoilType, "grad")) {
             // Only pick every second gradiometer which are not marked as bad.
-            RowVectorXi picksTmp = raw.info.pick_types("grad", false, false, {}, exclude);
+            std::vector<int> picksTmp = raw.info.pick_types("grad", false, false, {}, exclude);
             picks.resize(0);
 
-            for (int i = 0; i < picksTmp.cols() - 1; i += 2) {
-                picks.conservativeResize(picks.cols() + 1);
-                picks(picks.cols() - 1) = picksTmp(i);
+            for (int i = 0; i < std::ssize(picksTmp) - 1; i += 2) {
+                picks.resize(static_cast<std::size_t>(std::ssize(picks) + 1));
+                picks[std::ssize(picks) - 1] = picksTmp[i];
             }
         } else if (containsNoCase(sCoilType, "mag")) {
             picks = raw.info.pick_types("mag", false, false, {}, exclude);
@@ -663,7 +663,7 @@ int main(int argc, char* argv[])
 
         // Transform to a more generic data matrix list, pick only channels of interest and remove EOG channel
         MatrixXd matData;
-        int iNumberRows = picks.cols(); //picks.cols() 32
+        int iNumberRows = static_cast<int>(picks.size()); //picks.cols() 32
 
         vDataIndices = VectorXi::LinSpaced(iNumberRows, 0, iNumberRows);
 
@@ -671,7 +671,7 @@ int main(int argc, char* argv[])
             matData.resize(iNumberRows, data.at(i)->data.cols());
 
             for (int j = 0; j < iNumberRows; ++j) {
-                matData.row(j) = data.at(i)->data.row(picks(j));
+                matData.row(j) = data.at(i)->data.row(picks[j]);
             }
             matDataList.push_back(matData);
         }

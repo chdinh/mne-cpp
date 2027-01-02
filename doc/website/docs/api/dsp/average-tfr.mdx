@@ -55,7 +55,7 @@ Compute the Morlet power of every (selected) channel of a data matrix, as mne.ti
 - **dNCycles** : *double*
   Number of wavelet cycles (controls time–frequency trade-off; default 7).
 
-- **vecPicks** : *const Eigen::RowVectorXi &*
+- **vecPicks** : *std::span&lt; const int &gt;*
   Channel row indices; empty = all channels.
 
 **Returns:**

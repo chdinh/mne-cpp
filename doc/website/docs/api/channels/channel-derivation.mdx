@@ -180,8 +180,8 @@ BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core)
 
 ````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 546"
 const std::vector<DerivationRule> derivations = ChannelDerivation::readDefinitionFile(montage);
-RowVectorXi inputs(2);
-inputs << mne::index_of(raw.info.ch_names, "EEG 001"), mne::index_of(raw.info.ch_names, "EEG 002");
+std::vector<int> inputs(2);
+inputs = {mne::index_of(raw.info.ch_names, "EEG 001"), mne::index_of(raw.info.ch_names, "EEG 002")};
 MatrixXd inputData, inputTimes;
 ok &= raw.read_raw_segment(inputData, inputTimes, raw.first_samp + 2990, raw.first_samp + 3014, inputs);
 const auto [derived, derivedNames] = ChannelDerivation::apply(inputData, {"EEG 001", "EEG 002"}, derivations);

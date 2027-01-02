@@ -43,7 +43,7 @@ bool want_meg = true;
 bool want_eeg = false;
 bool want_stim = false;
 
-RowVectorXi picks = raw.info.pick_types(want_meg, want_eeg, want_stim, include, raw.info.bads);
+std::vector<int> picks = raw.info.pick_types(want_meg, want_eeg, want_stim, include, raw.info.bads);
 ```
 
 Read a window of the picked channels, in seconds or in samples:
@@ -152,7 +152,7 @@ Read a specific raw data segment.
 - **to** : *std::int32_t*
   last sample to include. If omitted, defaults to the last sample in data (optional).
 
-- **sel** : *const Eigen::RowVectorXi &*
+- **sel** : *std::span&lt; const int &gt;*
   channel selection vector (optional).
 
 - **do_debug** : *bool*
@@ -185,7 +185,7 @@ Read a specific raw data segment.
 - **to** : *std::int32_t*
   last sample to include. If omitted, defaults to the last sample in data (optional).
 
-- **sel** : *const Eigen::RowVectorXi &*
+- **sel** : *std::span&lt; const int &gt;*
   channel selection vector (optional).
 
 - **do_debug** : *bool*
@@ -199,7 +199,9 @@ Read a specific raw data segment.
 
 ### read_raw_segment_times(data, times, from, to, sel)
 
-Read a specific raw data segment.
+Reads the samples of a time window.
+
+The times are acquisition times, which include first_samp / sfreq, as the returned `times` do. The window covers every sample it touches: it starts at the last sample at or before `from` and ends at the first one at or after `to`, and is cut at the ends of the recording. A time within a hundredth of a sample of a sample means that sample.
 
 **Parameters:**
 
@@ -209,13 +211,13 @@ Read a specific raw data segment.
 - **times** : *Eigen::MatrixXd &*
   returns the time values corresponding to the samples.
 
-- **from** : *float*
+- **from** : *double*
   starting time of the segment in seconds.
 
-- **to** : *float*
+- **to** : *double*
   end time of the segment in seconds.
 
-- **sel** : *const Eigen::RowVectorXi &*
+- **sel** : *std::span&lt; const int &gt;*
   optional channel selection vector.
 
 **Returns:**
@@ -251,7 +253,7 @@ Sets up the CTF/4D compensator that read() applies to bring the data to another 
 
 ### get_annotation_spans()
 
-The spans of the annotations from the first sample, as mne.io.Raw.get_annotation_spans: the onsets of `annotations` count in acquisition time, which includes first_samp / sfreq, while the times of the data (`read_raw_segment_times()`, an annotation's place in the recording) start at zero at the first sample.
+The spans of the annotations from the first sample, as mne.io.Raw.get_annotation_spans: the onsets of `annotations` count in acquisition time, which includes first_samp / sfreq, as the times of `read_raw_segment_times()` do, while an annotation's place in the recording starts at zero at the first sample.
 
 **Returns:**
 

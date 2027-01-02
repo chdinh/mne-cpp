@@ -27,7 +27,7 @@ struct mne::TimedAnnotations
 mne::Matrix<int> firstThree(3, 3);
 for (std::size_t row = 0; row < firstThree.extent(0); ++row) {
     for (std::size_t col = 0; col < firstThree.extent(1); ++col) {
-        firstThree[row, col] = events.events(row, col);
+        firstThree[row, col] = events.events[row, col];
     }
 }
 Annotations annotations = annotations_from_events(firstThree, info.sfreq, {{1, "auditory/left"}, {2, "auditory/right"}}, raw.first_samp);
