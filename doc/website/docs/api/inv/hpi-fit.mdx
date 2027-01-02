@@ -101,14 +101,14 @@ The device-to-head transform and the estimation errors of the previous fit (or t
 
 Store results from dev_Head_t as quaternions in position matrix.
 
-The format is the same as you get from Neuromag's MaxFilter.
+The format is the same as you get from Neuromag's MaxFilter: the scalar part is not stored and counts as positive.
 
 **Parameters:**
 
 - **fTime** : *float*
   The corresponding time in the measurement for the fit.
 
-- **matTransDevHead** : *const Eigen::MatrixXf &*
+- **matTransDevHead** : *const Transform3D&lt; float &gt; &*
   The device-&gt;head transformation matrix.
 
 - **matPosition** : *Eigen::MatrixXd &*
@@ -128,16 +128,16 @@ Compares two 4x4 transformation matrices by evaluating their rotation and transl
 
 **Parameters:**
 
-- **mDevHeadT** : *const Eigen::MatrixX4f &*
+- **mDevHeadT** : *const Transform3D&lt; float &gt; &*
   The first transformation matrix.
 
-- **mDevHeadDest** : *const Eigen::MatrixX4f &*
+- **mDevHeadDest** : *const Transform3D&lt; float &gt; &*
   The second (destination) transformation matrix.
 
-- **fThreshRot** : *const float &*
+- **fThreshRot** : *float*
   The rotation threshold in degrees.
 
-- **fThreshTrans** : *const float &*
+- **fThreshTrans** : *float*
   The translation threshold in meters.
 
 **Returns:**
@@ -168,7 +168,7 @@ HPIFit HPI = HPIFit(hpiDataUpdater.getSensors());
 
 Inverse library: continuous head position (HPI) fitting.
 
-````cpp title="src/examples/ex_inv_hpi/main.cpp, line 160"
+````cpp title="src/examples/ex_inv_hpi/main.cpp, line 171"
  * @param[in] seed        Seed of the single-coil fit of coil 1, device coordinates.
  * @param[in] single      Result of the single-coil fit of coil 1, device coordinates.
  */

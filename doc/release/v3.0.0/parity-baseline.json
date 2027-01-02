@@ -140,6 +140,7 @@
         "test_fwd_sample_forward",
         "test_fwd_source_space_ops_python",
         "test_fwd_source_space_python",
+        "test_fwd_sphere_settings",
         "test_inspect_library",
         "test_inspect_readers",
         "test_inv_beamformer_io_python",
@@ -256,19 +257,19 @@
     },
     {
       "path": "doc/website/docs/manual/analyze.mdx",
-      "line": 948,
+      "line": 949,
       "text": "95 % confidence ellipsoid. The defaults are MNE-Python",
       "status": "unsupported"
     },
     {
       "path": "doc/website/docs/manual/analyze.mdx",
-      "line": 1033,
+      "line": 1034,
       "text": "48.3 % of the whitened data, as the same model in MNE-Python",
       "status": "unsupported"
     },
     {
       "path": "doc/website/docs/manual/analyze.mdx",
-      "line": 1033,
+      "line": 1034,
       "text": "0.3 % of their peak; with MNE-Python",
       "status": "unsupported"
     },

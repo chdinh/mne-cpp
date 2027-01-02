@@ -31,7 +31,7 @@ Matrix4f start;
 MatrixXf mriPoints(3, 3);
 mriPoints << innerSkull.rr.row(0), innerSkull.rr.row(20), innerSkull.rr.row(40);
 Coregistration::fitMatchedPoints(headShape.topRows(3), mriPoints, start);
-mne::Transform headToMri(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, start);
+mne::Transform headToMri(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, MatrixView<const float>(start.data(), 4, 4));
 // 2. Drop head shape points further than 10 mm from the surface, then refine with ICP
 auto surface = std::make_shared<SurfaceProjector>(innerSkull);
 VectorXi take;
@@ -308,10 +308,10 @@ Discard outliers compared to a given 3D surface.
 BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
 
 ````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 214"
-    curves[2].push_back(1000.0 * (trans.move() - trueMove).norm());
-    const Vector3f before = trans.move();
+    curves[2].push_back(1000.0 * trans.translation_to(truth));
+    const Transform3D<float> before = trans.trans;
     float rmse = 0.0f;
-    if (iteration == kMaxIterations || !Coregistration::performIcp(surface, points, trans, rmse, false, 1, 1e-6f) || (trans.move() - before).norm() < 1e-8f) {
+    if (iteration == kMaxIterations || !Coregistration::performIcp(surface, points, trans, rmse, false, 1, 1e-6f) || trans.translation_to(before) < 1e-8f) {
         break;
     }
 }
@@ -325,7 +325,7 @@ if (iterations.size() < 2) {
 
 Coregistration workflow: fit digitizer points to the head surface with ICP.
 
-````cpp title="src/examples/ex_coreg/main.cpp, line 217"
+````cpp title="src/examples/ex_coreg/main.cpp, line 218"
 // Command Line Parser
 CommandLineParser parser("Example Coregistration");
 parser.add_help_option();

@@ -14,7 +14,7 @@
   },
   "gates": {
     "G1_test_integrity": {
-      "registered": 404,
+      "registered": 405,
       "conditional": 4,
       "unregistered": 1,
       "without_labels": 0,
@@ -34,6 +34,7 @@
           "test_acq_board_shim",
           "test_analyze_decoding",
           "test_analyze_window_source_history",
+          "test_ml_ridge_classifier",
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
@@ -45,6 +46,7 @@
           "test_acq_board_shim",
           "test_analyze_decoding",
           "test_analyze_window_source_history",
+          "test_ml_ridge_classifier",
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
@@ -56,6 +58,7 @@
           "test_acq_board_shim",
           "test_analyze_decoding",
           "test_analyze_window_source_history",
+          "test_ml_ridge_classifier",
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
@@ -104,12 +107,12 @@
       }
     },
     "G3_api_documentation": {
-      "public_api_units": 960,
+      "public_api_units": 962,
       "exported_not_registered": 0,
-      "example_eligible": 688,
+      "example_eligible": 690,
       "eligible_backed_percent": 100.0,
-      "snippets": 752,
-      "registered_test_percent": 90.83
+      "snippets": 754,
+      "registered_test_percent": 90.85
     },
     "G4_screenshots": {
       "referenced_images": 134,

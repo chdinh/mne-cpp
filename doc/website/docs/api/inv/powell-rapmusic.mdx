@@ -162,7 +162,7 @@ ok &= expect(pairs.size() == 1 && isPair(pairs[0], 10, 50) && pairs[0].m_vCorrel
 
 Average a raw recording and localize dipole pairs with Powell RAP-MUSIC on a parcellation-clustered forward solution.
 
-````cpp title="src/examples/ex_clustered_inverse_pwl_rap_music_raw/main.cpp, line 541"
+````cpp title="src/examples/ex_clustered_inverse_pwl_rap_music_raw/main.cpp, line 542"
 PowellRAPMUSIC t_pwlRapMusic(whitenedFwd, false, numDipolePairs);
 ````
 
@@ -170,7 +170,7 @@ PowellRAPMUSIC t_pwlRapMusic(whitenedFwd, false, numDipolePairs);
 
 Localize dipole pairs in the sample evoked response with Powell-accelerated RAP-MUSIC on a clustered forward solution.
 
-````cpp title="src/examples/ex_inverse_pwl_rap_music/main.cpp, line 339"
+````cpp title="src/examples/ex_inverse_pwl_rap_music/main.cpp, line 340"
 PowellRAPMUSIC t_pwlRapMusic(whitenedFwd, false, numDipolePairs);
 ````
 

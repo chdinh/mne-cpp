@@ -71,29 +71,11 @@ All members are values, so the compiler-generated member-wise assignment is corr
 
 ---
 
-### Transform(from, to, rot, move)
+### Transform(from, to, matrix)
 
-Constructs a coordinate transformation from a rotation matrix and translation vector.
+Constructs a coordinate transformation from a homogeneous matrix.
 
-**Parameters:**
-
-- **from** : *int*
-  Source coordinate system.
-
-- **to** : *int*
-  Destination coordinate system.
-
-- **rot** : *const Eigen::Matrix3f &*
-  The forward transform (3×3 rotation matrix).
-
-- **move** : *const Eigen::Vector3f &*
-  The forward transform (3×1 translation vector).
-
----
-
-### Transform(from, to, matTrans, bStandard)
-
-Constructs a coordinate transformation from a 4×4 homogeneous matrix.
+The inverse is computed; if there is none, its elements are not finite. The last row is always 0 0 0 1, as FIFF stores only the others.
 
 **Parameters:**
 
@@ -103,17 +85,16 @@ Constructs a coordinate transformation from a 4×4 homogeneous matrix.
 - **to** : *int*
   Destination coordinate system.
 
-- **matTrans** : *const Eigen::Matrix4f &*
-  The 4×4 forward transform.
-
-- **bStandard** : *bool*
-  When true, enforce standard transform (last row = [0,0,0,1]). Defaults to false.
+- **matrix** : *const Transform3D&lt; float &gt; &*
+  The forward transform, translation in metres.
 
 ---
 
 ### Transform(from, to, matrix)
 
-Constructs a coordinate transformation from a native 4×4 homogeneous matrix.
+Constructs a coordinate transformation from borrowed storage of either precision, e.g.
+
+the matrix of a calculation.
 
 **Parameters:**
 
@@ -123,16 +104,27 @@ Constructs a coordinate transformation from a native 4×4 homogeneous matrix.
 - **to** : *int*
   Destination coordinate system.
 
-- **matrix** : *const std::array&lt; float, 16 &gt; &*
-  The forward transform, column-major, translation in metres: a `Transform3D<float>`.
+- **matrix** : *MatrixView&lt; const float &gt;*
+  The 4×4 forward transform, translation in metres. Another shape gives an empty transform.
 
 ---
 
-### matrix()
+### Transform(from, to, matrix)
 
-**Returns:**
+Constructs a coordinate transformation from borrowed storage of either precision, e.g.
 
-- *std::array&lt; float, 16 &gt;* — The forward transform as a native column-major matrix, translation in metres: a `Transform3D<float>`.
+the matrix of a calculation.
+
+**Parameters:**
+
+- **from** : *int*
+  Source coordinate system.
+
+- **to** : *int*
+  Destination coordinate system.
+
+- **matrix** : *MatrixView&lt; const double &gt;*
+  The 4×4 forward transform, translation in metres. Another shape gives an empty transform.
 
 ---
 
@@ -174,15 +166,15 @@ Applies the coordinate transform to given coordinates and returns the transforme
 
 **Parameters:**
 
-- **rr** : *const Eigen::MatrixX3f &*
-  The coordinates.
+- **rr** : *MatrixView&lt; const float &gt;*
+  The coordinates, one point per row.
 
 - **do_move** : *bool*
   Perform translation next to rotation yes/no.
 
 **Returns:**
 
-- *Eigen::MatrixX3f* — Transformed coordinates.
+- *[Matrix](/docs/api/math/matrix)&lt; float &gt;* — Transformed coordinates.
 
 ---
 
@@ -192,15 +184,15 @@ Applies the inverse coordinate transform to given coordinates and returns the tr
 
 **Parameters:**
 
-- **rr** : *const Eigen::MatrixX3f &*
-  The coordinates.
+- **rr** : *MatrixView&lt; const float &gt;*
+  The coordinates, one point per row.
 
 - **do_move** : *bool*
   Perform translation next to rotation yes/no.
 
 **Returns:**
 
-- *Eigen::MatrixX3f* — Transformed coordinates.
+- *[Matrix](/docs/api/math/matrix)&lt; float &gt;* — Transformed coordinates.
 
 ---
 
@@ -262,7 +254,7 @@ Calculate rotation as angle between two rotation matrices.
 
 **Parameters:**
 
-- **mTransDest** : *const Eigen::MatrixX4f &*
+- **mTransDest** : *const Transform3D&lt; float &gt; &*
   The destination transformation matrix.
 
 **Returns:**
@@ -277,7 +269,7 @@ Calculate translation between two rotation matrices in meter.
 
 **Parameters:**
 
-- **mTransDest** : *const Eigen::MatrixX4f &*
+- **mTransDest** : *const Transform3D&lt; float &gt; &*
   The destination transformation matrix.
 
 **Returns:**
@@ -435,13 +427,13 @@ Three points suffice if they are not on a line. The result is never a mirror ima
 - **to_frame** : *int*
   Destination coordinate frame ID.
 
-- **fromp** : *const Eigen::MatrixXf &*
+- **fromp** : *MatrixView&lt; const float &gt;*
   Point locations in the source frame (np×3 matrix).
 
-- **top** : *const Eigen::MatrixXf &*
+- **top** : *MatrixView&lt; const float &gt;*
   Point locations in the destination frame (np×3 matrix).
 
-- **w** : *const Eigen::VectorXf &*
+- **w** : *VectorView&lt; const float &gt;*
   Weights (np elements, none negative), or empty vector for equal weight.
 
 - **max_diff** : *float*
@@ -472,7 +464,8 @@ Coregistration workflow: fit digitizer points to the head surface with ICP.
  */
 MatrixX3f toMri(SurfaceProjector& surface, const MatrixXf& points, const mne::Transform& transHeadMri, VectorXf& distances)
 {
-    const MatrixX3f mri = transHeadMri.apply_trans(MatrixX3f(points));
+    const mne::Matrix<float> moved = transHeadMri.apply_trans(MatrixView<const float>(points.data(), static_cast<std::size_t>(points.rows()), 3));
+    const MatrixX3f mri = Eigen::Map<const MatrixX3f>(moved.data_handle(), points.rows(), 3);
     MatrixXf onSurface;
     VectorXi nearest;
     distances.setZero(mri.rows());
@@ -480,6 +473,25 @@ MatrixX3f toMri(SurfaceProjector& surface, const MatrixXf& points, const mne::Tr
         distances = distances.cwiseAbs();
     }
     return mri;
+````
+
+### [ex_core_api](../../examples/core/ex_core_api.mdx)
+
+The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
+
+````cpp title="src/examples/ex_core_api/main.cpp, line 70"
+/** @return Whether @p to holds the positions @p from after @p transform. */
+bool moved(const PositionSet& from, const mne::Transform& transform, const PositionSet& to)
+{
+    for (Index i = 0; i < from.size(); ++i) {
+        const Vec3<float> mapped = transform_point(transform.trans, {from.rr()(i, 0), from.rr()(i, 1), from.rr()(i, 2)});
+        for (Index axis = 0; axis < 3; ++axis) {
+            if (std::abs(mapped[static_cast<std::size_t>(axis)] - to.rr()(i, axis)) > 1e-7f) {
+                return false;
+            }
+        }
+    }
+    return from.size() == to.size();
 }
 ````
 
@@ -488,11 +500,10 @@ MatrixX3f toMri(SurfaceProjector& surface, const MatrixXf& points, const mne::Tr
 BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
 
 ````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 192"
- * @param[in] trueRot   The rotation the points were moved by.
- * @param[in] trueMove  The translation the points were moved by.
+ * @param[in] start     The starting transform.
+ * @param[in] truth      The known transform.
  */
-void write_icp_figure(const std::shared_ptr<SurfaceProjector>& surface, const MatrixXf& points, const mne::Transform& start, const Matrix3f& trueRot,
-                      const Vector3f& trueMove)
+void write_icp_figure(const std::shared_ptr<SurfaceProjector>& surface, const MatrixXf& points, const mne::Transform& start, const Transform3D<float>& truth)
 {
     std::vector<double> iterations;
     std::array<std::vector<double>, 3> curves; // RMS distance (mm), rotation error (deg), translation error (mm)
@@ -502,24 +513,7 @@ void write_icp_figure(const std::shared_ptr<SurfaceProjector>& surface, const Ma
     for (int iteration = 0; iteration <= kMaxIterations; ++iteration) {
         MatrixXf onSurface;
         VectorXi triangle;
-````
-
-### [ex_core_api](../../examples/core/ex_core_api.mdx)
-
-The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
-
-````cpp title="src/examples/ex_core_api/main.cpp, line 235"
-const std::filesystem::path trans = path_from_utf8(dir + "/all-trans.fif");
-const mne::Transform headToMri = read_trans(trans, FIFFV_COORD_HEAD, FIFFV_COORD_MRI).value(); // throws mne::Error if it is missing
-const mne::Transform devHead = info.dev_head_t;                                                // device -> head, from the measurement info
-float r[3] = {0.0f, 0.0f, 0.0f};
-mne::Transform::apply_trans(r, devHead, true); // the device origin in head coordinates
-if (auto mriToDevice = mne::read_trans(trans, FIFFV_COORD_MRI, FIFFV_COORD_DEVICE)) {
-    ok = false; // all-trans.fif holds no MRI -> device transform
-} else {
-    std::println("  ok   {}", mriToDevice.error().what()); // No MRI (surface RAS) -> MEG device coordinate transform in ...
-}
-const mne::Transform back = devHead.inverted();
+        VectorXf distance;
 ````
 
 Also used in [ex_fwd_api](../../examples/fwd/ex_fwd_api.mdx), [ex_compute_forward](../../examples/fwd/ex_compute_forward.mdx), [ex_hpiFit](../../examples/inv/ex_hpiFit.mdx), [ex_mri](../../examples/mri/ex_mri.mdx), [ex_roi_clustered_inverse_pwl_rap_music](../../examples/inv/ex_roi_clustered_inverse_pwl_rap_music.mdx), [ex_st_clustered_inverse_pwl_rap_music](../../examples/inv/ex_st_clustered_inverse_pwl_rap_music.mdx), [ex_ubm_preprocessing](../../examples/ml/ex_ubm_preprocessing.mdx).

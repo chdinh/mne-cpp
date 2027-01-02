@@ -74,7 +74,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 52,
+      "files": 54,
       "modules": []
     },
     "channels": {
@@ -162,7 +162,7 @@
       "by_category": {},
       "public_header_includes": 0,
       "q_object": 0,
-      "files": 48,
+      "files": 50,
       "modules": []
     },
     "ml/backends/onnx": {
@@ -1191,7 +1191,7 @@
       "ui_replaceable_tokens": 0,
       "ui_files": 0,
       "non_ui_files": 0,
-      "files": 180
+      "files": 182
     },
     "units": {
       "mne_analyze": {
@@ -1199,7 +1199,7 @@
         "by_category": {},
         "non_ui_tokens": 0,
         "ui_replaceable_tokens": 0,
-        "files": 45,
+        "files": 47,
         "ui_files": 0,
         "non_ui_files": 0,
         "modules": []
@@ -2285,7 +2285,7 @@
       "test_viz_qt_viewers2": "mne_viz_qt"
     },
     "summary": {
-      "units": 405,
+      "units": 406,
       "with_qt": [
         "test_doc_shots",
         "test_project_resume_layout",
@@ -4517,6 +4517,14 @@
         "modules": []
       },
       "test_ml_models": {
+        "tokens": 0,
+        "by_category": {},
+        "files": 1,
+        "qt_files": 0,
+        "qt_test": false,
+        "modules": []
+      },
+      "test_ml_ridge_classifier": {
         "tokens": 0,
         "by_category": {},
         "files": 1,

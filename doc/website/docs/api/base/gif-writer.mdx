@@ -1,0 +1,159 @@
+---
+id: gif-writer
+title: "mne::GIFWriter"
+sidebar_label: GIFWriter
+sidebar_position: 112
+---
+
+# GIFWriter
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Base Library &nbsp;·&nbsp; **Source:** [`base/gif_writer.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/base/gif_writer.h)
+
+`#include <mne/base/base.h>`
+
+Minimal include: `#include <mne/base/gif_writer.h>`
+
+```cpp
+class mne::GIFWriter
+```
+
+Writes an animated GIF that plays its frames in a loop.
+
+Each frame has its own 256 colours: a frame with no more is stored exactly, others with the nearest ones. Only the frame being added is in memory, so a movie may be long.
+
+The file appears under its name when `finish()` succeeds. Until then it is written beside it, so an earlier animation is kept if the new one fails or is cancelled.
+
+```cpp
+auto movie = GIFWriter::create("movie.gif", 640, 480, 100, "dSPM from 50 to 150 ms");
+bool written = movie.has_value();
+for (std::size_t i = 0; written && i < times.size(); ++i) {
+    written = movie->add(draw(times[i])).has_value();
+}
+written = written && movie->finish().has_value();
+```
+
+Animated GIF, written frame by frame.
+
+```cpp title="src/examples/ex_base/main.cpp"
+// An animation, written frame by frame: a dot that moves to the right, 100 ms per frame
+const TemporaryDirectory movies("ex_base");
+const std::filesystem::path movieFile = movies.file_path("movie.gif");
+auto movie = GIFWriter::create(movieFile, 64, 48, 100, "a moving dot");
+bool animated = movie.has_value();
+for (int x = 4; animated && x < 64; x += 8) {
+    RasterImage picture(64, 48, {0, 0, 0});
+    picture.set_pixel(x, 24, {255, 128, 0});
+    animated = movie->add(picture).has_value();
+}
+animated = animated && movie->finish().has_value(); // the file gets its name only now
+```
+
+---
+
+## Public Methods
+
+### GIFWriter()
+
+---
+
+### operator=()
+
+---
+
+### GIFWriter(other)
+
+---
+
+### operator=()
+
+---
+
+### ~GIFWriter()
+
+Removes an animation that was not finished.
+
+---
+
+### add(frame)
+
+**Parameters:**
+
+- **frame** : *const [RasterImage](/docs/api/base/raster-image) &*
+  The next frame, of the size given to `create()`.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — InvalidArgument for a frame of another size, or Io if it cannot be written.
+
+---
+
+### finish()
+
+Ends the animation and gives the file its name.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; void &gt;* — InvalidArgument if there is no frame, or Io if the file cannot be completed.
+
+---
+
+## Static Methods
+
+### create(path, width, height, delay_ms, comment)
+
+Starts an animation.
+
+**Parameters:**
+
+- **path** : *const std::filesystem::path &*
+  The file to write.
+
+- **width** : *int*
+  Width of every frame in pixels, 1 to 65535.
+
+- **height** : *int*
+  Height of every frame in pixels, 1 to 65535.
+
+- **delay_ms** : *int*
+  How long each frame is shown in ms, 20 to 655350. GIF counts in steps of 10 ms, and programs play frames of less than 20 ms much slower.
+
+- **comment** : *std::string_view*
+  What the animation shows, stored in the file; may be empty.
+
+**Returns:**
+
+- *[Expected](/docs/api/base/expected)&lt; GIFWriter &gt;* — The writer, InvalidArgument for a size or delay out of range, or Io if the file cannot be written.
+
+---
+
+## Example
+
+- Start here: [ex_base](../../examples/base/ex_base.mdx) — Base library: logging, byte streams, string and path helpers, JSON, CBOR, SHA-256, processes, the thread pool, the circular buffer and timing.
+- Full source: [`src/examples/ex_base/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_base/main.cpp)
+- Build target: `ex_base` (runs under CTest)
+
+## Used in examples
+
+### [ex_base](../../examples/base/ex_base.mdx)
+
+Base library: logging, byte streams, string and path helpers, JSON, CBOR, SHA-256, processes, the thread pool, the circular buffer and timing.
+
+````cpp title="src/examples/ex_base/main.cpp, line 361"
+// An animation, written frame by frame: a dot that moves to the right, 100 ms per frame
+const TemporaryDirectory movies("ex_base");
+const std::filesystem::path movieFile = movies.file_path("movie.gif");
+auto movie = GIFWriter::create(movieFile, 64, 48, 100, "a moving dot");
+bool animated = movie.has_value();
+for (int x = 4; animated && x < 64; x += 8) {
+    RasterImage picture(64, 48, {0, 0, 0});
+    picture.set_pixel(x, 24, {255, 128, 0});
+    animated = movie->add(picture).has_value();
+}
+animated = animated && movie->finish().has_value(); // the file gets its name only now
+// Each frame of the file starts with the same four bytes: its display time follows
+std::ifstream movieStream(movieFile, std::ios::binary);
+````
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

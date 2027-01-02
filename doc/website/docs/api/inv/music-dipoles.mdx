@@ -67,7 +67,7 @@ ok &= expect(found == std::vector<int>{10, 50} && std::abs(trap->dipoles[0].orie
 
 Localize dipole pairs in the sample evoked response with RAP-MUSIC on a clustered forward solution.
 
-````cpp title="src/examples/ex_inverse_rap_music/main.cpp, line 342"
+````cpp title="src/examples/ex_inverse_rap_music/main.cpp, line 343"
 // The single dipoles of mne.beamformer.trap_music on every source of the forward solution, beside the pairs below
 const Expected<MusicDipoles> music = fit_music_dipoles(t_Fwd.pick_types(true, false), *window, noiseCov, 2, MusicScan::Trap);
 if (music) {

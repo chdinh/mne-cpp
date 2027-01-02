@@ -97,11 +97,10 @@ Projects a set of points r on the [`FreeSurferSurface`](/docs/api/fs/free-surfer
 BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
 
 ````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 192"
- * @param[in] trueRot   The rotation the points were moved by.
- * @param[in] trueMove  The translation the points were moved by.
+ * @param[in] start     The starting transform.
+ * @param[in] truth      The known transform.
  */
-void write_icp_figure(const std::shared_ptr<SurfaceProjector>& surface, const MatrixXf& points, const mne::Transform& start, const Matrix3f& trueRot,
-                      const Vector3f& trueMove)
+void write_icp_figure(const std::shared_ptr<SurfaceProjector>& surface, const MatrixXf& points, const mne::Transform& start, const Transform3D<float>& truth)
 {
     std::vector<double> iterations;
     std::array<std::vector<double>, 3> curves; // RMS distance (mm), rotation error (deg), translation error (mm)
@@ -111,6 +110,7 @@ void write_icp_figure(const std::shared_ptr<SurfaceProjector>& surface, const Ma
     for (int iteration = 0; iteration <= kMaxIterations; ++iteration) {
         MatrixXf onSurface;
         VectorXi triangle;
+        VectorXf distance;
 ````
 
 ### [ex_coreg](../../examples/fwd/ex_coreg.mdx)
@@ -123,7 +123,8 @@ Coregistration workflow: fit digitizer points to the head surface with ICP.
  */
 MatrixX3f toMri(SurfaceProjector& surface, const MatrixXf& points, const mne::Transform& transHeadMri, VectorXf& distances)
 {
-    const MatrixX3f mri = transHeadMri.apply_trans(MatrixX3f(points));
+    const mne::Matrix<float> moved = transHeadMri.apply_trans(MatrixView<const float>(points.data(), static_cast<std::size_t>(points.rows()), 3));
+    const MatrixX3f mri = Eigen::Map<const MatrixX3f>(moved.data_handle(), points.rows(), 3);
     MatrixXf onSurface;
     VectorXi nearest;
     distances.setZero(mri.rows());
@@ -131,7 +132,6 @@ MatrixX3f toMri(SurfaceProjector& surface, const MatrixXf& points, const mne::Tr
         distances = distances.cwiseAbs();
     }
     return mri;
-}
 ````
 
 ## Authors of this file

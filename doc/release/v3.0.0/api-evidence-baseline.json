@@ -3,25 +3,25 @@
   "generated_by": "scripts/quality/audit_api_evidence.py",
   "policy": "scripts/quality/api_evidence_policy.json",
   "summary": {
-    "exported_classes": 641,
+    "exported_classes": 643,
     "exported_free_functions": 600,
-    "registered_classes": 960,
+    "registered_classes": 962,
     "exported_not_registered": 0,
     "registered_function_modules": 13,
     "registered_header_only": 306,
     "registered_stale": 0,
-    "registered_with_test": 872,
+    "registered_with_test": 874,
     "registered_test_unresolved": 0,
-    "registered_with_example": 691,
+    "registered_with_example": 693,
     "registered_example_not_built": 0,
     "registered_with_python_equiv": 164,
     "registered_without_api_page": 10,
-    "with_snippet": 752,
-    "public_api_units": 960,
-    "example_eligible": 688,
+    "with_snippet": 754,
+    "public_api_units": 962,
+    "example_eligible": 690,
     "example_exempt": 272,
-    "eligible_backed_by_registry_example": 688,
-    "eligible_used_by_some_example": 50,
+    "eligible_backed_by_registry_example": 690,
+    "eligible_used_by_some_example": 51,
     "examples_on_disk": 99,
     "examples_built": 99
   },
@@ -36,13 +36,13 @@
       "with_snippet": 73
     },
     "base": {
-      "public": 46,
-      "registered": 46,
-      "with_test": 46,
-      "eligible": 42,
-      "eligible_with_registry_example": 42,
+      "public": 47,
+      "registered": 47,
+      "with_test": 47,
+      "eligible": 43,
+      "eligible_with_registry_example": 43,
       "eligible_used_by_example": 0,
-      "with_snippet": 42
+      "with_snippet": 43
     },
     "channels": {
       "public": 14,
@@ -135,13 +135,13 @@
       "with_snippet": 13
     },
     "ml": {
-      "public": 36,
-      "registered": 36,
-      "with_test": 36,
-      "eligible": 36,
-      "eligible_with_registry_example": 36,
-      "eligible_used_by_example": 10,
-      "with_snippet": 36
+      "public": 37,
+      "registered": 37,
+      "with_test": 37,
+      "eligible": 37,
+      "eligible_with_registry_example": 37,
+      "eligible_used_by_example": 11,
+      "with_snippet": 37
     },
     "mna": {
       "public": 20,
@@ -5601,6 +5601,27 @@
         "ex_core_api/main.cpp#expected_usage"
       ],
       "api_page": "doc/website/docs/api/base/expected.mdx",
+      "python_equiv": null,
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "GIFWriter",
+      "header": "base/gif_writer.h",
+      "library": "base",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "documented",
+      "test": "test_base_raster_image",
+      "test_resolves": true,
+      "example": "ex_base",
+      "example_state": "built",
+      "including_examples": [],
+      "snippets": [
+        "ex_base/main.cpp#gif_writer_usage"
+      ],
+      "api_page": "doc/website/docs/api/base/gif-writer.mdx",
       "python_equiv": null,
       "example_eligible": true,
       "exempt_reason": null
@@ -16468,6 +16489,29 @@
       ],
       "api_page": "doc/website/docs/api/ml/ica-label.mdx",
       "python_equiv": "mne_icalabel",
+      "example_eligible": true,
+      "exempt_reason": null
+    },
+    {
+      "name": "CrossValidation",
+      "header": "ml/decoding/ridge_classifier.h",
+      "library": "ml",
+      "kind": "exported-class",
+      "exported": true,
+      "registered": true,
+      "registry_status": "done",
+      "test": "test_ml_ridge_classifier",
+      "test_resolves": true,
+      "example": "ex_decoding",
+      "example_state": "built",
+      "including_examples": [
+        "ex_decoding"
+      ],
+      "snippets": [
+        "ex_decoding/main.cpp#ridge_cross_validation"
+      ],
+      "api_page": "doc/website/docs/api/ml/cross-validation.mdx",
+      "python_equiv": null,
       "example_eligible": true,
       "exempt_reason": null
     },

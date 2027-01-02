@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10492 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10510 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -34,6 +34,7 @@ Index of 10492 public class members (functions, variables, typedefs, enums) acro
 - **accepts_drops** `[fn]` in [WorkbenchHost](/docs/api/viz/workbench-host)
 - **access_key** `[fn]` in [WorkbenchRoot](/docs/api/viz/workbench-root)
 - **accessLevel** `[fn]` in [MEFReader](/docs/api/io/mef-reader)
+- **accuracy** `[var]` in [CrossValidation](/docs/api/ml/cross-validation) — The share of correct predictions of each fold, 0 to 1.
 - **accuracy** `[var]` in [SensorCoil](/docs/api/fwd/sensor-coil) — Accuracy.
 - **accurate** `[var]` in [DipoleFitSettings](/docs/api/inv/dipole-fit-settings) — Use accurate coil definitions?
 - **accurate** `[var]` in [ForwardSolverSettings](/docs/api/fwd/forward-solver-settings) — Use accurate calculations.
@@ -100,6 +101,7 @@ Index of 10492 public class members (functions, variables, typedefs, enums) acro
 - **add** `[fn]` in [CommandRegistry](/docs/api/engine/command-registry) — Adds an entry, or replaces the entry of the same id if `replace`.
 - **add** `[fn]` in [FigurePlacement](/docs/api/viz/figure-placement) — Adds a point; describe it with the setters of the returned point.
 - **add** `[fn]` in [FrameStatistics](/docs/api/viz/frame-statistics) — Counts a frame.
+- **add** `[fn]` in [GIFWriter](/docs/api/base/gif-writer)
 - **add** `[fn]` in [HitRegions](/docs/api/viz/hit-regions) — Records a region.
 - **add** `[fn]` in [InferenceBackendRegistry](/docs/api/ml/inference-backend-registry) — Registers a backend.
 - **add** `[fn]` in [ItemTree](/docs/api/viz/item-tree) — Adds a node after the other children of `parent`.
@@ -251,6 +253,7 @@ Index of 10492 public class members (functions, variables, typedefs, enums) acro
 - **allPatterns** `[fn]` in [CSP](/docs/api/ml/csp)
 - **allPatterns** `[fn]` in [SPoC](/docs/api/ml/s-po-c)
 - **allPatterns** `[fn]` in [SSD](/docs/api/ml/ssd)
+- **alphas** `[var]` in [CrossValidation](/docs/api/ml/cross-validation) — The penalty chosen in each fold, from its training trials alone.
 - **alternative_label** `[var]` in [ConfirmationDialog](/docs/api/viz/confirmation-dialog) — Text of a third button at the left, e.g.
 - **amplitude** `[var]` in [DipoleCourses](/docs/api/inv/dipole-courses) — Each dipole's amplitude at every time, Am, signed along its orientation (dipoles x times).
 - **amplitude** `[var]` in [ErpFractionalPeak](/docs/api/stats/erp-fractional-peak) — The signal at the peak, with its sign.
@@ -1019,6 +1022,7 @@ Index of 10492 public class members (functions, variables, typedefs, enums) acro
 - **channelCount** `[fn]` in [StreamInfo](/docs/api/acq/stream-info)
 - **channelCount** `[fn]` in [StreamReader](/docs/api/acq/stream-reader)
 - **channelCount** `[var]` in [XDFStreamInfo](/docs/api/io/xdf-stream-info) — Channels.
+- **channelDig** `[var]` in [RecordingSessionOptions](/docs/api/acq/recording-session-options) — Explicitly channel-ordered EEG points per input, if known.
 - **channelFeatures** `[fn]` in [UniversalBrainPreprocessor](/docs/api/dsp/universal-brain-preprocessor) — The channel description of the device's channels.
 - **channelFeatures** `[var]` in [UniversalBrainRecording](/docs/api/dsp/universal-brain-recording) — Channels x 3 (EEG) or 8 (MEG), see [`UniversalBrainPreprocessor`](/docs/api/dsp/universal-brain-preprocessor).
 - **channelFormat** `[var]` in [XDFStreamInfo](/docs/api/io/xdf-stream-info) — float32, double64, int8, int16, int32, int64 or string.
@@ -1084,7 +1088,7 @@ Index of 10492 public class members (functions, variables, typedefs, enums) acro
 - **checked** `[var]` in [WindowCommand](/docs/api/viz/window-command) — Its check mark.
 - **checked_at** `[var]` in [UpdateStatus](/docs/api/engine/update-status) — When the check ended (ISO 8601, UTC); empty before.
 - **CheckedAction** `[type]` in [CommandHistory](/docs/api/viz/command-history) — An action that either applies in full or leaves the document unchanged and explains why.
-- **checkEegLocations** `[fn]` in [ChannelInfo](/docs/api/core/channel-info) — Check that all EEG channels in the list have reasonable (non-origin) locations.
+- **checkEegLocations** `[fn]` in [ChannelInfo](/docs/api/core/channel-info) — Check that all EEG channels in the list have locations: finite and not at the origin.
 - **checkForArtifact** `[fn]` in [Epochs](/docs/api/core/epochs) — Checks the given matrix for artifacts beyond a threshold value.
 - **checkForUpdate** `[fn]` in [HPIDataUpdater](/docs/api/inv/hpi-data-updater) — Check if information in [`Info`](/docs/api/core/info) changed and update if necessary.
 - **checkForUpdate** `[fn]` in [HPIFit](/docs/api/inv/hpi-fit) — Checks if [`HPISensorSet`](/docs/api/inv/hpi-sensor-set) has changed and updates member [`HPISensorSet`](/docs/api/inv/hpi-sensor-set).
@@ -1324,7 +1328,7 @@ Index of 10492 public class members (functions, variables, typedefs, enums) acro
 - **Coherency** `[fn]` in [Coherency](/docs/api/connectivity/coherency) — Constructs a [`Coherency`](/docs/api/connectivity/coherency) object.
 - **coil_class** `[var]` in [SensorCoil](/docs/api/fwd/sensor-coil) — Coil class.
 - **coil_frequencies** `[fn]` in [HeadPositionStream](/docs/api/engine/head-position-stream)
-- **coil_trans** `[var]` in [ChannelInfo](/docs/api/core/channel-info) — Coil coordinate system transformation.
+- **coil_trans** `[var]` in [ChannelInfo](/docs/api/core/channel-info) — Coil to device coordinates, in m: columns ex, ey, ez and r0.
 - **coil_type** `[var]` in [ChannelPosition](/docs/api/core/channel-position) — What kind of coil.
 - **coils** `[fn]` in [KSpaceReconstruction](/docs/api/mri/k-space-reconstruction)
 - **coils** `[var]` in [SensorCoilSet](/docs/api/fwd/sensor-coil-set) — The coil or electrode positions.
@@ -1686,6 +1690,7 @@ Index of 10492 public class members (functions, variables, typedefs, enums) acro
 - **crashed** `[var]` in [ProcessResult](/docs/api/base/process-result) — The program was ended by a signal or, on Windows, by an unhandled exception.
 - **crashSafe** `[var]` in [RawWriterCapabilities](/docs/api/io/raw-writer-capabilities) — A file cut off by a crash or power loss reads up to its last complete block.
 - **create** `[fn]` in [DisplayRing](/docs/api/engine/display-ring) — Lays out an empty ring in a block; the writer's side.
+- **create** `[fn]` in [GIFWriter](/docs/api/base/gif-writer) — Starts an animation.
 - **create** `[fn]` in [GradientRemover](/docs/api/dsp/gradient-remover) — Prepares the removal.
 - **create** `[fn]` in [HeadToMriFit](/docs/api/fwd/head-to-mri-fit) — Makes a fit of the digitized points of a measurement to a scalp, starting from the identity.
 - **create** `[fn]` in [HEDAnnotations](/docs/api/core/hed-annotations) — Creates HED annotations, like `mne.HEDAnnotations(onset, duration, description, hed_string, hed_version)`.
@@ -2349,7 +2354,7 @@ Index of 10492 public class members (functions, variables, typedefs, enums) acro
 - **eeg** `[var]` in [RecordingSessionOptions](/docs/api/acq/recording-session-options) — The format of EEG streams.
 - **eeg_els** `[var]` in [DipoleFitData](/docs/api/inv/dipole-fit-data) — EEG electrode definitions.
 - **eeg_field_key** `[var]` in [BrainScene](/docs/api/viz/brain-scene) — Surface showing the EEG field map.
-- **eeg_loc** `[var]` in [ChannelInfo](/docs/api/core/channel-info) — Channel location.
+- **eeg_loc** `[var]` in [ChannelInfo](/docs/api/core/channel-info) — EEG electrode and its reference in head coordinates, in m.
 - **eeg_model** `[var]` in [DipoleFitData](/docs/api/inv/dipole-fit-data) — EEG sphere model definition.
 - **eeg_model_file** `[var]` in [DipoleFitSettings](/docs/api/inv/dipole-fit-settings) — File of EEG sphere model specifications.
 - **eeg_model_file** `[var]` in [ForwardSolverSettings](/docs/api/fwd/forward-solver-settings) — File of EEG sphere model specifications.
@@ -2471,7 +2476,6 @@ Index of 10492 public class members (functions, variables, typedefs, enums) acro
 - **enabled** `[var]` in [TrayMenuItem](/docs/api/viz/tray-menu-item) — Whether it can be chosen.
 - **enabled_if** `[var]` in [SettingField](/docs/api/viz/setting-field) — `Key` of a Bool field the field needs on ("!key": off); empty for always.
 - **encode** `[fn]` in [UniversalBrainEncoder](/docs/api/ml/universal-brain-encoder) — Encodes windows one at a time.
-- **encode_apng** `[fn]` in [RasterImage](/docs/api/base/raster-image) — Encodes images of one size as an animated PNG (APNG) that plays them in a loop, one after the other; viewers without APNG support show the first.
 - **encode_png** `[fn]` in [RasterImage](/docs/api/base/raster-image) — Encodes the image as an 8-bit [`RGB`](/docs/api/base/rgb) PNG file.
 - **end** `[fn]` in [Annotations](/docs/api/core/annotations)
 - **end** `[fn]` in [Annotations](/docs/api/core/annotations)
@@ -2947,6 +2951,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **finish** `[fn]` in [BrainVisionWriter](/docs/api/io/brain-vision-writer) — Completes the file: what is written in the end (FIFF annotations, EDF record count, the SNIRF conversion) and closes it.
 - **finish** `[fn]` in [EDFWriter](/docs/api/io/edf-writer) — Completes the file: what is written in the end (FIFF annotations, EDF record count, the SNIRF conversion) and closes it.
 - **finish** `[fn]` in [FIFFRawWriter](/docs/api/io/fiff-raw-writer) — Completes the file: what is written in the end (FIFF annotations, EDF record count, the SNIRF conversion) and closes it.
+- **finish** `[fn]` in [GIFWriter](/docs/api/base/gif-writer) — Ends the animation and gives the file its name.
 - **finish** `[var]` in [JobPlan](/docs/api/viz/job-plan) — Applies the result; empty to keep the work's result.
 - **finish** `[fn]` in [JSONStreamParser](/docs/api/base/json-stream-parser) — Ends the stream: input that stops inside a document is an error, e.g.
 - **finish** `[fn]` in [OutputCapture](/docs/api/acq/output-capture) — Ends the capture stream; its readers drain it and then receive EndOfStream.
@@ -3496,6 +3501,8 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **getWindowType** `[fn]` in [ConnectivityData](/docs/api/connectivity/connectivity-data)
 - **gfp** `[fn]` in [ButterflyPlot](/docs/api/viz/butterfly-plot)
 - **gfp_shown** `[fn]` in [ButterflyFigure](/docs/api/viz/butterfly-figure)
+- **GIFWriter** `[fn]` in [GIFWriter](/docs/api/base/gif-writer)
+- **GIFWriter** `[fn]` in [GIFWriter](/docs/api/base/gif-writer)
 - **global** `[fn]` in [ThreadPool](/docs/api/base/thread-pool) — The pool shared by the libraries, made at the first call: one worker per hardware thread, or as many workers as the environment variable MNE_CPP_THREADS names when it holds a whole number from 1 to 1024.
 - **glyph** `[var]` in [PlacedGlyph](/docs/api/viz/placed-glyph) — Glyph index in face.
 - **glyph_count** `[fn]` in [FontFace](/docs/api/viz/font-face)
@@ -3932,6 +3939,9 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **imbalance_matrix** `[fn]` in [FineCalibration](/docs/api/dsp/fine-calibration) — Gradiometer imbalance terms.
 - **iMinDistance** `[var]` in [PeakFinderParams](/docs/api/dsp/peak-finder-params) — Minimum distance between peaks (samples).
 - **impedance** `[var]` in [BIDSElectrode](/docs/api/io/bids-electrode) — Impedance value or "n/a" (OPTIONAL).
+- **impedanceKOhm** `[var]` in [BIDSChannel](/docs/api/io/bids-channel) — Measured electrode impedance in kΩ, empty when absent.
+- **impedanceOhms** `[var]` in [RecordingSessionOptions](/docs/api/acq/recording-session-options) — Optional measured ohms per input, keyed by its channel index.
+- **impedanceOhms** `[var]` in [StreamRecorderOptions](/docs/api/acq/stream-recorder-options) — BIDS impedance by input channel index in ohms.
 - **implantation** `[fn]` in [ElectrodeObject](/docs/api/viz/electrode-object)
 - **implicit_vr** `[var]` in [DICOMWriteOptions](/docs/api/io/dicom-write-options) — Implicit VR little endian instead of explicit VR little endian.
 - **impulse_response** `[fn]` in [FilterResponsePlot](/docs/api/viz/filter-response-plot)
@@ -4918,7 +4928,6 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **matrix** `[fn]` in [NoiseWhitener](/docs/api/inv/noise-whitener)
 - **matrix** `[var]` in [SourceConnectivity](/docs/api/inv/source-connectivity) — [N x N] connectivity values between sources.
 - **matrix** `[fn]` in [SourceMorph](/docs/api/inv/source-morph)
-- **matrix** `[fn]` in [Transform](/docs/api/core/transform)
 - **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix)
 - **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix)
 - **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix)
@@ -4977,6 +4986,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **may_act** `[fn]` in [AgentGrant](/docs/api/engine/agent-grant)
 - **may_act** `[var]` in [ControlClientInfo](/docs/api/engine/control-client-info) — Whether it may call commands that change something.
 - **may_download** `[fn]` in [LauncherBackgroundSettings](/docs/api/engine/launcher-background-settings)
+- **mean** `[fn]` in [CrossValidation](/docs/api/ml/cross-validation)
 - **mean** `[fn]` in [CSP](/docs/api/ml/csp)
 - **mean** `[fn]` in [DurationHistogram](/docs/api/base/duration-histogram)
 - **mean** `[var]` in [DurationSummary](/docs/api/base/duration-summary) — Mean, rounded.
@@ -5749,6 +5759,8 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **operator=** `[fn]` in [FIRStreamFilter](/docs/api/dsp/fir-stream-filter)
 - **operator=** `[fn]` in [FormView](/docs/api/viz/form-view)
 - **operator=** `[fn]` in [ForwardStream](/docs/api/engine/forward-stream)
+- **operator=** `[fn]` in [GIFWriter](/docs/api/base/gif-writer)
+- **operator=** `[fn]` in [GIFWriter](/docs/api/base/gif-writer)
 - **operator=** `[fn]` in [HDF5WriteGroup](/docs/api/io/hdf5-write-group)
 - **operator=** `[fn]` in [HeadPositionStream](/docs/api/engine/head-position-stream)
 - **operator=** `[fn]` in [InferenceBackendRegistry](/docs/api/ml/inference-backend-registry)
@@ -6440,6 +6452,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **position** `[var]` in [StreamReaderStats](/docs/api/acq/stream-reader-stats) — Next sample index this reader will deliver.
 - **Position** `[fn]` in [Position](/docs/api/core/position) — Constructs the origin of an unknown frame (FIFFV_COORD_UNKNOWN).
 - **Position** `[fn]` in [Position](/docs/api/core/position)
+- **Position** `[fn]` in [Position](/docs/api/core/position)
 - **positional_arguments** `[fn]` in [CommandLineParser](/docs/api/base/command-line-parser)
 - **positions** `[fn]` in [IEEGImplantation](/docs/api/channels/ieeg-implantation)
 - **positions** `[var]` in [SourceEstimate](/docs/api/inv/source-estimate) — Positions of the sources, one row per source, in their frame (head coordinates for a dipole fit); empty when they live in a source space.
@@ -6468,6 +6481,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **predict** `[fn]` in [InferenceModel](/docs/api/ml/inference-model) — Run inference on the given input tensor.
 - **predict** `[fn]` in [ONNXModel](/docs/api/ml-onnx/onnx-model) — Run inference on the given input tensor.
 - **predict** `[fn]` in [RiemannianMDM](/docs/api/ml/riemannian-mdm)
+- **predicted** `[var]` in [CrossValidation](/docs/api/ml/cross-validation) — The label predicted for each trial, by the fit without its fold.
 - **predicted** `[var]` in [SNREstimate](/docs/api/inv/snr-estimate) — The predicted data, channels x times.
 - **prefault** `[var]` in [SampleStreamOptions](/docs/api/acq/sample-stream-options) — Touch every page at creation, so start() never page-faults.
 - **preferred_height** `[fn]` in [FormView](/docs/api/viz/form-view) — The height the client's content takes at a width, for an owner that lays it out at its full height, e.g.
@@ -7717,6 +7731,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **set_active** `[fn]` in [NetworkEdge](/docs/api/connectivity/network-edge) — Sets the active flag.
 - **set_active** `[fn]` in [ProjectorsPanel](/docs/api/viz/projectors-panel) — Switches a projector, as a click on its check box does.
 - **set_admission** `[fn]` in [CommandRegistry](/docs/api/engine/command-registry) — Sets which entries the registry takes, for every entry added from now on and those it has: an entry the admission withholds is removed, or skipped by `add()` and `add_all()`, which succeed for the others; `find()`, `list()` and `to_json()` do not see it, and `invoke()` answers with the admission's error instead of unknown_command.
+- **set_agent_audit** `[fn]` in [WindowEndpoint](/docs/api/viz/window-endpoint) — Install the application's audit sink before opening the endpoint.
 - **set_alert_centre_open** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Opens or closes the alert centre.
 - **set_alerts** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Sets the alerts of the alert centre.
 - **set_all_active** `[fn]` in [ProjectorsPanel](/docs/api/viz/projectors-panel) — Switches all projectors.
@@ -8131,6 +8146,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **set_split_x** `[fn]` in [PaneLayout](/docs/api/viz/pane-layout)
 - **set_split_y** `[fn]` in [PaneLayout](/docs/api/viz/pane-layout)
 - **set_status** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Sets the status bar.
+- **set_step_selector** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Present long workflows as one named selector instead of numbered steps.
 - **set_steps** `[fn]` in [WindowLayout](/docs/api/viz/window-layout)
 - **set_steps** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell) — Sets the workflow steps.
 - **set_stop_edges** `[fn]` in [FilterResponsePlot](/docs/api/viz/filter-response-plot) — Sets the stop-band edges, drawn as dashed markers in the colour of the cut-offs.
@@ -8647,6 +8663,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **shrinkage** `[var]` in [ShrunkCovariance](/docs/api/stats/shrunk-covariance) — The shrinkage coefficient alpha in [0, 1].
 - **shrunk** `[var]` in [CovarianceMethodParams](/docs/api/stats/covariance-method-params) — shrunk: the coefficients to try; empty for np.logspace(-4, 0, 30).
 - **shuffle** `[var]` in [HDF5DatasetOptions](/docs/api/io/hdf5-dataset-options) — Shuffle the bytes of the elements before deflate.
+- **shuffle** `[fn]` in [RandomState](/docs/api/math/random-state) — Shuffles in place as RandomState.shuffle(x), e.g.
 - **si_unit** `[var]` in [HEDUnit](/docs/api/core/hed-unit) — Whether it takes SI unit modifiers.
 - **side_collapsed** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell)
 - **side_panel_client** `[fn]` in [WorkbenchShell](/docs/api/viz/workbench-shell)
@@ -8950,6 +8967,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **stage_parameter** `[fn]` in [SourceEstimateStream](/docs/api/engine/source-estimate-stream) — Stages time_point or reject_eog for a block boundary; the others are handed to the side thread.
 - **stage_parameter** `[fn]` in [TriggerOutput](/docs/api/engine/trigger-output)
 - **staged** `[var]` in [InstalledComponent](/docs/api/engine/installed-component) — A version unpacked and checked, switched at the next start (self-update).
+- **standard_deviation** `[fn]` in [CrossValidation](/docs/api/ml/cross-validation)
 - **standard_normal** `[fn]` in [RandomState](/docs/api/math/random-state)
 - **start** `[fn]` in [AcquisitionDevice](/docs/api/acq/acquisition-device) — Starts acquisition and output.
 - **start** `[fn]` in [Application](/docs/api/viz/application) — Starts a command for the window, as a person's action runs it (a form's button, a menu, the palette, a shortcut, ui.invoke): a computing command (`add_compute_command()`) started on the application's thread is planned there, computes on a thread of its own as a job while the window keeps updating, and is committed at a later update; every other command, and every command started on another thread, runs at once as `run()` runs it.
@@ -9724,7 +9742,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **trajectory_check** `[fn]` in [MRIReconstructionStream](/docs/api/engine/mri-reconstruction-stream)
 - **trajectory_rows** `[var]` in [MRIReconstructionStream](/docs/api/engine/mri-reconstruction-stream) — Rows after the coils: kx, ky, kz, measured kx, ky, kz, readout, sample, samples, flags.
 - **trans** `[var]` in [MRISlice](/docs/api/mri/mri-slice) — Coordinate transform: slice -&gt; MRI (surface RAS).
-- **trans** `[var]` in [Transform](/docs/api/core/transform) — The forward transform.
+- **trans** `[var]` in [Transform](/docs/api/core/transform) — The forward transform, column-major: matrix_view(t.trans)[row, column].
 - **trans_bandwidth** `[var]` in [NotchDesign](/docs/api/dsp/notch-design) — FIR: the two transition bands together in Hz (half on each side).
 - **transducerType** `[var]` in [EDFChannelInfo](/docs/api/io/edf-channel-info) — Transducer type.
 - **transferFunction** `[fn]` in [MVARModel](/docs/api/connectivity/mvar-model) — Computes the transfer function H(f) at the given normalized frequencies.
@@ -9741,9 +9759,9 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **transform** `[fn]` in [XdawnTransformer](/docs/api/dsp/xdawn-transformer) — Projects one epoch onto the first nComponents components of each class, class after class (the transform of MNE-Python's [`XdawnTransformer`](/docs/api/dsp/xdawn-transformer)).
 - **Transform** `[fn]` in [Transform](/docs/api/core/transform) — Constructs the coordinate transformation descriptor.
 - **Transform** `[fn]` in [Transform](/docs/api/core/transform) — Copy constructor.
-- **Transform** `[fn]` in [Transform](/docs/api/core/transform) — Constructs a coordinate transformation from a rotation matrix and translation vector.
-- **Transform** `[fn]` in [Transform](/docs/api/core/transform) — Constructs a coordinate transformation from a 4×4 homogeneous matrix.
-- **Transform** `[fn]` in [Transform](/docs/api/core/transform) — Constructs a coordinate transformation from a native 4×4 homogeneous matrix.
+- **Transform** `[fn]` in [Transform](/docs/api/core/transform) — Constructs a coordinate transformation from a homogeneous matrix.
+- **Transform** `[fn]` in [Transform](/docs/api/core/transform) — Constructs a coordinate transformation from borrowed storage of either precision, e.g.
+- **Transform** `[fn]` in [Transform](/docs/api/core/transform) — Constructs a coordinate transformation from borrowed storage of either precision, e.g.
 - **transform_hemisphere_to** `[fn]` in [SourceSpaceHemisphere](/docs/api/fwd/source-space-hemisphere) — mne_transform_source_space_to
 - **transform_source_space** `[fn]` in [SourceSpace](/docs/api/fwd/source-space) — [`Transform`](/docs/api/core/transform) this source space into another coordinate frame.
 - **transform_source_space_to** `[fn]` in [SourceSpaces](/docs/api/fwd/source-spaces)

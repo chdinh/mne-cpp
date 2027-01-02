@@ -110,7 +110,7 @@ Localize dipole pairs window by window with Powell RAP-MUSIC on a clustered forw
 
 Average a raw recording and localize dipole pairs with Powell RAP-MUSIC on a parcellation-clustered forward solution.
 
-````cpp title="src/examples/ex_clustered_inverse_pwl_rap_music_raw/main.cpp, line 107"
+````cpp title="src/examples/ex_clustered_inverse_pwl_rap_music_raw/main.cpp, line 108"
         const auto located = fwd.src.locate(SourceIndex(index));
         if (!located) {
             Log::warning("Cannot locate dipole {} of pair {}: {}", index, p + 1, located.error().what());

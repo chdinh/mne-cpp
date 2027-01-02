@@ -263,7 +263,7 @@ snapshot.view().surfaceType = "inflated";
 
 BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
 
-````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 322"
+````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 324"
 const std::string srcPath = data + "/subjects/sample/bem/sample-oct-6-src.fif";
 const SourceSpaces src(path_from_utf8(srcPath)); // with normals, triangle data and patches
 const auto& lh = dynamic_cast<const SourceSpaceHemisphere&>(src[0]);

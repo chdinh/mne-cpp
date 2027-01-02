@@ -6,9 +6,9 @@
     "commit": "c321ea77a76dac24959955ff47f8e081e6bbba77"
   },
   "summary": {
-    "directories": 405,
+    "directories": 406,
     "registration": {
-      "unconditional": 400,
+      "unconditional": 401,
       "conditional": 4,
       "unregistered": 1
     },
@@ -40,6 +40,7 @@
           "test_acq_board_shim",
           "test_analyze_decoding",
           "test_analyze_window_source_history",
+          "test_ml_ridge_classifier",
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
@@ -129,6 +130,7 @@
           "test_acq_board_shim",
           "test_analyze_decoding",
           "test_analyze_window_source_history",
+          "test_ml_ridge_classifier",
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
@@ -218,6 +220,7 @@
           "test_acq_board_shim",
           "test_analyze_decoding",
           "test_analyze_window_source_history",
+          "test_ml_ridge_classifier",
           "test_scan_imagery",
           "test_scan_p300",
           "test_scan_preview",
@@ -1106,12 +1109,12 @@
       "labels": [
         "unit"
       ],
-      "timeout": 60,
+      "timeout": 180,
       "requirements": [
         "sample-data"
       ],
       "gui": false,
-      "qskip_sites": 5,
+      "qskip_sites": 6,
       "spawns_processes": true,
       "ci_excluded_on": [],
       "ci": {
@@ -1749,6 +1752,7 @@
         "windows-2025-vs2026": "run"
       },
       "registry_classes": [
+        "GIFWriter",
         "PNGText",
         "PointF",
         "RGB",
@@ -9581,6 +9585,37 @@
         "InferenceModel",
         "InferenceTensor",
         "ONNXModel"
+      ]
+    },
+    {
+      "name": "test_ml_ridge_classifier",
+      "cmake": "src/tests/test_ml_ridge_classifier/CMakeLists.txt",
+      "registration": {
+        "state": "unconditional",
+        "via": "src/tests/CMakeLists.txt",
+        "conditions": [],
+        "early_return_guard": null,
+        "unregistered_reason": null
+      },
+      "add_test_names": [
+        "test_ml_ridge_classifier"
+      ],
+      "labels": [
+        "unit"
+      ],
+      "timeout": 60,
+      "requirements": [],
+      "gui": false,
+      "qskip_sites": 0,
+      "spawns_processes": false,
+      "ci_excluded_on": [],
+      "ci": {
+        "macos-26": "absent",
+        "ubuntu-24.04": "absent",
+        "windows-2025-vs2026": "absent"
+      },
+      "registry_classes": [
+        "CrossValidation"
       ]
     },
     {

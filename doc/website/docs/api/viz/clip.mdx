@@ -31,7 +31,7 @@ No example of its own: Clip rectangle recorded by Canvas::clip_rect() into each 
 
 BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
 
-````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 94"
+````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 95"
     const viz::Affine2D shift{1.0, 0.0, 0.0, 1.0, x, y};
     const viz::Clip bounds{viz::Rect{0.0, 0.0, part.width, part.height}, shift};
     figure.commands.reserve(figure.commands.size() + part.commands.size());

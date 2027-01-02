@@ -55,7 +55,7 @@ Destroys the digitization point description.
 
 The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
 
-````cpp title="src/examples/ex_core_api/main.cpp, line 121"
+````cpp title="src/examples/ex_core_api/main.cpp, line 137"
 cardinal.reserve(info.dig.size());
 hpi.reserve(info.dig.size());
 extra.reserve(info.dig.size());
@@ -76,15 +76,15 @@ for (const DigPoint& point : info.dig) {
 
 Inverse library: continuous head position (HPI) fitting.
 
-````cpp title="src/examples/ex_inv_hpi/main.cpp, line 171"
+````cpp title="src/examples/ex_inv_hpi/main.cpp, line 182"
     const DigPoint& point = hpi.fittedCoils[static_cast<std::size_t>(c)];
     device.row(c) << point.r[0], point.r[1], point.r[2];
 }
-const MatrixXd fitted = 1000.0 * hpi.devHeadTrans.apply_trans(device).cast<double>();
+const MatrixXd fitted = 1000.0 * mapped(hpi.devHeadTrans.trans, device.cast<double>());
 const MatrixXd truth = 1000.0 * digitized;
 MatrixX3f singleDevice(2, 3);
 singleDevice << seed.cast<float>(), single.cast<float>();
-const MatrixXd singleHead = 1000.0 * hpi.devHeadTrans.apply_trans(singleDevice).cast<double>();
+const MatrixXd singleHead = 1000.0 * mapped(hpi.devHeadTrans.trans, singleDevice.cast<double>());
 ````
 
 ## Authors of this file

@@ -9,8 +9,8 @@
       "missing_tests": []
     },
     "base": {
-      "classes": 46,
-      "tested": 46,
+      "classes": 47,
+      "tested": 47,
       "untested": [],
       "missing_tests": []
     },
@@ -167,8 +167,8 @@
       "missing_tests": []
     },
     "ml": {
-      "classes": 35,
-      "tested": 35,
+      "classes": 36,
+      "tested": 36,
       "untested": [],
       "missing_tests": []
     },

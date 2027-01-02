@@ -352,7 +352,7 @@ int main(int argc, char* argv[])
 
     //! [maxwell_movement_comp_usage]
     std::vector<HeadPosition> headPos(1); // one position from t = 0: the head position of the recording
-    const Eigen::Matrix4d devHead = info.dev_head_t.trans.cast<double>();
+    const Eigen::Matrix4d devHead = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()).cast<double>();
     headPos[0].rotation = Eigen::Quaterniond(Eigen::Matrix3d(devHead.topLeftCorner<3, 3>()));
     headPos[0].translation = devHead.topRightCorner<3, 1>();
     const MatrixXd compensated = MovementCompensation::apply(data, info, headPos, info.sfreq, MovementCompensationParams());

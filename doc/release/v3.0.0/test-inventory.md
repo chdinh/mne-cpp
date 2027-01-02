@@ -6,8 +6,8 @@ CI evidence: https://github.com/chdinh/mne-cpp/actions/runs/52242053008 (commit 
 
 ## Registration
 
-- Test directories: 405
-- Registered unconditionally: 400
+- Test directories: 406
+- Registered unconditionally: 401
 - Registered behind a CMake condition or early `return()`: 4
 - Not registered: 1
 - Registered without `LABELS`: 0
@@ -18,9 +18,9 @@ CI evidence: https://github.com/chdinh/mne-cpp/actions/runs/52242053008 (commit 
 
 | Platform | Executed | Failures | Skipped | Registered but not executed |
 |---|---:|---:|---:|---|
-| macos-26 | 522 | 0 | 19 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream`, `test_viz_brain_placement_renderers_inflated`, `test_viz_brain_placement_renderers_pial` |
-| ubuntu-24.04 | 522 | 0 | 20 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream`, `test_viz_brain_placement_renderers_inflated`, `test_viz_brain_placement_renderers_pial` |
-| windows-2025-vs2026 | 522 | 0 | 20 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream`, `test_viz_brain_placement_renderers_inflated`, `test_viz_brain_placement_renderers_pial` |
+| macos-26 | 522 | 0 | 19 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_ml_ridge_classifier`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream`, `test_viz_brain_placement_renderers_inflated`, `test_viz_brain_placement_renderers_pial` |
+| ubuntu-24.04 | 522 | 0 | 20 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_ml_ridge_classifier`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream`, `test_viz_brain_placement_renderers_inflated`, `test_viz_brain_placement_renderers_pial` |
+| windows-2025-vs2026 | 522 | 0 | 20 | `test_acq_board_shim`, `test_analyze_decoding`, `test_analyze_window_source_history`, `test_ml_ridge_classifier`, `test_scan_imagery`, `test_scan_p300`, `test_scan_preview`, `test_scan_ubm_stream`, `test_viz_brain_placement_renderers_inflated`, `test_viz_brain_placement_renderers_pial` |
 
 ## Run-time requirements (lexical signals)
 

@@ -140,6 +140,7 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/base/error',
         'api/base/expected',
         'api/base/file-byte-stream',
+        'api/base/gif-writer',
         'api/base/json-array',
         'api/base/json-document',
         'api/base/json-handler',
@@ -705,6 +706,7 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
       items: [
         'api/ml/backend-description',
         'api/ml/bound-inference',
+        'api/ml/cross-validation',
         'api/ml/csp',
         'api/ml/device-support',
         'api/ml/human-consent',

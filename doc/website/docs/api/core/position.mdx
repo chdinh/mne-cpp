@@ -48,11 +48,23 @@ Constructs the origin of an unknown frame (FIFFV_COORD_UNKNOWN).
 
 **Parameters:**
 
-- **r** : *const Eigen::Vector3f &*
+- **r** : *const Eigen::MatrixBase&lt; Derived &gt; &*
   The coordinates, in m.
 
 - **frame** : *std::int32_t*
   Their coordinate frame (FIFFV_COORD_...).
+
+---
+
+### Position(r, frame)
+
+**Parameters:**
+
+- **r** : *const Vec3&lt; float &gt; &*
+  Coordinates in m.
+
+- **frame** : *std::int32_t*
+  Coordinate frame (FIFFV_COORD_...).
 
 ---
 
@@ -100,13 +112,13 @@ Constructs the origin of an unknown frame (FIFFV_COORD_UNKNOWN).
 
 The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
 
-````cpp title="src/examples/ex_core_api/main.cpp, line 107"
-        const Eigen::Matrix4f head = info.dev_head_t.trans * coil;
+````cpp title="src/examples/ex_core_api/main.cpp, line 123"
+        const Eigen::Matrix4f head = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()) * Eigen::Map<const Eigen::Matrix4f>(ch.coil_trans.data());
         snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), MeshFactory::createPlate(head.block<3, 1>(0, 3), head, megColor, 0.014f));
         ++magnetometers;
         placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
     } else if (ch.kind == FIFFV_EEG_CH) {
-        eeg.push_back(ch.chpos.r0); // EEG electrodes are in head coordinates already
+        eeg.emplace_back(ch.chpos.r0[0], ch.chpos.r0[1], ch.chpos.r0[2]); // EEG electrodes are in head coordinates already
         placement.add("electrode").at(Position(ch.chpos.r0, ch.coord_frame)).at_channel(ch.ch_name);
     }
 }
@@ -122,12 +134,12 @@ Forward library: coil definitions, BEM and sphere models, field maps and forward
 viz::FigurePlacement placement(FIFFV_COORD_HEAD);
 placement.add("dipole").at(Position(rd, FIFFV_COORD_HEAD));
 for (Index v = 0; v < bem[0].rr.rows(); v += 50) {
-    placement.add("inner_skull").at(Position(mriHead.trans.topLeftCorner<3, 3>() * bem[0].rr.row(v).transpose() + mriHead.trans.topRightCorner<3, 1>(), mriHead.to));
+    placement.add("inner_skull").at(Position(Eigen::Map<const Eigen::Matrix4f>(mriHead.trans.data()).topLeftCorner<3, 3>() * bem[0].rr.row(v).transpose() + Eigen::Map<const Eigen::Matrix4f>(mriHead.trans.data()).topRightCorner<3, 1>(), mriHead.to));
 }
 viz::BrainSnapshot snapshot;
 auto skull = std::make_shared<viz::BrainSurface>();
 skull->fromBemSurface(bem[0], viz::Color{230, 150, 90, 255});
-skull->transform(mriHead.trans);
+skull->transform(Eigen::Map<const Eigen::Matrix4f>(mriHead.trans.data()));
 skull->setTissueType(viz::BrainSurface::TissueInnerSkull);
 snapshot.set_surface("bem_inner_skull", skull);
 auto sphere = viz::MeshFactory::createSphere(r0, scalp, viz::Color{120, 170, 230, 255}, 4);

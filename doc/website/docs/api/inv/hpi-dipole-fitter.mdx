@@ -25,7 +25,7 @@ Per-coil magnetic-dipole fitter (leadfield, residual, Nelder-Mead refinement) fo
 
 ```cpp title="src/examples/ex_inv_hpi/main.cpp"
 // One coil's magnetic-dipole fit, as HPIFit runs it per coil: seeded 5 mm off the fitted position.
-const MatrixXd coilsDevice = hpi.devHeadTrans.apply_inverse_trans(updater.getHpiDigitizer().cast<float>()).cast<double>();
+const MatrixXd coilsDevice = mapped(hpi.devHeadTrans.invtrans, updater.getHpiDigitizer());
 HPIDipoleFitter coilFit;
 coilFit.m_coilPos = coilsDevice.row(0) + RowVector3d(0.005, 0.0, 0.0);
 const int strongest = amplitudes.row(0).squaredNorm() >= amplitudes.row(4).squaredNorm() ? 0 : 4;
@@ -66,9 +66,9 @@ dipfit function is adapted from Fieldtrip Software.
 
 Inverse library: continuous head position (HPI) fitting.
 
-````cpp title="src/examples/ex_inv_hpi/main.cpp, line 314"
+````cpp title="src/examples/ex_inv_hpi/main.cpp, line 325"
 // One coil's magnetic-dipole fit, as HPIFit runs it per coil: seeded 5 mm off the fitted position.
-const MatrixXd coilsDevice = hpi.devHeadTrans.apply_inverse_trans(updater.getHpiDigitizer().cast<float>()).cast<double>();
+const MatrixXd coilsDevice = mapped(hpi.devHeadTrans.invtrans, updater.getHpiDigitizer());
 HPIDipoleFitter coilFit;
 coilFit.m_coilPos = coilsDevice.row(0) + RowVector3d(0.005, 0.0, 0.0);
 const int strongest = amplitudes.row(0).squaredNorm() >= amplitudes.row(4).squaredNorm() ? 0 : 4;

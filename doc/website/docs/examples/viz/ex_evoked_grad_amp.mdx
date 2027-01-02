@@ -171,7 +171,7 @@ void write_grad_amp_figure(const EvokedSet& set, const MatrixXi& pairs, int npai
     viz::FigurePlacement placement;
     placement.set_time(evoked.times(peak));
     for (const int p : good) {
-        const Vector3d r = info.chs[static_cast<std::size_t>(pairs(p, 0))].chpos.r0.cast<double>() - center;
+        const Vector3d r = Eigen::Map<const Eigen::Vector3f>(info.chs[static_cast<std::size_t>(pairs(p, 0))].chpos.r0.data()).cast<double>() - center;
         const double polar = std::acos(r.z() / r.norm());
         const double azimuth = std::atan2(r.y(), r.x());
         const double distance = polar * r.norm() / (std::numbers::pi / 2.0);

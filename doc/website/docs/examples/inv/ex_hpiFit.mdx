@@ -193,7 +193,7 @@ void write_head_position_figure(MatrixView<const double> position, const std::ve
     if (position.extent(0) < 2 || position.extent(1) < 7) {
         return;
     }
-    const Quaterniond reference(devHeadT.trans.block<3, 3>(0, 0).cast<double>());
+    const Quaterniond reference(Eigen::Map<const Eigen::Matrix4f>(devHeadT.trans.data()).block<3, 3>(0, 0).cast<double>());
     const bool hasReference = maxfilter.extent(0) > 0 && maxfilter.extent(1) >= 7;
     std::vector<double> referenceTimes;
     if (hasReference) {

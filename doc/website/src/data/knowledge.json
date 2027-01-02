@@ -311,6 +311,7 @@
         "fs",
         "io",
         "core",
+        "math",
         "channels",
         "base"
       ],

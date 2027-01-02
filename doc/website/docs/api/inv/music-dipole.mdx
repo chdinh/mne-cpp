@@ -64,7 +64,7 @@ ok &= expect(found == std::vector<int>{10, 50} && std::abs(trap->dipoles[0].orie
 
 Localize dipole pairs in the sample evoked response with RAP-MUSIC on a clustered forward solution.
 
-````cpp title="src/examples/ex_inverse_rap_music/main.cpp, line 346"
+````cpp title="src/examples/ex_inverse_rap_music/main.cpp, line 347"
     for (const MusicDipole& dipole : music->dipoles) {
         std::cout << std::format("{}: source {} at ({:.1f}, {:.1f}, {:.1f}) mm (head), subspace correlation {:.3f}\n", music_scan_name(MusicScan::Trap), dipole.source,
                                  dipole.position.x() * 1000.0, dipole.position.y() * 1000.0, dipole.position.z() * 1000.0, dipole.correlation);

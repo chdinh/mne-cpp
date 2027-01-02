@@ -12,7 +12,7 @@ BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core)
 
 <ExampleFacts name="ex_bem_source_spaces" />
 
-**Libraries:** [Inverse](../../api/inv/index.mdx), [Forward](../../api/fwd/index.mdx), [Visualization](../../api/viz/index.mdx), [MRI](../../api/mri/index.mdx), [FreeSurfer](../../api/fs/index.mdx), [File I/O](../../api/io/index.mdx), [Data Model](../../api/core/index.mdx), [Channels](../../api/channels/index.mdx), [Base](../../api/base/index.mdx)
+**Libraries:** [Inverse](../../api/inv/index.mdx), [Forward](../../api/fwd/index.mdx), [Visualization](../../api/viz/index.mdx), [MRI](../../api/mri/index.mdx), [FreeSurfer](../../api/fs/index.mdx), [File I/O](../../api/io/index.mdx), [Data Model](../../api/core/index.mdx), [Math](../../api/math/index.mdx), [Channels](../../api/channels/index.mdx), [Base](../../api/base/index.mdx)
 
 ## What it demonstrates
 
@@ -129,6 +129,7 @@ The documented classes this example uses most:
 #include <mne/fwd/fwd.h>
 #include <mne/inv/inv.h>
 #include <mne/io/io.h>
+#include <mne/math/math.h>
 #include <mne/mri/mri.h>
 #include <mne/viz/viz.h>
 
@@ -292,11 +293,9 @@ void write_source_space_figure(const BEMSurface& skull, const SourceSpaces& src,
  * @param[in] surface   The surface the points are fitted to.
  * @param[in] points    The points, head coordinates.
  * @param[in] start     The starting transform.
- * @param[in] trueRot   The rotation the points were moved by.
- * @param[in] trueMove  The translation the points were moved by.
+ * @param[in] truth      The known transform.
  */
-void write_icp_figure(const std::shared_ptr<SurfaceProjector>& surface, const MatrixXf& points, const mne::Transform& start, const Matrix3f& trueRot,
-                      const Vector3f& trueMove)
+void write_icp_figure(const std::shared_ptr<SurfaceProjector>& surface, const MatrixXf& points, const mne::Transform& start, const Transform3D<float>& truth)
 {
     std::vector<double> iterations;
     std::array<std::vector<double>, 3> curves; // RMS distance (mm), rotation error (deg), translation error (mm)
@@ -307,17 +306,18 @@ void write_icp_figure(const std::shared_ptr<SurfaceProjector>& surface, const Ma
         MatrixXf onSurface;
         VectorXi triangle;
         VectorXf distance;
-        const MatrixXf moved = trans.apply_trans(MatrixX3f(points));
+        const mne::Matrix<float> inMri = trans.apply_trans(MatrixView<const float>(points.data(), static_cast<std::size_t>(points.rows()), 3));
+        const MatrixXf moved = Map<const MatrixXf>(inMri.data_handle(), points.rows(), 3);
         if (!surface->find_closest_on_surface(moved, static_cast<int>(moved.rows()), onSurface, triangle, distance)) {
             break;
         }
         iterations.push_back(iteration);
         curves[0].push_back(1000.0 * std::sqrt(distance.squaredNorm() / static_cast<double>(distance.size())));
-        curves[1].push_back(AngleAxisf(trueRot.transpose() * trans.rot()).angle() * 180.0 / std::numbers::pi);
-        curves[2].push_back(1000.0 * (trans.move() - trueMove).norm());
-        const Vector3f before = trans.move();
+        curves[1].push_back(trans.angle_to(truth));
+        curves[2].push_back(1000.0 * trans.translation_to(truth));
+        const Transform3D<float> before = trans.trans;
         float rmse = 0.0f;
-        if (iteration == kMaxIterations || !Coregistration::performIcp(surface, points, trans, rmse, false, 1, 1e-6f) || (trans.move() - before).norm() < 1e-8f) {
+        if (iteration == kMaxIterations || !Coregistration::performIcp(surface, points, trans, rmse, false, 1, 1e-6f) || trans.translation_to(before) < 1e-8f) {
             break;
         }
     }
@@ -398,6 +398,8 @@ int main(int argc, char* argv[])
     // Head shape points: every 20th inner-skull vertex moved by a known rigid transform.
     const Matrix3f trueRot = AngleAxisf(0.05f, Vector3f(0.2f, 1.0f, 0.3f).normalized()).toRotationMatrix();
     const Vector3f trueMove(0.004f, -0.003f, 0.006f);
+    const auto truth = make_transform<float>({trueRot(0, 0), trueRot(1, 0), trueRot(2, 0)}, {trueRot(0, 1), trueRot(1, 1), trueRot(2, 1)},
+                                             {trueRot(0, 2), trueRot(1, 2), trueRot(2, 2)}, {trueMove.x(), trueMove.y(), trueMove.z()});
     MatrixXf headShape(innerSkull.np / 20 + 1, 3);
     for (int i = 0; i < headShape.rows(); ++i) {
         headShape.row(i) = (trueRot.transpose() * (innerSkull.rr.row(20 * i).transpose() - trueMove)).transpose();
@@ -409,7 +411,7 @@ int main(int argc, char* argv[])
     MatrixXf mriPoints(3, 3);
     mriPoints << innerSkull.rr.row(0), innerSkull.rr.row(20), innerSkull.rr.row(40);
     Coregistration::fitMatchedPoints(headShape.topRows(3), mriPoints, start);
-    mne::Transform headToMri(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, start);
+    mne::Transform headToMri(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, MatrixView<const float>(start.data(), 4, 4));
     // 2. Drop head shape points further than 10 mm from the surface, then refine with ICP
     auto surface = std::make_shared<SurfaceProjector>(innerSkull);
     VectorXi take;
@@ -418,7 +420,7 @@ int main(int argc, char* argv[])
     float rmse = 0.0f;
     Coregistration::performIcp(surface, kept, headToMri, rmse, false, 50, 1e-6f);
     //! [mne_icp_usage]
-    ok &= expect(take.size() == headShape.rows() && (headToMri.rot() - trueRot).norm() < 1e-3f && (headToMri.move() - trueMove).norm() < 1e-4f && rmse < 1e-4f,
+    ok &= expect(take.size() == headShape.rows() && headToMri.angle_to(truth) < 0.05f && headToMri.translation_to(truth) < 1e-4f && rmse < 1e-4f,
                  "fitMatchedPoints/discard3DPointOutliers/performIcp recover the known head-to-MRI transform");
 
     //! [mne_source_spaces_usage]
@@ -508,7 +510,7 @@ int main(int argc, char* argv[])
 
     if (viz::FigureWriter::enabled()) {
         write_source_space_figure(innerSkull, src, spaces);
-        write_icp_figure(surface, kept, mne::Transform(FIFFV_COORD_HEAD, FIFFV_COORD_MRI, Matrix4f::Identity()), trueRot, trueMove);
+        write_icp_figure(surface, kept, mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI), truth);
     }
 
     //! [epochs_read_usage]

@@ -168,17 +168,20 @@ Adds a position at the end of the set.
 
 The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
 
-````cpp title="src/examples/ex_core_api/main.cpp, line 254"
-PositionSet electrodes(FIFFV_COORD_HEAD); // the EEG electrodes, in head coordinates
-for (const ChannelInfo& ch : info.chs) {
-    if (ch.kind == FIFFV_EEG_CH && !electrodes.append(Position(ch.chpos.r0, ch.coord_frame))) {
-        ok = false; // an electrode in another frame is refused: [placement/frame-mismatch]
+````cpp title="src/examples/ex_core_api/main.cpp, line 70"
+/** @return Whether @p to holds the positions @p from after @p transform. */
+bool moved(const PositionSet& from, const mne::Transform& transform, const PositionSet& to)
+{
+    for (Index i = 0; i < from.size(); ++i) {
+        const Vec3<float> mapped = transform_point(transform.trans, {from.rr()(i, 0), from.rr()(i, 1), from.rr()(i, 2)});
+        for (Index axis = 0; axis < 3; ++axis) {
+            if (std::abs(mapped[static_cast<std::size_t>(axis)] - to.rr()(i, axis)) > 1e-7f) {
+                return false;
+            }
+        }
     }
+    return from.size() == to.size();
 }
-const Expected<void> onMri = electrodes.expect_frame(FIFFV_COORD_MRI, "EEG electrodes on the MRI"); // an error: transform them first
-const Expected<PositionSet> inMri = headToMri.apply(electrodes);                                    // the electrodes in MRI coordinates
-ok &= expect(electrodes.size() == 60 && !onMri && inMri && inMri->frame() == FIFFV_COORD_MRI && inMri->rr() == headToMri.apply_trans(electrodes.rr()),
-             "PositionSet: the 60 head-frame electrodes reach the MRI only through the head to MRI transform");
 ````
 
 ### [ex_connectivity](../../examples/connectivity/ex_connectivity.mdx)

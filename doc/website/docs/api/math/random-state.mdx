@@ -98,6 +98,19 @@ Seeds the generator as numpy.random.RandomState(seed).
 
 ---
 
+### shuffle(values)
+
+Shuffles in place as RandomState.shuffle(x), e.g.
+
+to divide trials into the folds of scikit-learn.
+
+**Parameters:**
+
+- **values** : *std::span&lt; int &gt;*
+  The values.
+
+---
+
 ## Example
 
 No example of its own: The numpy.random.RandomState generator that seeds ICA::fit like MNE-Python's random_state; exercised by test_dsp_ica_python, which reproduces MNE-Python's seeded decomposition.

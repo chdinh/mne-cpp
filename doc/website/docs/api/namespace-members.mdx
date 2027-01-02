@@ -7,7 +7,7 @@ sidebar_position: 6
 
 # Namespace Members
 
-Index of 880 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
+Index of 887 namespace-level symbols (functions, typedefs, enums, variables) across all public namespaces.
 
 - **acq_build_date_time** `[fn]` in [mne](/docs/api/core/)
 - **acq_build_hash** `[fn]` in [mne](/docs/api/core/)
@@ -149,6 +149,8 @@ stop, picks, mode, average, strict): the first sample of the window with the lar
 - **crop_by_annotations** `[fn]` in [mne](/docs/api/core/) — The spans raw.crop_by_annotations(annotations) cuts, one per annotation: crop(onset, onset + duration), an onset before the first sample moved to it as MNE-Python does (by less than sfreq / 2 s).
 - **crop_raw** `[fn]` in [mne](/docs/api/core/) — Crops a recording in time as raw.crop(tmin, tmax, include_tmax): the samples of `crop_span()`, first_samp moved to the first one kept, and the annotations that overlap the kept span clipped to it, their onsets from the new first sample.
 - **crop_span** `[fn]` in [mne](/docs/api/core/)
+- **cross** `[fn]` in [mne](/docs/api/core/)
+- **cross_validate_ridge_classifier** `[fn]` in [mne](/docs/api/core/) — Predicts every trial by a ridge classifier fitted on the other folds, as scikit-learn's cross_val_predict(make_pipeline(StandardScaler(), RidgeClassifierCV(alphas)), features, labels).
 - **current_cpu** `[fn]` in [mne](/docs/api/core/)
 - **current_process_id** `[fn]` in [mne](/docs/api/core/)
 - **cut_epochs** `[fn]` in [mne](/docs/api/core/) — Cuts the epochs of one event id as `mne.Epochs`(raw, events, \{id\}, tmin, tmax, baseline, reject, flat, proj): an epoch spans round(tmin sfreq) to round(tmax sfreq) samples around its event, is dropped if it leaves the data, has the baseline mean subtracted and the projector applied, and is rejected when the peak-to-peak value of a good channel of a type exceeds its reject limit or stays below its flat limit.
@@ -184,6 +186,7 @@ landmarks, offset, theta): in the RAS axes of the image (mm), centred on the nas
 - **detect_trigger_flanks_grad** `[fn]` in [mne](/docs/api/core/) — `detect_trigger_flanks_grad()` for several channels.
 - **detect_trigger_flanks_max** `[fn]` in [mne](/docs/api/core/) — Finds the samples of one channel whose value reaches a threshold.
 - **detect_trigger_flanks_max** `[fn]` in [mne](/docs/api/core/) — `detect_trigger_flanks_max()` for several channels.
+- **determinant** `[fn]` in [mne](/docs/api/core/)
 - **detrend** `[fn]` in [mne](/docs/api/core/) — Removes the mean (`order` 0) or the least-squares line (`order` 1) of every row, as mne.filter.detrend(x, order) (scipy.signal.detrend, type "constant" or "linear").
 - **DeviceControlEventKind** `[enum]` in [mne](/docs/api/core/) — What a [`DeviceControlEvent`](/docs/api/acq/device-control-event) reports.
 - **DeviceControlKind** `[enum]` in [mne](/docs/api/core/) — What a control is.
@@ -383,7 +386,9 @@ h_freq): the QRS detector of find_ecg_events on the source band-passed `l_freq` 
 - **inverse** `[fn]` in [mne](/docs/api/core/) — Inverts a 4 by 4 matrix by elimination with row pivoting, in double precision for either type.
 - **inverse_rank_one_update** `[fn]` in [mne](/docs/api/core/) — Turns the inverse of a symmetric matrix A into the inverse of A + alpha u uᵀ in place, by the Sherman-Morrison formula: A⁻¹ - alpha (A⁻¹u)(A⁻¹u)ᵀ / (1 + alpha uᵀA⁻¹u).
 - **InverseMethod** `[enum]` in [mne](/docs/api/core/) — Enumerates the inverse estimation method that produced a source estimate.
+- **is_approx** `[fn]` in [mne](/docs/api/core/) — Compares two vectors or fixed matrices relative to their size: \|a - b\| &lt;= tolerance * min(\|a\|, \|b\|).
 - **is_complex** `[fn]` in [mne](/docs/api/core/)
+- **is_finite** `[fn]` in [mne](/docs/api/core/)
 - **is_iir** `[fn]` in [mne](/docs/api/core/)
 - **is_mat_v73** `[fn]` in [mne](/docs/api/core/) — Whether `path` is a MATLAB v7.3 MAT-file: an HDF5 file after MATLAB's 512-byte header that names the version.
 - **IS_MATRIX** `[var]` in [mne](/docs/api/core/) — Is [`Matrix`](/docs/api/math/matrix) encoding.
@@ -412,6 +417,7 @@ h_freq): the QRS detector of find_ecg_events on the source band-passed `l_freq` 
 - **LauncherChannel** `[enum]` in [mne](/docs/api/core/) — The release channels of MNE [`Launcher`](/docs/api/engine/launcher).
 - **LauncherExpected** `[type]` in [mne](/docs/api/core/) — A result or a [`LauncherError`](/docs/api/engine/launcher-error).
 - **ledoit_wolf_covariance** `[fn]` in [mne](/docs/api/core/) — Ledoit-Wolf shrinkage with the analytic coefficient of Ledoit & Wolf (2004), as scikit-learn's `LedoitWolf`(assume_centered=True) computes it.
+- **linear_part** `[fn]` in [mne](/docs/api/core/)
 - **list_serial_ports** `[fn]` in [mne](/docs/api/core/)
 - **load_bad_channels** `[fn]` in [mne](/docs/api/core/) — Marks the bad channels of a file as raw.load_bad_channels(bad_file, force): one channel name per line (empty lines skipped) replaces the bad channels of the info.
 - **load_hed_schema** `[fn]` in [mne](/docs/api/core/) — Loads a HED schema bundled with MNE-CPP, like hed.load_schema_version.
@@ -767,6 +773,7 @@ cross_talk, st_duration, st_correlation, ...): SSS, or tSSS with st_duration, at
 - **start_detached_process** `[fn]` in [mne](/docs/api/core/) — Starts a program that outlives the caller, e.g.
 - **start_thread** `[fn]` in [mne](/docs/api/core/) — Starts a thread that applies `policy` and then runs `body`, e.g.
 - **StimArtifactMode** `[enum]` in [mne](/docs/api/core/) — Mode for stimulus artifact repair.
+- **stratified_folds** `[fn]` in [mne](/docs/api/core/) — Divides trials into folds with the same share of each label, as scikit-learn's StratifiedKFold(folds, shuffle=True, random_state=seed).
 - **stream_error_info** `[fn]` in [mne](/docs/api/core/)
 - **StreamChannelKind** `[enum]` in [mne](/docs/api/core/) — Signal kind of a channel.
 - **StreamDirection** `[enum]` in [mne](/docs/api/core/) — Direction of a stream as seen from the host.

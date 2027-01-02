@@ -47,7 +47,7 @@ if (!peakLocation) {
 
 Restrict the forward solution to selected parcellation labels and localize dipole pairs with Powell RAP-MUSIC, on simulated EEG data whose sources are known.
 
-````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 407"
+````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 408"
     canvas.set_brush(Brush::solid(color));
     canvas.draw_ellipse({40.0, y + kRow / 2.0}, 6.0, 6.0);
     canvas.set_pen(Color::black());
@@ -68,7 +68,7 @@ if (pairs.empty()) {
 
 Localize dipole pairs window by window with Powell RAP-MUSIC on a clustered forward solution, on simulated MEG data whose sources are known.
 
-````cpp title="src/examples/ex_st_clustered_inverse_pwl_rap_music/main.cpp, line 399"
+````cpp title="src/examples/ex_st_clustered_inverse_pwl_rap_music/main.cpp, line 400"
     canvas.set_brush(Brush::solid(color));
     canvas.draw_ellipse({40.0, y + kRow / 2.0}, 6.0, 6.0);
     canvas.set_pen(Color::black());
@@ -89,7 +89,7 @@ if (pairs.empty()) {
 
 Average a raw recording and localize dipole pairs with Powell RAP-MUSIC on a parcellation-clustered forward solution.
 
-````cpp title="src/examples/ex_clustered_inverse_pwl_rap_music_raw/main.cpp, line 216"
+````cpp title="src/examples/ex_clustered_inverse_pwl_rap_music_raw/main.cpp, line 217"
     canvas.set_brush(Brush::solid(color));
     canvas.draw_ellipse({40.0, y + kRow / 2.0}, 6.0, 6.0);
     canvas.set_pen(Color::black());

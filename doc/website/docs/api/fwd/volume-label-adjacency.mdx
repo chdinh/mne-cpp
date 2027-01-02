@@ -52,7 +52,7 @@ const auto touching = label_adjacency(aparc, src);
 
 BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
 
-````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 356"
+````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 358"
     // Which subcortical regions touch, in the 7 mm volume source space and aparc+aseg (mne.volume_label_adjacency)
     const Expected<SourceSpaces> volume = SourceSpaces::read(sampleSubjects / "bem" / "volume-7mm-src.fif");
     const Expected<VolumeLabelAdjacency> regions = volume ? volume_label_adjacency(*volume, sampleSubjects / "mri" / "aparc+aseg.mgz", {"Left-Hippocampus", "Left-Amygdala", "Right-Hippocampus"})

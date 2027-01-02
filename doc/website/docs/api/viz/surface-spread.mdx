@@ -89,7 +89,7 @@ if (!mapped) {
 
 Restrict the forward solution to selected parcellation labels and localize dipole pairs with Powell RAP-MUSIC, on simulated EEG data whose sources are known.
 
-````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 311"
+````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 312"
     colors[v] = std::uint32_t{c.r} | (std::uint32_t{c.g} << 8) | (std::uint32_t{c.b} << 16) | (0xFFu << 24);
 };
 // The clusters RAP-MUSIC scanned, grown by three rings of neighbours
@@ -110,7 +110,7 @@ for (Eigen::Index v = 0; v < scanned->size(); ++v) {
 
 Average a raw recording and localize dipole pairs with Powell RAP-MUSIC on a parcellation-clustered forward solution.
 
-````cpp title="src/examples/ex_clustered_inverse_pwl_rap_music_raw/main.cpp, line 140"
+````cpp title="src/examples/ex_clustered_inverse_pwl_rap_music_raw/main.cpp, line 141"
     // The clusters RAP-MUSIC scanned, grown by three rings of neighbours
     const auto scanned = map_source_values(surface, fwd.src, Eigen::VectorXd::Ones(fwd.nsource), SurfaceSpread::grow(3));
     if (!scanned) {
@@ -131,7 +131,7 @@ Eigen::VectorXd dipoleNumbers(std::ssize(seeds[h]));
 
 Average a raw recording and localize dipole pairs with RAP-MUSIC on a parcellation-clustered forward solution.
 
-````cpp title="src/examples/ex_clustered_inverse_rap_music_raw/main.cpp, line 137"
+````cpp title="src/examples/ex_clustered_inverse_rap_music_raw/main.cpp, line 138"
     // The clusters RAP-MUSIC scanned, grown by three rings of neighbours
     const auto scanned = map_source_values(surface, fwd.src, Eigen::VectorXd::Ones(fwd.nsource), SurfaceSpread::grow(3));
     if (!scanned) {

@@ -1,0 +1,63 @@
+---
+id: cross-validation
+title: "mne::CrossValidation"
+sidebar_label: CrossValidation
+sidebar_position: 37
+---
+
+# CrossValidation
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Machine Learning Library &nbsp;·&nbsp; **Source:** [`ml/decoding/ridge_classifier.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/ml/decoding/ridge_classifier.h)
+
+`#include <mne/ml/decoding/ridge_classifier.h>`
+
+```cpp
+struct mne::CrossValidation
+```
+
+How well a classifier predicts trials it was not fitted on.
+
+```cpp title="src/examples/ex_decoding/main.cpp"
+Matrix<float> x(covariances.size(), covariances.front().size()); // trials x features: every entry of the covariances
+for (std::size_t trial = 0; trial < x.extent(0); ++trial) {
+    for (std::size_t feature = 0; feature < x.extent(1); ++feature) {
+        x[trial, feature] = static_cast<float>(covariances[trial].data_handle()[feature]);
+    }
+}
+const std::vector<int> y(classes.begin(), classes.end());
+const std::vector<int> folds = stratified_folds(y, 5, 0).value();
+const auto decoded = cross_validate_ridge_classifier(x, y, folds, std::array{1.0, 10.0, 100.0, 1000.0});
+if (decoded) {
+    std::println("Ridge classifier: {:.0f} % +- {:.0f} % of the held-out trials, chance is 50 %", 100.0 * decoded->mean(), 100.0 * decoded->standard_deviation());
+}
+```
+
+---
+
+## Public Methods
+
+### mean()
+
+**Returns:**
+
+- *double* — The mean accuracy of the folds.
+
+---
+
+### standard_deviation()
+
+**Returns:**
+
+- *double* — The standard deviation of the accuracy over the folds, as numpy.std().
+
+---
+
+## Example
+
+- Start here: [ex_decoding](../../examples/ml/ex_decoding.mdx) — K-means clustering, spatial decoding and ICA labelling on synthetic signals.
+- Full source: [`src/examples/ex_decoding/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_decoding/main.cpp)
+- Build target: `ex_decoding` (runs under CTest)
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

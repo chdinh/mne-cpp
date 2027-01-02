@@ -132,6 +132,17 @@ using namespace Eigen;
 namespace
 {
 
+/** @return The points, one per row, moved by a transform. */
+MatrixXd mapped(const Transform3D<float>& transform, const MatrixXd& points)
+{
+    MatrixXd moved(points.rows(), 3);
+    for (Index i = 0; i < points.rows(); ++i) {
+        const Vec3<double> r = transform_point(matrix_cast<double>(transform), {points(i, 0), points(i, 1), points(i, 2)});
+        moved.row(i) << r[0], r[1], r[2];
+    }
+    return moved;
+}
+
 bool expect(bool condition, std::string_view what)
 {
     std::println("{} {}", condition ? "  ok  " : "  FAIL", what);
@@ -247,11 +258,11 @@ void write_coil_figure(const Info& info, const MatrixXd& digitized, const HPIFit
         const DigPoint& point = hpi.fittedCoils[static_cast<std::size_t>(c)];
         device.row(c) << point.r[0], point.r[1], point.r[2];
     }
-    const MatrixXd fitted = 1000.0 * hpi.devHeadTrans.apply_trans(device).cast<double>();
+    const MatrixXd fitted = 1000.0 * mapped(hpi.devHeadTrans.trans, device.cast<double>());
     const MatrixXd truth = 1000.0 * digitized;
     MatrixX3f singleDevice(2, 3);
     singleDevice << seed.cast<float>(), single.cast<float>();
-    const MatrixXd singleHead = 1000.0 * hpi.devHeadTrans.apply_trans(singleDevice).cast<double>();
+    const MatrixXd singleHead = 1000.0 * mapped(hpi.devHeadTrans.trans, singleDevice.cast<double>());
 
     const viz::Color grey{200, 200, 200};
     const viz::Color black{40, 40, 40};
@@ -372,7 +383,7 @@ int main(int argc, char* argv[])
         std::println("  FAIL MaxFilter reference contains no head position");
         return EXIT_FAILURE;
     }
-    const Vector3d translation = hpi.devHeadTrans.trans.block<3, 1>(0, 3).cast<double>();
+    const Vector3d translation = Eigen::Map<const Eigen::Matrix4f>(hpi.devHeadTrans.trans.data()).block<3, 1>(0, 3).cast<double>();
     const Vector3d reference(maxfilter[0, 4], maxfilter[0, 5], maxfilter[0, 6]);
     ok &= expect(hpi.hpiFreqs == std::vector<int>({166, 154, 161, 158}) && hpi.GoF.minCoeff() > 0.98 && (translation - reference).norm() < 0.001,
                  std::format("HPIDataUpdater/HPIModelParameters/HPIFit: coils ordered 166/154/161/158 Hz, head position within {:.3f} mm of MaxFilter", 1e3 * (translation - reference).norm()));
@@ -388,7 +399,7 @@ int main(int argc, char* argv[])
 
     //! [inv_hpi_fit_data_usage]
     // One coil's magnetic-dipole fit, as HPIFit runs it per coil: seeded 5 mm off the fitted position.
-    const MatrixXd coilsDevice = hpi.devHeadTrans.apply_inverse_trans(updater.getHpiDigitizer().cast<float>()).cast<double>();
+    const MatrixXd coilsDevice = mapped(hpi.devHeadTrans.invtrans, updater.getHpiDigitizer());
     HPIDipoleFitter coilFit;
     coilFit.m_coilPos = coilsDevice.row(0) + RowVector3d(0.005, 0.0, 0.0);
     const int strongest = amplitudes.row(0).squaredNorm() >= amplitudes.row(4).squaredNorm() ? 0 : 4;

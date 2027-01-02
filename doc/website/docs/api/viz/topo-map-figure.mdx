@@ -401,7 +401,7 @@ const Expected<void> topoPng = to_raster(topoMap.picture(360, 300, metrics, Font
 
 Compute the MEG/EEG forward solution of the sample subject from its BEM, source space and head-MRI transform.
 
-````cpp title="src/examples/ex_compute_forward/main.cpp, line 328"
+````cpp title="src/examples/ex_compute_forward/main.cpp, line 329"
 const std::string kind = meg ? "magnetometer" : "electrode";
 placement.add(kind + "_max").at_channel(sensors[static_cast<std::size_t>(largest - values.begin())].name).with_value(*largest);
 placement.add(kind + "_min").at_channel(sensors[static_cast<std::size_t>(smallest - values.begin())].name).with_value(*smallest);

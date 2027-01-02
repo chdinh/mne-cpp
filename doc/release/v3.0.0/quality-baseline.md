@@ -5,7 +5,7 @@ Coverage from `c321ea77a` (https://github.com/chdinh/mne-cpp/actions/runs/522420
 
 | Gate | Criterion | Current | Status |
 |---|---|---|---|
-| G1 | Every registered test runs in CI | 404 registered; CI ran 522 on macos-26 (19 declared skips), 522 on ubuntu-24.04 (20 declared skips), 522 on windows-2025-vs2026 (20 declared skips); not run on macos-26: test_acq_board_shim, test_analyze_decoding, test_analyze_window_source_history, test_scan_imagery, test_scan_p300, test_scan_preview, test_scan_ubm_stream, test_viz_brain_placement_renderers_inflated, test_viz_brain_placement_renderers_pial; not run on ubuntu-24.04: test_acq_board_shim, test_analyze_decoding, test_analyze_window_source_history, test_scan_imagery, test_scan_p300, test_scan_preview, test_scan_ubm_stream, test_viz_brain_placement_renderers_inflated, test_viz_brain_placement_renderers_pial; not run on windows-2025-vs2026: test_acq_board_shim, test_analyze_decoding, test_analyze_window_source_history, test_scan_imagery, test_scan_p300, test_scan_preview, test_scan_ubm_stream, test_viz_brain_placement_renderers_inflated, test_viz_brain_placement_renderers_pial | **open** |
+| G1 | Every registered test runs in CI | 405 registered; CI ran 522 on macos-26 (19 declared skips), 522 on ubuntu-24.04 (20 declared skips), 522 on windows-2025-vs2026 (20 declared skips); not run on macos-26: test_acq_board_shim, test_analyze_decoding, test_analyze_window_source_history, test_ml_ridge_classifier, test_scan_imagery, test_scan_p300, test_scan_preview, test_scan_ubm_stream, test_viz_brain_placement_renderers_inflated, test_viz_brain_placement_renderers_pial; not run on ubuntu-24.04: test_acq_board_shim, test_analyze_decoding, test_analyze_window_source_history, test_ml_ridge_classifier, test_scan_imagery, test_scan_p300, test_scan_preview, test_scan_ubm_stream, test_viz_brain_placement_renderers_inflated, test_viz_brain_placement_renderers_pial; not run on windows-2025-vs2026: test_acq_board_shim, test_analyze_decoding, test_analyze_window_source_history, test_ml_ridge_classifier, test_scan_imagery, test_scan_p300, test_scan_preview, test_scan_ubm_stream, test_viz_brain_placement_renderers_inflated, test_viz_brain_placement_renderers_pial | **open** |
 | G1 | Tests carry labels and timeouts | 0 unlabelled, 0 untimed | met |
 | G1 | No retry-to-pass path | 0 retry lines in local scripts | met |
 | G2 | Combined line coverage >= 82.0% | 93.0% (0 lines short) | met |
@@ -17,7 +17,7 @@ Coverage from `c321ea77a` (https://github.com/chdinh/mne-cpp/actions/runs/522420
 | G2 | Applications >= 50.0% branch | 63.27% | met |
 | G2 | Tools >= 60.0% branch | 69.96% | met |
 | G2 | Per-unit line and branch minimums | No units below target | met |
-| G3 | Eligible APIs have an executable example | 100.0% of 688; 752 snippets | met |
+| G3 | Eligible APIs have an executable example | 100.0% of 690; 754 snippets | met |
 | G3 | Exported API is registered | 0 exported classes unregistered | met |
 | G4 | Documentation images generated in CI | 134 referenced, 0 without producer, placeholders in 0 workflows | met |
 | G4 | Visual regression compares to goldens | 2 golden comparisons | met |

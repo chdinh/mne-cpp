@@ -60,7 +60,7 @@ const double atCentre = field.value_at({0.0, 0.0});
 
 Compute the MEG/EEG forward solution of the sample subject from its BEM, source space and head-MRI transform.
 
-````cpp title="src/examples/ex_compute_forward/main.cpp, line 329"
+````cpp title="src/examples/ex_compute_forward/main.cpp, line 330"
 placement.add(kind + "_max").at_channel(sensors[static_cast<std::size_t>(largest - values.begin())].name).with_value(*largest);
 placement.add(kind + "_min").at_channel(sensors[static_cast<std::size_t>(smallest - values.begin())].name).with_value(*smallest);
 viz::TopoMapFigure map;
@@ -102,7 +102,7 @@ const std::filesystem::path figure = viz::FigureWriter::save(map.picture(800, 64
 
 Forward library: coil definitions, BEM and sphere models, field maps and forward solutions.
 
-````cpp title="src/examples/ex_fwd_api/main.cpp, line 227"
+````cpp title="src/examples/ex_fwd_api/main.cpp, line 222"
 viz::TopoMapFigure map;
 viz::TopoInterpolatorOptions options;
 options.extrapolation = viz::TopoExtrapolation::Local;

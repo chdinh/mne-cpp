@@ -88,9 +88,9 @@ A channel is a valid EEG channel if its kind is FIFFV_EEG_CH, its electrode posi
 
 ### checkEegLocations(chs, nch)
 
-Check that all EEG channels in the list have reasonable (non-origin) locations.
+Check that all EEG channels in the list have locations: finite and not at the origin.
 
-Formerly mne_check_chinfo (MNE C).
+Logs the first without one. Formerly mne_check_chinfo (MNE C).
 
 **Parameters:**
 
@@ -125,36 +125,36 @@ snapshot.set_surface("bem_head", sphere);
 int magnetometers = 0;
 for (const ChannelInfo& ch : info.chs) {
     if (ch.kind == FIFFV_MEG_CH && ch.unit == FIFF_UNIT_T) {
-        Eigen::Matrix4f coil = Eigen::Matrix4f::Identity();
-        coil.block<3, 1>(0, 0) = ch.chpos.ex;
-        coil.block<3, 1>(0, 1) = ch.chpos.ey;
-        coil.block<3, 1>(0, 2) = ch.chpos.ez;
-        coil.block<3, 1>(0, 3) = ch.chpos.r0;
-        const Eigen::Matrix4f head = info.dev_head_t.trans * coil;
+        const Eigen::Matrix4f head = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()) * Eigen::Map<const Eigen::Matrix4f>(ch.coil_trans.data());
         snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), viz::MeshFactory::createPlate(head.block<3, 1>(0, 3), head, viz::Color{90, 110, 140}, 0.014f));
         placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
         ++magnetometers;
+    }
+}
+const viz::Color red{230, 50, 40};
+snapshot.set_surface("dig_static_dipole", viz::MeshFactory::createSphere(rd, 0.005f, red, 3));
+snapshot.set_surface("dig_static_moment", viz::MeshFactory::createCylinder(rd, rd + 0.03f * q, 0.0018f, red));
 ````
 
 ### [ex_core_api](../../examples/core/ex_core_api.mdx)
 
 The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
 
-````cpp title="src/examples/ex_core_api/main.cpp, line 96"
+````cpp title="src/examples/ex_core_api/main.cpp, line 117"
 std::vector<Eigen::Vector3f> eeg;
 eeg.reserve(info.chs.size());
 int magnetometers = 0;
 for (const ChannelInfo& ch : info.chs) {
     if (ch.kind == FIFFV_MEG_CH && ch.unit == FIFF_UNIT_T) {
         // One magnetometer per sensor location; its coil frame in head coordinates
-        Eigen::Matrix4f coil = Eigen::Matrix4f::Identity();
-        coil.block<3, 1>(0, 0) = ch.chpos.ex;
-        coil.block<3, 1>(0, 1) = ch.chpos.ey;
-        coil.block<3, 1>(0, 2) = ch.chpos.ez;
-        coil.block<3, 1>(0, 3) = ch.chpos.r0;
-        const Eigen::Matrix4f head = info.dev_head_t.trans * coil;
+        const Eigen::Matrix4f head = Eigen::Map<const Eigen::Matrix4f>(info.dev_head_t.trans.data()) * Eigen::Map<const Eigen::Matrix4f>(ch.coil_trans.data());
         snapshot.set_surface(std::format("sens_meg_mag_{}", ch.ch_name), MeshFactory::createPlate(head.block<3, 1>(0, 3), head, megColor, 0.014f));
         ++magnetometers;
+        placement.add("magnetometer").at(Position(head.block<3, 1>(0, 3), info.dev_head_t.to)).at_channel(ch.ch_name);
+    } else if (ch.kind == FIFFV_EEG_CH) {
+        eeg.emplace_back(ch.chpos.r0[0], ch.chpos.r0[1], ch.chpos.r0[2]); // EEG electrodes are in head coordinates already
+        placement.add("electrode").at(Position(ch.chpos.r0, ch.coord_frame)).at_channel(ch.ch_name);
+    }
 ````
 
 ### [ex_compute_forward](../../examples/fwd/ex_compute_forward.mdx)

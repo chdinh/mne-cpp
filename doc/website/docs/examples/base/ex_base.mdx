@@ -59,6 +59,7 @@ The documented classes this example uses most:
 - [DurationHistogram](../../api/base/duration-histogram.mdx)
 - [DurationSummary](../../api/base/duration-summary.mdx)
 - [FileByteStream](../../api/base/file-byte-stream.mdx)
+- [GIFWriter](../../api/base/gif-writer.mdx)
 - [JSONArray](../../api/base/json-array.mdx)
 - [JSONDocument](../../api/base/json-document.mdx)
 - [JSONHandler](../../api/base/json-handler.mdx)
@@ -446,6 +447,28 @@ int main()
     const std::vector<std::uint8_t> png = frame.encode_png(); // or frame.save_png(path)
     //! [raster_image_usage]
     ok &= expect(frame.pixel(32, 30) == RGB{255, 128, 0} && png.size() > 8 && png[1] == 'P', "RasterImage filled a triangle and encoded a PNG");
+
+    //! [gif_writer_usage]
+    // An animation, written frame by frame: a dot that moves to the right, 100 ms per frame
+    const TemporaryDirectory movies("ex_base");
+    const std::filesystem::path movieFile = movies.file_path("movie.gif");
+    auto movie = GIFWriter::create(movieFile, 64, 48, 100, "a moving dot");
+    bool animated = movie.has_value();
+    for (int x = 4; animated && x < 64; x += 8) {
+        RasterImage picture(64, 48, {0, 0, 0});
+        picture.set_pixel(x, 24, {255, 128, 0});
+        animated = movie->add(picture).has_value();
+    }
+    animated = animated && movie->finish().has_value(); // the file gets its name only now
+    //! [gif_writer_usage]
+    // Each frame of the file starts with the same four bytes: its display time follows
+    std::ifstream movieStream(movieFile, std::ios::binary);
+    const std::string movieBytes{std::istreambuf_iterator<char>(movieStream), {}};
+    int frames = 0;
+    for (std::size_t at = movieBytes.find("\x21\xF9\x04\x04"); at != std::string::npos; at = movieBytes.find("\x21\xF9\x04\x04", at + 1)) {
+        ++frames;
+    }
+    ok &= expect(animated && movieBytes.starts_with("GIF89a") && frames == 8, "GIFWriter wrote an animation of eight frames");
 
     //! [process_usage]
     // Qt:   QProcess p; p.start("python3", {"--version"}); p.waitForFinished(5000); p.readAllStandardOutput();
