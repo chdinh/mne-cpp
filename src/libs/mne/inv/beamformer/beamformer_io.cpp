@@ -202,7 +202,7 @@ H5ioValue pick_ori_value(BeamformerPickOri ori)
 
 H5ioValue matrix_value(const Eigen::MatrixXd& m)
 {
-    return m.size() == 0 ? H5ioValue::none() : H5ioValue::matrix(m);
+    return m.size() == 0 ? H5ioValue::none() : H5ioValue::matrix(mne::MatrixView<const double>(m.data(), static_cast<std::size_t>(m.rows()), static_cast<std::size_t>(m.cols())));
 }
 
 } // namespace
@@ -394,11 +394,12 @@ Expected<void> mne::write_beamformer(const std::filesystem::path& path, const Be
     }
     state.insert("n_sources", H5ioValue::integer(static_cast<std::int64_t>(filters.vertices.size())));
     state.insert("pick_ori", pick_ori_value(filters.pickOri));
-    state.insert("proj", filters.proj.size() > 0 ? H5ioValue::matrix(filters.proj) : H5ioValue::matrix(Eigen::MatrixXd::Identity(nCh, nCh)));
+    state.insert("proj", filters.proj.size() > 0 ? matrix_value(filters.proj) : matrix_value(Eigen::MatrixXd::Identity(nCh, nCh)));
     if (filters.kind == "LCMV") {
         state.insert("rank", H5ioValue::integer(filters.rank));
     }
-    state.insert("source_nn", H5ioValue::matrix(filters.sourceNn.cast<double>()));
+    const Eigen::MatrixXd sourceNn = filters.sourceNn.cast<double>();
+    state.insert("source_nn", H5ioValue::matrix(mne::MatrixView<const double>(sourceNn.data(), static_cast<std::size_t>(sourceNn.rows()), static_cast<std::size_t>(sourceNn.cols()))));
     state.insert("src_type", H5ioValue::string(filters.srcType.empty() ? (sizes.size() == 2 ? "surface" : "volume") : filters.srcType));
     state.insert("subject", filters.subject.empty() ? H5ioValue::none() : H5ioValue::string(filters.subject));
     H5ioValue spaces = H5ioValue::list();
@@ -414,7 +415,7 @@ Expected<void> mne::write_beamformer(const std::filesystem::path& path, const Be
     state.insert("vertices", std::move(spaces));
     state.insert("weight_norm", weight_norm_value(filters.weightNorm));
     if (filters.kind == "LCMV") {
-        state.insert("weights", H5ioValue::matrix(filters.weights.front()));
+        state.insert("weights", H5ioValue::matrix(mne::MatrixView<const double>(filters.weights.front().data(), static_cast<std::size_t>(filters.weights.front().rows()), static_cast<std::size_t>(filters.weights.front().cols()))));
     } else {
         std::vector<double> values;
         for (const Eigen::MatrixXd& w : filters.weights) {

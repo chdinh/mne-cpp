@@ -25,15 +25,11 @@
 #include <mne/core/projection.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -146,10 +142,12 @@ H5ioValue h5io_from_transform(const Transform& t)
     if (t.from < 0 || t.to < 0) {
         return H5ioValue::none();
     }
+    mne::Matrix<double> transform(4, 4);
+    std::ranges::copy(t.trans, transform.data_handle()); // both by columns
     H5ioValue dict = H5ioValue::dict();
     dict.insert("from", H5ioValue::integer(t.from));
     dict.insert("to", H5ioValue::integer(t.to));
-    dict.insert("trans", H5ioValue::matrix(Eigen::Map<const Eigen::Matrix4f>(t.trans.data()).cast<double>()));
+    dict.insert("trans", H5ioValue::matrix(transform));
     return dict;
 }
 
@@ -188,8 +186,8 @@ ChannelInfo channel_from_h5io(const H5ioValue& ch)
 
 H5ioValue h5io_from_channel(const ChannelInfo& ch)
 {
-    Eigen::VectorXd loc(12);
-    for (int i = 0; i < 3; ++i) {
+    std::array<double, 12> loc{};
+    for (std::size_t i = 0; i < 3; ++i) {
         loc[i] = static_cast<double>(ch.chpos.r0[i]);
         loc[3 + i] = static_cast<double>(ch.chpos.ex[i]);
         loc[6 + i] = static_cast<double>(ch.chpos.ey[i]);
@@ -286,16 +284,13 @@ Expected<Projection> projection_from_h5io(const H5ioValue& dict)
     const H5ioValue* active = member(dict, "active");
     proj.active = active != nullptr && active->toBool();
     proj.desc = text_of(dict, "desc");
-    proj.data.nrow = static_cast<std::int32_t>(integer_of(*data, "nrow", values->rows()));
-    proj.data.ncol = static_cast<std::int32_t>(integer_of(*data, "ncol", values->cols()));
+    proj.data.nrow = static_cast<std::int32_t>(integer_of(*data, "nrow", static_cast<std::int64_t>(values->extent(0))));
+    proj.data.ncol = static_cast<std::int32_t>(integer_of(*data, "ncol", static_cast<std::int64_t>(values->extent(1))));
     proj.data.row_names = strings_of(member(*data, "row_names"));
     proj.data.col_names = strings_of(member(*data, "col_names"));
-    {
-        const Eigen::MatrixXd value = *std::move(values);
-        proj.data.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
-    }
+    proj.data.data = *std::move(values);
     // A one-row projector stored as a vector comes back as a column
-    if (static_cast<Eigen::Index>(proj.data.data.extent(1)) == 1 && proj.data.nrow == 1 && proj.data.ncol > 1) {
+    if (proj.data.data.extent(1) == 1 && proj.data.nrow == 1 && proj.data.ncol > 1) {
         proj.data.data = proj.data.data.T();
     }
     return proj;
@@ -334,7 +329,7 @@ H5ioValue mne::h5io_from_projections(const std::vector<Projection>& projs)
     for (const Projection& proj : projs) {
         H5ioValue data = H5ioValue::dict();
         data.insert("col_names", string_list(proj.data.col_names));
-        data.insert("data", H5ioValue::matrix(Eigen::Map<const Eigen::MatrixXd>(proj.data.data.data_handle(), static_cast<Eigen::Index>(proj.data.data.extent(0)), static_cast<Eigen::Index>(proj.data.data.extent(1)))));
+        data.insert("data", H5ioValue::matrix(proj.data.data));
         data.insert("ncol", H5ioValue::integer(proj.data.ncol));
         data.insert("nrow", H5ioValue::integer(proj.data.nrow));
         data.insert("row_names", proj.data.row_names.empty() ? H5ioValue::none() : string_list(proj.data.row_names));
@@ -457,7 +452,7 @@ H5ioValue mne::h5io_from_info(const Info& info, double sfreq)
             point.insert("coord_frame", H5ioValue::integer(p.coord_frame));
             point.insert("ident", H5ioValue::integer(p.ident));
             point.insert("kind", H5ioValue::integer(p.kind));
-            point.insert("r", H5ioValue::vector(Eigen::Vector3d(p.r[0], p.r[1], p.r[2])));
+            point.insert("r", H5ioValue::vector(std::array<double, 3>{p.r[0], p.r[1], p.r[2]}));
             dig.append(std::move(point));
         }
         dict.insert("dig", std::move(dig));
@@ -511,24 +506,17 @@ Expected<Covariance> mne::covariance_from_h5io(const H5ioValue& dict)
     cov.bads = strings_of(member(dict, "bads"));
     cov.nfree = static_cast<std::int32_t>(integer_of(dict, "nfree", 1));
     // A diagonal covariance keeps its variances as one column, as the FIFF reader does
-    {
-        const Eigen::MatrixXd value = *std::move(matrix);
-        cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
-    }
-    cov.dim = static_cast<std::int32_t>(static_cast<Eigen::Index>(cov.data.extent(0)));
+    cov.data = *std::move(matrix);
+    cov.dim = static_cast<std::int32_t>(cov.data.extent(0));
     cov.method = text_of(dict, "method");
     if (const H5ioValue* loglik = member(dict, "loglik")) {
         cov.loglik = loglik->toDouble();
     }
     if (const H5ioValue* eig = member(dict, "eig"); eig != nullptr && eig->kind() == H5ioKind::Array) {
-        const Eigen::VectorXd values = eig->toVector().value_or(Eigen::VectorXd());
-        cov.eig.assign(values.data(), values.data() + values.size());
+        cov.eig = eig->toVector().value_or(std::vector<double>());
     }
     if (const H5ioValue* eigvec = member(dict, "eigvec"); eigvec != nullptr && eigvec->kind() == H5ioKind::Array) {
-        {
-            const Eigen::MatrixXd value = eigvec->toMatrix().value_or(Eigen::MatrixXd());
-            cov.eigvec = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
-        }
+        cov.eigvec = eigvec->toMatrix().value_or(mne::Matrix<double>());
     }
     if (const H5ioValue* projs = member(dict, "projs")) {
         auto list = projections_from_h5io(*projs);
@@ -546,12 +534,12 @@ H5ioValue mne::h5io_from_covariance(const Covariance& cov)
 {
     H5ioValue dict = H5ioValue::dict();
     dict.insert("bads", string_list(cov.bads));
-    const bool diagonal = cov.diag && static_cast<Eigen::Index>(cov.data.extent(1)) == 1;
-    dict.insert("data", diagonal ? H5ioValue::vector(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))).col(0)) : H5ioValue::matrix(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1)))));
+    const bool diagonal = cov.diag && cov.data.extent(1) == 1;
+    dict.insert("data", diagonal ? H5ioValue::vector(mne::column(cov.data, 0)) : H5ioValue::matrix(cov.data));
     dict.insert("diag", H5ioValue::boolean(diagonal));
-    dict.insert("dim", H5ioValue::integer(static_cast<Eigen::Index>(cov.data.extent(0))));
-    dict.insert("eig", cov.eig.size() > 0 ? H5ioValue::vector(Eigen::Map<const Eigen::VectorXd>(cov.eig.data(), std::ssize(cov.eig))) : H5ioValue::none());
-    dict.insert("eigvec", cov.eigvec.size() > 0 ? H5ioValue::matrix(Eigen::Map<const Eigen::MatrixXd>(cov.eigvec.data_handle(), static_cast<Eigen::Index>(cov.eigvec.extent(0)), static_cast<Eigen::Index>(cov.eigvec.extent(1)))) : H5ioValue::none());
+    dict.insert("dim", H5ioValue::integer(static_cast<std::int64_t>(cov.data.extent(0))));
+    dict.insert("eig", cov.eig.size() > 0 ? H5ioValue::vector(cov.eig) : H5ioValue::none());
+    dict.insert("eigvec", cov.eigvec.size() > 0 ? H5ioValue::matrix(cov.eigvec) : H5ioValue::none());
     dict.insert("kind", H5ioValue::integer(cov.kind));
     if (!cov.method.empty()) {
         dict.insert("method", H5ioValue::string(cov.method));

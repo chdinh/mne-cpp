@@ -558,8 +558,10 @@ void TestDspTfrIOPython::readsMNEPythonFiles()
         const H5ioValue averages = read_h5io(kData / "averages.h5", "h5io").value();
         const EpochsTFR epochs = std::get<EpochsTFR>(read_tfrs(kData / "epochs-tfr.h5").value().front());
         const EpochsSpectrum spectra = std::get<EpochsSpectrum>(read_spectrum(kData / "epochs-spectrum.h5").value());
-        const double tfrError = relative_error(flattened(epochs.average().tfrData), averages.find("epochs-tfr")->toMatrix().value());
-        const double psdError = relative_error(spectra.average().matPsd, averages.find("epochs-spectrum")->toMatrix().value());
+        const mne::Matrix<double> expectedTfr = averages.find("epochs-tfr")->toMatrix().value();
+        const mne::Matrix<double> expectedPsd = averages.find("epochs-spectrum")->toMatrix().value();
+        const double tfrError = relative_error(flattened(epochs.average().tfrData), Eigen::Map<const Eigen::MatrixXd>(expectedTfr.data_handle(), static_cast<Eigen::Index>(expectedTfr.extent(0)), static_cast<Eigen::Index>(expectedTfr.extent(1))));
+        const double psdError = relative_error(spectra.average().matPsd, Eigen::Map<const Eigen::MatrixXd>(expectedPsd.data_handle(), static_cast<Eigen::Index>(expectedPsd.extent(0)), static_cast<Eigen::Index>(expectedPsd.extent(1))));
         MNE_VERIFY2(tfrError <= kTolerance && psdError <= kTolerance, std::format("average() differs by {:.3g} (TFR) and {:.3g} (spectrum)", tfrError, psdError).c_str());
         std::printf("MNE-Python's TFRs, spectra and CSDs: values, axes, info and events identical; average() within %.3g and %.3g\n", tfrError, psdError);
     } catch (const std::exception& e) {
@@ -709,13 +711,13 @@ void TestDspTfrIOPython::refusesDamagedObjects()
     MNE_COMPARE(code(read_spectrum(variant("raw-spectrum.h5", "mnepython", drop("data")))), ErrorCode::Format);
     MNE_COMPARE(code(read_spectrum(variant("raw-spectrum.h5", "mnepython", drop("info")))), ErrorCode::Format);
     MNE_COMPARE(code(read_spectrum(variant("raw-spectrum.h5", "mnepython", set("dims", tapers)))), ErrorCode::Unsupported);
-    MNE_COMPARE(code(read_spectrum(variant("raw-spectrum.h5", "mnepython", set("freqs", H5ioValue::vector(Eigen::VectorXd::Zero(3)))))), ErrorCode::Format);
+    MNE_COMPARE(code(read_spectrum(variant("raw-spectrum.h5", "mnepython", set("freqs", H5ioValue::vector(std::vector<double>(3, 0.0)))))), ErrorCode::Format);
     // Cross-spectral densities: the upper triangles of 4 channels at 2 frequencies, real ones too
     MNE_COMPARE(code(read_csd(variant("csd.h5", "conpy", replace(H5ioValue::integer(3))))), ErrorCode::Format);
     MNE_COMPARE(code(read_csd(variant("csd.h5", "conpy", drop("ch_names")))), ErrorCode::Format);
     MNE_COMPARE(code(read_csd(variant("csd.h5", "conpy", set("data", H5ioValue::array(HDF5Value::fromFloats({1}, {1})))))), ErrorCode::Format);
     MNE_COMPARE(code(read_csd(variant("csd.h5", "conpy", set("data", H5ioValue::array(HDF5Value::fromStrings(std::vector<std::string>(20, "a"), {10, 2})))))), ErrorCode::Format);
-    MNE_COMPARE(code(read_csd(variant("csd.h5", "conpy", set("frequencies", H5ioValue::vector(Eigen::VectorXd::Ones(3)))))), ErrorCode::Format);
+    MNE_COMPARE(code(read_csd(variant("csd.h5", "conpy", set("frequencies", H5ioValue::vector(std::vector<double>(3, 1.0)))))), ErrorCode::Format);
     const auto real = read_csd(variant("csd.h5", "conpy", set("data", H5ioValue::array(HDF5Value::fromFloats(std::vector<double>(20, 2.0), {10, 2})))));
     MNE_VERIFY(real && real->csdByFreq.size() == 2 && real->csdByFreq[1](3, 0) == std::complex<double>(2.0, 0.0));
 

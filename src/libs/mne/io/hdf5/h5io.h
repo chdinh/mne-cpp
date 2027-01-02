@@ -20,13 +20,7 @@
 #include "hdf5_value.h"
 
 #include <mne/base/error.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-#include <Eigen/SparseCore>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -35,6 +29,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -113,9 +108,9 @@ public:
     /** @param[in] value   A one-element value. @param[in] typeName   The numpy type ("float64"; empty: from the datatype). @return A numpy scalar. */
     static H5ioValue numpyScalar(HDF5Value value, std::string typeName = {});
     /** @param[in] matrix   The matrix. @return A float64 numpy array of shape (rows, cols). */
-    static H5ioValue matrix(const Eigen::MatrixXd& matrix);
-    /** @param[in] vector   The vector. @return A one-dimensional float64 numpy array. */
-    static H5ioValue vector(const Eigen::VectorXd& vector);
+    static H5ioValue matrix(mne::MatrixView<const double> matrix);
+    /** @param[in] vector   The numbers. @return A one-dimensional float64 numpy array. */
+    static H5ioValue vector(std::span<const double> vector);
     /**
      * @param[in] format    "csc_matrix", "csr_matrix", "csc_array" or "csr_array".
      * @param[in] rows      The number of rows.
@@ -146,14 +141,14 @@ public:
     /** @param[in] value   The element. @return The element, appended to a list or tuple. */
     H5ioValue& append(H5ioValue value);
 
-    const HDF5Value& array() const;                               /**< @return The values of an array, numpy scalar or sparse matrix. */
-    const std::string& typeName() const;                          /**< @return The numpy type of a numpy scalar ("float64") or the sparse format ("csc_matrix"). */
-    Expected<Eigen::MatrixXd> toMatrix() const;                   /**< @return A numeric array of one or two dimensions (or a scalar) as a matrix. */
-    Expected<Eigen::VectorXd> toVector() const;                   /**< @return A numeric array of one dimension (or a scalar) as a vector. */
-    Expected<Eigen::SparseMatrix<double>> toSparseMatrix() const; /**< @return A real sparse matrix. */
-    const HDF5Value& sparseIndices() const;                       /**< @return The indices of a sparse matrix. */
-    const HDF5Value& sparseIndptr() const;                        /**< @return The index pointers of a sparse matrix. */
-    std::pair<std::int64_t, std::int64_t> sparseShape() const;    /**< @return The shape of a sparse matrix. */
+    const HDF5Value& array() const;                             /**< @return The values of an array, numpy scalar or sparse matrix. */
+    const std::string& typeName() const;                        /**< @return The numpy type of a numpy scalar ("float64") or the sparse format ("csc_matrix"). */
+    Expected<mne::Matrix<double>> toMatrix() const;             /**< @return A numeric array of one or two dimensions (or a scalar) as a matrix. */
+    Expected<std::vector<double>> toVector() const;             /**< @return A numeric array of one dimension (or a scalar) as a vector. */
+    Expected<mne::SparseMatrix<double>> toSparseMatrix() const; /**< @return A real sparse matrix, compressed by columns; repeated entries are summed, as scipy does. */
+    const HDF5Value& sparseIndices() const;                     /**< @return The indices of a sparse matrix. */
+    const HDF5Value& sparseIndptr() const;                      /**< @return The index pointers of a sparse matrix. */
+    std::pair<std::int64_t, std::int64_t> sparseShape() const;  /**< @return The shape of a sparse matrix. */
 
     /** @param[in] other   Another object. @return Whether both are the same Python object (dicts in any key order, arrays by dtype, shape and bits). */
     bool operator==(const H5ioValue& other) const;

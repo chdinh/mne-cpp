@@ -29,6 +29,7 @@
 #include <bit>
 #include <format>
 #include <limits>
+#include <numeric>
 #include <utility>
 
 //=============================================================================================================
@@ -550,14 +551,14 @@ H5ioValue H5ioValue::numpyScalar(HDF5Value value, std::string typeName)
 
 //=============================================================================================================
 
-H5ioValue H5ioValue::matrix(const Eigen::MatrixXd& matrix)
+H5ioValue H5ioValue::matrix(mne::MatrixView<const double> matrix)
 {
     return array(HDF5Value::fromMatrix(matrix));
 }
 
 //=============================================================================================================
 
-H5ioValue H5ioValue::vector(const Eigen::VectorXd& vector)
+H5ioValue H5ioValue::vector(std::span<const double> vector)
 {
     return array(HDF5Value::fromVector(vector));
 }
@@ -715,7 +716,7 @@ const std::string& H5ioValue::typeName() const
 
 //=============================================================================================================
 
-Expected<Eigen::MatrixXd> H5ioValue::toMatrix() const
+Expected<mne::Matrix<double>> H5ioValue::toMatrix() const
 {
     if (m_kind != H5ioKind::Array && m_kind != H5ioKind::NumpyScalar) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, "h5io: the value is not an array"));
@@ -725,7 +726,7 @@ Expected<Eigen::MatrixXd> H5ioValue::toMatrix() const
 
 //=============================================================================================================
 
-Expected<Eigen::VectorXd> H5ioValue::toVector() const
+Expected<std::vector<double>> H5ioValue::toVector() const
 {
     if (m_kind != H5ioKind::Array && m_kind != H5ioKind::NumpyScalar) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, "h5io: the value is not an array"));
@@ -735,7 +736,7 @@ Expected<Eigen::VectorXd> H5ioValue::toVector() const
 
 //=============================================================================================================
 
-Expected<Eigen::SparseMatrix<double>> H5ioValue::toSparseMatrix() const
+Expected<mne::SparseMatrix<double>> H5ioValue::toSparseMatrix() const
 {
     if (m_kind != H5ioKind::Sparse) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, "h5io: the value is not a sparse matrix"));
@@ -749,10 +750,10 @@ Expected<Eigen::SparseMatrix<double>> H5ioValue::toSparseMatrix() const
     const bool csc = m_text.starts_with("csc");
     const std::int64_t outer = csc ? m_cols : m_rows;
     const std::int64_t inner = csc ? m_rows : m_cols;
-    // Eigen's sparse matrix indexes in an int
+    // mne::SparseMatrix indexes in an int
     constexpr std::int64_t kMaxIndex = std::numeric_limits<int>::max();
     if (m_rows < 0 || m_cols < 0 || m_rows > kMaxIndex || m_cols > kMaxIndex) {
-        return std::unexpected(Error(ErrorCode::Unsupported, std::format("h5io: a sparse matrix of {} x {} is beyond what Eigen indexes", m_rows, m_cols)));
+        return std::unexpected(Error(ErrorCode::Unsupported, std::format("h5io: a sparse matrix of {} x {} is beyond what mne::SparseMatrix indexes", m_rows, m_cols)));
     }
     if (static_cast<std::int64_t>(indptr->size()) != outer + 1 || data->size() != indices->size()) {
         return damaged("the sparse matrix is inconsistent");
@@ -761,7 +762,14 @@ Expected<Eigen::SparseMatrix<double>> H5ioValue::toSparseMatrix() const
     const auto position = [](double value) {
         return value >= 0.0 && value < 9.2e18 ? static_cast<std::size_t>(value) : std::numeric_limits<std::size_t>::max();
     };
-    std::vector<Eigen::Triplet<double>> triplets;
+    struct Entry
+    {
+        int column;
+        int row;
+        double value;
+    };
+    std::vector<Entry> entries;
+    entries.reserve(data->size());
     for (std::int64_t o = 0; o < outer; ++o) {
         const std::size_t begin = position((*indptr)[static_cast<std::size_t>(o)]);
         const std::size_t end = position((*indptr)[static_cast<std::size_t>(o) + 1]);
@@ -777,12 +785,25 @@ Expected<Eigen::SparseMatrix<double>> H5ioValue::toSparseMatrix() const
             if (i >= inner) {
                 return damaged("a sparse index is outside the matrix");
             }
-            triplets.emplace_back(static_cast<Eigen::Index>(csc ? i : o), static_cast<Eigen::Index>(csc ? o : i), (*data)[k]);
+            entries.push_back({static_cast<int>(csc ? o : i), static_cast<int>(csc ? i : o), (*data)[k]});
         }
     }
-    Eigen::SparseMatrix<double> matrix(static_cast<Eigen::Index>(m_rows), static_cast<Eigen::Index>(m_cols));
-    matrix.setFromTriplets(triplets.begin(), triplets.end());
-    return matrix;
+    std::ranges::stable_sort(entries, {}, [](const Entry& entry) { return std::pair(entry.column, entry.row); });
+    std::vector<double> values;
+    std::vector<int> rows;
+    std::vector<int> starts(static_cast<std::size_t>(m_cols) + 1, 0);
+    for (std::size_t k = 0; k < entries.size(); ++k) {
+        const Entry& entry = entries[k];
+        if (k > 0 && entries[k - 1].column == entry.column && entries[k - 1].row == entry.row) {
+            values.back() += entry.value;
+            continue;
+        }
+        values.push_back(entry.value);
+        rows.push_back(entry.row);
+        ++starts[static_cast<std::size_t>(entry.column) + 1];
+    }
+    std::partial_sum(starts.begin(), starts.end(), starts.begin());
+    return mne::SparseMatrix<double>(static_cast<std::size_t>(m_rows), std::move(values), std::move(rows), std::move(starts));
 }
 
 //=============================================================================================================

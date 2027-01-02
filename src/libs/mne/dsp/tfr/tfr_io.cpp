@@ -85,7 +85,7 @@ Eigen::RowVectorXd row_of(const H5ioValue& dict, std::string_view key)
 
 H5ioValue row_value(const Eigen::RowVectorXd& row)
 {
-    return H5ioValue::vector(row.transpose());
+    return H5ioValue::vector({row.data(), static_cast<std::size_t>(row.size())});
 }
 
 /** The real values and shape of the data array, or an error for complex values. */

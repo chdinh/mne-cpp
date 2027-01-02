@@ -20,12 +20,7 @@
 #include "hdf5_datatype.h"
 
 #include <mne/base/error.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -33,6 +28,7 @@
 
 #include <complex>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -95,9 +91,9 @@ public:
     /** @param[in] value   The string. @param[in] type   The string type. @return A scalar string. */
     static HDF5Value fromString(std::string value, HDF5Datatype type = HDF5Datatype::variableString());
     /** @param[in] matrix   The matrix. @return A rows x columns float64 array, as numpy stores it. */
-    static HDF5Value fromMatrix(const Eigen::MatrixXd& matrix);
-    /** @param[in] vector   The vector. @return A one-dimensional float64 array. */
-    static HDF5Value fromVector(const Eigen::VectorXd& vector);
+    static HDF5Value fromMatrix(mne::MatrixView<const double> matrix);
+    /** @param[in] vector   The numbers. @return A one-dimensional float64 array. */
+    static HDF5Value fromVector(std::span<const double> vector);
     /** @param[in] type   The datatype. @return A value of a null dataspace. */
     static HDF5Value null(HDF5Datatype type);
 
@@ -121,9 +117,9 @@ public:
     /** @return The elements of an Integer, Unsigned, Bool, Enum or Float value as doubles (integers beyond 2^53 round). */
     Expected<std::vector<double>> toDoubles() const;
     /** @return A one- or two-dimensional numeric value as a matrix (a one-dimensional one as one column). */
-    Expected<Eigen::MatrixXd> toMatrix() const;
+    Expected<mne::Matrix<double>> toMatrix() const;
     /** @return A one-dimensional (or scalar) numeric value as a vector. */
-    Expected<Eigen::VectorXd> toVector() const;
+    Expected<std::vector<double>> toVector() const;
     /** @return The string of a scalar or one-element String value. */
     Expected<std::string> toString() const;
     /** @return The integer of a scalar or one-element Integer, Unsigned, Bool or Enum value. */

@@ -56,18 +56,6 @@ using namespace mne;
 namespace
 {
 
-/** @return Whether a position has no NaN or infinite coordinate. */
-bool is_finite(const mne::Vec3<double>& position)
-{
-    return std::ranges::all_of(position, [](double coordinate) { return std::isfinite(coordinate); });
-}
-
-/** @return A position in another unit. */
-mne::Vec3<double> scaled(const mne::Vec3<double>& position, double scale)
-{
-    return {position[0] * scale, position[1] * scale, position[2] * scale};
-}
-
 /** The most channels and samples (per channel and epoch) a file may claim before the data is checked. */
 constexpr double kMaxChannels = 1 << 20;
 constexpr double kMaxSamples = 1ULL << 40;
@@ -275,7 +263,7 @@ Expected<Info> info_of(const EEGStruct& eeg, const EEGLABOptions& options, const
     double sum = 0.0;
     int count = 0;
     for (const mne::Vec3<double>& p : positions) {
-        if (is_finite(p)) {
+        if (mne::is_finite(p)) {
             sum += mne::norm(p);
             ++count;
         }
@@ -301,11 +289,11 @@ Expected<Info> info_of(const EEGStruct& eeg, const EEGLABOptions& options, const
                 const mne::Vec3<double> p{-number_of(nodat->field("Y", k)), number_of(nodat->field("X", k)), number_of(nodat->field("Z", k))};
                 const std::string description = text_of(nodat->field("description", k));
                 if (description == "Left periauricular point") {
-                    fiducials[0] = scaled(p, scale);
+                    fiducials[0] = mne::scaled(p, scale);
                 } else if (description == "Nasion") {
-                    fiducials[1] = scaled(p, scale);
+                    fiducials[1] = mne::scaled(p, scale);
                 } else if (description == "Right periauricular point") {
-                    fiducials[2] = scaled(p, scale);
+                    fiducials[2] = mne::scaled(p, scale);
                 }
             }
         }
@@ -319,7 +307,7 @@ Expected<Info> info_of(const EEGStruct& eeg, const EEGLABOptions& options, const
         if (!positioned(ch)) {
             continue;
         }
-        const mne::Vec3<double> p = scaled(positions[i], scale);
+        const mne::Vec3<double> p = mne::scaled(positions[i], scale);
         DigPoint d;
         d.kind = FIFFV_POINT_EEG;
         d.ident = static_cast<std::int32_t>(i + 1);
@@ -328,7 +316,7 @@ Expected<Info> info_of(const EEGStruct& eeg, const EEGLABOptions& options, const
             d.r[k] = static_cast<float>(p[k]);
         }
         eegPoints.push_back(d);
-        if (is_finite(p)) {
+        if (mne::is_finite(p)) {
             ch.chpos.r0 = {static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
             ch.chpos.ex.fill(0.0F);
             ch.eeg_loc[0] = ch.chpos.r0;
@@ -340,7 +328,7 @@ Expected<Info> info_of(const EEGStruct& eeg, const EEGLABOptions& options, const
     const std::array<mne::Vec3<double>, 3> directions{{{-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0}}};
     for (int k = 0; k < 3; ++k) {
         if (!fiducials[k] && nRadius > 0) {
-            fiducials[k] = scaled(directions[k], radius / nRadius);
+            fiducials[k] = mne::scaled(directions[k], radius / nRadius);
         }
         if (fiducials[k]) {
             DigPoint d;

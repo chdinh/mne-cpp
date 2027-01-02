@@ -140,6 +140,18 @@ template<std::floating_point T>
 }
 
 /**
+ * @param[in] vector   A vector, e.g. a position in mm.
+ * @param[in] factor   What to multiply it with, e.g. 1e-3.
+ * @return The product, e.g. the position in m.
+ * @since 3.0.0
+ */
+template<std::floating_point T>
+[[nodiscard]] constexpr Vec3<T> scaled(const Vec3<T>& vector, std::type_identity_t<T> factor) noexcept
+{
+    return {vector[0] * factor, vector[1] * factor, vector[2] * factor};
+}
+
+/**
  * Compares two vectors or fixed matrices relative to their size: |a - b| <= tolerance * min(|a|, |b|). Zeros are only
  * approximately equal to zeros, and nothing is to NaN.
  *

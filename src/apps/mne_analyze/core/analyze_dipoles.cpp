@@ -70,7 +70,7 @@ JSONArray mm_of(const Eigen::Vector3d& metres)
 }
 
 /** @return @p values times @p scale. */
-JSONArray scaled(const Eigen::RowVectorXd& values, double scale)
+JSONArray json_values(const Eigen::RowVectorXd& values, double scale)
 {
     std::vector<JSONValue> scaledValues;
     scaledValues.reserve(static_cast<std::size_t>(values.size()));
@@ -197,9 +197,9 @@ JSONObject dipoles_json(const AnalyzeSession& session, const std::vector<double>
                 entry.insert("correlation", course.correlation);
             }
             JSONObject courses;
-            courses.insert("times_ms", scaled(course.times, 1000.0));
-            courses.insert("amplitude_nam", scaled(course.amplitude, 1e9));
-            courses.insert("gof", scaled(course.gof, 1.0));
+            courses.insert("times_ms", json_values(course.times, 1000.0));
+            courses.insert("amplitude_nam", json_values(course.amplitude, 1e9));
+            courses.insert("gof", json_values(course.gof, 1.0));
             entry.insert("course", courses);
         }
         if (i == bestIndex) {
@@ -220,7 +220,7 @@ JSONObject dipoles_json(const AnalyzeSession& session, const std::vector<double>
         json.insert("explained_percent", *dipoles->explained);
     }
     if (dipoles->model_gof.size() > 0 && !dipoles->courses.empty()) {
-        json.insert("model", JSONObject{{"times_ms", scaled(dipoles->courses.front().times, 1000.0)}, {"gof", scaled(dipoles->model_gof, 1.0)}});
+        json.insert("model", JSONObject{{"times_ms", json_values(dipoles->courses.front().times, 1000.0)}, {"gof", json_values(dipoles->model_gof, 1.0)}});
     }
     json.insert("kept", static_cast<std::int64_t>(dipoles->kept.size()));
     return json;
@@ -1208,8 +1208,8 @@ void AnalyzeCommands::register_dipole_commands()
                 const double cosine = kept[i].dipole.Q.cast<double>().normalized().dot(kept[j].dipole.Q.cast<double>().normalized());
                 angleRow(at) = std::acos(std::clamp(cosine, -1.0, 1.0)) * 180.0 / std::numbers::pi;
             }
-            distances.append(scaled(distanceRow, 1.0));
-            angles.append(scaled(angleRow, 1.0));
+            distances.append(json_values(distanceRow, 1.0));
+            angles.append(json_values(angleRow, 1.0));
         }
         return JSONObject{{"count", static_cast<std::int64_t>(kept.size())}, {"dipoles", entries}, {"distances_mm", distances}, {"angles_deg", angles}};
     };

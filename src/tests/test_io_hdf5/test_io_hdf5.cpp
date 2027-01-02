@@ -49,6 +49,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <array>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -464,8 +465,7 @@ void fill_written_tree(HDF5WriteGroup& root)
     using T = HDF5Datatype;
     root.setAttribute("title", HDF5Value::fromString("MNE-CPP HDF5 writer"));
     root.setAttribute("version", HDF5Value::fromUnsigned({3, 0, 0}, {3}, T::integer(1, false)));
-    Eigen::MatrixXd matrix(3, 4);
-    matrix << 1.0, -2.5, 3.25, 1e-300, 0.0, -0.0, 1e300, 7.0 / 3.0, -1.0, 2.0, 3.0, 4.0;
+    const mne::Matrix<double> matrix{{1.0, -2.5, 3.25, 1e-300}, {0.0, -0.0, 1e300, 7.0 / 3.0}, {-1.0, 2.0, 3.0, 4.0}};
     HDF5WriteDataset& f8 = root.createDataset("float64_2d", HDF5Value::fromMatrix(matrix));
     f8.setAttribute("unit", HDF5Value::fromString("V"));
     f8.setAttribute("complex", HDF5Value::fromComplex({{1.0, -1.0}}, {}));
@@ -843,9 +843,11 @@ void TestIOHDF5::readsWhatH5ioReads()
         MNE_VERIFY2(diff.empty(), diff.c_str());
         // The objects as MNE-CPP builds them are the ones h5io wrote
         MNE_VERIFY2(objectsRead == h5io_objects(), differing_keys(objectsRead, h5io_objects()).c_str());
-        const Eigen::SparseMatrix<double> csc = objectsRead.find("csc")->toSparseMatrix().value();
-        MNE_COMPARE(Eigen::MatrixXd(csc), (Eigen::MatrixXd(2, 3) << 1, 0, 2, 0, 0, 3).finished());
-        MNE_COMPARE(objectsRead.find("array_f8")->toMatrix().value()(1, 2), 5.0 / 3.0);
+        // [[1, 0, 2], [0, 0, 3]] by columns
+        const mne::SparseMatrix<double> csc = objectsRead.find("csc")->toSparseMatrix().value();
+        MNE_VERIFY(csc.extent(0) == 2 && csc.extent(1) == 3 && std::ranges::equal(csc.values(), std::array{1.0, 2.0, 3.0}) &&
+                   std::ranges::equal(csc.inner_indices(), std::array{0, 0, 1}) && std::ranges::equal(csc.outer_starts(), std::array{0, 1, 1, 3}));
+        MNE_COMPARE((objectsRead.find("array_f8")->toMatrix().value()[1, 2]), 5.0 / 3.0);
         const auto missing = read_h5io(kData / "h5io_objects.h5", "mnepython");
         MNE_VERIFY(!missing && missing.error().code == ErrorCode::NotFound);
     } catch (const std::exception& e) {
@@ -1139,7 +1141,10 @@ void TestIOHDF5::refusesWhatH5ioDidNotWrite()
     // Old h5io wrote no shape: as scipy, it follows from the indices
     const H5ioValue csr = sparse("csr_matrix", false, {1, 2}, {0, 2}, {0, 1, 2}).value();
     MNE_VERIFY(csr.sparseShape() == std::make_pair(std::int64_t{2}, std::int64_t{3}));
-    MNE_COMPARE(csr.toSparseMatrix().value().coeff(1, 2), 2.0);
+    // The entries (0, 0) = 1 and (1, 2) = 2, stored by rows, come back by columns
+    const mne::SparseMatrix<double> byColumns = csr.toSparseMatrix().value();
+    MNE_VERIFY(std::ranges::equal(byColumns.values(), std::array{1.0, 2.0}) && std::ranges::equal(byColumns.inner_indices(), std::array{0, 1}) &&
+               std::ranges::equal(byColumns.outer_starts(), std::array{0, 1, 1, 2}));
     const H5ioValue csc = sparse("csc_matrix", false, {1, 2}, {0, 2}, {0, 1, 2}).value();
     MNE_VERIFY(csc.sparseShape() == std::make_pair(std::int64_t{3}, std::int64_t{2}));
     MNE_COMPARE(sparse("csr_matrix", true, {1}, {0}, {0, 1}).error().code, ErrorCode::Format);
@@ -1232,7 +1237,7 @@ void TestIOHDF5::readsMneObjectsOfH5io()
     MNE_VERIFY(projections_from_h5io(H5ioValue::none()).value().empty());
     const H5ioValue lcmv = read_h5io(tests / "test_inv_beamformer_io_python" / "data" / "lcmv-lcmv.h5", "mnepython").value();
     const Covariance cov = covariance_from_h5io(*lcmv.find("data_cov")).value();
-    MNE_VERIFY(static_cast<Eigen::Index>(cov.data.extent(0)) == 52 && static_cast<Eigen::Index>(cov.data.extent(1)) == 52 && cov.names.size() == 52 && is_approx(cov.data, cov.data.T(), 1e-12));
+    MNE_VERIFY(cov.data.extent(0) == 52 && cov.data.extent(1) == 52 && cov.names.size() == 52 && is_approx(cov.data, cov.data.T(), 1e-12));
     const Covariance back = covariance_from_h5io(h5io_from_covariance(cov)).value();
     MNE_VERIFY(back.data == cov.data && back.names == cov.names && back.nfree == cov.nfree && back.diag == cov.diag && back.projs.size() == cov.projs.size());
 
@@ -1250,7 +1255,8 @@ void TestIOHDF5::readsMneObjectsOfH5io()
         return info_from_h5io(dict).error().code;
     };
     H5ioValue badTransform = H5ioValue::dict();
-    badTransform.insert("trans", H5ioValue::matrix(Eigen::Matrix3d::Identity()));
+    const auto threeByThree = mne::identity_matrix<double>(3);
+    badTransform.insert("trans", H5ioValue::matrix(threeByThree));
     MNE_COMPARE(broken("dev_head_t", badTransform), ErrorCode::Format);
     H5ioValue badDig = H5ioValue::list();
     badDig.append(H5ioValue::dict());

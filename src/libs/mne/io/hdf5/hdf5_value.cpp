@@ -392,23 +392,23 @@ HDF5Value HDF5Value::fromString(std::string value, HDF5Datatype type)
 
 //=============================================================================================================
 
-HDF5Value HDF5Value::fromMatrix(const Eigen::MatrixXd& matrix)
+HDF5Value HDF5Value::fromMatrix(mne::MatrixView<const double> matrix)
 {
     std::vector<double> values;
-    values.reserve(static_cast<std::size_t>(matrix.size()));
-    for (Eigen::Index r = 0; r < matrix.rows(); ++r) {
-        for (Eigen::Index c = 0; c < matrix.cols(); ++c) {
-            values.push_back(matrix(r, c));
+    values.reserve(matrix.size());
+    for (std::size_t r = 0; r < matrix.extent(0); ++r) {
+        for (std::size_t c = 0; c < matrix.extent(1); ++c) {
+            values.push_back(matrix[r, c]);
         }
     }
-    return fromFloats(std::move(values), {static_cast<std::uint64_t>(matrix.rows()), static_cast<std::uint64_t>(matrix.cols())});
+    return fromFloats(std::move(values), {matrix.extent(0), matrix.extent(1)});
 }
 
 //=============================================================================================================
 
-HDF5Value HDF5Value::fromVector(const Eigen::VectorXd& vector)
+HDF5Value HDF5Value::fromVector(std::span<const double> vector)
 {
-    return fromFloats(std::vector<double>(vector.data(), vector.data() + vector.size()), {static_cast<std::uint64_t>(vector.size())});
+    return fromFloats(std::vector<double>(vector.begin(), vector.end()), {vector.size()});
 }
 
 //=============================================================================================================
@@ -572,7 +572,7 @@ Expected<std::vector<double>> HDF5Value::toDoubles() const
 
 //=============================================================================================================
 
-Expected<Eigen::MatrixXd> HDF5Value::toMatrix() const
+Expected<mne::Matrix<double>> HDF5Value::toMatrix() const
 {
     if (m_shape.size() > 2) {
         return wrong_kind(std::format("one- or two-dimensional ({} dimensions)", m_shape.size()));
@@ -581,15 +581,15 @@ Expected<Eigen::MatrixXd> HDF5Value::toMatrix() const
     if (!values) {
         return std::unexpected(values.error());
     }
-    const auto rows = static_cast<Eigen::Index>(m_shape.empty() ? (m_null ? 0 : 1) : m_shape[0]);
-    const auto cols = static_cast<Eigen::Index>(m_shape.size() == 2 ? m_shape[1] : (rows > 0 || !m_shape.empty() ? 1 : 0));
-    if (static_cast<std::size_t>(rows * cols) != values->size()) {
+    const auto rows = static_cast<std::size_t>(m_shape.empty() ? (m_null ? 0 : 1) : m_shape[0]);
+    const auto cols = static_cast<std::size_t>(m_shape.size() == 2 ? m_shape[1] : (rows > 0 || !m_shape.empty() ? 1 : 0));
+    if (rows * cols != values->size()) {
         return wrong_kind("consistent in shape and elements");
     }
-    Eigen::MatrixXd matrix(rows, cols);
-    for (Eigen::Index r = 0; r < rows; ++r) {
-        for (Eigen::Index c = 0; c < cols; ++c) {
-            matrix(r, c) = (*values)[static_cast<std::size_t>(r * cols + c)];
+    mne::Matrix<double> matrix(rows, cols);
+    for (std::size_t r = 0; r < rows; ++r) {
+        for (std::size_t c = 0; c < cols; ++c) {
+            matrix[r, c] = (*values)[r * cols + c];
         }
     }
     return matrix;
@@ -597,16 +597,12 @@ Expected<Eigen::MatrixXd> HDF5Value::toMatrix() const
 
 //=============================================================================================================
 
-Expected<Eigen::VectorXd> HDF5Value::toVector() const
+Expected<std::vector<double>> HDF5Value::toVector() const
 {
     if (m_shape.size() > 1) {
         return wrong_kind(std::format("one-dimensional ({} dimensions)", m_shape.size()));
     }
-    auto values = toDoubles();
-    if (!values) {
-        return std::unexpected(values.error());
-    }
-    return Eigen::VectorXd(Eigen::Map<const Eigen::VectorXd>(values->data(), static_cast<Eigen::Index>(values->size())));
+    return toDoubles();
 }
 
 //=============================================================================================================

@@ -455,7 +455,8 @@ void TestInvSourceEstimateH5Python::refusesOtherFiles()
         MNE_COMPARE(code(changed(set("vertices", strings))), ErrorCode::Format);
         MNE_COMPARE(code(changed(set("vertices", H5ioValue::array(HDF5Value::fromStrings({"a"}, {1}))))), ErrorCode::Format);
         MNE_COMPARE(code(changed(set("data", H5ioValue::array(HDF5Value::fromComplex({{1.0, 1.0}}, {1, 1}))))), ErrorCode::Unsupported);
-        MNE_COMPARE(code(changed(set("data", H5ioValue::matrix(Eigen::MatrixXd::Zero(3, 2))))), ErrorCode::Format);
+        const mne::Matrix<double> zeros(3, 2);
+        MNE_COMPARE(code(changed(set("data", H5ioValue::matrix(zeros)))), ErrorCode::Format);
         // MNE-Python before 0.21: the vertices of all source spaces in one array, of floats
         const auto older = changed([](H5ioValue& state) {
             std::vector<double> all;

@@ -162,6 +162,13 @@ H5ioValue vertices_value(const std::vector<VertexIndex>& vertices, std::size_t b
     return H5ioValue::array(HDF5Value::fromIntegers(v, {v.size()}));
 }
 
+/** @return The matrix in the type SourceMorph computes with. */
+Sparse eigen_sparse(const mne::SparseMatrix<double>& matrix)
+{
+    return Eigen::Map<const Sparse>(static_cast<Eigen::Index>(matrix.extent(0)), static_cast<Eigen::Index>(matrix.extent(1)), static_cast<Eigen::Index>(matrix.values().size()),
+                                    matrix.outer_starts().data(), matrix.inner_indices().data(), matrix.values().data());
+}
+
 } // namespace
 
 //=============================================================================================================
@@ -216,9 +223,9 @@ Expected<SourceMorph> mne::read_source_morph(const std::filesystem::path& path)
         settings.shape = Eigen::Vector3i(shape[0], shape[1], shape[2]);
     }
     if (const H5ioValue* affine = member(*state, "affine"); affine != nullptr && affine->kind() == H5ioKind::Array) {
-        const Eigen::MatrixXd a = affine->toMatrix().value_or(Eigen::MatrixXd());
-        if (a.rows() == 4 && a.cols() == 4) {
-            settings.affine = a;
+        const mne::Matrix<double> a = affine->toMatrix().value_or(mne::Matrix<double>());
+        if (a.extent(0) == 4 && a.extent(1) == 4) {
+            settings.affine = Eigen::Map<const Eigen::MatrixXd>(a.data_handle(), static_cast<Eigen::Index>(a.extent(0)), static_cast<Eigen::Index>(a.extent(1)));
         }
     }
 
@@ -244,7 +251,7 @@ Expected<SourceMorph> mne::read_source_morph(const std::filesystem::path& path)
         if (!m) {
             return std::unexpected(m.error());
         }
-        surface = *std::move(m);
+        surface = eigen_sparse(*m);
     }
     if (hasVolume) {
         const H5ioValue* volMat = member(*state, "vol_morph_mat");
@@ -270,7 +277,7 @@ Expected<SourceMorph> mne::read_source_morph(const std::filesystem::path& path)
         if (!m) {
             return std::unexpected(m.error());
         }
-        volume = *std::move(m);
+        volume = eigen_sparse(*m);
     }
     Sparse matrix = settings.kind == "surface" ? surface : (settings.kind == "volume" ? volume : block_diagonal(surface, volume));
     SourceMorph morph = SourceMorph::fromMatrix(std::move(settings), from, to, std::move(matrix));
@@ -299,7 +306,7 @@ Expected<void> mne::write_source_morph(const std::filesystem::path& path, const 
 
     H5ioValue state = H5ioValue::dict();
     if (s.kind == "volume" && s.shape.prod() > 0) {
-        state.insert("affine", H5ioValue::matrix(s.affine));
+        state.insert("affine", H5ioValue::matrix(mne::MatrixView<const double>(s.affine.data(), 4, 4)));
     } else {
         state.insert("affine", H5ioValue::none());
     }

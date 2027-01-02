@@ -62,6 +62,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include <numeric>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -407,17 +408,19 @@ void TestInvBeamformerIOPython::refusesOtherFiles()
             MNE_VERIFY(complex->maxPowerOri.size() == 0);
             MNE_VERIFY(complex->pickOri == real.pickOri && complex->weightNorm == real.weightNorm && complex->chNames == real.chNames);
         }
-        MNE_COMPARE(changed("lcmv-lcmv.h5", set("weights", H5ioValue::matrix(Eigen::MatrixXd::Zero(42, 3)))), ErrorCode::Format);
-        MNE_COMPARE(changed("lcmv-lcmv.h5", set("weights", H5ioValue::matrix(Eigen::MatrixXd::Zero(3, 52)))), ErrorCode::Format);
-        MNE_COMPARE(changed("lcmv-lcmv.h5", set("whitener", H5ioValue::vector(Eigen::VectorXd::Zero(3)))), ErrorCode::Format);
-        MNE_COMPARE(changed("lcmv-lcmv.h5", set("source_nn", H5ioValue::matrix(Eigen::MatrixXd::Zero(42, 2)))), ErrorCode::Format);
+        const auto zeros = [](std::size_t rows, std::size_t columns) {
+            const mne::Matrix<double> matrix(rows, columns);
+            return H5ioValue::matrix(matrix);
+        };
+        MNE_COMPARE(changed("lcmv-lcmv.h5", set("weights", zeros(42, 3))), ErrorCode::Format);
+        MNE_COMPARE(changed("lcmv-lcmv.h5", set("weights", zeros(3, 52))), ErrorCode::Format);
+        MNE_COMPARE(changed("lcmv-lcmv.h5", set("whitener", H5ioValue::vector(std::vector<double>(3, 0.0)))), ErrorCode::Format);
+        MNE_COMPARE(changed("lcmv-lcmv.h5", set("source_nn", zeros(42, 2))), ErrorCode::Format);
         MNE_COMPARE(changed("lcmv-lcmv.h5", set("max_power_ori", H5ioValue::array(HDF5Value::fromStrings({"a"}, {1})))), ErrorCode::Format);
         // The vertices of MNE-Python before 0.21 (one array), the other options
         const auto older = read_beamformer(mne::test::h5io_variant(kData / "lcmv-lcmv.h5", "mnepython", dir.file_path("older-lcmv.h5"), [](H5ioValue& state) {
-            Eigen::VectorXd all(42);
-            for (Eigen::Index i = 0; i < 42; ++i) {
-                all[i] = static_cast<double>(i);
-            }
+            std::vector<double> all(42);
+            std::iota(all.begin(), all.end(), 0.0);
             state.insert("vertices", H5ioValue::vector(all));
             state.insert("weight_norm", H5ioValue::string("nai"));
             state.insert("pick_ori", H5ioValue::string("normal"));

@@ -28,6 +28,7 @@
 #include <mne/io/hdf5/hdf5_file.h>
 #include <mne/io/hdf5/hdf5_value.h>
 #include <mne/io/hdf5/hdf5_writer.h>
+#include <mne/math/geometry.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -303,7 +304,7 @@ std::optional<std::pair<std::int64_t, std::int32_t>> parse_date(const std::strin
     return std::pair(secs, usecs);
 }
 
-DigPoint dig_point(std::int32_t kind, std::int32_t ident, std::int32_t frame, const Eigen::Vector3d& r)
+DigPoint dig_point(std::int32_t kind, std::int32_t ident, std::int32_t frame, const mne::Vec3<double>& r)
 {
     DigPoint d;
     d.kind = kind;
@@ -475,12 +476,12 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         return std::unexpected(Error(ErrorCode::Unsupported, std::format("{}: length unit \"{}\" is not supported", utf8_from_path(path.filename()), lengthUnit)));
     }
     auto position = [&](const std::vector<double>& p, int index) {
-        Eigen::Vector3d r = Eigen::Vector3d::Zero();
+        mne::Vec3<double> r{};
         const auto i = static_cast<std::size_t>(index - 1);
         for (std::size_t k = 0; k < posColumns; ++k) {
-            r[static_cast<Eigen::Index>(k)] = p[i * posColumns + k];
+            r[k] = p[i * posColumns + k];
         }
-        return Eigen::Vector3d(r * lengthScale);
+        return mne::scaled(r, lengthScale);
     };
 
     const std::string manufacturer = text_at(root, "nirs/metaDataTags/ManufacturerName").value_or(std::string());
@@ -583,8 +584,8 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         }
         ChannelInfo ch = detail::make_channel(name, type, static_cast<int>(c));
         ch.cal = static_cast<float>(*cal);
-        const Eigen::Vector3d sp = position(src, s);
-        const Eigen::Vector3d dp = position(det, d);
+        const mne::Vec3<double> sp = position(src, s);
+        const mne::Vec3<double> dp = position(det, d);
         for (int axis = 0; axis < 3; ++axis) {
             ch.chpos.r0[axis] = static_cast<float>((sp[axis] + dp[axis]) / 2.0);
             ch.chpos.ex[axis] = static_cast<float>(sp[axis]);
@@ -608,11 +609,11 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         const std::vector<std::string> names2 = labelsValue ? labelsValue->strings() : std::vector<std::string>();
         auto landmarkDims = root.dataset("nirs/probe/landmarkPos3D");
         const std::size_t cols = landmarkDims && landmarkDims->dataspace().dims().size() == 2 ? static_cast<std::size_t>(landmarkDims->dataspace().dims()[1]) : 3;
-        std::array<std::optional<Eigen::Vector3d>, 3> fids; // LPA, nasion, RPA
-        std::vector<Eigen::Vector3d> extra;
+        std::array<std::optional<mne::Vec3<double>>, 3> fids; // LPA, nasion, RPA
+        std::vector<mne::Vec3<double>> extra;
         for (std::size_t i = 0; i < names2.size() && (i + 1) * cols <= landmarks.size(); ++i) {
             // Scaled to m as the optodes (MNE-Python 1.13 divides by the scale)
-            const Eigen::Vector3d r = Eigen::Vector3d(landmarks[i * cols], landmarks[i * cols + 1], landmarks[i * cols + 2]) * lengthScale;
+            const mne::Vec3<double> r = mne::scaled(mne::Vec3<double>{landmarks[i * cols], landmarks[i * cols + 1], landmarks[i * cols + 2]}, lengthScale);
             std::string label = names2[i];
             std::ranges::transform(label, label.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
             if (label == "lpa" || label == "al") {
@@ -636,15 +637,15 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         if (frame == FIFFV_COORD_HEAD && !fids[0] && !fids[1] && !fids[2] && !extra.empty()) {
             double radius = 0.0;
             int n = 0;
-            for (const Eigen::Vector3d& r : extra) {
-                if (r.allFinite()) {
-                    radius += r.norm();
+            for (const mne::Vec3<double>& r : extra) {
+                if (mne::is_finite(r)) {
+                    radius += mne::norm(r);
                     ++n;
                 }
             }
-            const std::array<Eigen::Vector3d, 3> directions{Eigen::Vector3d(-1, 0, 0), Eigen::Vector3d(0, 1, 0), Eigen::Vector3d(1, 0, 0)};
+            const std::array<mne::Vec3<double>, 3> directions{{{-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0}}};
             for (int k = 0; k < 3 && n > 0; ++k) {
-                info.dig.push_back(dig_point(FIFFV_POINT_CARDINAL, k + 1, FIFFV_COORD_HEAD, directions[static_cast<std::size_t>(k)] * (radius / n)));
+                info.dig.push_back(dig_point(FIFFV_POINT_CARDINAL, k + 1, FIFFV_COORD_HEAD, mne::scaled(directions[static_cast<std::size_t>(k)], radius / n)));
             }
         }
     } else {
@@ -661,7 +662,7 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
             info.dig.push_back(d);
         }
         for (std::size_t i = 0; i < info.chs.size(); ++i) {
-            info.dig.push_back(dig_point(FIFFV_POINT_EEG, static_cast<std::int32_t>(i + 1), FIFFV_COORD_HEAD, Eigen::Map<const Eigen::Vector3f>(info.chs[i].chpos.r0.data()).cast<double>()));
+            info.dig.push_back(dig_point(FIFFV_POINT_EEG, static_cast<std::int32_t>(i + 1), FIFFV_COORD_HEAD, {info.chs[i].chpos.r0[0], info.chs[i].chpos.r0[1], info.chs[i].chpos.r0[2]}));
         }
     }
 
@@ -957,10 +958,10 @@ Expected<void> mne::write_raw_snirf(const std::filesystem::path& path, const Raw
 
     HDF5WriteGroup& block = nirs.createGroup("data1");
     const mne::Matrix<double> samples = data.transpose();
-    block.createDataset("dataTimeSeries", HDF5Value::fromMatrix(Eigen::Map<const Eigen::MatrixXd>(samples.data_handle(), static_cast<Eigen::Index>(samples.extent(0)), static_cast<Eigen::Index>(samples.extent(1)))));
+    block.createDataset("dataTimeSeries", HDF5Value::fromMatrix(samples));
     // A single sample still needs a rate. Two entries encode onset and period.
-    Eigen::VectorXd t(std::max<Eigen::Index>(static_cast<Eigen::Index>(data.extent(1)), 2));
-    for (Eigen::Index i = 0; i < t.size(); ++i) {
+    std::vector<double> t(std::max<std::size_t>(data.extent(1), 2));
+    for (std::size_t i = 0; i < t.size(); ++i) {
         t[i] = static_cast<double>(i) / rate;
     }
     block.createDataset("time", HDF5Value::fromVector(t));
@@ -995,20 +996,24 @@ Expected<void> mne::write_raw_snirf(const std::filesystem::path& path, const Raw
     probe.createDataset("sourceLabels", labelArray(sources, 'S'));
     probe.createDataset("detectorLabels", labelArray(detectors, 'D'));
     probe.createDataset("wavelengths", HDF5Value::fromFloats(wavelengths, {wavelengths.size()}));
-    Eigen::MatrixXd srcPos(static_cast<Eigen::Index>(sources.size()), 3);
-    Eigen::MatrixXd detPos(static_cast<Eigen::Index>(detectors.size()), 3);
+    mne::Matrix<double> srcPos(sources.size(), 3);
+    mne::Matrix<double> detPos(detectors.size(), 3);
     for (std::size_t k = 0; k < sources.size(); ++k) {
         const auto i = static_cast<std::size_t>(std::ranges::find_if(parsed, [&](const auto& p) { return std::get<0>(p) == sources[k]; }) - parsed.begin());
-        srcPos.row(static_cast<Eigen::Index>(k)) = Eigen::Map<const Eigen::Vector3f>(info.chs[i].chpos.ex.data()).cast<double>().transpose();
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            srcPos[k, axis] = info.chs[i].chpos.ex[axis];
+        }
     }
     for (std::size_t k = 0; k < detectors.size(); ++k) {
         const auto i = static_cast<std::size_t>(std::ranges::find_if(parsed, [&](const auto& p) { return std::get<1>(p) == detectors[k]; }) - parsed.begin());
-        detPos.row(static_cast<Eigen::Index>(k)) = Eigen::Map<const Eigen::Vector3f>(info.chs[i].chpos.ey.data()).cast<double>().transpose();
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            detPos[k, axis] = info.chs[i].chpos.ey[axis];
+        }
     }
     probe.createDataset("sourcePos3D", HDF5Value::fromMatrix(srcPos));
     probe.createDataset("detectorPos3D", HDF5Value::fromMatrix(detPos));
     if (!info.dig.empty()) {
-        Eigen::MatrixXd positions(static_cast<Eigen::Index>(info.dig.size()), 3);
+        mne::Matrix<double> positions(info.dig.size(), 3);
         std::vector<std::string> names;
         std::size_t width = 1;
         for (std::size_t i = 0; i < info.dig.size(); ++i) {
@@ -1020,7 +1025,9 @@ Expected<void> mne::write_raw_snirf(const std::filesystem::path& path, const Raw
                 names.push_back(std::format("HP_{}", d.ident));
             }
             width = std::max(width, names.back().size());
-            positions.row(static_cast<Eigen::Index>(i)) << d.r[0], d.r[1], d.r[2];
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                positions[i, axis] = d.r[axis];
+            }
         }
         probe.createDataset("landmarkPos3D", HDF5Value::fromMatrix(positions));
         const std::uint64_t n = names.size();
