@@ -145,7 +145,7 @@ public:
     }
 
     /**
-     * Writes a matrix row by row, as numpy.array([[...], [...]]): `Matrix<int>{{10, 0, 1}, {20, 1, 0}}`.
+     * Writes a matrix row by row, as numpy.array([[...], [...]]): `{{10, 0, 1}, {20, 1, 0}}` has two rows.
      *
      * @param[in] rows   The rows, all of the same length; throws std::invalid_argument otherwise.
      * @since 3.0.0
