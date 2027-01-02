@@ -28,6 +28,7 @@ set(SOURCES
     analyze_scripts.cpp
     analyze_batch.cpp
     analyze_session.cpp
+    analyze_ubm_crossvalidation.cpp
     analyze_ubm_probe.cpp
 )
 
@@ -51,6 +52,7 @@ set(HEADERS
     analyze_results.h
     analyze_schema.h
     analyze_session.h
+    analyze_ubm_crossvalidation.h
     analyze_ubm_probe.h
 )
 

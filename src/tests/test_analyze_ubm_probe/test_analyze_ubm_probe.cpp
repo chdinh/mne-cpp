@@ -16,6 +16,7 @@
 
 #include "../common/mne_test.h"
 #include "../../apps/common/ubm_event_p.h"
+#include <analyze_ubm_crossvalidation.h>
 #include <analyze_ubm_probe.h>
 #include <mne/base/byte_stream.h>
 #include <mne/base/json.h>
@@ -36,6 +37,7 @@
 #include <cstdlib>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <limits>
 #include <span>
 #include <string>
@@ -64,6 +66,7 @@ public:
         MNE_VERIFY(m_dir.is_valid());
         MNE_VERIFY(m_registry.add(analyze_ubm_probe_command()));
         MNE_VERIFY(m_registry.add(analyze_ubm_decode_command()));
+        MNE_VERIFY(m_registry.add(analyze_ubm_crossvalidate_command()));
         const auto entry = m_registry.find(command);
         MNE_VERIFY(entry && !entry->examples.empty());
         MNE_VERIFY(entry->effects == EffectWriteFile);
@@ -320,6 +323,73 @@ public:
         MNE_VERIFY(!std::filesystem::exists(file.parent_path()));
     }
 
+    void crossValidatesAsTheTutorial()
+    {
+        const auto entry = m_registry.find("analyze.ubm.crossvalidate");
+        MNE_VERIFY(entry && !entry->examples.empty());
+        auto params = entry->examples.front();
+        params["model"] = utf8_from_path(m_dir.file_path("unavailable.onnx"));
+        const auto absent = m_registry.invoke(entry->id, params);
+        MNE_VERIFY(!absent && absent.error().code == "not_found" && !absent.error().hint.empty());
+#ifdef MNE_ANALYZE_HAS_ONNX
+        const auto raw = resource_path("data/MNE-sample-data/MEG/sample/sample_audvis_raw.fif");
+        if (!std::filesystem::is_regular_file(raw)) {
+            MNE_SKIP("MNE sample recording unavailable");
+        }
+        params["raw"] = utf8_from_path(raw);
+        params["model"] = MNE_UBM_TEST_DATA "test_only_eeg_moments_1s.onnx";
+        const auto result = m_registry.invoke(entry->id, params);
+        MNE_VERIFY2(result, result ? "" : result.error().message.c_str());
+        MNE_VERIFY(check_json_schema(*result, entry->result).empty());
+        const JSONValue& report = *result;
+        MNE_COMPARE(report["stim_channel"].to_std_string(), std::string("STI 014"));
+        MNE_COMPARE(report["window_s"].to_double(), 1.0);
+        MNE_COMPARE(report["trials"].to_int(), 289);
+        MNE_COMPARE(report["overlapping_trials"].to_int(), 273);
+        MNE_COMPARE(report["incomplete_trials"].to_int(), 0);
+        const std::array<int, 4> trials{72, 73, 73, 71};
+        for (std::size_t c = 0; c < trials.size(); ++c) {
+            MNE_COMPARE(report["conditions"][c]["trials"].to_int(), trials[c]);
+        }
+        MNE_VERIFY(std::abs(report["chance"].to_double() - 73.0 / 289.0) < 1e-12);
+
+        // universal_brain 0.1.1 and scikit-learn 1.10.0 on the same recording. The signal's 68.2 % +- 5.5 % is also what the
+        // published eeg_meg_decoding tutorial prints. The encoder here returns the mean and power of each half second
+        struct Expected
+        {
+            const char* key;
+            std::array<double, 5> folds;
+            int correct;
+            std::array<std::array<int, 4>, 4> confusion;
+        };
+        const std::array<Expected, 2> expected{{{"signal", {37.0 / 58, 41.0 / 58, 35.0 / 58, 44.0 / 58, 40.0 / 57}, 197, {{{35, 31, 2, 4}, {24, 45, 1, 3}, {4, 2, 61, 6}, {5, 5, 5, 56}}}},
+                                                {"model", {20.0 / 58, 14.0 / 58, 21.0 / 58, 22.0 / 58, 22.0 / 57}, 99, {{{14, 17, 24, 17}, {14, 26, 27, 6}, {12, 4, 44, 13}, {14, 10, 32, 15}}}}}};
+        for (const Expected& e : expected) {
+            const JSONValue& accuracy = report[e.key];
+            MNE_COMPARE(accuracy["correct"].to_int(), e.correct);
+            for (std::size_t f = 0; f < e.folds.size(); ++f) {
+                MNE_VERIFY2(std::abs(accuracy["folds"][f].to_double() - e.folds[f]) < 1e-12, std::format("{} fold {}: {}", e.key, f, accuracy["folds"][f].to_double()).c_str());
+            }
+            for (std::size_t r = 0; r < 4; ++r) {
+                for (std::size_t c = 0; c < 4; ++c) {
+                    MNE_COMPARE(accuracy["confusion"][r][c].to_int(), e.confusion[r][c]);
+                }
+            }
+        }
+        // scipy.stats.binomtest(197, 289).proportion_ci(method="wilson")
+        MNE_VERIFY(std::abs(report["signal"]["interval"][0].to_double() - 0.6258714383056938) < 1e-9);
+        MNE_VERIFY(std::abs(report["signal"]["interval"][1].to_double() - 0.7326843496037332) < 1e-9);
+
+        // A code that never occurs, one that is given twice and more folds than trials are refused before the long part
+        for (const JSONArray& ids : {JSONArray{1, 77}, JSONArray{2, 2}}) {
+            auto wrong = params;
+            wrong["condition_ids"] = ids;
+            const auto refused = m_registry.invoke(entry->id, wrong);
+            MNE_VERIFY(!refused && refused.error().code == "invalid_params" && !refused.error().hint.empty());
+        }
+#endif
+    }
+
     void closedFormReplay()
     {
 #ifdef MNE_ANALYZE_HAS_ONNX
@@ -530,4 +600,4 @@ private:
     JSONObject m_example;
 };
 
-MNE_TEST_MAIN(TestAnalyzeUBMProbe, MNE_TEST(heldOutDecisions), MNE_TEST(invalidInputs), MNE_TEST(sensorGeometry), MNE_TEST(sampleSensorGeometry), MNE_TEST(eventPooling), MNE_TEST(recordingIntervals), MNE_TEST(closedFormReplay), MNE_TEST(sampleDecoding), MNE_TEST(overwritePermission))
+MNE_TEST_MAIN(TestAnalyzeUBMProbe, MNE_TEST(heldOutDecisions), MNE_TEST(invalidInputs), MNE_TEST(sensorGeometry), MNE_TEST(sampleSensorGeometry), MNE_TEST(eventPooling), MNE_TEST(recordingIntervals), MNE_TEST(crossValidatesAsTheTutorial), MNE_TEST(closedFormReplay), MNE_TEST(sampleDecoding), MNE_TEST(overwritePermission))

@@ -109,8 +109,8 @@ inline std::string ubm_event_recipe(const JSONArray& channels)
     return "mne-cpp.ubm-event-mean/1:" + to_hex(SHA256::hash(JSONDocument(channels).to_json(JSONDocument::Compact)));
 }
 
-/** Load the fixed eight-second CPU export after backend registration. @since 3.0.0 */
-inline Expected<UniversalBrainEncoder> load_ubm_event_encoder(const std::string& model)
+/** Load a CPU export after backend registration: of eight seconds, or with @p anyWindow of any length. @since 3.0.0 */
+inline Expected<UniversalBrainEncoder> load_ubm_event_encoder(const std::string& model, bool anyWindow = false)
 {
     const std::array variants{ModelVariant{.file = model, .format = "onnx", .backend = "onnx", .device = InferenceDevice::Cpu, .precision = ModelPrecision::Float32}};
     auto encoder = UniversalBrainEncoder::load(variants, {}, InferencePlacement{.threads = 1, .spinning = false});
@@ -126,7 +126,7 @@ inline Expected<UniversalBrainEncoder> load_ubm_event_encoder(const std::string&
     const bool released = weights == "release facebook/universal-brain-" + size && licence == "CC-BY-NC-4.0" && digest.size() == 64 && !attribution.empty();
     const bool random = weights.starts_with("random initialisation, seed ") && licence == "none (random initialisation)" && digest.empty();
     if (encoder->metadata("mne_cpp.model") != "universal-brain" || size.empty() || (!released && !random) ||
-        (modality != "meg" && modality != "eeg") || encoder->features() != (modality == "meg" ? 8 : 3) || encoder->samples() != 1600 || encoder->width() > 768) {
+        (modality != "meg" && modality != "eeg") || encoder->features() != (modality == "meg" ? 8 : 3) || (!anyWindow && encoder->samples() != 1600) || encoder->width() > 768) {
         return fail(ErrorCode::Format, "Missing or inconsistent UBM encoder metadata or shape.");
     }
     return encoder;

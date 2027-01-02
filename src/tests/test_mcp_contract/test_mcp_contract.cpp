@@ -1509,6 +1509,7 @@ Contract analyze_contract()
                       {"analyze.batch.run", "requires a BIDS dataset and saved recipe; the transfer-recipe workflow runs and resumes both recordings"},
                       {"analyze.recipe.save", "saving requires a processed result; test_analyze_headless_preprocess saves a resampling recipe"},
                       {"analyze.recipe.apply", "no recipe is staged here; test_analyze_headless_preprocess verifies rebinding to another input"},
+                      {"analyze.ubm.crossvalidate", "the example requires a separately obtained ONNX encoder; test_analyze_ubm_probe runs it with a weight-free one on the sample recording"},
                       {"analyze.ubm.decode", "the example requires a separately obtained ONNX encoder; no UBM weights ship in the test installation"},
                       {"analyze.anatomy.recon_all", "needs FreeSurfer, which the test machines have not (FREESURFER_HOME); test_analyze_headless runs it with a stand-in"},
                       {"analyze.anatomy.watershed", "needs FreeSurfer's mri_watershed, which the test machines have not; test_analyze_headless runs it with a stand-in"},
