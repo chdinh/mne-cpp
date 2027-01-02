@@ -1346,6 +1346,9 @@
       "test_ml_models": {
         "qt_free": true
       },
+      "test_ml_ridge_classifier": {
+        "qt_free": true
+      },
       "test_ml_riemannian_mdm": {
         "qt_free": true
       },
