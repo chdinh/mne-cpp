@@ -182,7 +182,8 @@ public:
      * All data sets must have the same channels and time instants. The result carries
      * the union of the bad channels, the weighted sum of the data, a comment such as
      * "0.474 × A + 0.526 × B" and nave = 1 / sum(w_i^2 / nave_i), rounded to an
-     * integer as required by the FIFF format.
+     * integer as required by the FIFF format. Standard errors of independent averages combine to the standard error of
+     * the combined average, sqrt(sum(w_i^2 * error_i^2)); averages and standard errors cannot be mixed.
      *
      * @param[in] evokeds    The evoked data sets.
      * @param[in] weights    One weight per data set.

@@ -224,8 +224,13 @@ Evoked Evoked::combine(const std::vector<Evoked>& evokeds, std::span<const doubl
             Log::warning("[Evoked::combine] All evoked data must have the same channels and times.");
             return Evoked();
         }
+        if ((e.aspect_kind == FIFFV_ASPECT_STD_ERR) != (ref.aspect_kind == FIFFV_ASPECT_STD_ERR)) {
+            Log::warning("[Evoked::combine] An average cannot be combined with a standard error.");
+            return Evoked();
+        }
     }
 
+    const bool errors = ref.aspect_kind == FIFFV_ASPECT_STD_ERR;
     Evoked res(ref);
     res.data = mne::Matrix<double>(ref.data.extent(0), ref.data.extent(1));
     double invNave = 0.0;
@@ -233,7 +238,7 @@ Evoked Evoked::combine(const std::vector<Evoked>& evokeds, std::span<const doubl
     for (int i = 0; i < std::ssize(evokeds); ++i) {
         const Evoked& e = evokeds[i];
         const double w = weights[static_cast<std::size_t>(i)];
-        std::transform(res.data.data_handle(), res.data.data_handle() + res.data.size(), e.data.data_handle(), res.data.data_handle(), [w](double sum, double value) { return sum + w * value; });
+        std::transform(res.data.data_handle(), res.data.data_handle() + res.data.size(), e.data.data_handle(), res.data.data_handle(), [w, errors](double sum, double value) { return errors ? std::hypot(sum, w * value) : sum + w * value; });
         invNave += w * w / e.nave;
         for (const std::string& bad : e.info.bads) {
             if (!mne::has_channel(res.info.bads, bad)) {

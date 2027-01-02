@@ -96,7 +96,7 @@ struct CORESHARED_EXPORT AverageCategory
     float bmin = 0.0f;                /**< Baseline min (s). */
     float bmax = 0.0f;                /**< Baseline max (s). */
     bool doBaseline = false;          /**< Should we baseline? */
-    bool doStdErr = false;            /**< Compute std error of mean? */
+    bool doStdErr = false;            /**< Also give the standard error of the mean, as an evoked data set of its own after the average. */
     bool doAbs = false;               /**< Compute absolute values? */
     float color[3] = {0, 0, 0};       /**< Display color (unused in batch). */
 };

@@ -646,6 +646,9 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
             }
             // Report results
             for (int j = 0; j < std::ssize(evokedSet.evoked); ++j) {
+                if (evokedSet.evoked[j].aspect_kind == FIFFV_ASPECT_STD_ERR) {
+                    continue; // of the average before it
+                }
                 nave += evokedSet.evoked[j].nave;
                 Log::info("  {} : {} averages", evokedSet.evoked[j].comment, evokedSet.evoked[j].nave);
             }

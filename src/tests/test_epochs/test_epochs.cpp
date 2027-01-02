@@ -15,8 +15,12 @@
 //=============================================================================================================
 
 #include "../common/mne_test.h"
+#include <mne/base/temporary_directory.h>
+#include <mne/core/average_description.h>
 #include <mne/core/epochs.h>
 #include <mne/core/evoked.h>
+#include <mne/core/evoked_set.h>
+#include <mne/io/fiff/fiff_evoked_io.h>
 
 #include "../test_io_raw_writer/raw_writer_fixture.h"
 
@@ -31,6 +35,7 @@
 //=============================================================================================================
 
 #include <vector>
+#include <algorithm>
 #include <map>
 #include <span>
 #include <string>
@@ -59,6 +64,7 @@ public:
     void testAverage();
     void testPickedChannels();
     void testAverageSkipsOtherSizes();
+    void testStandardError();
     void testToMatrixList();
     void testTimestamps();
     void testEmptyInput();
@@ -324,10 +330,72 @@ void TestEpochs::testAverageSkipsOtherSizes()
     MNE_COMPARE(evoked.data, mne::filled_matrix<double>(2, 4, 2.0));
 }
 
+void TestEpochs::testStandardError()
+{
+    // The option of an averaging description was read, and no standard error was given
+    const Raw raw = mne::test::make_recording();
+    const mne::Matrix<int> events{{1000, 0, 1}, {2000, 0, 1}, {3000, 0, 1}};
+    AverageCategory category;
+    category.comment = "tones";
+    category.events = {1};
+    category.tmin = -0.1f;
+    category.tmax = 0.2f;
+    category.doStdErr = true;
+    AverageDescription description;
+    description.categories = {category};
+    std::string log;
+    EvokedSet set = EvokedSet::computeAverages(raw, description, events.view(), log);
+    MNE_COMPARE(set.evoked.size(), std::size_t{2});
+    const Evoked& average = set.evoked[0];
+    const Evoked& error = set.evoked[1];
+    MNE_COMPARE(average.aspect_kind, FIFFV_ASPECT_AVERAGE);
+    MNE_COMPARE(error.aspect_kind, FIFFV_ASPECT_STD_ERR);
+    MNE_COMPARE(error.comment, std::string("tones"));
+    MNE_COMPARE(error.nave, 3);
+
+    // s / sqrt(n) from its definition, in two passes over the epochs
+    const Epochs epochs = Epochs::readEpochs(raw, events.view(), -0.1f, 0.2f, 1, {});
+    MNE_COMPARE(epochs.size(), std::size_t{3});
+    double largest = 0.0;
+    for (std::size_t t = 0; t < error.data.extent(1); ++t) {
+        for (std::size_t channel = 0; channel < error.data.extent(0); ++channel) {
+            double squares = 0.0;
+            for (const auto& epoch : epochs) {
+                squares += std::pow(epoch->data[channel, t] - average.data[channel, t], 2);
+            }
+            const double expected = std::sqrt(squares / 2.0) / std::sqrt(3.0);
+            MNE_VERIFY(std::abs(error.data[channel, t] - expected) <= 1e-12 * std::max(expected, 1e-9));
+            largest = std::max(largest, expected);
+        }
+    }
+    MNE_VERIFY(largest > 1e-6);
+
+    // Saved and read again it is still a standard error
+    const mne::TemporaryDirectory directory;
+    const auto path = directory.file_path("tones-ave.fif");
+    MNE_VERIFY(write_evokeds(path, set).has_value());
+    const auto read = read_evokeds(path);
+    MNE_VERIFY(read && read->evoked.size() == 2);
+    MNE_COMPARE(read->evoked[0].aspect_kind, FIFFV_ASPECT_AVERAGE);
+    MNE_COMPARE(read->evoked[1].aspect_kind, FIFFV_ASPECT_STD_ERR);
+
+    // The errors 3 and 4 of two averages with equal weights give sqrt(1.5^2 + 2^2) = 2.5, not their mean
+    Evoked first = error;
+    Evoked second = error;
+    std::fill_n(first.data.data_handle(), first.data.size(), 3.0);
+    std::fill_n(second.data.data_handle(), second.data.size(), 4.0);
+    const Evoked combined = Evoked::combine({first, second}, Evoked::CombineWeights::Equal);
+    MNE_COMPARE(combined.aspect_kind, FIFFV_ASPECT_STD_ERR);
+    MNE_VERIFY(mne::is_approx(combined.data, mne::filled_matrix<double>(first.data.extent(0), first.data.extent(1), 2.5), 1e-14));
+    MNE_VERIFY(Evoked::combine({average, error}, Evoked::CombineWeights::Equal).empty());
+}
+
+//=============================================================================================================
+
 //=============================================================================================================
 
 void TestEpochs::cleanupTestCase()
 {
 }
 
-MNE_TEST_MAIN(TestEpochs, MNE_TEST(testFixedLengthBasic), MNE_TEST(testFixedLengthCount), MNE_TEST(testFixedLengthOverlap), MNE_TEST(testFixedLengthDropLast), MNE_TEST(testFixedLengthKeepLast), MNE_TEST(testConcatenate), MNE_TEST(testAverage), MNE_TEST(testPickedChannels), MNE_TEST(testAverageSkipsOtherSizes), MNE_TEST(testToMatrixList), MNE_TEST(testTimestamps), MNE_TEST(testEmptyInput), MNE_TEST(testInvalidParams), MNE_TEST_DATA(testFixedLengthMatchesMnePython))
+MNE_TEST_MAIN(TestEpochs, MNE_TEST(testFixedLengthBasic), MNE_TEST(testFixedLengthCount), MNE_TEST(testFixedLengthOverlap), MNE_TEST(testFixedLengthDropLast), MNE_TEST(testFixedLengthKeepLast), MNE_TEST(testConcatenate), MNE_TEST(testAverage), MNE_TEST(testPickedChannels), MNE_TEST(testAverageSkipsOtherSizes), MNE_TEST(testStandardError), MNE_TEST(testToMatrixList), MNE_TEST(testTimestamps), MNE_TEST(testEmptyInput), MNE_TEST(testInvalidParams), MNE_TEST_DATA(testFixedLengthMatchesMnePython))

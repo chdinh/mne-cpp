@@ -174,7 +174,9 @@ public:
      * @param[in] desc          The averaging description (categories, rejection, etc.).
      * @param[in] events        Event matrix (nEvents x 3): [sample, from, to].
      * @param[out] log          Processing log output.
-     * @return EvokedSet containing one Evoked per category, or empty set on failure.
+     * @return The average of each category, followed by its standard error (s / sqrt(n), with the unbiased standard
+     *         deviation s of the epochs) where AverageCategory::doStdErr asks for it, with the aspect kind
+     *         FIFFV_ASPECT_STD_ERR and the same comment; an empty set on failure.
      */
     static EvokedSet computeAverages(const Raw& raw,
                                      const AverageDescription& desc,

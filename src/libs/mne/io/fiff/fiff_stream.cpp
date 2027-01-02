@@ -2959,7 +2959,7 @@ fiff_long_t FIFFStream::write_evoked_set(const EvokedSet& p_EvokedSet)
 
         this->start_block(FIFFB_ASPECT);
 
-        int aspectKind = FIFFV_ASPECT_AVERAGE;
+        int aspectKind = evoked.aspect_kind == FIFFV_ASPECT_STD_ERR ? FIFFV_ASPECT_STD_ERR : FIFFV_ASPECT_AVERAGE;
         this->write_int(FIFF_ASPECT_KIND, &aspectKind);
 
         int nave = evoked.nave;

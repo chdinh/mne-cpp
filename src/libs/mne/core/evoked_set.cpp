@@ -261,6 +261,9 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
 
         // Accumulator
         mne::Matrix<double> sumData(static_cast<std::size_t>(nchan), static_cast<std::size_t>(ns));
+        // The mean so far and the sum of squared deviations from it (Welford), which lose no digits to a large offset
+        mne::Matrix<double> mean(cat.doStdErr ? sumData.extent(0) : 0, cat.doStdErr ? sumData.extent(1) : 0);
+        mne::Matrix<double> squares = mean;
         int nave = 0;
 
         log += std::format("\n  Category: {}\n", cat.comment);
@@ -307,6 +310,12 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
             // Accumulate
             std::transform(sumData.data_handle(), sumData.data_handle() + sumData.size(), epochData.data_handle(), sumData.data_handle(), std::plus{});
             nave++;
+            for (std::size_t i = 0; i < mean.size(); ++i) {
+                const double value = epochData.data_handle()[i];
+                const double deviation = value - mean.data_handle()[i];
+                mean.data_handle()[i] += deviation / nave;
+                squares.data_handle()[i] += deviation * (value - mean.data_handle()[i]);
+            }
 
             log += std::format("    {:>7} {:<10.3f} {:>3} {:>3} [{}]\n", evSample, static_cast<float>(evSample) / sfreq, events[k, 1], events[k, 2], cat.comment);
         }
@@ -317,6 +326,7 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
         evoked.first = minSamp;
         evoked.last = maxSamp;
         evoked.nave = nave;
+        evoked.aspect_kind = FIFFV_ASPECT_AVERAGE;
 
         // Build times vector
         for (int k = 0; k < ns; ++k)
@@ -327,6 +337,15 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
         evoked.info = raw.info;
 
         evokedSet.evoked.push_back(evoked);
+        if (cat.doStdErr && nave < 2) {
+            Log::warning("[EvokedSet::computeAverages] The standard error of {} needs at least two epochs.", cat.comment);
+        } else if (cat.doStdErr) {
+            const double n = nave;
+            std::transform(squares.data_handle(), squares.data_handle() + squares.size(), squares.data_handle(), [n](double sum) { return std::sqrt(sum / ((n - 1.0) * n)); });
+            evoked.data = std::move(squares);
+            evoked.aspect_kind = FIFFV_ASPECT_STD_ERR;
+            evokedSet.evoked.push_back(std::move(evoked));
+        }
         log += std::format("    nave = {}\n", nave);
     }
 
