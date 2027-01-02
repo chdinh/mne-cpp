@@ -86,6 +86,7 @@ public:
     void writesXdf();
     void writesXdfStreams();
     void writesSnirf();
+    void readsTimeWindows();
 
 private:
     TemporaryDirectory m_dir{"test_io_raw_writer"};
@@ -640,4 +641,39 @@ void TestIoRawWriter::writesSnirf()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestIoRawWriter, MNE_TEST(viewsBlocks), MNE_TEST(choosesWriters), MNE_TEST(writesFiff), MNE_TEST(appendsStoredValues), MNE_TEST_DATA(writesBrainVision), MNE_TEST_DATA(writesEdf), MNE_TEST(writesEdfWhileRecording), MNE_TEST_DATA(writesXdf), MNE_TEST(writesXdfStreams), MNE_TEST(writesSnirf))
+void TestIoRawWriter::readsTimeWindows()
+{
+    MatrixXd data, times;
+    const auto window = [&](const Raw& raw, double from, double to) {
+        return raw.read_raw_segment_times(data, times, from, to) ? std::pair(std::lround(times(0, 0) * raw.info.sfreq), std::lround(times(0, times.cols() - 1) * raw.info.sfreq)) : std::pair(-1L, -1L);
+    };
+
+    // Sample numbers above 2^24 are not exact as float: the window began and ended one sample off
+    Raw late = make_recording(1000);
+    late.first_samp = 20'000'000;
+    late.last_samp = late.first_samp + 999;
+    MNE_VERIFY(window(late, 20000.001, 20000.011) == std::pair(20'000'001L, 20'000'011L));
+    MNE_COMPARE(data.cols(), Eigen::Index{11});
+    MNE_VERIFY(window(late, 20000.0014, 20000.0106) == std::pair(20'000'001L, 20'000'011L)); // every sample touched
+
+    // Times computed in float, as info.sfreq is, still mean the sample they were computed from
+    Raw early = make_recording(3500);
+    early.info.sfreq = 600.614990234375f;
+    for (const int sample : {500, 601, 1777, 3999}) {
+        const float time = static_cast<float>(sample) / early.info.sfreq;
+        MNE_VERIFY(window(early, time, time) == std::pair(static_cast<long>(sample), static_cast<long>(sample)));
+    }
+
+    // Windows are cut at the ends of the recording; one that misses it is refused, not replaced by all of it
+    const Raw raw = make_recording(1000); // 0.5 s to 1.499 s
+    MNE_VERIFY(window(raw, 0.0, 0.51) == std::pair(500L, 510L));
+    MNE_VERIFY(window(raw, 1.49, 60.0) == std::pair(1490L, 1499L));
+    MNE_VERIFY(window(raw, -1.0, 1e12) == std::pair(500L, 1499L));
+    for (const auto& [from, to] : {std::pair(-5.0, -0.001), std::pair(2.0, 3.0), std::pair(1.0, 0.9), std::pair(std::numeric_limits<double>::quiet_NaN(), 1.0), std::pair(1.0, std::numeric_limits<double>::quiet_NaN())}) {
+        MNE_VERIFY(!raw.read_raw_segment_times(data, times, from, to));
+    }
+}
+
+//=============================================================================================================
+
+MNE_TEST_MAIN(TestIoRawWriter, MNE_TEST(viewsBlocks), MNE_TEST(readsTimeWindows), MNE_TEST(choosesWriters), MNE_TEST(writesFiff), MNE_TEST(appendsStoredValues), MNE_TEST_DATA(writesBrainVision), MNE_TEST_DATA(writesEdf), MNE_TEST(writesEdfWhileRecording), MNE_TEST_DATA(writesXdf), MNE_TEST(writesXdfStreams), MNE_TEST(writesSnirf))

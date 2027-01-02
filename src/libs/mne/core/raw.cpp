@@ -33,6 +33,7 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <cstdlib>
@@ -159,19 +160,24 @@ bool Raw::read_raw_segment(MatrixXd& data,
 
 bool Raw::read_raw_segment_times(MatrixXd& data,
                                  MatrixXd& times,
-                                 float from,
-                                 float to,
+                                 double from,
+                                 double to,
                                  std::span<const int> sel) const
 {
-    //
-    //   Convert to samples
-    //
-    from = floor(static_cast<double>(from) * this->info.sfreq);
-    to = ceil(static_cast<double>(to) * this->info.sfreq);
-    //
-    //   Read it
-    //
-    return this->read_raw_segment(data, times, static_cast<std::int32_t>(from), static_cast<std::int32_t>(to), sel);
+    // A time computed from a sample number and the sampling rate, a float, misses the sample by a few thousandths
+    constexpr double rounding = 1e-2; // samples
+    const auto sample = [this](double time, auto round_outwards) {
+        const double exact = time * static_cast<double>(this->info.sfreq);
+        const double nearest = std::round(exact);
+        return std::abs(exact - nearest) < rounding ? nearest : round_outwards(exact);
+    };
+    const double first = std::max(sample(from, [](double s) { return std::floor(s); }), static_cast<double>(this->first_samp));
+    const double last = std::min(sample(to, [](double s) { return std::ceil(s); }), static_cast<double>(this->last_samp));
+    if (!(first <= last)) { // also when a time is not a number
+        mne::Log::warning("No data between {} s and {} s; the recording goes from {:.3f} s to {:.3f} s", from, to, static_cast<double>(this->first_samp) / this->info.sfreq, static_cast<double>(this->last_samp) / this->info.sfreq);
+        return false;
+    }
+    return this->read_raw_segment(data, times, static_cast<std::int32_t>(first), static_cast<std::int32_t>(last), sel);
 }
 
 //=============================================================================================================

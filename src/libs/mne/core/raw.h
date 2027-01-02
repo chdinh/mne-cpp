@@ -206,7 +206,10 @@ public:
 
     //=========================================================================================================
     /**
-     * Read a specific raw data segment
+     * Reads the samples of a time window. The times are acquisition times, which include first_samp / sfreq, as
+     * the returned @p times do. The window covers every sample it touches: it starts at the last sample at or
+     * before @p from and ends at the first one at or after @p to, and is cut at the ends of the recording. A time
+     * within a hundredth of a sample of a sample means that sample.
      *
      * @param[out] data      returns the data matrix (channels x samples).
      * @param[out] times     returns the time values corresponding to the samples.
@@ -218,8 +221,8 @@ public:
      */
     bool read_raw_segment_times(Eigen::MatrixXd& data,
                                 Eigen::MatrixXd& times,
-                                float from,
-                                float to,
+                                double from,
+                                double to,
                                 std::span<const int> sel = {}) const;
 
     //=========================================================================================================
@@ -245,8 +248,8 @@ public:
     //=========================================================================================================
     /**
      * The spans of the annotations from the first sample, as mne.io.Raw.get_annotation_spans: the onsets of
-     * @ref annotations count in acquisition time, which includes first_samp / sfreq, while the times of the data
-     * (read_raw_segment_times(), an annotation's place in the recording) start at zero at the first sample.
+     * @ref annotations count in acquisition time, which includes first_samp / sfreq, as the times of
+     * read_raw_segment_times() do, while an annotation's place in the recording starts at zero at the first sample.
      *
      * @return The onsets and the ends of the annotations in s from the first sample.
      *
