@@ -280,7 +280,7 @@ private slots:
         QVERIFY(result.hasDevHead);
         const auto& first = result.info.chs.front();
         QCOMPARE(result.megGrad.front().name, first.ch_name);
-        const Eigen::Vector4f mapped = result.devHeadTrans * first.chpos.r0.homogeneous();
+        const Eigen::Vector4f mapped = result.devHeadTrans * Eigen::Map<const Eigen::Vector3f>(first.chpos.r0.data()).homogeneous();
         const Eigen::Vector3f expected = mapped.head<3>();
         QVERIFY((result.megGrad.front().position - expected).norm() < 1e-6f);
         const Eigen::Matrix3f rotation = result.megGrad.front().orientation.topLeftCorner<3, 3>();
