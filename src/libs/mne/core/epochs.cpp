@@ -195,7 +195,7 @@ Evoked Epochs::averageEpochs(const std::vector<EpochData>& epochs,
 
     const int nCh = static_cast<int>(epochs[0].data.rows());
     const int nTimes = static_cast<int>(epochs[0].data.cols());
-    const int nEpochs = static_cast<int>(epochs.size());
+    int nEpochs = 0;
 
     MatrixXd avg = MatrixXd::Zero(nCh, nTimes);
 
@@ -205,6 +205,7 @@ Evoked Epochs::averageEpochs(const std::vector<EpochData>& epochs,
             continue;
         }
         avg += epoch.data;
+        ++nEpochs;
     }
 
     avg /= static_cast<double>(nEpochs);
@@ -312,6 +313,9 @@ Epochs Epochs::readEpochs(const Raw& raw,
         }
     }
 
+    // The rows of an epoch are the picked channels, so their types and names come from the picked info
+    const Info pickedInfo = raw.info.pick_info(picksNew);
+
     std::int32_t dropCount = 0;
     MatrixXd timesDummy;
 
@@ -345,7 +349,7 @@ Epochs Epochs::readEpochs(const Raw& raw,
         epoch->eventSample = event_samp;
         epoch->tmin = tmin;
         epoch->tmax = tmax;
-        epoch->rejectReasons = artifactChannels(epoch->data, raw.info, mapReject, lExcludeChs);
+        epoch->rejectReasons = artifactChannels(epoch->data, pickedInfo, mapReject, lExcludeChs);
         epoch->bReject = !epoch->rejectReasons.empty();
         if (epoch->bReject) {
             Log::info("[Epochs::readEpochs] Reject trial because of channel {}", epoch->rejectReasons.front());
@@ -641,7 +645,7 @@ Evoked Epochs::computeAverage(const Raw& raw,
         return Evoked();
 
     const std::int32_t first = static_cast<std::int32_t>(std::lround(fTMinS * raw.info.sfreq));
-    Evoked evoked = lstEpochDataList.average(raw.info,
+    Evoked evoked = lstEpochDataList.average(raw.info.pick_info(picks),
                                              first,
                                              first + static_cast<std::int32_t>(lstEpochDataList.front()->data.cols()) - 1);
     evoked.baseline = bApplyBaseline ? std::pair<float, float>(fTBaselineFromS, fTBaselineToS)

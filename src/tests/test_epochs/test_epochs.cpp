@@ -18,6 +18,8 @@
 #include <mne/core/epochs.h>
 #include <mne/core/evoked.h>
 
+#include "../test_io_raw_writer/raw_writer_fixture.h"
+
 //=============================================================================================================
 // EIGEN INCLUDES
 //=============================================================================================================
@@ -29,6 +31,8 @@
 //=============================================================================================================
 
 #include <vector>
+#include <map>
+#include <span>
 #include <string>
 #include <cmath>
 #include <cstdint>
@@ -53,6 +57,8 @@ public:
     void testFixedLengthKeepLast();
     void testConcatenate();
     void testAverage();
+    void testPickedChannels();
+    void testAverageSkipsOtherSizes();
     void testToMatrixList();
     void testTimestamps();
     void testEmptyInput();
@@ -275,10 +281,53 @@ void TestEpochs::testInvalidParams()
     MNE_VERIFY(e3.empty());
 }
 
+void TestEpochs::testPickedChannels()
+{
+    // EEG within +-100 uV, the fifth channel an EOG that moves by 400 uV in each epoch: read two channels, the EOG first
+    const Raw raw = mne::test::make_recording();
+    const mne::Matrix<int> events{{1000, 0, 1}, {2000, 0, 1}, {3000, 0, 1}};
+    const std::vector<int> picks{4, 0};
+    const auto read = [&](const std::map<std::string, double>& reject) {
+        return Epochs::readEpochs(raw, events.view(), -0.2f, 0.5f, 1, reject, {}, picks);
+    };
+
+    // The limit for EEG was applied to the EOG, which took the place of the first channel of the recording
+    const Epochs eeg = read({{"eeg", 300e-6}});
+    MNE_COMPARE(eeg.size(), std::size_t{3});
+    for (const auto& epoch : eeg) {
+        MNE_VERIFY(!epoch->bReject);
+    }
+    // and the limit for EOG to nothing at all
+    const Epochs eog = read({{"eog", 300e-6}});
+    MNE_COMPARE(eog.size(), std::size_t{3});
+    for (const auto& epoch : eog) {
+        MNE_COMPARE(epoch->rejectReasons, std::vector<std::string>{"EOG"});
+    }
+
+    // An average names the channels it holds
+    const Evoked average = Epochs::computeAverage(raw, events.view(), -0.2f, 0.5f, 1, false, 0.0f, 0.0f, {}, {}, picks);
+    MNE_COMPARE(average.data.rows(), Eigen::Index{2});
+    MNE_COMPARE(average.info.ch_names, (StringList{"EOG", "Fp1"}));
+    MNE_COMPARE(average.info.nchan, 2);
+}
+
+//=============================================================================================================
+
+void TestEpochs::testAverageSkipsOtherSizes()
+{
+    std::vector<EpochData> epochs(3);
+    epochs[0].data = MatrixXd::Constant(2, 4, 1.0);
+    epochs[1].data = MatrixXd::Constant(2, 3, 50.0); // cannot be averaged with the others
+    epochs[2].data = MatrixXd::Constant(2, 4, 3.0);
+    const Evoked evoked = Epochs::averageEpochs(epochs, 100.0);
+    MNE_COMPARE(evoked.nave, 2);
+    MNE_COMPARE(evoked.data, (MatrixXd(MatrixXd::Constant(2, 4, 2.0))));
+}
+
 //=============================================================================================================
 
 void TestEpochs::cleanupTestCase()
 {
 }
 
-MNE_TEST_MAIN(TestEpochs, MNE_TEST(testFixedLengthBasic), MNE_TEST(testFixedLengthCount), MNE_TEST(testFixedLengthOverlap), MNE_TEST(testFixedLengthDropLast), MNE_TEST(testFixedLengthKeepLast), MNE_TEST(testConcatenate), MNE_TEST(testAverage), MNE_TEST(testToMatrixList), MNE_TEST(testTimestamps), MNE_TEST(testEmptyInput), MNE_TEST(testInvalidParams), MNE_TEST_DATA(testFixedLengthMatchesMnePython))
+MNE_TEST_MAIN(TestEpochs, MNE_TEST(testFixedLengthBasic), MNE_TEST(testFixedLengthCount), MNE_TEST(testFixedLengthOverlap), MNE_TEST(testFixedLengthDropLast), MNE_TEST(testFixedLengthKeepLast), MNE_TEST(testConcatenate), MNE_TEST(testAverage), MNE_TEST(testPickedChannels), MNE_TEST(testAverageSkipsOtherSizes), MNE_TEST(testToMatrixList), MNE_TEST(testTimestamps), MNE_TEST(testEmptyInput), MNE_TEST(testInvalidParams), MNE_TEST_DATA(testFixedLengthMatchesMnePython))
