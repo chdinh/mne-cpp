@@ -1234,6 +1234,22 @@ void ScanSession::register_commands()
          .result = result_schema("{\"node\", \"sfreq\", \"channels\": [{\"name\", \"type\", \"loc\", \"bad\", ...}], \"dev_head_t\", \"geometry\"}."),
          .examples = {JSONObject{{"node", "raw_view"}}},
          .handler = [this](const JSONObject& params) -> CommandOutcome { return outcome_of(stream_info(params["node"].to_string()), "setup.get lists the nodes of the loaded setup; a display_output, e.g. raw_view, shows channels."); }});
+    const auto editMark = object_schema(JSONObject{{"index", integer_schema("Native channel index", 0)},
+                                                   {"name", string_schema("Expected channel name at that index")},
+                                                   {"bad", JSONObject{{"type", "boolean"}}},
+                                                   {"revision", integer_schema("Reject an edit of an obsolete setup or mark list", 0)},
+                                                   {"reason", string_schema("One short line explaining an exclusion")}}, {"index", "name", "bad"});
+    add({.id = "stream.bads",
+         .label = "Bad channels",
+         .group = "Recording",
+         .description = "Read additional exclusions on a native stream_source (default: reference). To change one, supply source and value with the zero-based index, expected name and bad. "
+                        "A mark needs a reason. Only session marks can be cleared. Changes are locked while recording or paused. The next direct FIFF or BIDS recording keeps every sample. Loading a setup clears session marks.",
+         .kind = CommandKind::Parameter,
+         .params = object_schema(JSONObject{{"source", string_schema("Setup stream_source id")}, {"value", editMark}}),
+         .result = result_schema("{source, revision, locked, marks: [{index, name, reason}]}. Source-file bads remain in stream.info."),
+         .effects = EffectConfigure,
+         .examples = {JSONObject{}},
+         .handler = [this](const JSONObject& params) { return channel_marks(params); }});
     add({.id = "stream.source_space",
          .label = "Source space of an estimate",
          .group = "Observe",
@@ -1277,6 +1293,7 @@ EngineExpected<JSONObject> ScanSession::load(const std::filesystem::path& file, 
         return loaded;
     }
     m_project = std::move(*project);
+    m_channelMarks.clear();
     update_instance();
     return loaded;
 }
@@ -1290,6 +1307,7 @@ EngineExpected<JSONObject> ScanSession::load_setup(EngineSetup setup)
         return engine_error(EngineErrorCode::Busy, "stop the acquisition before loading a setup");
     }
     auto loaded = load_setup_locked(std::move(setup));
+    if (loaded) m_channelMarks.clear();
     if (loaded && m_projectFile.empty()) {
         m_project = Project();
         m_project.name = m_setup.name;
@@ -1397,6 +1415,7 @@ EngineExpected<JSONObject> ScanSession::load_setup_locked(EngineSetup setup)
     m_compiled = std::move(*result);
     m_executor = std::make_shared<BlockExecutor>(m_compiled->graph);
     m_setup = std::move(setup);
+    ++m_markRevision;
     m_loaded = true;
     m_digitizationApplied = false;
     m_fitsBefore.clear();
@@ -2113,8 +2132,37 @@ EngineExpected<JSONObject> ScanSession::start_recording_locked(const std::string
         const std::lock_guard agentLock(m_agentMutex);
         m_diskWarned = false;
     }
-    apply_digitization_locked();
     RecordingHeadInfo head;
+    if (!m_channelMarks.empty()) {
+        // A graph writer can have a different row order. Only a direct source is an identity mapping.
+        const auto sink = std::ranges::find_if(m_setup.graph.nodes(), [&](const auto& node) {
+            return node.op_type == "recording_output" && m_compiled->graph->node_as<RecordingOutput>(node.id) == active;
+        });
+        if (!bids && (sink == m_setup.graph.nodes().end() || sink->inputs.size() != 1 ||
+                      !m_compiled->graph->node_as<SessionStreamSource>(sink->inputs.front().source_node_id))) {
+            return engine_error(EngineErrorCode::InvalidParameter, "bad channels require a direct source to the FIFF recorder");
+        }
+        if (bids) sessionOptions.badChannels.resize(inputs.size());
+        for (const auto& entry : m_channelMarks) {
+            const auto& source = entry.first;
+            if (!bids && source != sink->inputs.front().source_node_id) continue;
+            const auto input = m_compiled->graph->node_as<SessionStreamSource>(source);
+            const auto info = input ? input->m_stream.info() : nullptr;
+            if (!info) return engine_error(EngineErrorCode::InvalidParameter, "marked input no longer available");
+            auto checked = marks_locked(source, *info);
+            if (!checked) return std::unexpected(checked.error());
+            if (!bids) {
+                head.bad_channels = std::move(*checked);
+                continue;
+            }
+            const auto stream = std::ranges::find(inputs, input->m_stream);
+            if (stream == inputs.end()) return engine_error(EngineErrorCode::InvalidParameter, "marked input is not in this BIDS session");
+            auto& target = sessionOptions.badChannels[static_cast<std::size_t>(stream - inputs.begin())];
+            if (!target.empty()) return engine_error(EngineErrorCode::InvalidParameter, "multiple source exclusions for the same input");
+            target = std::move(*checked);
+        }
+    }
+    apply_digitization_locked();
     const JSONObject digitization = recording_head_locked(path, active, head);
     sessionOptions.dig = head.dig;
     sessionOptions.devHeadT = head.dev_head_t;
@@ -2736,6 +2784,85 @@ JSONArray ScanSession::streams_locked() const
 
 //=============================================================================================================
 
+EngineExpected<std::map<std::size_t, std::string>> ScanSession::marks_locked(std::string_view source, const StreamInfo& info) const
+{
+    std::map<std::size_t, std::string> result;
+    const auto found = m_channelMarks.find(source);
+    if (found == m_channelMarks.end()) return result;
+    for (const auto& [index, mark] : found->second) {
+        if (info.sourceId != mark.sourceId || info.name != mark.stream || index >= info.channels.size() || info.channels[index].name != mark.name ||
+            std::ranges::count(info.channels, mark.name, &StreamChannelInfo::name) != 1) {
+            return engine_error(EngineErrorCode::InvalidParameter, "channel identity changed; reload the setup and review exclusions");
+        }
+        result.emplace(index, mark.reason);
+    }
+    return result;
+}
+
+//=============================================================================================================
+
+CommandOutcome ScanSession::channel_marks(const JSONObject& params)
+{
+    const std::lock_guard lock(m_mutex);
+    const auto source = params["source"].to_string();
+    const bool edit = params.contains("value");
+    if (edit && source.empty()) {
+        return std::unexpected(CommandError{"invalid_params", "Missing source.", "Supply the setup source id, index and name from stream.info."});
+    }
+    const auto it = std::ranges::find_if(m_setup.sources, [&](const auto& s) { return source.empty() ? s.reference : s.id == source; });
+    if (!m_compiled || it == m_setup.sources.end() || it->type != "stream_source") {
+        return std::unexpected(CommandError{"not_found", "No such native source.", "Choose a stream_source id from setup.get."});
+    }
+    const auto input = m_compiled->graph->node_as<SessionStreamSource>(it->id);
+    const auto info = input ? input->m_stream.info() : nullptr;
+    if (!info) return std::unexpected(CommandError{"not_ready", "No input descriptor.", "Load a session-owned stream source."});
+    const auto active = recorder();
+    const bool locked = active && active->status().state != RecordingOutputState::Idle;
+    if (const auto checked = marks_locked(it->id, *info); !checked) return std::unexpected(command_error(checked.error()));
+    if (edit) {
+        if (locked) return std::unexpected(CommandError{"busy", "The recording header is fixed.", "Finish recording before changing bad channels."});
+        const auto& value = params["value"];
+        if (value.to_object().contains("revision") && value["revision"].to_integer(-1) != static_cast<std::int64_t>(channel_mark_revision())) {
+            return std::unexpected(CommandError{"stale", "The setup or channel marks changed.", "Read stream.bads and review the channel before editing."});
+        }
+        const auto index = static_cast<std::size_t>(value["index"].to_integer(-1));
+        const auto name = value["name"].to_std_string();
+        if (index >= info->channels.size() || name.empty() || info->channels[index].name != name ||
+            std::ranges::count(info->channels, name, &StreamChannelInfo::name) != 1 || info->channels[index].kind == StreamChannelKind::Stim) {
+            return std::unexpected(CommandError{"invalid_params", "Missing, changed, ambiguous or trigger channel.", "Check the native source index and name with stream.info."});
+        }
+        if (value["bad"].to_bool()) {
+            const auto signal = m_compiled->graph->signal(it->id);
+            if (signal.info && signal.info->isBad(name)) {
+                return std::unexpected(CommandError{"invalid_params", "Already marked bad by the source.", "Source exclusions are not editable in this session."});
+            }
+            const auto reason = value["reason"].to_std_string();
+            if (reason.size() > 160 || reason.find_first_not_of(' ') == std::string::npos || reason == "n/a" ||
+                std::ranges::any_of(reason, [](unsigned char c) { return c < 32 || c == 127; })) {
+                return std::unexpected(CommandError{"invalid_params", "Missing or invalid exclusion reason.", "Give a single-line reason of at most 160 UTF-8 bytes."});
+            }
+            m_channelMarks[it->id][index] = {info->sourceId, info->name, name, reason};
+        } else {
+            const auto marks = m_channelMarks.find(it->id);
+            if (marks == m_channelMarks.end() || !marks->second.erase(index)) {
+                return std::unexpected(CommandError{"not_found", "Not a session exclusion.", "Only marks added in this setup can be cleared."});
+            }
+            if (marks->second.empty()) m_channelMarks.erase(marks);
+        }
+        ++m_markRevision;
+        log("quality", "info", value["bad"].to_bool() ? "Channel marked bad" : "Session mark cleared", params);
+    }
+    JSONArray rows;
+    if (const auto marks = m_channelMarks.find(it->id); marks != m_channelMarks.end()) {
+        for (const auto& [index, mark] : marks->second) {
+            rows.append(JSONObject{{"index", static_cast<std::int64_t>(index)}, {"name", mark.name}, {"reason", mark.reason}});
+        }
+    }
+    return JSONValue(JSONObject{{"source", it->id}, {"revision", static_cast<std::int64_t>(channel_mark_revision())}, {"locked", locked}, {"marks", rows}});
+}
+
+//=============================================================================================================
+
 EngineExpected<JSONObject> ScanSession::stream_info(std::string_view node) const
 {
     const std::lock_guard lock(m_mutex);
@@ -2768,6 +2895,11 @@ EngineExpected<JSONObject> ScanSession::stream_info(std::string_view node) const
             picks.push_back(static_cast<int>(c));
         }
     }
+    std::string_view inputId = node;
+    if (const auto* display = m_setup.graph.find_node(node); display && display->op_type == "display_output" && display->inputs.size() == 1) {
+        inputId = display->inputs.front().source_node_id;
+    }
+    const auto marks = m_channelMarks.find(inputId);
     JSONArray channels;
     const std::shared_ptr<const Info> info = signal.info;
     for (const int pick : picks) {
@@ -2817,6 +2949,13 @@ EngineExpected<JSONObject> ScanSession::stream_info(std::string_view node) const
             channel.insert("name", std::format("{}", pick + 1));
             channel.insert("type", signal.geometry.kind == SignalGeometryKind::None ? "misc" : "voxel");
             channel.insert("bad", false);
+        }
+        if (marks != m_channelMarks.end()) {
+            const auto mark = marks->second.find(static_cast<std::size_t>(pick));
+            if (mark != marks->second.end() && mark->second.name == channel["name"].to_string()) {
+                channel.insert("bad", true);
+                channel.insert("bad_reason", mark->second.reason);
+            }
         }
         channels.append(channel);
     }

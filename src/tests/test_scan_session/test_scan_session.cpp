@@ -578,6 +578,20 @@ void TestScanSession::selectsDisplayChannelsAndRejectsInvalidSources()
         MNE_COMPARE(picked[i].to_object()["name"].to_std_string(), expected);
         MNE_COMPARE(names[i].to_std_string(), expected);
     }
+    const auto mark = [&](int index, const std::string& name, bool bad, const std::string& reason) {
+        return session.registry().invoke("stream.bads", JSONObject{{"source", "source"}, {"value", JSONObject{{"index", index}, {"name", name}, {"bad", bad}, {"reason", reason}}}});
+    };
+    const auto third = channels[2]["name"].to_std_string();
+    MNE_VERIFY(!mark(0, third, true, "wrong row"));
+    MNE_VERIFY(!mark(2, third, true, ""));
+    MNE_VERIFY(!mark(2, third, true, "line\nbreak"));
+    MNE_VERIFY(mark(2, third, true, "flat"));
+    const auto marked = session.stream_info("raw_view");
+    MNE_VERIFY(marked && (*marked)["channels"][0]["bad"].to_bool() && !(*marked)["channels"][1]["bad"].to_bool());
+    MNE_COMPARE((*marked)["channels"][0]["bad_reason"].to_std_string(), std::string("flat"));
+    MNE_VERIFY(mark(2, third, false, ""));
+    MNE_VERIFY(!mark(2, third, false, ""));
+    MNE_VERIFY(mark(2, third, true, "flat"));
     const auto refused = session.start_recording("bad.raw", 0.0, JSONObject{{"format", "unsupported"}});
     MNE_VERIFY(!refused && refused.error().code == EngineErrorCode::InvalidParameter);
     MNE_COMPARE(session.state(), std::string("ready"));
@@ -590,6 +604,8 @@ void TestScanSession::selectsDisplayChannelsAndRejectsInvalidSources()
     MNE_COMPARE(session.state(), std::string("ready"));
     MNE_VERIFY(!std::filesystem::exists(options.output_dir / "missing_raw.fif"));
 
+    const auto reset = session.registry().invoke("stream.bads", JSONObject{{"source", "source"}});
+    MNE_VERIFY(reset && (*reset)["marks"].to_array().empty());
     MNE_COMPARE(session.observe_source("source").error().code, EngineErrorCode::NotReady);
     MNE_VERIFY(session.start());
     MNE_COMPARE(session.observe_source("raw_view").error().code, EngineErrorCode::UnknownData);

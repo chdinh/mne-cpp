@@ -734,6 +734,7 @@
    "stimulation.start": "Start stimulation",
    "stimulation.status": "Stimulation",
    "stimulation.stop": "Stop stimulation",
+   "stream.bads": "Bad channels",
    "stream.info": "Channels of a view",
    "stream.list": "Live streams",
    "stream.source_space": "Source space of an estimate",

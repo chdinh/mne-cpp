@@ -31,6 +31,7 @@
  * | observe.status, observe.events, observe.alerts, observe.latency, observe.buffers, observe.results, observe.result | Observation |
  * | stream.list | The display rings in shared memory, for live views in other processes |
  * | stream.info | The channels of a node's view: names, types, positions, bad channels, geometry |
+ * | stream.bads | Inspect or edit additional per-source channel exclusions for subsequent recordings |
  * | digitize.* | The Digitize step (D59): the digitize.* commands of MNE Digitize on the session's digitization |
  *
  * Live entries appear with what they belong to: "devices/<device>/<control>" with an opened device and
@@ -304,6 +305,9 @@ public:
      * reader on stop: the next run can have a new stream and a new clock. No device is opened. @since 3.0.0
      */
     [[nodiscard]] EngineExpected<StreamReader> observe_source(std::string_view source) const;
+
+    /** Changes when source exclusions or the loaded setup change. Refresh cached stream.info then. @since 3.0.0 */
+    [[nodiscard]] std::uint64_t channel_mark_revision() const noexcept { return m_markRevision.load(); }
 
     //=========================================================================================================
     /**
@@ -642,6 +646,17 @@ private:
     Project m_project;
     std::filesystem::path m_projectFile;
     EngineSetup m_setup;
+    struct ChannelMark
+    {
+        std::string sourceId;
+        std::string stream;
+        std::string name;
+        std::string reason;
+    };
+    std::map<std::string, std::map<std::size_t, ChannelMark>, std::less<>> m_channelMarks;
+    std::atomic<std::uint64_t> m_markRevision{0};
+    CommandOutcome channel_marks(const JSONObject& params);
+    EngineExpected<std::map<std::size_t, std::string>> marks_locked(std::string_view source, const StreamInfo& info) const;
     bool m_loaded = false;
     std::optional<CompiledSetup> m_compiled;
     std::shared_ptr<BlockExecutor> m_executor;

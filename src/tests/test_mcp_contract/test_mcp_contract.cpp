@@ -1634,7 +1634,7 @@ Contract scan_contract()
     // setup loaded, saved, started and recorded; the rest while it runs, the window in its Record step; stopped at the end
     c.first = {"digitize.connect", "digitize.montage", "digitize.hpi_coils", "digitize.take", "digitize.save", "digitize.save_bids", "digitize.verify", "digitize.skip", "digitize.undo", "digitize.redo",
                "device.open", "device.impedances", "device.list", "device.close", "scan.p300.replay_fif", "scan.imagery.replay_fif", "scan.alpha.replay_fif", "setup.list", "setup.load", "setup.save", "scan.start", "recording.start",
-               "marker.add", "recording.pause", "recording.resume", "observe.result"};
+               "marker.add", "recording.pause", "stream.bads", "recording.resume", "observe.result"};
     c.before = {{"ui.commands", {{"ui.invoke", JSONObject{{"command", "step.record"}}}}}};
     c.last = {"digitize.remove", "digitize.clear", "digitize.disconnect", "recording.stop", "scan.stop"};
     c.skipped = {{"scan.quit", "ends the service; the contract ends it itself"},
