@@ -298,6 +298,13 @@ public:
     /** @return Immutable input descriptors in device order, or none for an unknown device. No device is opened. */
     [[nodiscard]] std::vector<std::shared_ptr<const StreamInfo>> input_streams(std::string_view device) const;
 
+    /**
+     * Attach a non-gating latest-window reader to a running setup's native stream_source, before graph processing.
+     * The reader starts at the oldest retained sample; Latest selects the newest requested window. Discard the
+     * reader on stop: the next run can have a new stream and a new clock. No device is opened. @since 3.0.0
+     */
+    [[nodiscard]] EngineExpected<StreamReader> observe_source(std::string_view source) const;
+
     //=========================================================================================================
     /**
      * @return A copy of the digitization of the Digitize step, as the digitize.* commands left it.

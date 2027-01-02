@@ -534,6 +534,25 @@ EngineExpected<std::optional<SampleStream>> ScanSession::source_stream_locked(co
 
 //=============================================================================================================
 
+EngineExpected<StreamReader> ScanSession::observe_source(std::string_view source) const
+{
+    const std::lock_guard lock(m_mutex);
+    if (m_state.load() != kRunning || !m_compiled) {
+        return engine_error(EngineErrorCode::NotReady, "no running acquisition");
+    }
+    const auto input = m_compiled->graph->node_as<SessionStreamSource>(source);
+    if (!input) {
+        return engine_error(EngineErrorCode::UnknownData, std::format("no session-owned stream_source named '{}'", source));
+    }
+    auto reader = input->m_stream.reader(StreamReader::ReadMode::Latest, StreamReaderOptions{.startAtOldest = true});
+    if (!reader) {
+        return engine_error(EngineErrorCode::Source, reader.error().text());
+    }
+    return std::move(*reader);
+}
+
+//=============================================================================================================
+
 void ScanSession::open_source_events_locked()
 {
     m_sourceEvents.clear();

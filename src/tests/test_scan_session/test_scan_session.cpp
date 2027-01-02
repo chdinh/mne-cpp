@@ -589,6 +589,21 @@ void TestScanSession::selectsDisplayChannelsAndRejectsInvalidSources()
     MNE_VERIFY(!unavailable && unavailable.error().code == EngineErrorCode::NotReady);
     MNE_COMPARE(session.state(), std::string("ready"));
     MNE_VERIFY(!std::filesystem::exists(options.output_dir / "missing_raw.fif"));
+
+    MNE_COMPARE(session.observe_source("source").error().code, EngineErrorCode::NotReady);
+    MNE_VERIFY(session.start());
+    MNE_COMPARE(session.observe_source("raw_view").error().code, EngineErrorCode::UnknownData);
+    auto reader = session.observe_source("source");
+    MNE_VERIFY(reader);
+    MNE_COMPARE(reader->mode(), StreamReader::ReadMode::Latest);
+    MNE_COMPARE(reader->channelCount(), channels.size());
+    MNE_COMPARE(reader->stream().info()->sfreq, 1000.0);
+    MNE_TRY_VERIFY_WITH_TIMEOUT(reader->stream().stats().committed >= 100, 3000);
+    auto block = reader->acquire(50, std::chrono::nanoseconds::zero(), 50);
+    MNE_VERIFY(block && block->firstSample() >= 50 && block->sampleCount() == 50);
+    MNE_VERIFY(reader->release(*block).ok());
+    MNE_VERIFY(session.stop());
+    MNE_VERIFY(!session.observe_source("source"));
 }
 
 //=============================================================================================================
