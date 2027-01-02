@@ -35,6 +35,8 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cmath>
+#include <format>
 #include <iostream>
 #include <vector>
 #include <string>
@@ -192,18 +194,32 @@ void TestFiltering::initTestCase()
 
 void TestFiltering::compareData()
 {
-    //make sure to only read data after 1/2 filter Length
-    int iLength = mFirstFiltered.cols() - int(iOrder / 2);
-    MatrixXd mDataDiff = mFirstFiltered.block(0, int(iOrder / 2), mFirstFiltered.rows(), iLength) - mRefFiltered.block(0, int(iOrder / 2), mRefFiltered.rows(), iLength);
-    MNE_VERIFY(mDataDiff.sum() < dEpsilon);
+    // Only the samples after half the filter length; before them the two treat the start of the recording differently
+    const Index start = iOrder / 2;
+    MNE_COMPARE(mFirstFiltered.rows(), mRefFiltered.rows());
+    MNE_COMPARE(mFirstFiltered.cols(), mRefFiltered.cols());
+    const Index length = mFirstFiltered.cols() - start;
+    // Per channel and relative: the values of MEG channels, around 1e-12 T, are all below any absolute limit
+    double worst = 0.0;
+    Index worstChannel = 0;
+    for (Index channel = 0; channel < mFirstFiltered.rows(); ++channel) {
+        const auto reference = mRefFiltered.row(channel).segment(start, length);
+        const double difference = (mFirstFiltered.row(channel).segment(start, length) - reference).norm() / reference.norm();
+        MNE_VERIFY(std::isfinite(difference));
+        if (difference > worst) {
+            worst = difference;
+            worstChannel = channel;
+        }
+    }
+    MNE_VERIFY2(worst < dEpsilon, std::format("channel {} differs by {:.3g} of its size", worstChannel, worst));
 }
 
 //=============================================================================================================
 
 void TestFiltering::compareTimes()
 {
-    MatrixXd mTimesDiff = mFirstInTimes - mRefInTimes;
-    MNE_VERIFY(mTimesDiff.sum() < dEpsilon);
+    MNE_COMPARE(mFirstInTimes.cols(), mRefInTimes.cols());
+    MNE_VERIFY((mFirstInTimes - mRefInTimes).cwiseAbs().maxCoeff() < dEpsilon);
 }
 
 void TestFiltering::cleanupTestCase()
