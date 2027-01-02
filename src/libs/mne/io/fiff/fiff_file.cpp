@@ -194,7 +194,7 @@ bool FIFFFile::write_raw(const std::filesystem::path& path, fiff_int_t idx) cons
     std::vector<int> sel;
     MatrixXd buffer;
     MatrixXd times;
-    for (fiff_int_t first = data.first_samp; first < data.last_samp; first += quantum) {
+    for (fiff_int_t first = data.first_samp; first <= data.last_samp; first += quantum) {
         const fiff_int_t last = std::min(first + quantum - 1, data.last_samp);
         if (!data.read_raw_segment(buffer, times, mult, first, last, sel)) {
             mne::Log::warning("error during read_raw_segment\n");

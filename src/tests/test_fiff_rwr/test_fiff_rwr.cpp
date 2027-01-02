@@ -243,7 +243,7 @@ void TestFiffRWR::initTestCase()
 
     fiff_int_t first, last;
 
-    for (first = from; first < to; first += quantum) {
+    for (first = from; first <= to; first += quantum) {
         last = first + quantum - 1;
         if (last > to) {
             last = to;
@@ -298,7 +298,7 @@ void TestFiffRWR::initTestCase()
     //   Read all the data
     //
 
-    for (first = from; first < to; first += quantum) {
+    for (first = from; first <= to; first += quantum) {
         last = first + quantum - 1;
         if (last > to) {
             last = to;
@@ -316,24 +316,21 @@ void TestFiffRWR::initTestCase()
 
 void TestFiffRWR::compareData()
 {
-    MatrixXd mDataDiff = mFirstInData - mSecondInData;
-    //    std::cout << "\tCompare data:\n";
-    //    std::cout << "\tFirst data\n" << mFirstInData.block(0,0,4,4) << "\n";
-    //    std::cout << "\tSecond data\n" << mSecondInData.block(0,0,4,4) << "\n";
-
-    MNE_VERIFY(mDataDiff.sum() < dEpsilon);
+    // Per channel, since MEG, EEG and trigger values differ by many orders of magnitude; stored as float
+    MNE_COMPARE(mSecondInData.rows(), mFirstInData.rows());
+    MNE_COMPARE(mSecondInData.cols(), mFirstInData.cols());
+    for (Index channel = 0; channel < mFirstInData.rows(); ++channel) {
+        const double largest = mFirstInData.row(channel).cwiseAbs().maxCoeff();
+        MNE_VERIFY((mFirstInData.row(channel) - mSecondInData.row(channel)).cwiseAbs().maxCoeff() <= 1e-6 * largest);
+    }
 }
 
 //=============================================================================================================
 
 void TestFiffRWR::compareTimes()
 {
-    MatrixXd mTimesDiff = mFirstInTimes - mSecondInTimes;
-    //    std::cout << "\tCompare Times:\n";
-    //    std::cout << "\tFirst times\n" << mFirstInTimes.block(0,0,1,4) << "\n";
-    //    std::cout << "\tSecond times\n" << mSecondInTimes.block(0,0,1,4) << "\n";
-
-    MNE_VERIFY(mTimesDiff.sum() < dEpsilon);
+    MNE_COMPARE(mSecondInTimes.cols(), mFirstInTimes.cols());
+    MNE_VERIFY((mFirstInTimes - mSecondInTimes).cwiseAbs().maxCoeff() < dEpsilon);
 }
 
 //=============================================================================================================
@@ -351,7 +348,7 @@ void TestFiffRWR::compareInfo()
     for (std::int32_t i = 0; i < std::ssize(rawFirstInRaw.info.projs); ++i) {
         std::cout << "Projector " << i << std::endl;
         MatrixXd mTmp = Eigen::Map<const Eigen::MatrixXd>(rawFirstInRaw.info.projs[i].data.data.data_handle(), static_cast<Eigen::Index>(rawFirstInRaw.info.projs[i].data.data.extent(0)), static_cast<Eigen::Index>(rawFirstInRaw.info.projs[i].data.data.extent(1))) - Eigen::Map<const Eigen::MatrixXd>(rawSecondInRaw.info.projs[i].data.data.data_handle(), static_cast<Eigen::Index>(rawSecondInRaw.info.projs[i].data.data.extent(0)), static_cast<Eigen::Index>(rawSecondInRaw.info.projs[i].data.data.extent(1)));
-        MNE_VERIFY(mTmp.sum() < dEpsilon);
+        MNE_VERIFY(mTmp.cwiseAbs().maxCoeff() < dEpsilon);
     }
 
     //Compensators
@@ -361,7 +358,7 @@ void TestFiffRWR::compareInfo()
     for (std::int32_t i = 0; i < std::ssize(rawFirstInRaw.info.comps); ++i) {
         std::cout << "Compensator " << i << std::endl;
         MatrixXd mTmp = Eigen::Map<const Eigen::MatrixXd>(rawFirstInRaw.info.comps[i].data.data.data_handle(), static_cast<Eigen::Index>(rawFirstInRaw.info.comps[i].data.data.extent(0)), static_cast<Eigen::Index>(rawFirstInRaw.info.comps[i].data.data.extent(1))) - Eigen::Map<const Eigen::MatrixXd>(rawSecondInRaw.info.comps[i].data.data.data_handle(), static_cast<Eigen::Index>(rawSecondInRaw.info.comps[i].data.data.extent(0)), static_cast<Eigen::Index>(rawSecondInRaw.info.comps[i].data.data.extent(1)));
-        MNE_VERIFY(mTmp.sum() < dEpsilon);
+        MNE_VERIFY(mTmp.cwiseAbs().maxCoeff() < dEpsilon);
     }
 }
 

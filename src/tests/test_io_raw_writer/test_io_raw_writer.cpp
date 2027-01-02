@@ -28,6 +28,7 @@
 #include <mne/io/brainvision/brainvision_writer.h>
 #include <mne/io/edf/edf_reader.h>
 #include <mne/io/edf/edf_writer.h>
+#include <mne/io/fiff/fiff_file.h>
 #include <mne/io/fiff/fiff_raw_io.h>
 #include <mne/io/fiff/fiff_raw_writer.h>
 #include <mne/io/fiff/fiff_stream.h>
@@ -49,6 +50,7 @@
 //=============================================================================================================
 
 #include <limits>
+#include <memory>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -87,6 +89,7 @@ public:
     void writesXdfStreams();
     void writesSnirf();
     void readsTimeWindows();
+    void writesTheLastSample();
 
 private:
     TemporaryDirectory m_dir{"test_io_raw_writer"};
@@ -676,4 +679,28 @@ void TestIoRawWriter::readsTimeWindows()
 
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestIoRawWriter, MNE_TEST(viewsBlocks), MNE_TEST(readsTimeWindows), MNE_TEST(choosesWriters), MNE_TEST(writesFiff), MNE_TEST(appendsStoredValues), MNE_TEST_DATA(writesBrainVision), MNE_TEST_DATA(writesEdf), MNE_TEST(writesEdfWhileRecording), MNE_TEST_DATA(writesXdf), MNE_TEST(writesXdfStreams), MNE_TEST(writesSnirf))
+void TestIoRawWriter::writesTheLastSample()
+{
+    // The recording is written in blocks of 30 s; one sample more than that was lost
+    for (const Eigen::Index samples : {1, 29'999, 30'000, 30'001}) {
+        mne::TemporaryDirectory directory;
+        const auto path = directory.file_path("blocks_raw.fif");
+        FIFFFile file;
+        file.raw.push_back(std::make_shared<Raw>(make_recording(samples)));
+        const Raw& raw = *file.raw.front();
+        MNE_VERIFY(file.write_raw(path, 0));
+        const auto copy = read_raw_fif(path);
+        MNE_VERIFY(copy);
+        MNE_COMPARE(copy->first_samp, raw.first_samp);
+        MNE_COMPARE(copy->last_samp, raw.last_samp);
+        MatrixXd written, read, times;
+        MNE_VERIFY(raw.read_raw_segment(written, times));
+        MNE_VERIFY(copy->read_raw_segment(read, times));
+        MNE_COMPARE(read.cols(), samples);
+        MNE_VERIFY((read - written).cwiseAbs().maxCoeff() <= 1e-7 * written.cwiseAbs().maxCoeff()); // stored as float
+    }
+}
+
+//=============================================================================================================
+
+MNE_TEST_MAIN(TestIoRawWriter, MNE_TEST(viewsBlocks), MNE_TEST(readsTimeWindows), MNE_TEST(writesTheLastSample), MNE_TEST(choosesWriters), MNE_TEST(writesFiff), MNE_TEST(appendsStoredValues), MNE_TEST_DATA(writesBrainVision), MNE_TEST_DATA(writesEdf), MNE_TEST(writesEdfWhileRecording), MNE_TEST_DATA(writesXdf), MNE_TEST(writesXdfStreams), MNE_TEST(writesSnirf))

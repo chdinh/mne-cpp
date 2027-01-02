@@ -269,7 +269,7 @@ int main(int argc, char* argv[])
     MatrixXd data;
     MatrixXd times;
 
-    for (first = from; first < to; first += quantum) {
+    for (first = from; first <= to; first += quantum) {
         last = first + quantum - 1;
         if (last > to) {
             last = to;

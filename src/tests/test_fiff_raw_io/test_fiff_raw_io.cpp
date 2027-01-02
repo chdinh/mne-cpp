@@ -223,7 +223,7 @@ public:
         fiff_int_t from = raw.first_samp;
         int nChunks = 0;
 
-        while (from < raw.last_samp) {
+        while (from <= raw.last_samp) {
             fiff_int_t to = std::min(from + quantum - 1, raw.last_samp);
             MatrixXd data, times;
             MNE_VERIFY(raw.read_raw_segment(data, times, from, to));
