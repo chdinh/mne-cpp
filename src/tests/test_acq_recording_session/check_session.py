@@ -60,6 +60,8 @@ def main():
     nirs = read(spec, "nirs", ".snirf")
     if eeg.info["meas_date"] is None or eeg.info["meas_date"] != nirs.info["meas_date"]:
         fail(f"Mismatched UTC origins: {eeg.info['meas_date']} and {nirs.info['meas_date']}")
+    if eeg.info["bads"] != [eeg.ch_names[2]] or nirs.info["bads"]:
+        fail("The EEG exclusion did not stay on the third EEG channel")
     if set(nirs.get_channel_types()) != {"hbo", "hbr"}:
         fail(f"fNIRS channel types {nirs.get_channel_types()}")
     for name, raw in (("eeg", eeg), ("nirs", nirs)):

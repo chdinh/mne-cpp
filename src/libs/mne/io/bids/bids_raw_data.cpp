@@ -1151,6 +1151,13 @@ BIDSPath BIDSRawData::write(const BIDSPath& bidsPath,
         }
 
         auto channelRecords = buildChannelRecords(raw.info);
+        for (const auto& [index, reason] : options.badChannelReasons) {
+            if (index >= channelRecords.size() || channelRecords[index].status != "bad" || reason.empty() || reason.find_first_of("\t\r\n") != std::string::npos) {
+                Log::warning("[BIDSRawData::write] Invalid bad channel or reason at row {}", index);
+                return result;
+            }
+            channelRecords[index].statusDescription = reason;
+        }
         if (!options.impedanceOhms.empty()) {
             for (const auto& [index, ohms] : options.impedanceOhms) {
                 if (index >= channelRecords.size() || !std::isfinite(ohms) || ohms < 0.0) {

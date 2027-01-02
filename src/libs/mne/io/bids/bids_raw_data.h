@@ -101,6 +101,7 @@ public:
                                          If false, only sidecars are written. */
         std::string datasetName;                     /**< Name for dataset_description.json (defaults to "[Unspecified]"). */
         std::map<std::size_t, double> impedanceOhms; /**< Measured impedance in ohms by row of raw.info.chs. */
+        std::map<std::size_t, std::string> badChannelReasons; /**< Reasons by row of raw.info.chs for channels in raw.info.bads. */
     };
 
     //=========================================================================================================

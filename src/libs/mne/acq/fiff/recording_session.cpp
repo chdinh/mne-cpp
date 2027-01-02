@@ -228,6 +228,9 @@ StreamExpected<RecordingSession> RecordingSession::start(std::span<const SampleS
         if (i < options.impedanceOhms.size()) {
             recorder.impedanceOhms = options.impedanceOhms[i];
         }
+        if (i < options.badChannels.size()) {
+            recorder.badChannels = options.badChannels[i];
+        }
         recorder.stimChannel = extension == ".fif"; // MNE's convention for FIFF
         if (extension == ".fif") {
             recorder.dig = options.dig;

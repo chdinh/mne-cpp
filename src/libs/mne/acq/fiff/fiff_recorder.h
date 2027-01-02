@@ -68,6 +68,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -96,6 +97,7 @@ struct FIFFRecorderOptions
     std::string datasetName;               /**< BIDS recordings: Name in a newly created dataset_description.json */
     std::optional<DigPointSet> dig;        /**< Replaces the digitization of the stream's measurement info: fiducials, HPI coils, EEG electrodes and head shape in head coordinates, e.g. those of MNE Scan's Digitize step. @since 3.0.0 */
     std::optional<Transform> devHeadT;     /**< Replaces its device to head transform, e.g. by that of an HPI fit. @since 3.0.0 */
+    std::map<std::size_t, std::string> badChannels; /**< Additional input rows marked bad and the reasons. Never removes channels or samples. */
 };
 
 //=============================================================================================================

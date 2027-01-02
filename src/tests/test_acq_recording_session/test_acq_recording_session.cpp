@@ -213,6 +213,7 @@ void TestRecordingSession::recordsEegAndFnirs()
     options.datasetName = "Recording session test";
     options.devices = {device->description(), device->description()};
     options.impedanceOhms = {{{0, 9999.0}, {2, 10001.0}, {3, 10000.0}}, {}};
+    options.badChannels = {{{2, "flat signal"}}, {}};
     auto session = RecordingSession::start(device->streams(), bids, options);
     MNE_VERIFY2(static_cast<bool>(session), session ? std::string() : session.error().text());
     MNE_VERIFY(session->isRecording());
@@ -239,6 +240,10 @@ void TestRecordingSession::recordsEegAndFnirs()
     MNE_COMPARE(modalities[1].file, nirsFile);
     const auto contacts = rows(session1 / (fiff ? "meg" : "eeg") / "sub-01_ses-1_task-oddball_channels.tsv");
     MNE_VERIFY(contacts.size() >= 4);
+    MNE_COMPARE(std::string(BIDSTSVFile::value(contacts[2], "status")), std::string("bad"));
+    MNE_COMPARE(std::string(BIDSTSVFile::value(contacts[2], "status_description")), std::string("flat signal"));
+    MNE_COMPARE(std::string(BIDSTSVFile::value(contacts[1], "status")), std::string("good"));
+    MNE_COMPARE(std::string(BIDSTSVFile::value(contacts[1], "status_description")), std::string("n/a"));
     MNE_COMPARE(std::string(BIDSTSVFile::value(contacts[0], "impedance_kohm")), std::string("9.999"));
     MNE_COMPARE(std::string(BIDSTSVFile::value(contacts[1], "impedance_kohm")), std::string("n/a"));
     MNE_COMPARE(std::string(BIDSTSVFile::value(contacts[2], "impedance_kohm")), std::string("10.001"));

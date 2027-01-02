@@ -44,6 +44,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -123,6 +124,7 @@ struct ENGINESHARED_EXPORT RecordingHeadInfo
 {
     std::optional<DigPointSet> dig;      /**< Fiducials, HPI coils, EEG electrodes and head shape points in head coordinates; none keeps the input's. */
     std::optional<Transform> dev_head_t; /**< The device to head transform; none keeps the input's. */
+    std::map<std::size_t, std::string> bad_channels; /**< Additional input rows marked bad and their reasons. */
 };
 
 //=============================================================================================================

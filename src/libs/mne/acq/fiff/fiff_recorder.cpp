@@ -52,6 +52,7 @@ StreamRecorderOptions recorder_options(const FIFFRecorderOptions& options)
     o.datasetName = options.datasetName;
     o.dig = options.dig;
     o.devHeadT = options.devHeadT;
+    o.badChannels = options.badChannels;
     o.stimChannel = true;
     return o;
 }

@@ -112,6 +112,7 @@ struct StreamRecorderOptions
     bool gating = false;                         /**< Let an unpaced replay wait for disk writes. Leave off for live hardware. @since 3.0.0 */
     double resolution = 0.0;                     /**< BrainVision Int16: physical units per bit in SI units; 0 for 0.1 uV. */
     std::map<std::size_t, double> impedanceOhms; /**< BIDS impedance by input channel index in ohms. */
+    std::map<std::size_t, std::string> badChannels; /**< Additional input rows marked bad; reasons go into BIDS status_description. */
 };
 
 //=============================================================================================================

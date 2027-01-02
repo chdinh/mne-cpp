@@ -65,6 +65,7 @@ std::vector<BIDSChannel> BIDSChannel::read_tsv(const std::filesystem::path& path
         ch.highCutoff = naToEmpty(BIDSTSVFile::value(row, "high_cutoff"));
         ch.notch = naToEmpty(BIDSTSVFile::value(row, "notch"));
         ch.status = naToEmpty(BIDSTSVFile::value(row, "status"));
+        ch.statusDescription = naToEmpty(BIDSTSVFile::value(row, "status_description"));
         ch.impedanceKOhm = naToEmpty(BIDSTSVFile::value(row, "impedance_kohm"));
         ch.description = naToEmpty(BIDSTSVFile::value(row, "description"));
         ch.source = naToEmpty(BIDSTSVFile::value(row, "source"));
@@ -84,6 +85,8 @@ bool BIDSChannel::write_tsv(const std::filesystem::path& path,
     const bool nirs = std::ranges::any_of(channels, [](const BIDSChannel& ch) { return !ch.source.empty(); });
     std::vector<std::string> headers{"name", "type", "units", "sampling_frequency", "low_cutoff",
                                      "high_cutoff", "notch", "status", "description"};
+    const bool reasons = std::ranges::any_of(channels, [](const BIDSChannel& ch) { return !ch.statusDescription.empty(); });
+    if (reasons) headers.emplace_back("status_description");
     const bool impedances = std::ranges::any_of(channels, [](const BIDSChannel& ch) { return !ch.impedanceKOhm.empty(); });
     if (impedances) {
         headers.emplace_back("impedance_kohm");
@@ -106,6 +109,9 @@ bool BIDSChannel::write_tsv(const std::filesystem::path& path,
                         {"notch", ch.notch},
                         {"status", ch.status},
                         {"description", ch.description}});
+        if (reasons) {
+            rows.back()["status_description"] = ch.statusDescription.empty() ? "n/a" : ch.statusDescription;
+        }
         if (impedances) {
             rows.back()["impedance_kohm"] = ch.impedanceKOhm.empty() ? "n/a" : ch.impedanceKOhm;
         }

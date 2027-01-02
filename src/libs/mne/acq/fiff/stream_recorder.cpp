@@ -769,6 +769,7 @@ struct StreamRecorder::Impl
         write.copyData = false;
         write.datasetName = options.datasetName;
         write.impedanceOhms = options.impedanceOhms;
+        write.badChannelReasons = options.badChannels;
         if (data.write(bids, {}, write).root().empty()) {
             return StreamError(StreamErrorCode::DeviceIo, "cannot write the BIDS sidecars of " + utf8_from_path(firstPath));
         }
@@ -792,6 +793,16 @@ struct StreamRecorder::Impl
             return converted.error();
         }
         fileInfo = *converted;
+        for (const auto& [index, reason] : options.badChannels) {
+            if (index >= fileInfo.chs.size() || reason.empty() || reason.find_first_of("\t\r\n") != std::string::npos) {
+                return StreamError(StreamErrorCode::InvalidParameter, "invalid bad channel row or reason");
+            }
+            const auto& name = fileInfo.chs[index].ch_name;
+            if (name.empty() || std::ranges::count(fileInfo.ch_names, name) != 1) {
+                return StreamError(StreamErrorCode::InvalidParameter, "bad channel name is not unique");
+            }
+            if (!fileInfo.isBad(name)) fileInfo.bads.push_back(name);
+        }
         if (options.dig) {
             fileInfo.dig = *options.dig;
         }

@@ -441,6 +441,7 @@ EngineExpected<void> RecordingOutput::start(std::string file, RecordingHeadInfo 
     options.device.device = "MNE-CPP engine";
     options.dig = std::move(head.dig);
     options.devHeadT = std::move(head.dev_head_t);
+    options.badChannels = std::move(head.bad_channels);
     auto recorder = FIFFRecorder::start(d.writer->stream(), path, options);
     if (!recorder) {
         return engine_error(EngineErrorCode::Failed, std::format("cannot record to {}: {}", path, recorder.error().text()));

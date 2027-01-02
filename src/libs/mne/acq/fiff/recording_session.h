@@ -114,6 +114,7 @@ struct RecordingSessionOptions
     bool gating = false;                                      /**< Allow replay producers to wait for every recorder. Leave disabled for live hardware. @since 3.0.0 */
     std::vector<std::optional<DigPointSet>> channelDig;       /**< Explicitly channel-ordered EEG points per input, if known. */
     std::vector<std::map<std::size_t, double>> impedanceOhms; /**< Optional measured ohms per input, keyed by its channel index. */
+    std::vector<std::map<std::size_t, std::string>> badChannels; /**< Bad input rows and reasons per stream, before recorder-added channels. */
 };
 
 //=============================================================================================================
