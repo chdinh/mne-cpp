@@ -10,6 +10,7 @@ add_executable(${PROJECT_NAME} test_viz_raw_stream_browser.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
   mne_viz
+  mne_math
   mne_dsp
   mne_io
   mne_base

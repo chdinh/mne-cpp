@@ -10,6 +10,7 @@ set(SOURCES test_mne_source_data.cpp)
 add_executable(${PROJECT_NAME} ${SOURCES})
 
 set(MNE_LIBS_REQUIRED
+    mne_math
     mne_base
     mne_core
     mne_fs

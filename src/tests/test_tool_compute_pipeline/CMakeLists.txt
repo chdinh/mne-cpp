@@ -10,6 +10,7 @@ set(SOURCES test_tool_compute_pipeline.cpp)
 add_executable(${PROJECT_NAME} ${SOURCES})
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
+    mne_math
     mne_base
     mne_core
     mne_fs

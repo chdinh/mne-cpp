@@ -45,6 +45,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
     mne_scan_core
     mne_digitize_ui
     mne_viz
+    mne_math
     mne_io
     mne_core
     mne_engine

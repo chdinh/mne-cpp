@@ -7,7 +7,7 @@ project(test_acq_recording_session LANGUAGES CXX)
 
 add_executable(${PROJECT_NAME} test_acq_recording_session.cpp)
 
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_acq_fiff mne_acq mne_io mne_core mne_base Eigen3::Eigen)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_acq_fiff mne_acq mne_math mne_io mne_core mne_base Eigen3::Eigen)
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     SESSION_CHECK_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/check_session.py")
 if(NOT BUILD_SHARED_LIBS)

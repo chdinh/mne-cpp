@@ -50,7 +50,7 @@ if(MNE_TEST_SKIPPED)
 endif()
 
 add_executable(${PROJECT_NAME} test_analyze_core.cpp)
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_analyze_core)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_analyze_core mne_math)
 target_compile_definitions(${PROJECT_NAME} PRIVATE DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

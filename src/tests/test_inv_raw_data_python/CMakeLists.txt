@@ -16,6 +16,7 @@ mne_test_private_sources(${PROJECT_NAME}
 )
 
 set(MNE_LIBS_REQUIRED
+  mne_math
   mne_base
   mne_channels
   mne_core

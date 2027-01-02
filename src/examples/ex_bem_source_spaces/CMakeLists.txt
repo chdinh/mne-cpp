@@ -8,6 +8,7 @@ project(ex_bem_source_spaces LANGUAGES CXX)
 add_executable(${PROJECT_NAME} main.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
+  mne_math
   mne_fwd
   mne_inv
   mne_channels

@@ -20,6 +20,7 @@ if(NOT BUILD_SHARED_LIBS)
 endif()
 
 target_link_libraries(test_inv_rt_library PRIVATE
+    mne_math
     mne_base
     mne_connectivity
     mne_core

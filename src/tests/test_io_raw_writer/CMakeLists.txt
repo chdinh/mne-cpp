@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.14)
 project(test_io_raw_writer LANGUAGES CXX)
 
 add_executable(${PROJECT_NAME} test_io_raw_writer.cpp raw_writer_fixture.h)
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_io mne_core mne_base Eigen3::Eigen)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_math mne_io mne_core mne_base Eigen3::Eigen)
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
   WIN32_EXECUTABLE FALSE

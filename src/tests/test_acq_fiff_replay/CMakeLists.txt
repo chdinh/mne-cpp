@@ -7,7 +7,7 @@ project(test_acq_fiff_replay LANGUAGES CXX)
 
 add_executable(${PROJECT_NAME} test_acq_fiff_replay.cpp)
 
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_acq_fiff mne_base Eigen3::Eigen)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_acq_fiff mne_math mne_base Eigen3::Eigen)
 
 if(NOT BUILD_SHARED_LIBS)
     target_compile_definitions(${PROJECT_NAME} PRIVATE STATICBUILD)

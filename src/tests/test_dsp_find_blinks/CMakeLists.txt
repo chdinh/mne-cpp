@@ -16,7 +16,7 @@ if(MNE_TEST_SKIPPED)
 endif()
 
 add_executable(${PROJECT_NAME} test_dsp_find_blinks.cpp)
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_dsp mne_io mne_core mne_base Eigen3::Eigen)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_math mne_dsp mne_io mne_core mne_base Eigen3::Eigen)
 target_compile_definitions(${PROJECT_NAME} PRIVATE BLINKS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

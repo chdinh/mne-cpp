@@ -18,6 +18,7 @@ endif()
 add_executable(${PROJECT_NAME} test_io_edf_python.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
+  mne_math
   mne_base
   mne_core
   mne_io

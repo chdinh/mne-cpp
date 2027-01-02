@@ -9,6 +9,7 @@ add_executable(${PROJECT_NAME} main.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
   mne_viz
+  mne_math
   mne_inv
   mne_fwd
   mne_fs

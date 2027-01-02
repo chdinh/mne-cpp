@@ -7,7 +7,7 @@ project(test_acq_fiff_recorder LANGUAGES CXX)
 
 add_executable(${PROJECT_NAME} test_acq_fiff_recorder.cpp)
 
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_acq_fiff mne_base Eigen3::Eigen)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_acq_fiff mne_math mne_base Eigen3::Eigen)
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     ACQ_RECORDER_CHECK_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/check_recording.py")
 if(NOT BUILD_SHARED_LIBS)

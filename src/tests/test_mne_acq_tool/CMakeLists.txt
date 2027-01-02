@@ -9,6 +9,7 @@ add_executable(${PROJECT_NAME} test_mne_acq_tool.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
     mne_acq
+    mne_math
     mne_base
     mne_core
     mne_io

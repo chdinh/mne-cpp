@@ -12,6 +12,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
   ex_brain_scene_window
   mne_acq
   mne_acq_fiff
+  mne_math
   mne_base
   mne_io
   mne_network

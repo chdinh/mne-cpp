@@ -8,7 +8,7 @@ cmake_minimum_required(VERSION 3.14)
 project(test_engine_scan2x_equivalence LANGUAGES CXX)
 
 add_executable(${PROJECT_NAME} test_engine_scan2x_equivalence.cpp)
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_engine mne_io mne_core mne_base Eigen3::Eigen)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_engine mne_math mne_io mne_core mne_base Eigen3::Eigen)
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     SCAN2X_REFERENCE_DIR="${CMAKE_SOURCE_DIR}/src/tests/test_scan2x_references/data"
     SCAN2X_DATA_DIR="${CMAKE_SOURCE_DIR}/resources/data")

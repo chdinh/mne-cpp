@@ -18,7 +18,7 @@ add_executable(${PROJECT_NAME} test_io_mef_python.cpp)
 mne_test_private_sources(${PROJECT_NAME}
     ${CMAKE_CURRENT_SOURCE_DIR}/../../libs/mne/io/mef/aes128.cpp
 )
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_io mne_core mne_base Eigen3::Eigen)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_math mne_io mne_core mne_base Eigen3::Eigen)
 target_compile_definitions(${PROJECT_NAME} PRIVATE MEF_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

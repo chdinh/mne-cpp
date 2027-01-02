@@ -8,6 +8,7 @@ project(ex_ubm_preprocessing LANGUAGES CXX)
 add_executable(${PROJECT_NAME} main.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
+  mne_math
   mne_dsp
   mne_ml
   mne_fwd

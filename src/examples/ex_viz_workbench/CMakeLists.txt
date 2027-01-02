@@ -13,6 +13,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
   ex_brain_scene_window
   mne_viz
   mne_mri
+  mne_math
   mne_io
   mne_base
 )

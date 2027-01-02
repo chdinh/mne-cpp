@@ -24,7 +24,7 @@ set(APP_HEADERS
 
 add_library(mne_analyze_app STATIC ${APP_SOURCES} ${APP_HEADERS})
 target_include_directories(mne_analyze_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(mne_analyze_app PUBLIC mne_analyze_core mne_viz mne_io Eigen3::Eigen)
+target_link_libraries(mne_analyze_app PUBLIC mne_analyze_core mne_viz mne_math mne_io Eigen3::Eigen)
 set_target_properties(mne_analyze_app PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(NOT BUILD_SHARED_LIBS)
     target_compile_definitions(mne_analyze_app PUBLIC STATICBUILD)
