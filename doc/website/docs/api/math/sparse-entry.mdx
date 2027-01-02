@@ -1,0 +1,45 @@
+---
+id: sparse-entry
+title: "mne::SparseEntry"
+sidebar_label: SparseEntry
+sidebar_position: 50
+---
+
+# SparseEntry
+
+**Namespace:** `mne` &nbsp;·&nbsp; **Library:** Math Library &nbsp;·&nbsp; **Source:** [`math/sparse_matrix.h`](https://github.com/mne-tools/mne-cpp/blob/staging/src/libs/mne/math/sparse_matrix.h)
+
+`#include <mne/math/math.h>`
+
+Minimal include: `#include <mne/math/sparse_matrix.h>`
+
+```cpp
+template <typename T>
+struct mne::SparseEntry
+```
+
+One stored number of a sparse matrix.
+
+```cpp title="src/examples/ex_math/main.cpp"
+// Accumulate each electrode's contribution to the two channels from its sparse column.
+const mne::SparseMatrix<double> sparseMontage(2, {1.0, -1.0, 1.0, -1.0}, {0, 0, 1, 1}, {0, 1, 3, 4});
+mne::Vector<double> differences(sparseMontage.extent(0));
+const auto starts = sparseMontage.outer_starts();
+for (std::size_t col = 0; col < sparseMontage.extent(1); ++col) {
+    for (int k = starts[col]; k < starts[col + 1]; ++k) {
+        differences[sparseMontage.inner_indices()[k]] += sparseMontage.values()[k] * potentials[col];
+    }
+}
+```
+
+---
+
+## Example
+
+- Start here: [ex_math](../../examples/math/ex_math.mdx) — Math library on inputs with known answers.
+- Full source: [`src/examples/ex_math/main.cpp`](https://github.com/mne-tools/mne-cpp/tree/staging/src/examples/ex_math/main.cpp)
+- Build target: `ex_math` (runs under CTest)
+
+## Authors of this file
+
+- Christoph Dinh &lt;christoph.dinh@mne-cpp.org&gt;

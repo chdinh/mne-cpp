@@ -41,6 +41,8 @@ namespace mne
 /**
  * One stored number of a sparse matrix.
  *
+ * @snippet ex_math/main.cpp native_sparse
+ *
  * @since 3.0.0
  */
 template<typename T>

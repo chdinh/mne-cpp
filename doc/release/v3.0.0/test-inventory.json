@@ -9233,6 +9233,7 @@
       "registry_classes": [
         "Matrix",
         "SimplexAlgorithm",
+        "SparseEntry",
         "SparseMatrix",
         "Vector"
       ]

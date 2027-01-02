@@ -769,6 +769,7 @@ const apiSidebar: SidebarsConfig['apiSidebar'] = [
         'api/math/numerics',
         'api/math/random-state',
         'api/math/simplex-algorithm',
+        'api/math/sparse-entry',
         'api/math/sparse-matrix',
         'api/math/sphere',
         'api/math/vector',
