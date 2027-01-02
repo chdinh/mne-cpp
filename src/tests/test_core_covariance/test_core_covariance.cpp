@@ -77,8 +77,8 @@ MatrixXi deriveStimEvents(const Raw& raw)
     std::vector<int> picks(1);
     picks = {stimIdx};
 
-    mne::Matrix<double> stimData;
-    std::vector<double> stimTimes;
+    MatrixXd stimData;
+    MatrixXd stimTimes;
     if (!raw.read_raw_segment(stimData, stimTimes, raw.first_samp, raw.last_samp, picks) || stimData.rows() != 1) {
         return MatrixXi();
     }
