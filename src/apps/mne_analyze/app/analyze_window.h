@@ -146,11 +146,11 @@ struct AnalyzeWindowProfile
     /** What it is for, under the welcome screen's title and in its About panel. */
     std::string summary{"Source analysis of MEG and EEG along the MNE cookbook - from the subject's anatomy to source estimates on the cortex - and an "
                         "inspector of every file MNE reads."};
-    bool cookbook = true;                        /**< The cookbook's steps with their side panels, its rail entry and the movie export; false for a viewer. */
-    bool find_subject = false;                   /**< Whether a file opened while no subject is open also opens the subject it lies beside (analyze_subject_beside()). */
-    std::vector<std::string> file_actions{};     /**< Registry commands offered under the opened files, e.g. handing them over to another application. */
-    AnalyzeWindowExtension* extension = nullptr; /**< What the application adds to the window; it outlives the window. @since 3.0.0 */
-    std::string layout{};                        /**< Explicit TileLayout JSON; empty for the cookbook's steps or the viewer's content-based arrangement. @since 3.0.0 */
+    bool cookbook = true;                                     /**< The cookbook's steps with their side panels, its rail entry and the movie export; false for a viewer. */
+    bool find_subject = false;                                /**< Whether a file opened while no subject is open also opens the subject it lies beside (analyze_subject_beside()). */
+    std::vector<std::string> file_actions{};                  /**< Registry commands offered under the opened files, e.g. handing them over to another application. */
+    AnalyzeWindowExtension* extension = nullptr;              /**< What the application adds to the window; it outlives the window. @since 3.0.0 */
+    std::string layout{};                                     /**< Explicit TileLayout JSON; empty for the cookbook's steps or the viewer's content-based arrangement. @since 3.0.0 */
     std::function<void(viz::WelcomeContent&)> edit_welcome{}; /**< Customize the assembled welcome screen without replacing the views or their commands. @since 3.0.0 */
 };
 
