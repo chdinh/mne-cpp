@@ -120,8 +120,7 @@ int main()
     fiffInfo.nchan = static_cast<int>(data.rows());
     ok &= check(fiffInfo.nchan == 5 && fiffInfo.sfreq == 250.0f, "core", std::to_string(fiffInfo.nchan) + " channels at 250 Hz");
 
-    Eigen::MatrixXi eventRows(3, 3);
-    eventRows << 25, 0, 1, 125, 0, 2, 200, 0, 1;
+    const mne::Matrix<int> eventRows{{25, 0, 1}, {125, 0, 2}, {200, 0, 1}};
     const mne::Events events(eventRows);
     const auto written = mne::write_events_fif("sdk_consumer-eve.fif", events);
     const auto readBack = written ? mne::read_events_fif("sdk_consumer-eve.fif") : mne::Expected<mne::Events>(std::unexpected(written.error()));
