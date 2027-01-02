@@ -184,7 +184,7 @@ public:
         data.setOnes();
         data.col(5) *= 5.0;
 
-        EvokedSet::subtractBaseline(data, 0, 4);
+        EvokedSet::subtractBaseline(mne::MatrixView<double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), 0, 4);
         MNE_VERIFY(std::abs(data(0, 0)) < 1e-10);
         MNE_VERIFY(std::abs(data(0, 5) - 4.0) < 1e-10);
     }
@@ -468,7 +468,7 @@ public:
         NamedMatrix data;
         data.nrow = 1;
         data.ncol = 3;
-        data.data = MatrixXd::Ones(1, 3);
+        data.data = mne::filled_matrix<double>(1, 3, 1.0);
         data.row_names.push_back("comp1");
         data.col_names.push_back("ch1");
         data.col_names.push_back("ch2");

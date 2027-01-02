@@ -123,7 +123,7 @@ void TestCoreEpochsDropLog::initTestCase()
         reject[type] = m_oracle["reject"][type].to_double();
     }
     m_epochs = Epochs::readEpochs(raw,
-                                  events,
+                                  mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())),
                                   static_cast<float>(m_oracle["tmin"].to_double()),
                                   static_cast<float>(m_oracle["tmax"].to_double()),
                                   static_cast<std::int32_t>(m_oracle["event_id"].to_integer()),

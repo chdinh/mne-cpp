@@ -119,14 +119,14 @@ static InverseOperator makeSmallInverseOp(const Info& info,
     }
 
     // 3. Subsample gain matrix columns
-    const int nChan = fwd.sol.data.rows();
+    const int nChan = static_cast<Eigen::Index>(fwd.sol.data.extent(0));
     const int nKeep = static_cast<int>(keepIdx.size());
     MatrixXd G(nChan, nKeep * orient);
     for (int i = 0; i < nKeep; ++i)
         for (int j = 0; j < orient; ++j)
-            G.col(i * orient + j) = fwd.sol.data.col(keepIdx[i] * orient + j);
+            G.col(i * orient + j) = Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))).col(keepIdx[i] * orient + j);
 
-    small.sol.data = G;
+    small.sol.data = mne::to_matrix(mne::MatrixView<const double>(G.data(), static_cast<std::size_t>(G.rows()), static_cast<std::size_t>(G.cols())));
     small.sol.nrow = G.rows();
     small.sol.ncol = G.cols();
     small.nsource = nKeep;
@@ -353,12 +353,12 @@ public:
         }
 
         // Verify eigen_leads dimensions match
-        MNE_COMPARE(invRead.eigen_leads.data.rows(), smallInv.eigen_leads.data.rows());
-        MNE_COMPARE(invRead.eigen_leads.data.cols(), smallInv.eigen_leads.data.cols());
+        MNE_COMPARE(static_cast<Eigen::Index>(invRead.eigen_leads.data.extent(0)), static_cast<Eigen::Index>(smallInv.eigen_leads.data.extent(0)));
+        MNE_COMPARE(static_cast<Eigen::Index>(invRead.eigen_leads.data.extent(1)), static_cast<Eigen::Index>(smallInv.eigen_leads.data.extent(1)));
 
         // Verify eigen_fields dimensions match
-        MNE_COMPARE(invRead.eigen_fields.data.rows(), smallInv.eigen_fields.data.rows());
-        MNE_COMPARE(invRead.eigen_fields.data.cols(), smallInv.eigen_fields.data.cols());
+        MNE_COMPARE(static_cast<Eigen::Index>(invRead.eigen_fields.data.extent(0)), static_cast<Eigen::Index>(smallInv.eigen_fields.data.extent(0)));
+        MNE_COMPARE(static_cast<Eigen::Index>(invRead.eigen_fields.data.extent(1)), static_cast<Eigen::Index>(smallInv.eigen_fields.data.extent(1)));
 
         // Verify noise covariance dimensions
         MNE_COMPARE(invRead.noise_cov.data.rows(), smallInv.noise_cov.data.rows());

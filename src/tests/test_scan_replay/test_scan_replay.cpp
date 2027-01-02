@@ -93,6 +93,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -486,9 +487,9 @@ void TestScanReplay::localizesTheAuditoryExampleAfterTheTone()
     auto raw = read_raw_fif(sample_data() / "MEG" / "sample" / "sample_audvis_raw.fif");
     MNE_VERIFY(raw.has_value());
     const StringList channels = strings_of(evokedSet["channels"]);
-    Eigen::RowVectorXi picks(std::ssize(channels));
-    for (Eigen::Index i = 0; i < picks.size(); ++i) {
-        picks(i) = channel_index(raw->info.ch_names, channels[static_cast<std::size_t>(i)]);
+    std::vector<int> picks(std::ssize(channels));
+    for (Eigen::Index i = 0; i < std::ssize(picks); ++i) {
+        picks[i] = channel_index(raw->info.ch_names, channels[static_cast<std::size_t>(i)]);
     }
     Evoked evoked;
     const CBORArray& responses = evokedSet["evoked"].to_array();

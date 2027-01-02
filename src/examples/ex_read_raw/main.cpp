@@ -102,7 +102,7 @@ int main(int argc, char* argv[])
     bool want_eeg = false;
     bool want_stim = false;
 
-    RowVectorXi picks = raw.info.pick_types(want_meg, want_eeg, want_stim, include, raw.info.bads);
+    std::vector<int> picks = raw.info.pick_types(want_meg, want_eeg, want_stim, include, raw.info.bads);
     //! [fiff_raw_data_open]
 
     // SSP operator and CTF compensation, both applied by read_raw_segment
@@ -139,7 +139,7 @@ int main(int argc, char* argv[])
     // Six gradiometers in fT/cm, stacked six standard deviations apart
     std::vector<int> grads;
     for (int c = 0; c < data.rows() && grads.size() < 6; ++c) {
-        if (raw.info.chs[picks(c)].unit == FIFF_UNIT_T_M) {
+        if (raw.info.chs[picks[c]].unit == FIFF_UNIT_T_M) {
             grads.push_back(c);
         }
     }
@@ -160,7 +160,7 @@ int main(int argc, char* argv[])
         for (int s = 0; s < data.cols(); ++s) {
             values[s] = 1e13 * data(c, s) - mean - 6.0 * spread * i;
         }
-        traces.add_series(seconds, values, raw.info.ch_names[picks(c)]);
+        traces.add_series(seconds, values, raw.info.ch_names[picks[c]]);
     }
     FigureWriter::save(traces.render(800, 520, FontTextMetrics(FontLibrary::shared()), Font{}), "raw", "The first six gradiometers of the segment with the SSP projectors applied.");
 

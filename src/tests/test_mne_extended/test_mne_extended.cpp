@@ -145,8 +145,8 @@ public:
         e.tmin = -0.1f;
         e.tmax = 0.3f;
 
-        RowVectorXi sel(2);
-        sel << 1, 3;
+        std::vector<int> sel(2);
+        sel = {1, 3};
         e.pick_channels(sel);
 
         MNE_COMPARE(e.data.rows(), (Eigen::Index)2);
@@ -236,8 +236,8 @@ public:
             list.push_back(ep);
         }
 
-        RowVectorXi sel(2);
-        sel << 0, 4;
+        std::vector<int> sel(2);
+        sel = {0, 4};
         list.pick_channels(sel);
 
         for (const auto& ep : list) {

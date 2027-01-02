@@ -38,9 +38,11 @@
 #include <format>
 #include <limits>
 #include <numeric>
+#include <span>
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -360,7 +362,7 @@ Expected<MatrixXf> UniversalBrainPreprocessor::channelFeatures(const Info& info,
             mni(c, j) = static_cast<float>(point[j]);
         }
     }
-    positions = PositionSet(mni, FIFFV_MNE_COORD_MNI_TAL);
+    positions = PositionSet(mne::MatrixView<const float>(mni.data(), static_cast<std::size_t>(mni.rows()), 3), FIFFV_MNE_COORD_MNI_TAL);
 
     // neuralset ChannelPositions._compute_positions: no position at all is the unknown recording (0), a missing
     // one is INVALID_VALUE
@@ -421,7 +423,7 @@ Expected<UniversalBrainRecording> UniversalBrainPreprocessor::prepareSegment(con
         return std::unexpected(features.error());
     }
     MatrixXd data, times;
-    const Map<const RowVectorXi> selection(selected.data(), std::ssize(selected));
+    const std::span<const int> selection(selected);
     if (!raw.read_raw_segment(data, times, static_cast<int>(begin), static_cast<int>(end - 1), selection) ||
         data.rows() != std::ssize(selected) || data.cols() != end - begin || !data.allFinite()) {
         return fail(ErrorCode::Io, "Cannot read a complete, finite UBM interval [{}, {})", begin, end);

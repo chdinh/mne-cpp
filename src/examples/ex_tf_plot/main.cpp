@@ -93,7 +93,7 @@ int main(int argc, char* argv[])
         Log::critical("Cannot read {} or {}", parser.value("fileIn"), parser.value("eve"));
         return 1;
     }
-    const RowVectorXi picks = raw->info.pick_types(true, true, false, {}, raw->info.bads);
+    const std::vector<int> picks = raw->info.pick_types(true, true, false, {}, raw->info.bads);
     const Epochs epochs = Epochs::readEpochs(*raw, events->events, kTmin, kTmax, to_int(parser.value("event")).value_or(0), std::map<std::string, double>(), {}, picks);
     std::vector<std::shared_ptr<EpochData>> trials;
     trials.reserve(static_cast<std::size_t>(epochs.size()));
@@ -105,8 +105,8 @@ int main(int argc, char* argv[])
         return 1;
     }
     int firstRow = 0;
-    for (int c = 0; c < picks.size(); ++c) {
-        if (raw->info.ch_names[picks(c)] == parser.value("channel")) {
+    for (int c = 0; c < std::ssize(picks); ++c) {
+        if (raw->info.ch_names[picks[c]] == parser.value("channel")) {
             firstRow = c;
         }
     }
@@ -120,7 +120,7 @@ int main(int argc, char* argv[])
         ImagePlot plot;
         plot.set_colormap("jet");
         plot.set_time_frequency(power, sfreq, 1.0, 50.0, kTmin);
-        plot.set_title(std::format("{}, trial {} of {}", raw->info.ch_names[picks(row)], trial + 1, trials.size()));
+        plot.set_title(std::format("{}, trial {} of {}", raw->info.ch_names[picks[row]], trial + 1, trials.size()));
         return plot;
     };
 
@@ -128,7 +128,7 @@ int main(int argc, char* argv[])
         const ImagePlot plot = spectrogram(0, firstRow);
         FigureWriter::save(plot.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "spectrogram",
                            std::format("Gaussian-window spectrogram (1-50 Hz) of {} in the first of {} trials of event {}; time 0 is the stimulus.",
-                                       raw->info.ch_names[picks(firstRow)], trials.size(), parser.value("event")));
+                                       raw->info.ch_names[picks[firstRow]], trials.size(), parser.value("event")));
         return 0;
     }
 

@@ -168,7 +168,7 @@ SourceEstimate mne::apply_inverse_raw(
         return SourceEstimate();
     }
 
-    const RowVectorXi picks = Map<const RowVectorXi>(rows.data(), std::ssize(rows));
+    const std::vector<int> picks = rows;
     MatrixXd data, times;
     if (!raw.read_raw_segment(data, times, from, to, picks) || data.cols() == 0) {
         mne::Log::warning("[apply_inverse_raw] No data read from raw file.");
@@ -200,7 +200,7 @@ Evoked mne::apply_forward(const Forward& fwd, const SourceEstimate& stc, const I
         fixed.convert_to_surf_ori();
         fixed.to_fixed_ori();
     }
-    const MatrixXd& gain = fixed.sol.data;
+    const Eigen::Map<const Eigen::MatrixXd> gain(fixed.sol.data.data_handle(), static_cast<Eigen::Index>(fixed.sol.data.extent(0)), static_cast<Eigen::Index>(fixed.sol.data.extent(1)));
 
     std::vector<int> columns(static_cast<std::size_t>(stc.data.rows()));
     if (nHemi == 0) {
@@ -230,7 +230,7 @@ Evoked mne::apply_forward(const Forward& fwd, const SourceEstimate& stc, const I
     }
 
     // A gain matrix without channel names is taken to have the info's channels in order
-    RowVectorXi sel(fixed.sol.row_names.empty() ? gain.rows() : fixed.sol.row_names.size());
+    std::vector<int> sel(fixed.sol.row_names.empty() ? gain.rows() : fixed.sol.row_names.size());
     if (fixed.sol.row_names.empty()) {
         if (info.nchan != gain.rows()) {
             mne::Log::warning("[apply_forward] Unnamed forward rows {} != info channels {}", gain.rows(), info.nchan);
@@ -239,8 +239,8 @@ Evoked mne::apply_forward(const Forward& fwd, const SourceEstimate& stc, const I
         std::iota(sel.begin(), sel.end(), 0);
     }
     for (int c = 0; c < static_cast<int>(fixed.sol.row_names.size()); ++c) {
-        sel(c) = static_cast<int>(mne::channel_index(info.ch_names, fixed.sol.row_names[c]));
-        if (sel(c) < 0) {
+        sel[c] = static_cast<int>(mne::channel_index(info.ch_names, fixed.sol.row_names[c]));
+        if (sel[c] < 0) {
             mne::Log::warning("[apply_forward] Channel {} of the forward is not in the info.", fixed.sol.row_names[c]);
             return Evoked();
         }
@@ -277,14 +277,14 @@ std::pair<VectorXd, VectorXd> mne::estimate_snr(
     if (rows.empty()) {
         return {};
     }
-    const MatrixXd white = inv.whitener * inv.proj * evoked.data(rows, Eigen::placeholders::all);
-    const MatrixXd whiteEf = inv.eigen_fields.data * white;
+    const MatrixXd white = inv.whitener * Eigen::Map<const Eigen::MatrixXd>(inv.proj.data_handle(), static_cast<Eigen::Index>(inv.proj.extent(0)), static_cast<Eigen::Index>(inv.proj.extent(1))) * evoked.data(rows, Eigen::placeholders::all);
+    const MatrixXd whiteEf = Eigen::Map<const Eigen::MatrixXd>(inv.eigen_fields.data.data_handle(), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(1))) * white;
 
     int rank = 0;
     if (!inv.noise_cov.diag) {
         rank = static_cast<int>((inv.noise_cov.eig.array() > 0).count());
     } else {
-        MatrixXd proj;
+        mne::Matrix<double> proj;
         rank = inv.noise_cov.dim - Projection::make_projector(inv.projs, inv.noise_cov.names, proj);
     }
 

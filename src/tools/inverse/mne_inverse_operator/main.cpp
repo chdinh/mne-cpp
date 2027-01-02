@@ -128,12 +128,11 @@ static Info buildInfoFromForward(const Forward& forward,
                 eegNames.push_back(info.chs[i].ch_name);
         }
         if (eegNames.size() > 0) {
-            RowVectorXd vecOnes = RowVectorXd::Ones(eegNames.size());
-            MatrixXd data = vecOnes / sqrt(static_cast<double>(eegNames.size()));
+            mne::Matrix<double> data = mne::filled_matrix<double>(1, eegNames.size(), 1.0 / sqrt(static_cast<double>(eegNames.size())));
             NamedMatrix projData(1, static_cast<int>(eegNames.size()),
                                  {},
                                  eegNames,
-                                 data);
+                                 std::move(data));
             Projection eegAvRef;
             eegAvRef.kind = FIFFV_MNE_PROJ_ITEM_EEG_AVREF;
             eegAvRef.active = true;
@@ -369,7 +368,7 @@ int main(int argc, char* argv[])
         return parser.fail(forwardRead.error());
     }
     Forward& forward = *forwardRead;
-    if (forward.nsource <= 0 || forward.nchan <= 0 || !forward.sol.data.allFinite())
+    if (forward.nsource <= 0 || forward.nchan <= 0 || !Eigen::Map<const Eigen::MatrixXd>(forward.sol.data.data_handle(), static_cast<Eigen::Index>(forward.sol.data.extent(0)), static_cast<Eigen::Index>(forward.sol.data.extent(1))).allFinite())
         return parser.fail("format", "The forward solution requires finite values, active sources and sensors.");
     useFixed = useFixed || forward.isFixedOrient();
     if (useFixed)

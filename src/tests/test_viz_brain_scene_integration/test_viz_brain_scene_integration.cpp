@@ -364,7 +364,7 @@ void TestVizBrainSceneIntegration::brainView_constructAndSetters()
     // (MNE-Python: apply_trans(invert_transform(mri_head_t), dig[k]["r"]))
     std::map<int, mne::Position> fiducials = modelView.cardinalFiducials();
     MNE_COMPARE(fiducials.size(), std::size_t(3));
-    MNE_VERIFY(std::fabs(fiducials[FIFFV_POINT_LPA].r().x() + 0.07137661f) < 1e-6f);
+    MNE_VERIFY(std::fabs(Eigen::Map<const Eigen::Vector3f>(fiducials[FIFFV_POINT_LPA].r().data()).x() + 0.07137661f) < 1e-6f);
     MNE_COMPARE(fiducials[FIFFV_POINT_LPA].frame(), FIFFV_COORD_HEAD);
     MNE_VERIFY(!modelView.loadTransformation(std::filesystem::path(dir.file_path("missing-trans.fif"))));
     MNE_VERIFY(modelView.loadTransformation(transPath));
@@ -427,10 +427,10 @@ void TestVizBrainSceneIntegration::brainView_constructAndSetters()
                                                   {FIFFV_POINT_NASION, Eigen::Vector3f(0.00337909f, 0.09465942f, 0.03225918f)},
                                                   {FIFFV_POINT_RPA, Eigen::Vector3f(0.07728562f, 0.01205367f, -0.03024882f)}};
     for (const auto& [kind, position] : expected) {
-        MNE_VERIFY2((fiducials[kind].r() - position).norm() < 1e-6f && fiducials[kind].frame() == FIFFV_COORD_MRI, std::format("{}", kind));
+        MNE_VERIFY2((Eigen::Map<const Eigen::Vector3f>(fiducials[kind].r().data()) - position).norm() < 1e-6f && fiducials[kind].frame() == FIFFV_COORD_MRI, std::format("{}", kind));
     }
     modelView.clearTransformation();
-    MNE_VERIFY(std::fabs(modelView.cardinalFiducials()[FIFFV_POINT_LPA].r().x() + 0.07137661f) < 1e-6f);
+    MNE_VERIFY(std::fabs(Eigen::Map<const Eigen::Vector3f>(modelView.cardinalFiducials()[FIFFV_POINT_LPA].r().data()).x() + 0.07137661f) < 1e-6f);
 
     // The head <-> MRI transform is found wherever it sits in the file; a file without one is refused
     mne::TransformSet allTrans;
@@ -450,7 +450,7 @@ void TestVizBrainSceneIntegration::brainView_constructAndSetters()
     MNE_VERIFY(modelView.loadTransformation(std::filesystem::path(reordered)));
     fiducials = modelView.cardinalFiducials();
     for (const auto& [kind, position] : expected) {
-        MNE_VERIFY2((fiducials[kind].r() - position).norm() < 1e-6f && fiducials[kind].frame() == FIFFV_COORD_MRI, std::format("{}", kind));
+        MNE_VERIFY2((Eigen::Map<const Eigen::Vector3f>(fiducials[kind].r().data()) - position).norm() < 1e-6f && fiducials[kind].frame() == FIFFV_COORD_MRI, std::format("{}", kind));
     }
     MNE_VERIFY(!modelView.loadTransformation(std::filesystem::path(devOnly)));
 }

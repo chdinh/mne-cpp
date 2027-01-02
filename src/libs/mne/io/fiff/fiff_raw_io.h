@@ -41,6 +41,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <vector>
 
 //=============================================================================================================
@@ -84,7 +85,7 @@ public:
                       Eigen::SparseMatrix<double>& multSegment,
                       fiff_int_t from,
                       fiff_int_t to,
-                      const Eigen::RowVectorXi& sel,
+                      std::span<const int> sel,
                       bool do_debug) const override;
 
     std::unique_ptr<FIFFStream> file; /**< The FIFF file, closed between reads. */
@@ -161,7 +162,7 @@ IOSHARED_EXPORT const FIFFRawSource* fiff_raw_source(const Raw& raw);
  */
 IOSHARED_EXPORT bool write_raw_fif(const std::filesystem::path& path,
                                    const Raw& raw,
-                                   const Eigen::RowVectorXi& picks = Eigen::RowVectorXi(),
+                                   std::span<const int> picks = {},
                                    int decim = 1,
                                    int from = -1,
                                    int to = -1);

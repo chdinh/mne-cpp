@@ -366,17 +366,17 @@ int main(int argc, char* argv[])
 
     const auto& forwardData = t_Fwd.sol.data;
     const auto& clusteredData = t_clusteredFwd.sol.data;
-    double t_dConditionNumber = Linalg::getConditionNumber(MatrixView<const double>(forwardData.data(), forwardData.rows(), forwardData.cols()), s);
-    double t_dConditionNumberClustered = Linalg::getConditionNumber(MatrixView<const double>(clusteredData.data(), clusteredData.rows(), clusteredData.cols()), s);
+    double t_dConditionNumber = Linalg::getConditionNumber(MatrixView<const double>(forwardData.data_handle(), static_cast<Eigen::Index>(forwardData.extent(0)), static_cast<Eigen::Index>(forwardData.extent(1))), s);
+    double t_dConditionNumberClustered = Linalg::getConditionNumber(MatrixView<const double>(clusteredData.data_handle(), static_cast<Eigen::Index>(clusteredData.extent(0)), static_cast<Eigen::Index>(clusteredData.extent(1))), s);
 
     std::cout << "Condition Number:\n"
               << t_dConditionNumber << std::endl;
     std::cout << "Clustered Condition Number:\n"
               << t_dConditionNumberClustered << std::endl;
 
-    std::cout << "ForwardSolution" << t_Fwd.sol.data.block(0, 0, 10, 10) << std::endl;
+    std::cout << "ForwardSolution" << Eigen::Map<Eigen::MatrixXd>(t_Fwd.sol.data.data_handle(), static_cast<Eigen::Index>(t_Fwd.sol.data.extent(0)), static_cast<Eigen::Index>(t_Fwd.sol.data.extent(1))).block(0, 0, 10, 10) << std::endl;
 
-    std::cout << "Clustered ForwardSolution" << t_clusteredFwd.sol.data.block(0, 0, 10, 10) << std::endl;
+    std::cout << "Clustered ForwardSolution" << Eigen::Map<Eigen::MatrixXd>(t_clusteredFwd.sol.data.data_handle(), static_cast<Eigen::Index>(t_clusteredFwd.sol.data.extent(0)), static_cast<Eigen::Index>(t_clusteredFwd.sol.data.extent(1))).block(0, 0, 10, 10) << std::endl;
 
     //    double t_dConditionNumberMags = Linalg::getConditionNumber(mags, s);
     //    double t_dConditionNumberMagsClustered = Linalg::getConditionNumber(magsClustered, s);

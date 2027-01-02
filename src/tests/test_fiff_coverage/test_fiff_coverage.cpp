@@ -390,8 +390,8 @@ void TestFiffCoverage::testReadNamedMatrix()
         if (ok) {
             MNE_VERIFY(namedMat.nrow > 0);
             MNE_VERIFY(namedMat.ncol > 0);
-            MNE_COMPARE(namedMat.data.rows(), (Eigen::Index)namedMat.nrow);
-            MNE_COMPARE(namedMat.data.cols(), (Eigen::Index)namedMat.ncol);
+            MNE_COMPARE(static_cast<Eigen::Index>(namedMat.data.extent(0)), (Eigen::Index)namedMat.nrow);
+            MNE_COMPARE(static_cast<Eigen::Index>(namedMat.data.extent(1)), (Eigen::Index)namedMat.ncol);
         }
     }
 
@@ -424,7 +424,7 @@ void TestFiffCoverage::testCtfCompRoundTrip()
         NamedMatrix& data = comp.data;
         data.nrow = 2;
         data.ncol = 3;
-        data.data = MatrixXd::Ones(2, 3);
+        data.data = mne::filled_matrix<double>(2, 3, 1.0);
         data.row_names.push_back("MEG 0111");
         data.row_names.push_back("MEG 0121");
         data.col_names.push_back("REF01");
@@ -461,7 +461,7 @@ void TestFiffCoverage::testCtfCompRoundTrip()
     Compensation raw;
     raw.ctfkind = 1194410578;
     raw.save_calibrated = false;
-    raw.data = NamedMatrix(2, 3, {"MEG 0111", "MEG 0121"}, {"REF01", "REF02", "REF03"}, MatrixXd::Constant(2, 3, 1.0));
+    raw.data = NamedMatrix(2, 3, {"MEG 0111", "MEG 0121"}, {"REF01", "REF02", "REF03"}, mne::filled_matrix<double>(2, 3, 1.0));
     const auto writeComps = [](const std::string& path, const std::vector<Compensation>& list) {
         auto w = FIFFStream::start_file(mne::path_from_utf8(path));
         w->write_ctf_comp(list);
@@ -482,17 +482,17 @@ void TestFiffCoverage::testCtfCompRoundTrip()
     MNE_COMPARE(first[0].kind, 1);
     MatrixXd calibrated(2, 3);
     calibrated << 2.0 / 0.5, 2.0 / 8.0, 2.0, 4.0 / 0.5, 4.0 / 8.0, 4.0;
-    MNE_VERIFY(first[0].data.data.isApprox(calibrated));
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(first[0].data.data.data_handle(), static_cast<Eigen::Index>(first[0].data.data.extent(0)), static_cast<Eigen::Index>(first[0].data.data.extent(1))).isApprox(calibrated));
     const std::string secondPath = mne::utf8_from_path(m_tmpDir.path()) + "/ctf_comp_again.fif";
     writeComps(secondPath, first);
     const std::vector<Compensation> second = readComps(secondPath);
     MNE_COMPARE(second.size(), 1);
-    MNE_VERIFY2(second[0].data.data.isApprox(calibrated), std::format("{}", second[0].data.data(0, 0)));
+    MNE_VERIFY2(Eigen::Map<const Eigen::MatrixXd>(second[0].data.data.data_handle(), static_cast<Eigen::Index>(second[0].data.data.extent(0)), static_cast<Eigen::Index>(second[0].data.data.extent(1))).isApprox(calibrated), std::format("{}", (second[0].data.data[0, 0])));
 
     // A compensator naming a channel the data lack makes the set unusable (mne raises), not half-read
     Compensation unknown = raw;
     unknown.ctfkind = 1194476114;
-    unknown.data = NamedMatrix(1, 1, {"MEG 0111"}, {"REF99"}, MatrixXd::Ones(1, 1));
+    unknown.data = NamedMatrix(1, 1, {"MEG 0111"}, {"REF99"}, mne::filled_matrix<double>(1, 1, 1.0));
     const std::string brokenPath = mne::utf8_from_path(m_tmpDir.path()) + "/ctf_comp_unknown.fif";
     writeComps(brokenPath, {raw, unknown});
     MNE_VERIFY(readComps(brokenPath).empty());
@@ -565,13 +565,13 @@ void TestFiffCoverage::testNamedMatrixConstruction()
     StringList colNames{"col1", "col2", "col3"};
     MatrixXd data = MatrixXd::Random(2, 3);
 
-    NamedMatrix nm(2, 3, rowNames, colNames, data);
+    NamedMatrix nm(2, 3, rowNames, colNames, mne::to_matrix(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols()))));
     MNE_COMPARE(nm.nrow, 2);
     MNE_COMPARE(nm.ncol, 3);
     MNE_COMPARE(nm.row_names.size(), 2);
     MNE_COMPARE(nm.col_names.size(), 3);
-    MNE_COMPARE(nm.data.rows(), (Eigen::Index)2);
-    MNE_COMPARE(nm.data.cols(), (Eigen::Index)3);
+    MNE_COMPARE(static_cast<Eigen::Index>(nm.data.extent(0)), (Eigen::Index)2);
+    MNE_COMPARE(static_cast<Eigen::Index>(nm.data.extent(1)), (Eigen::Index)3);
 }
 
 void TestFiffCoverage::testNamedMatrixTranspose()
@@ -581,15 +581,15 @@ void TestFiffCoverage::testNamedMatrixTranspose()
     MatrixXd data(2, 3);
     data << 1, 2, 3, 4, 5, 6;
 
-    NamedMatrix nm(2, 3, rowNames, colNames, data);
+    NamedMatrix nm(2, 3, rowNames, colNames, mne::to_matrix(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols()))));
     nm.transpose_named_matrix(); // in-place transpose
 
     MNE_COMPARE(nm.nrow, 3);
     MNE_COMPARE(nm.ncol, 2);
     MNE_COMPARE(nm.row_names, colNames);
     MNE_COMPARE(nm.col_names, rowNames);
-    MNE_VERIFY(std::abs(nm.data(0, 0) - 1.0) < 1e-10);
-    MNE_VERIFY(std::abs(nm.data(2, 1) - 6.0) < 1e-10);
+    MNE_VERIFY(std::abs((nm.data[0, 0]) - 1.0) < 1e-10);
+    MNE_VERIFY(std::abs((nm.data[2, 1]) - 6.0) < 1e-10);
 }
 
 //=============================================================================================================

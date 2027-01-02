@@ -47,6 +47,7 @@
 #include <set>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -133,9 +134,9 @@ JSONObject gain_norm_json(const Forward& fwd)
     }
     double meg = 0.0;
     double eeg = 0.0;
-    for (Eigen::Index r = 0; r < fwd.sol.data.rows() && static_cast<std::size_t>(r) < fwd.sol.row_names.size(); ++r) {
+    for (Eigen::Index r = 0; r < static_cast<Eigen::Index>(fwd.sol.data.extent(0)) && static_cast<std::size_t>(r) < fwd.sol.row_names.size(); ++r) {
         const auto kind = kinds.find(fwd.sol.row_names[static_cast<std::size_t>(r)]);
-        const double squared = fwd.sol.data.row(r).squaredNorm();
+        const double squared = Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))).row(r).squaredNorm();
         if (kind != kinds.end() && kind->second == FIFFV_MEG_CH) {
             meg += squared;
         } else if (kind != kinds.end() && kind->second == FIFFV_EEG_CH) {
@@ -291,11 +292,11 @@ void pick_channel_types(Info& info, Eigen::MatrixXd& data, const std::string& ch
             keep.push_back(k);
         }
     }
-    Eigen::RowVectorXi sel(static_cast<Eigen::Index>(keep.size()));
+    std::vector<int> sel(static_cast<Eigen::Index>(keep.size()));
     Eigen::MatrixXd picked(sel.size(), data.cols());
-    for (Eigen::Index i = 0; i < sel.size(); ++i) {
-        sel(i) = keep[static_cast<std::size_t>(i)];
-        picked.row(i) = data.row(sel(i));
+    for (Eigen::Index i = 0; i < std::ssize(sel); ++i) {
+        sel[i] = keep[static_cast<std::size_t>(i)];
+        picked.row(i) = data.row(sel[i]);
     }
     info = info.pick_info(sel);
     data = std::move(picked);
@@ -811,8 +812,8 @@ void AnalyzeCommands::register_inverse_commands()
                 std::vector<int> use = eventIds;
                 if (use.empty()) {
                     std::set<int> all;
-                    for (Eigen::Index k = 0; k < found->events.rows(); ++k) {
-                        all.insert(found->events(k, 2));
+                    for (Eigen::Index k = 0; k < static_cast<Eigen::Index>(found->events.extent(0)); ++k) {
+                        all.insert(found->events[k, 2]);
                     }
                     use.assign(all.begin(), all.end());
                 }
@@ -965,8 +966,8 @@ void AnalyzeCommands::register_inverse_commands()
             std::vector<int> use = eventIds;
             if (use.empty()) {
                 std::set<int> all;
-                for (Eigen::Index k = 0; k < found->events.rows(); ++k) {
-                    all.insert(found->events(k, 2));
+                for (Eigen::Index k = 0; k < static_cast<Eigen::Index>(found->events.extent(0)); ++k) {
+                    all.insert(found->events[k, 2]);
                 }
                 use.assign(all.begin(), all.end());
             }

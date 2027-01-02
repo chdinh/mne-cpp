@@ -174,8 +174,8 @@ public:
         MNE_VERIFY(fwd.nchan > 0);
         MNE_VERIFY(fwd.nsource > 0);
         MNE_VERIFY(!fwd.sol.empty());
-        MNE_VERIFY(fwd.sol.data.rows() > 0);
-        MNE_VERIFY(fwd.sol.data.cols() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(fwd.sol.data.extent(0)) > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(fwd.sol.data.extent(1)) > 0);
 
         // Check source space
         MNE_VERIFY(fwd.src.size() > 0);
@@ -205,13 +205,13 @@ public:
             MNE_SKIP("Fwd load failed");
 
         // Pick MEG channels
-        RowVectorXi megIdx = fwd.info.pick_types(true, false, false);
+        std::vector<int> megIdx = fwd.info.pick_types(true, false, false);
         if (megIdx.size() == 0)
             MNE_SKIP("No MEG channels in fwd");
 
         StringList megNames;
-        for (int i = 0; i < megIdx.size(); ++i)
-            megNames.push_back(fwd.info.ch_names[megIdx(i)]);
+        for (int i = 0; i < std::ssize(megIdx); ++i)
+            megNames.push_back(fwd.info.ch_names[megIdx[i]]);
         Forward fwdMeg = fwd.pick_channels(megNames);
         MNE_COMPARE(fwdMeg.nchan, (int)megIdx.size());
         MNE_COMPARE(fwdMeg.nsource, fwd.nsource); // sources unchanged
@@ -233,13 +233,13 @@ public:
         if (fwd.empty())
             MNE_SKIP("Fwd load failed");
 
-        RowVectorXi eegIdx = fwd.info.pick_types(false, true, false);
+        std::vector<int> eegIdx = fwd.info.pick_types(false, true, false);
         if (eegIdx.size() == 0)
             MNE_SKIP("No EEG channels");
 
         StringList eegNames;
-        for (int i = 0; i < eegIdx.size(); ++i)
-            eegNames.push_back(fwd.info.ch_names[eegIdx(i)]);
+        for (int i = 0; i < std::ssize(eegIdx); ++i)
+            eegNames.push_back(fwd.info.ch_names[eegIdx[i]]);
         Forward fwdEeg = fwd.pick_channels(eegNames);
         MNE_COMPARE(fwdEeg.nchan, (int)eegIdx.size());
     }
@@ -285,7 +285,7 @@ public:
 
         // Compute depth prior using raw info
         Covariance depth_prior = fwd.compute_depth_prior(
-            fwd.sol.data, raw.info, fwd.isFixedOrient(), 0.8, 10.0);
+            Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))), raw.info, fwd.isFixedOrient(), 0.8, 10.0);
 
         MNE_VERIFY(depth_prior.data.rows() > 0 || depth_prior.data.cols() > 0);
     }

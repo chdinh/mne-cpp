@@ -136,8 +136,8 @@ std::unique_ptr<NoiseReductionStream::Correction> NoiseReductionStream::make_cor
             projection.active = true;
         }
         kernel.update_projection(all);
-        if (kernel.projector().rows() == n && kernel.projector().cols() == n) {
-            op = kernel.projector();
+        if (std::cmp_equal(kernel.projector().extent(0), n) && std::cmp_equal(kernel.projector().extent(1), n)) {
+            op = Eigen::Map<const Eigen::MatrixXd>(kernel.projector().data_handle(), n, n);
         }
     }
     if (m_settings.compensator != 0) {

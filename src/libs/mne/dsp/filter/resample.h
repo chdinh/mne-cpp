@@ -107,7 +107,7 @@ public:
     static Eigen::MatrixXd resampleMatrix(const Eigen::MatrixXd& matData,
                                           double dNewSFreq,
                                           double dOldSFreq,
-                                          const Eigen::RowVectorXi& vecPicks = Eigen::RowVectorXi(),
+                                          std::span<const int> vecPicks = {},
                                           int iNZeros = 10);
 
     //=========================================================================================================

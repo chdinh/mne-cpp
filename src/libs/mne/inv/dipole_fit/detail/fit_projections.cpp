@@ -34,6 +34,7 @@
 #include <cmath>
 #include <format>
 #include <sstream>
+#include <utility>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -53,7 +54,7 @@ namespace
 /** The number of projection vectors of an item. */
 int itemVectorCount(const Projection& item)
 {
-    return static_cast<int>(item.data.data.rows());
+    return static_cast<int>(static_cast<Eigen::Index>(item.data.data.extent(0)));
 }
 
 /**
@@ -82,8 +83,8 @@ bool itemAffects(const Projection& item, std::span<const std::string> list)
         return false;
 
     for (const auto& name : list) {
-        for (Index p = 0; p < item.data.data.cols(); ++p) {
-            if (item.data.col_names[p] == name && (item.data.data.col(p).array() != 0.0).any())
+        for (Index p = 0; p < static_cast<Eigen::Index>(item.data.data.extent(1)); ++p) {
+            if (item.data.col_names[p] == name && (Eigen::Map<const Eigen::MatrixXd>(item.data.data.data_handle(), static_cast<Eigen::Index>(item.data.data.extent(0)), static_cast<Eigen::Index>(item.data.data.extent(1))).col(p).array() != 0.0).any())
                 return true;
         }
     }
@@ -167,7 +168,9 @@ std::optional<Projection> detail::average_eeg_reference(std::span<const ChannelI
 
     // The single-precision value of MNE-C
     const auto value = static_cast<float>(1.0f / std::sqrt(static_cast<double>(eegcount)));
-    NamedMatrix vectors(1, eegcount, StringList(), names, MatrixXd::Constant(1, eegcount, value));
+    mne::Matrix<double> average(1, static_cast<std::size_t>(eegcount));
+    std::fill_n(average.data_handle(), average.size(), static_cast<double>(value));
+    NamedMatrix vectors(1, eegcount, StringList(), names, std::move(average));
     return Projection(FIFFV_MNE_PROJ_ITEM_EEG_AVREF, true, "Average EEG reference", vectors);
 }
 
@@ -187,22 +190,22 @@ std::string detail::report_projections(const std::vector<Projection>& projs, con
             out << tag << "\n";
         if (!tag.empty())
             out << tag;
-        out << "# " << (k + 1) << " : " << it.desc << " : " << itemVectorCount(it) << " vecs : " << it.data.data.cols() << " chs "
+        out << "# " << (k + 1) << " : " << it.desc << " : " << itemVectorCount(it) << " vecs : " << static_cast<Eigen::Index>(it.data.data.extent(1)) << " chs "
             << (itemIsMeg(it) ? "MEG" : "EEG") << " "
             << (it.active ? "active" : "idle") << "\n";
         if (list_data && !tag.empty())
             out << tag << "\n";
         if (list_data) {
             const NamedMatrix& vecs = it.data;
-            const auto ncol = static_cast<int>(vecs.data.cols());
+            const auto ncol = static_cast<int>(static_cast<Eigen::Index>(vecs.data.extent(1)));
             for (int q = 0; q < ncol; q++) {
                 out << std::format("{:<10}", vecs.col_names[q]);
                 out << (q < ncol - 1 ? " " : "\n");
             }
-            for (int p = 0; p < vecs.data.rows(); p++)
+            for (int p = 0; p < static_cast<Eigen::Index>(vecs.data.extent(0)); p++)
                 for (int q = 0; q < ncol; q++) {
                     const bool found = mne::has_channel(exclude, vecs.col_names[q]);
-                    out << std::format("{:10.5g} ", found ? 0.0 : vecs.data(p, q));
+                    out << std::format("{:10.5g} ", found ? 0.0 : vecs.data[p, q]);
                     out << (q < ncol - 1 ? " " : "\n");
                 }
             if (!tag.empty())

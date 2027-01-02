@@ -111,7 +111,7 @@ struct Recording
     Info info;
     MatrixXd data;
     int first_samp = 0;
-    MatrixXi events;
+    mne::Matrix<int> events;
 };
 
 } // namespace
@@ -155,7 +155,7 @@ private:
     Info m_info;
     MatrixXd m_data;
     int m_firstSamp = 0;
-    MatrixXi m_events;
+    mne::Matrix<int> m_events;
 };
 
 //=============================================================================================================
@@ -193,12 +193,12 @@ Recording TestStatsCovarianceEstimation::recording(const std::set<std::string>& 
             keep.push_back(k);
         }
     }
-    RowVectorXi sel(static_cast<Index>(keep.size()));
+    std::vector<int> sel(static_cast<Index>(keep.size()));
     Recording rec;
     rec.data.resize(sel.size(), m_data.cols());
-    for (Index i = 0; i < sel.size(); ++i) {
-        sel(i) = keep[static_cast<std::size_t>(i)];
-        rec.data.row(i) = m_data.row(sel(i));
+    for (Index i = 0; i < std::ssize(sel); ++i) {
+        sel[i] = keep[static_cast<std::size_t>(i)];
+        rec.data.row(i) = m_data.row(sel[i]);
     }
     rec.info = m_info.pick_info(sel);
     std::erase_if(rec.info.projs, [&rec](const Projection& proj) {
@@ -231,7 +231,7 @@ void TestStatsCovarianceEstimation::epochs_estimates(const Recording& rec,
     parameters.reject = reject;
     parameters.proj = proj;
     estimates.clear();
-    Expected<Covariance> cov = epochs_covariance(rec.data, info, rec.first_samp, rec.events, {1}, parameters, ssp_projector(info), {}, std::nullopt, 0.0, &estimation, used,
+    Expected<Covariance> cov = epochs_covariance(rec.data, info, rec.first_samp, mne::MatrixView<const int>(rec.events.data_handle(), static_cast<Eigen::Index>(rec.events.extent(0)), static_cast<Eigen::Index>(rec.events.extent(1))), {1}, parameters, ssp_projector(info), {}, std::nullopt, 0.0, &estimation, used,
                                                  &estimates);
     MNE_VERIFY2(cov.has_value(), cov ? std::string() : std::string(cov.error().what()));
     // The covariance of the best estimate, its method and log-likelihood as MNE-Python's cov["method"] and cov["loglik"]

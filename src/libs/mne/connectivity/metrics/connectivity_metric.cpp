@@ -46,6 +46,6 @@ void ConnectivityMetric::add_nodes(ConnectivityNetwork& network, int count, cons
     network.reserve(static_cast<std::size_t>(count), static_cast<std::size_t>(count) * static_cast<std::size_t>(count));
     network.set_frame(positions.frame());
     for (int i = 0; i < count; ++i) {
-        network.add_node(i < positions.size() ? Eigen::Vector3f(positions.rr().row(i).transpose()) : Eigen::Vector3f::Zero());
+        network.add_node(i < positions.size() ? Eigen::Vector3f(Eigen::Map<const Eigen::MatrixXf>(positions.rr().data_handle(), static_cast<Eigen::Index>(positions.rr().extent(0)), static_cast<Eigen::Index>(positions.rr().extent(1))).row(i).transpose()) : Eigen::Vector3f::Zero());
     }
 }

@@ -344,18 +344,18 @@ struct TraceScene
             std::fprintf(stderr, "trace_view: %s\n", raw.error().what());
             return;
         }
-        const Eigen::RowVectorXi picks = raw->info.pick_types(true, true, false, {}, raw->info.bads);
+        const std::vector<int> picks = raw->info.pick_types(true, true, false, {}, raw->info.bads);
         const Eigen::Index channels = std::min<Eigen::Index>(60, picks.size());
         sfreq = raw->info.sfreq;
         Eigen::MatrixXd data;
         Eigen::MatrixXd times;
-        if (!raw->read_raw_segment(data, times, raw->first_samp, raw->first_samp + static_cast<int>(20.0 * sfreq) - 1, picks.head(channels))) {
+        if (!raw->read_raw_segment(data, times, raw->first_samp, raw->first_samp + static_cast<int>(20.0 * sfreq) - 1, std::span(picks).first(static_cast<std::size_t>(channels)))) {
             std::fprintf(stderr, "trace_view: cannot read %s\n", utf8_from_path(file).c_str());
             return;
         }
         std::vector<TraceBuffer::ChannelSpec> specs;
         for (Eigen::Index c = 0; c < channels; ++c) {
-            const ChannelInfo& info = raw->info.chs[static_cast<std::size_t>(picks(c))];
+            const ChannelInfo& info = raw->info.chs[static_cast<std::size_t>(picks[c])];
             TraceBuffer::ChannelSpec spec;
             spec.name = info.ch_name;
             spec.type_label = info.kind == FIFFV_EEG_CH ? "EEG" : "MEG";

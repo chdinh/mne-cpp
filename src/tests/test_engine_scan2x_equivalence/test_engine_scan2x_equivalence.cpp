@@ -872,11 +872,11 @@ void forward_stream_equals_rtfwd()
         }
         const std::string n = std::format("full/output_{}", index + 1);
         check(fwd.sol.row_names == expected["channels"].to_array().to_string_list() && fwd.nchan == expected["nchan"].to_int() && fwd.nsource == expected["nsource"].to_int() &&
-                  fwd.sol.data.cols() == expected["gain_cols"].to_int() && fwd.source_ori == expected["source_ori"].to_int() && fwd.coord_frame == expected["coord_frame"].to_int() &&
+                  static_cast<Eigen::Index>(fwd.sol.data.extent(1)) == expected["gain_cols"].to_int() && fwd.source_ori == expected["source_ori"].to_int() && fwd.coord_frame == expected["coord_frame"].to_int() &&
                   vertices == int_list(expected["source_space_vertices"]) && !published.clustered,
               std::format("{}: channels, sources, orientation and frame equal 2.x", n));
-        matches_array(*ref, n + "/gain_picks", every_nth(fwd.sol.data, 10, 100));
-        matches_array(*ref, n + "/channel_norms", fwd.sol.data.rowwise().norm());
+        matches_array(*ref, n + "/gain_picks", every_nth(Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))), 10, 100));
+        matches_array(*ref, n + "/channel_norms", Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))).rowwise().norm());
     };
     std::shared_ptr<const Forward> first;
     {
@@ -931,7 +931,7 @@ void forward_stream_equals_rtfwd()
             return;
         }
         // 2.x changed the emitted solution in place; the first one still holds the gain of the first head position
-        matches_array(*ref, "full/output_1/channel_norms", first->sol.data.rowwise().norm());
+        matches_array(*ref, "full/output_1/channel_norms", Eigen::Map<const Eigen::MatrixXd>(first->sol.data.data_handle(), static_cast<Eigen::Index>(first->sol.data.extent(0)), static_cast<Eigen::Index>(first->sol.data.extent(1))).rowwise().norm());
         first.reset();
         matches_array(*ref, "input/head_position", second.dev_head_t);
         compare(second, 1);

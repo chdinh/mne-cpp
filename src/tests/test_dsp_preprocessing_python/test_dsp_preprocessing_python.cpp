@@ -73,6 +73,7 @@
 #include <limits>
 #include <algorithm>
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -85,7 +86,6 @@ using Eigen::Index;
 using Eigen::MatrixX3d;
 using Eigen::MatrixXd;
 using Eigen::MatrixXi;
-using Eigen::RowVectorXi;
 using Eigen::VectorXd;
 
 //=============================================================================================================
@@ -231,7 +231,7 @@ public:
                      {"types_mag_eog", {"mag", "eog"}, true},
                      {"channels", {"EEG 003", "MEG 0111", "MEG 2443"}, false}};
         for (const auto& pick : cases) {
-            Expected<RowVectorXi> sel = m_info.pick(pick.picks, pick.exclude_bads);
+            Expected<std::vector<int>> sel = m_info.pick(pick.picks, pick.exclude_bads);
             MNE_VERIFY2(sel.has_value(), pick.key);
             Info info = m_info;
             MatrixXd data = m_data;
@@ -245,10 +245,10 @@ public:
         MNE_VERIFY(!m_info.pick({"csd"}).has_value());
         Info info = m_info;
         MatrixXd data = m_data;
-        MNE_VERIFY(!pick_raw(info, data, RowVectorXi()).has_value());
-        MNE_VERIFY(!pick_raw(info, data, RowVectorXi::Constant(1, 9999)).has_value());
+        MNE_VERIFY(!pick_raw(info, data, std::vector<int>()).has_value());
+        MNE_VERIFY(!pick_raw(info, data, std::vector<int>{9999}).has_value());
         MatrixXd shortData = m_data.topRows(3);
-        MNE_VERIFY(!pick_raw(info, shortData, RowVectorXi::Zero(1)).has_value());
+        MNE_VERIFY(!pick_raw(info, shortData, std::vector<int>(static_cast<std::size_t>(1))).has_value());
     }
 
     void crop_matchesMnePython()
@@ -437,7 +437,7 @@ public:
                 events(static_cast<Index>(e), static_cast<Index>(j)) = static_cast<int>(rowsOfEvents[e][j].to_integer());
             }
         }
-        Expected<Annotations> found = annotate_break({}, events, m_sfreq, m_first, m_data.cols(), 5.0, 1.0, 1.0);
+        Expected<Annotations> found = annotate_break({}, mne::MatrixView<const int>(events.data(), events.rows(), events.cols()), m_sfreq, m_first, m_data.cols(), 5.0, 1.0, 1.0);
         MNE_VERIFY(found.has_value() && same_annotations(*found, breaks["events_breaks"]));
         found = annotate_break(annotations, {}, m_sfreq, m_first, m_data.cols(), 3.0, 0.5, 0.5);
         MNE_VERIFY(found.has_value() && same_annotations(*found, breaks["annotation_breaks"]));
@@ -480,7 +480,7 @@ public:
                 const Projection& proj = projs[existing + p];
                 MNE_COMPARE(proj.desc, expectedProjs[p]["desc"].to_std_string());
                 MNE_COMPARE(proj.data.col_names, strings_of(expectedProjs[p]["col_names"]));
-                const VectorXd vector = proj.data.data.row(0).transpose();
+                const VectorXd vector = Eigen::Map<const Eigen::MatrixXd>(proj.data.data.data_handle(), static_cast<Eigen::Index>(proj.data.data.extent(0)), static_cast<Eigen::Index>(proj.data.data.extent(1))).row(0).transpose();
                 const VectorXd reference = vector_of(expectedProjs[p]["data"]);
                 // Equal up to the sign; the peak on the same channel
                 const double sign = vector.dot(reference) < 0.0 ? -1.0 : 1.0;
@@ -868,17 +868,17 @@ public:
     }
 
 private:
-    static RowVectorXi info_pick(const Info& info, const StringList& names)
+    static std::vector<int> info_pick(const Info& info, const StringList& names)
     {
-        Expected<RowVectorXi> sel = info.pick(names);
-        return sel ? *sel : RowVectorXi();
+        Expected<std::vector<int>> sel = info.pick(names);
+        return sel ? *sel : std::vector<int>();
     }
 
-    static MatrixXd rows(const MatrixXd& data, const RowVectorXi& sel)
+    static MatrixXd rows(const MatrixXd& data, std::span<const int> sel)
     {
         MatrixXd picked(sel.size(), data.cols());
-        for (Index k = 0; k < sel.size(); ++k) {
-            picked.row(k) = data.row(sel(k));
+        for (Index k = 0; k < std::ssize(sel); ++k) {
+            picked.row(k) = data.row(sel[k]);
         }
         return picked;
     }
@@ -887,7 +887,7 @@ private:
     Raw m_raw;
     Info m_info;
     MatrixXd m_data;
-    RowVectorXi m_picks;
+    std::vector<int> m_picks;
     int m_first = 0;
     int m_stride = 1;
     double m_sfreq = 0.0;

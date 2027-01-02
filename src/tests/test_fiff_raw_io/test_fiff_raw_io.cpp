@@ -200,7 +200,7 @@ public:
         Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
 
         // Pick only MEG channels
-        RowVectorXi picks = raw.info.pick_types(true, false, false);
+        std::vector<int> picks = raw.info.pick_types(true, false, false);
         MNE_VERIFY(picks.size() > 0);
 
         MatrixXd data, times;
@@ -267,11 +267,13 @@ public:
         MNE_VERIFY(comp >= 0);
 
         // Pick types
-        RowVectorXi megPicks = info.pick_types(true, false, false);
+        std::vector<int> megPicks = info.pick_types(true, false, false);
         MNE_VERIFY(megPicks.size() > 0);
 
-        RowVectorXi eegPicks = info.pick_types(false, true, false);
-        MNE_VERIFY(eegPicks.size() >= 0); // might have EEG or not
+        std::vector<int> eegPicks = info.pick_types(false, true, false);
+        // Each EEG channel once, and nothing else
+        MNE_COMPARE(std::ssize(eegPicks), std::ranges::count(info.chs, FIFFV_EEG_CH, &ChannelInfo::kind));
+        MNE_VERIFY(std::ranges::all_of(eegPicks, [&info](int pick) { return info.chs.at(static_cast<std::size_t>(pick)).kind == FIFFV_EEG_CH; }));
 
         // Pick info subset
         Info megInfo = info.pick_info(megPicks);
@@ -350,10 +352,10 @@ public:
         EvokedSet evokedSet = read_evokeds(mne::path_from_utf8((m_sDataPath + "/MEG/sample/sample_audvis-ave.fif"))).value();
 
         // Pick MEG channels
-        RowVectorXi picks = evokedSet.info.pick_types(true, false, false);
+        std::vector<int> picks = evokedSet.info.pick_types(true, false, false);
         StringList pickNames;
-        for (int i = 0; i < picks.size(); ++i)
-            pickNames.push_back(evokedSet.info.ch_names[picks(i)]);
+        for (int i = 0; i < std::ssize(picks); ++i)
+            pickNames.push_back(evokedSet.info.ch_names[picks[i]]);
         EvokedSet picked = evokedSet.pick_channels(pickNames);
         MNE_VERIFY(picked.info.nchan > 0);
         MNE_COMPARE(picked.info.nchan, (int)picks.size());
@@ -652,11 +654,11 @@ public:
         Info& info = raw.info;
 
         // Exercise pick_types with all combinations
-        RowVectorXi megOnly = info.pick_types(true, false, false);
-        RowVectorXi eegOnly = info.pick_types(false, true, false);
-        RowVectorXi stimOnly = info.pick_types(false, false, true);
-        RowVectorXi megEeg = info.pick_types(true, true, false);
-        RowVectorXi all = info.pick_types(true, true, true);
+        std::vector<int> megOnly = info.pick_types(true, false, false);
+        std::vector<int> eegOnly = info.pick_types(false, true, false);
+        std::vector<int> stimOnly = info.pick_types(false, false, true);
+        std::vector<int> megEeg = info.pick_types(true, true, false);
+        std::vector<int> all = info.pick_types(true, true, true);
 
         MNE_VERIFY(megOnly.size() + eegOnly.size() + stimOnly.size() <= all.size() + 100); // approximate
 
@@ -725,13 +727,13 @@ public:
         nm.col_names.push_back("C1");
         nm.col_names.push_back("C2");
         nm.col_names.push_back("C3");
-        nm.data = MatrixXd::Random(2, 3);
+        nm.data = {{0.25, -0.5, 0.75}, {-1.0, 0.125, 0.5}};
 
-        MatrixXd origData = nm.data;
+        MatrixXd origData = Eigen::Map<const Eigen::MatrixXd>(nm.data.data_handle(), static_cast<Eigen::Index>(nm.data.extent(0)), static_cast<Eigen::Index>(nm.data.extent(1)));
         nm.transpose_named_matrix();
         MNE_COMPARE(nm.nrow, 3);
         MNE_COMPARE(nm.ncol, 2);
-        MNE_VERIFY(nm.data.isApprox(origData.transpose()));
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(nm.data.data_handle(), static_cast<Eigen::Index>(nm.data.extent(0)), static_cast<Eigen::Index>(nm.data.extent(1))).isApprox(origData.transpose()));
     }
 
     //=========================================================================

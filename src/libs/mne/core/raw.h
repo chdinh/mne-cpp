@@ -102,7 +102,7 @@ public:
                               Eigen::SparseMatrix<double>& multSegment,
                               std::int32_t from,
                               std::int32_t to,
-                              const Eigen::RowVectorXi& sel,
+                              std::span<const int> sel,
                               bool do_debug) const = 0;
 };
 
@@ -179,7 +179,7 @@ public:
                           Eigen::MatrixXd& times,
                           std::int32_t from = -1,
                           std::int32_t to = -1,
-                          const Eigen::RowVectorXi& sel = Eigen::RowVectorXi(),
+                          std::span<const int> sel = {},
                           bool do_debug = false) const;
 
     //=========================================================================================================
@@ -201,7 +201,7 @@ public:
                           Eigen::SparseMatrix<double>& multSegment,
                           std::int32_t from = -1,
                           std::int32_t to = -1,
-                          const Eigen::RowVectorXi& sel = Eigen::RowVectorXi(),
+                          std::span<const int> sel = {},
                           bool do_debug = false) const;
 
     //=========================================================================================================
@@ -220,7 +220,7 @@ public:
                                 Eigen::MatrixXd& times,
                                 float from,
                                 float to,
-                                const Eigen::RowVectorXi& sel = Eigen::RowVectorXi()) const;
+                                std::span<const int> sel = {}) const;
 
     //=========================================================================================================
     /**
@@ -259,7 +259,7 @@ public:
     std::int32_t first_samp = -1;      /**< First sample number. */
     std::int32_t last_samp = -1;       /**< Last sample number. */
     Eigen::RowVectorXd cals;           /**< Calibration values. */
-    Eigen::MatrixXd proj;              /**< SSP operator to apply to the data. */
+    Matrix<double> proj;               /**< SSP operator to apply to the data. */
     Compensation comp;                 /**< Compensator. */
     std::unique_ptr<RawSource> source; /**< Where read_raw_segment() reads the data from; set by the reader of the file. */
     Annotations annotations;           /**< As mne.io.Raw.annotations: onsets in s of acquisition time (the first sample at first_samp / sfreq), cropped to the data; set by the reader of the file. @since 3.0.0 */

@@ -19,7 +19,7 @@
  * on-disk representation is a @c FIFF_MNE_NROW + @c FIFF_MNE_NCOL pair
  * plus a dense or sparse matrix tag plus two string-list tags with the
  * row and column names. @ref mne::NamedMatrix bundles all of that into a
- * single object: the Eigen matrix and the two @c StringList name
+ * single object: the matrix and the two @c StringList name
  * vectors, with the same default-construction semantics as
  * @c numpy.zeros + name lists in @c mne.SourceEstimate / @c mne.Forward.
  */
@@ -32,13 +32,9 @@
 //=============================================================================================================
 
 #include "core_global.h"
+
+#include <mne/math/matrix.h>
 #include <mne/base/string_utils.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -57,7 +53,7 @@ namespace mne
 
 //=============================================================================================================
 /**
- * @brief FIFF named matrix: dense / sparse Eigen matrix plus row-name and column-name string lists.
+ * @brief FIFF named matrix: dense matrix plus row-name and column-name string lists.
  *
  * Used wherever the on-disk FIFF block pairs a matrix with channel-name
  * metadata: SSP projectors (@c FIFFB_PROJ_ITEM), CTF compensators
@@ -91,7 +87,7 @@ public:
                          std::int32_t p_ncol,
                          const StringList& p_row_names,
                          const StringList& p_col_names,
-                         const Eigen::MatrixXd& p_data);
+                         Matrix<double> p_data);
 
     //=========================================================================================================
     /**
@@ -140,7 +136,7 @@ public:
     std::int32_t ncol;    /**< Number of columns. */
     StringList row_names; /**< Row names. */
     StringList col_names; /**< Column names. */
-    Eigen::MatrixXd data; /**< Matrix data. */
+    Matrix<double> data;  /**< Matrix data. */
 };
 
 //=============================================================================================================
@@ -156,70 +152,34 @@ inline bool NamedMatrix::empty() const
 
 inline std::ostream& operator<<(std::ostream& out, const mne::NamedMatrix& p_NamedMatrix)
 {
-    bool t_bIsShort = true;
-    out << "#### Fiff Named Matrix ####\n";
-    out << "\tnrow: " << p_NamedMatrix.nrow << std::endl;
-    out << "\tncol: " << p_NamedMatrix.ncol << std::endl;
-
-    Eigen::MatrixXd data; /**< Matrix data. */
-
-    out << "\trow_names " << p_NamedMatrix.row_names.size() << ":\n\t";
-    if (t_bIsShort) {
-        const std::size_t nchan = std::min<std::size_t>(p_NamedMatrix.row_names.size(), 6);
-        for (std::size_t i = 0; i < nchan / 2; ++i)
-            out << p_NamedMatrix.row_names[i].c_str() << " ";
-        out << "... ";
-        for (std::size_t i = p_NamedMatrix.row_names.size() - nchan / 2; i < p_NamedMatrix.row_names.size(); ++i)
-            out << p_NamedMatrix.row_names[i].c_str() << " ";
-        out << std::endl;
-    }
-
-    out << "\tcol_names " << p_NamedMatrix.col_names.size() << ":\n\t";
-    if (t_bIsShort) {
-        const std::size_t nchan = std::min<std::size_t>(p_NamedMatrix.col_names.size(), 6);
-        for (std::size_t i = 0; i < nchan / 2; ++i)
-            out << p_NamedMatrix.col_names[i].c_str() << " ";
-        out << "... ";
-        for (std::size_t i = p_NamedMatrix.col_names.size() - nchan / 2; i < p_NamedMatrix.col_names.size(); ++i)
-            out << p_NamedMatrix.col_names[i].c_str() << " ";
-        out << std::endl;
-    }
-
-    out << "\tdata " << p_NamedMatrix.data.rows() << " x " << p_NamedMatrix.data.cols() << ":\n\t";
-    if (t_bIsShort) {
-        const Eigen::Index nrows = std::min<Eigen::Index>(p_NamedMatrix.data.rows(), 6);
-        const Eigen::Index ncols = std::min<Eigen::Index>(p_NamedMatrix.data.cols(), 6);
-        if (nrows == 1) {
-            for (Eigen::Index i = 0; i < nrows; ++i) {
-                for (Eigen::Index j = 0; j < ncols / 2; ++j)
-                    out << p_NamedMatrix.data(i, j) << " ";
-                out << "... ";
-                for (Eigen::Index j = p_NamedMatrix.data.cols() - ncols / 2; j < p_NamedMatrix.data.cols(); ++j)
-                    out << p_NamedMatrix.data(i, j) << " ";
-                out << "\n\t";
-            }
-        } else {
-            for (Eigen::Index i = 0; i < nrows / 2; ++i) {
-                for (Eigen::Index j = 0; j < ncols / 2; ++j)
-                    out << p_NamedMatrix.data(i, j) << " ";
-                out << "... ";
-                for (Eigen::Index j = p_NamedMatrix.data.cols() - ncols / 2; j < p_NamedMatrix.data.cols(); ++j)
-                    out << p_NamedMatrix.data(i, j) << " ";
-                out << "\n\t";
-            }
-            out << "...\n\t";
-            for (Eigen::Index i = p_NamedMatrix.data.rows() - nrows / 2; i < p_NamedMatrix.data.rows(); ++i) {
-                for (Eigen::Index j = 0; j < ncols / 2; ++j)
-                    out << p_NamedMatrix.data(i, j) << " ";
-                out << "... ";
-                for (Eigen::Index j = p_NamedMatrix.data.cols() - ncols / 2; j < p_NamedMatrix.data.cols(); ++j)
-                    out << p_NamedMatrix.data(i, j) << " ";
-                out << "\n\t";
-            }
+    // At most the first and the last three of a list
+    const auto shorten = [&out](std::size_t count, const auto& print) {
+        const std::size_t half = std::min<std::size_t>(count, 6) / 2;
+        for (std::size_t i = 0; i < half; ++i) {
+            print(i);
         }
-        out << "\n";
+        out << "... ";
+        for (std::size_t i = count - half; i < count; ++i) {
+            print(i);
+        }
+    };
+    const auto& matrix = p_NamedMatrix;
+    out << "#### Fiff Named Matrix ####\n\tnrow: " << matrix.nrow << "\n\tncol: " << matrix.ncol;
+    out << "\n\trow_names " << matrix.row_names.size() << ":\n\t";
+    shorten(matrix.row_names.size(), [&](std::size_t i) { out << matrix.row_names[i] << ' '; });
+    out << "\n\tcol_names " << matrix.col_names.size() << ":\n\t";
+    shorten(matrix.col_names.size(), [&](std::size_t i) { out << matrix.col_names[i] << ' '; });
+    out << "\n\tdata " << matrix.data.extent(0) << " x " << matrix.data.extent(1) << ":\n\t";
+    const auto row = [&](std::size_t r) {
+        shorten(matrix.data.extent(1), [&](std::size_t c) { out << matrix.data[r, c] << ' '; });
+        out << "\n\t";
+    };
+    if (matrix.data.extent(0) == 1) {
+        row(0);
+    } else {
+        shorten(matrix.data.extent(0), row);
     }
-
+    out << '\n';
     return out;
 }
 
@@ -231,7 +191,7 @@ inline bool operator==(const NamedMatrix& a, const NamedMatrix& b)
             a.ncol == b.ncol &&
             a.row_names == b.row_names &&
             a.col_names == b.col_names &&
-            a.data.isApprox(b.data, 0.0001));
+            is_approx(a.data, b.data, 0.0001));
 }
 } // NAMESPACE
 

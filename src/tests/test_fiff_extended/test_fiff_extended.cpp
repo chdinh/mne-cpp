@@ -220,11 +220,11 @@ public:
 
         // prepare_noise_cov requires only MEG+EEG channels that exist in both info and cov
         // Must also exclude bad channels since prepare_noise_cov excludes them internally
-        RowVectorXi picks = raw.info.pick_types(true, true, false, {}, raw.info.bads);
+        std::vector<int> picks = raw.info.pick_types(true, true, false, {}, raw.info.bads);
         StringList chNames;
-        for (int i = 0; i < picks.size(); ++i) {
-            if (std::ranges::contains(cov.names, raw.info.ch_names[picks(i)]))
-                chNames.push_back(raw.info.ch_names[picks(i)]);
+        for (int i = 0; i < std::ssize(picks); ++i) {
+            if (std::ranges::contains(cov.names, raw.info.ch_names[picks[i]]))
+                chNames.push_back(raw.info.ch_names[picks[i]]);
         }
         Covariance prepared = cov.prepare_noise_cov(raw.info, chNames);
         MNE_VERIFY(!prepared.empty());
@@ -240,10 +240,7 @@ public:
     void testEventsWriteReadAsciiRoundTrip()
     {
         // Create events
-        MatrixXi eventData(3, 3);
-        eventData << 100, 0, 1,
-            200, 0, 2,
-            300, 0, 1;
+        const mne::Matrix<int> eventData{{100, 0, 1}, {200, 0, 2}, {300, 0, 1}};
 
         Events events;
         events.events = eventData;
@@ -258,12 +255,12 @@ public:
         // Counting the events is not enough. The writer emits four fields per
         // line, the fourth being the trigger code that says which condition
         // the event marks, so the values have to survive the round trip too.
-        MNE_COMPARE(eventsRead.events.rows(), 3);
-        MNE_COMPARE(eventsRead.events.cols(), 3);
-        for (int k = 0; k < eventData.rows(); ++k) {
-            MNE_COMPARE(eventsRead.events(k, 0), eventData(k, 0));
-            MNE_COMPARE(eventsRead.events(k, 1), eventData(k, 1));
-            MNE_COMPARE(eventsRead.events(k, 2), eventData(k, 2));
+        MNE_COMPARE(static_cast<Eigen::Index>(eventsRead.events.extent(0)), 3);
+        MNE_COMPARE(static_cast<Eigen::Index>(eventsRead.events.extent(1)), 3);
+        for (int k = 0; k < static_cast<Eigen::Index>(eventData.extent(0)); ++k) {
+            MNE_COMPARE((eventsRead.events[k, 0]), (eventData[k, 0]));
+            MNE_COMPARE((eventsRead.events[k, 1]), (eventData[k, 1]));
+            MNE_COMPARE((eventsRead.events[k, 2]), (eventData[k, 2]));
         }
     }
 
@@ -280,18 +277,15 @@ public:
 
         const Events eventsRead = read_events_ascii(file).value();
         MNE_COMPARE(eventsRead.num_events(), 2);
-        MNE_COMPARE(eventsRead.events(0, 0), 100);
-        MNE_COMPARE(eventsRead.events(0, 2), 1);
-        MNE_COMPARE(eventsRead.events(1, 0), 200);
-        MNE_COMPARE(eventsRead.events(1, 2), 2);
+        MNE_COMPARE((eventsRead.events[0, 0]), 100);
+        MNE_COMPARE((eventsRead.events[0, 2]), 1);
+        MNE_COMPARE((eventsRead.events[1, 0]), 200);
+        MNE_COMPARE((eventsRead.events[1, 2]), 2);
     }
 
     void testEventsWriteReadFifRoundTrip()
     {
-        MatrixXi eventData(3, 3);
-        eventData << 100, 0, 1,
-            200, 0, 2,
-            300, 0, 1;
+        const mne::Matrix<int> eventData{{100, 0, 1}, {200, 0, 2}, {300, 0, 1}};
 
         Events events;
         events.events = eventData;
@@ -314,8 +308,8 @@ public:
     void testInfoPickInfo()
     {
         Info info = createSyntheticInfo(10);
-        RowVectorXi sel(3);
-        sel << 0, 3, 7;
+        std::vector<int> sel(3);
+        sel = {0, 3, 7};
         Info picked = info.pick_info(sel);
         MNE_COMPARE(picked.nchan, 3);
         MNE_COMPARE(picked.chs.size(), 3);
@@ -364,8 +358,8 @@ public:
         MNE_VERIFY(raw.info.sfreq > 0);
 
         // Test pick_info
-        RowVectorXi sel(5);
-        sel << 0, 1, 2, 3, 4;
+        std::vector<int> sel(5);
+        sel = {0, 1, 2, 3, 4};
         Info picked = raw.info.pick_info(sel);
         MNE_COMPARE(picked.nchan, 5);
     }
@@ -385,7 +379,7 @@ public:
         projData.col_names.push_back("EEG 001");
         projData.col_names.push_back("EEG 002");
         projData.col_names.push_back("EEG 003");
-        projData.data = MatrixXd::Ones(1, 3) / std::sqrt(3.0);
+        projData.data = mne::filled_matrix<double>(1, 3, 1.0 / std::sqrt(3.0));
         proj.data = projData;
 
         std::vector<Projection> projList;
@@ -410,7 +404,7 @@ public:
         projData.col_names.push_back("EEG 001");
         projData.col_names.push_back("EEG 002");
         projData.col_names.push_back("EEG 003");
-        projData.data = MatrixXd::Ones(1, 3) / std::sqrt(3.0);
+        projData.data = mne::filled_matrix<double>(1, 3, 1.0 / std::sqrt(3.0));
         proj.data = projData;
 
         std::vector<Projection> projList;
@@ -421,12 +415,12 @@ public:
         chNames.push_back("EEG 002");
         chNames.push_back("EEG 003");
 
-        MatrixXd projMat;
+        mne::Matrix<double> projMat;
         fiff_int_t nProj = Projection::make_projector(projList, chNames, projMat);
 
         MNE_VERIFY(nProj > 0);
-        MNE_COMPARE(projMat.rows(), 3);
-        MNE_COMPARE(projMat.cols(), 3);
+        MNE_COMPARE(static_cast<Eigen::Index>(projMat.extent(0)), 3);
+        MNE_COMPARE(static_cast<Eigen::Index>(projMat.extent(1)), 3);
     }
 
     // === EvokedSet tests ===
@@ -463,7 +457,7 @@ public:
         epoch.array() += 5.0;
         [[maybe_unused]] std::pair<float, float> baseline(0, 50);
 
-        EvokedSet::subtractBaseline(epoch, 0, 49);
+        EvokedSet::subtractBaseline(mne::MatrixView<double>(epoch.data(), static_cast<std::size_t>(epoch.rows()), static_cast<std::size_t>(epoch.cols())), 0, 49);
 
         // Mean of baseline region (samples 0..49) per channel should be ~0
         for (int ch = 0; ch < nCh; ++ch) {
@@ -508,8 +502,8 @@ public:
         }
         Raw raw = read_raw_fif(rawPath).value();
 
-        RowVectorXi sel(5);
-        sel << 0, 1, 2, 3, 4;
+        std::vector<int> sel(5);
+        sel = {0, 1, 2, 3, 4};
 
         MatrixXd data;
         MatrixXd times;

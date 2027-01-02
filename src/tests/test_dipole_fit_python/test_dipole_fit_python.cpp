@@ -138,8 +138,8 @@ bool writeSyntheticEvoked(const std::string& sourceFile, const std::string& outF
 bool writeSyntheticRaw(const std::string& sourceFile, const std::string& outFile, const StringList& chNames, const MatrixXd& data)
 {
     Raw source = read_raw_fif(sourceFile).value();
-    const RowVectorXi sel = InfoBase::pick_channels(source.info.ch_names, chNames);
-    if (sel.size() != data.rows())
+    const std::vector<int> sel = InfoBase::pick_channels(source.info.ch_names, chNames);
+    if (std::ssize(sel) != data.rows())
         return false;
     Info info = source.info.pick_info(sel);
     info.bads.clear();
@@ -356,8 +356,8 @@ void TestDipoleFitPython::bemForwardMatches()
         MNE_VERIFY(DipoleFitData::print_fields(truthPos(0), truthMoment(0), 0.1f, 0.0f, *fitData, ave, out));
         const mne::StringList lines = mne::split(out.str(), '\n', true);
         MNE_COMPARE(lines.size(), 364);
-        MNE_COMPARE(fitData->proj.rows(), 364);
-        const VectorXf projected = (fitData->proj * (g * truthMoment(0)).cast<double>()).cast<float>();
+        MNE_COMPARE(static_cast<Eigen::Index>(fitData->proj.extent(0)), 364);
+        const VectorXf projected = (Eigen::Map<const Eigen::MatrixXd>(fitData->proj.data_handle(), static_cast<Eigen::Index>(fitData->proj.extent(0)), static_cast<Eigen::Index>(fitData->proj.extent(1))) * (g * truthMoment(0)).cast<double>()).cast<float>();
         for (const int k : {0, 304, 305, 363}) {
             const mne::StringList cols = mne::split(lines[k], '\t');
             MNE_COMPARE(cols[0], fitData->ch_names[k]);

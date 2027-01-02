@@ -543,7 +543,7 @@ void TestRtServerFiffReplay::readsTheMeasurementInfo()
     if (withProjector) {
         Eigen::MatrixXd vec(2, 3);
         vec << 0.6, 0.8, 0.0, 0.0, 0.6, -0.8;
-        NamedMatrix vectors(2, 3, {}, StringList(info.ch_names.begin(), info.ch_names.begin() + 3), vec);
+        NamedMatrix vectors(2, 3, {}, StringList(info.ch_names.begin(), info.ch_names.begin() + 3), mne::to_matrix(mne::MatrixView<const double>(vec.data(), static_cast<std::size_t>(vec.rows()), static_cast<std::size_t>(vec.cols()))));
         info.projs.push_back(Projection(FIFFV_PROJ_ITEM_FIELD, true, "PCA-v1", vectors));
     }
     info.experimenter = "rt test";
@@ -602,7 +602,7 @@ void TestRtServerFiffReplay::readsTheMeasurementInfo()
         MNE_COMPARE(got.projs[p].kind, info.projs[p].kind);
         MNE_COMPARE(got.projs[p].active, info.projs[p].active);
         MNE_COMPARE(got.projs[p].data.col_names, info.projs[p].data.col_names);
-        MNE_VERIFY(got.projs[p].data.data.isApprox(info.projs[p].data.data, 1e-6));
+        MNE_VERIFY(is_approx(got.projs[p].data.data, info.projs[p].data.data, 1e-6));
     }
     MNE_COMPARE(got.comps.size(), info.comps.size());
     for (int c = 0; c < std::ssize(info.comps); ++c) {
@@ -610,7 +610,7 @@ void TestRtServerFiffReplay::readsTheMeasurementInfo()
         MNE_COMPARE(got.comps[c].save_calibrated, info.comps[c].save_calibrated);
         MNE_COMPARE(got.comps[c].data.row_names, info.comps[c].data.row_names);
         MNE_COMPARE(got.comps[c].data.col_names, info.comps[c].data.col_names);
-        MNE_VERIFY(got.comps[c].data.data.isApprox(info.comps[c].data.data, 1e-6));
+        MNE_VERIFY(is_approx(got.comps[c].data.data, info.comps[c].data.data, 1e-6));
     }
 }
 

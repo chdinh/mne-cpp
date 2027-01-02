@@ -23,6 +23,7 @@
 #else
 #include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
+#include <Eigen/LU>
 #include <Eigen/SVD>
 #endif
 
@@ -324,6 +325,26 @@ bool generalized_eigh(std::type_identity_t<MatrixView<const T>> a, std::type_ide
 }
 
 template<ArithmeticScalar T>
+bool solve(std::type_identity_t<MatrixView<const T>> a, std::type_identity_t<MatrixView<const T>> b, MatrixView<T> x)
+{
+    const std::size_t n = a.extent(0);
+    if (n == 0 || a.extent(1) != n || b.extent(0) != n || x.extent(0) != n || x.extent(1) != b.extent(1)) {
+        return false;
+    }
+    const auto matrix = as_eigen(a);
+    if (!matrix.allFinite() || !as_eigen(b).allFinite()) {
+        return false;
+    }
+    const Eigen::PartialPivLU<Dense<T>> factors(matrix);
+    if (!(factors.rcond() > std::numeric_limits<Real<T>>::epsilon())) {
+        return false; // singular within the precision of T
+    }
+    const Dense<T> solution = factors.solve(as_eigen(b)); // x may be b
+    as_eigen(x) = solution;
+    return solution.allFinite();
+}
+
+template<ArithmeticScalar T>
 bool cholesky(std::type_identity_t<MatrixView<const T>> a, MatrixView<T> l)
 {
     if (l.extent(0) != l.extent(1) || !hermitian(a, l.extent(0))) {
@@ -432,7 +453,8 @@ std::int32_t Linalg::rank(MatrixView<const double> A, double tol)
     template MATHSHARED_EXPORT bool linalg::svd<T>(MatrixView<const T>, MatrixView<T>, VectorView<linalg::Real<T>>, MatrixView<T>);                                                                       \
     template MATHSHARED_EXPORT bool linalg::eigh<T>(MatrixView<const T>, VectorView<linalg::Real<T>>, MatrixView<T>);                                                                                     \
     template MATHSHARED_EXPORT bool linalg::generalized_eigh<T>(MatrixView<const T>, MatrixView<const T>, VectorView<linalg::Real<T>>, MatrixView<T>);                                                    \
-    template MATHSHARED_EXPORT bool linalg::cholesky<T>(MatrixView<const T>, MatrixView<T>);
+    template MATHSHARED_EXPORT bool linalg::cholesky<T>(MatrixView<const T>, MatrixView<T>);                                                                                                              \
+    template MATHSHARED_EXPORT bool linalg::solve<T>(MatrixView<const T>, MatrixView<const T>, MatrixView<T>);
 
 MNE_INSTANTIATE_MATH(float)
 MNE_INSTANTIATE_MATH(double)

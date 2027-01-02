@@ -33,6 +33,8 @@
 //=============================================================================================================
 
 #include "core_global.h"
+
+#include <mne/math/matrix.h>
 #include "evoked.h"
 #include "info.h"
 #include <mne/math/math_global.h>
@@ -182,7 +184,7 @@ public:
      */
     static EvokedSet computeAverages(const Raw& raw,
                                      const AverageDescription& desc,
-                                     const Eigen::MatrixXi& events,
+                                     MatrixView<const int> events,
                                      std::string& log);
 
     //=========================================================================================================
@@ -213,7 +215,7 @@ public:
      * @param[in] bminSamp      First baseline sample (clamped to 0).
      * @param[in] bmaxSamp      Last baseline sample (clamped to epoch length - 1).
      */
-    static void subtractBaseline(Eigen::MatrixXd& epoch, int bminSamp, int bmaxSamp);
+    static void subtractBaseline(MatrixView<double> epoch, int bminSamp, int bmaxSamp);
 
 public:
     Info info;                  /**< Measurement information. */

@@ -301,7 +301,7 @@ void TestInvEloretaPython::estimateSnr_matchesPython()
 
     Evoked evoked = m_evoked;
     if (amplitude > 0.0) {
-        const VectorXd g = m_freeFwd.sol.data.col(32);
+        const VectorXd g = Eigen::Map<const Eigen::MatrixXd>(m_freeFwd.sol.data.data_handle(), static_cast<Eigen::Index>(m_freeFwd.sol.data.extent(0)), static_cast<Eigen::Index>(m_freeFwd.sol.data.extent(1))).col(32);
         const RowVectorXd ramp = RowVectorXd::LinSpaced(evoked.data.cols(), 1.0, static_cast<double>(evoked.data.cols())) * amplitude;
         evoked.data.setZero();
         for (int i = 0; i < g.size(); ++i)
@@ -364,7 +364,7 @@ void TestInvEloretaPython::mneData_matchesPython()
 
     Evoked evoked = m_evoked;
     if (amplitude > 0.0) {
-        const VectorXd g = m_freeFwd.sol.data.col(32);
+        const VectorXd g = Eigen::Map<const Eigen::MatrixXd>(m_freeFwd.sol.data.data_handle(), static_cast<Eigen::Index>(m_freeFwd.sol.data.extent(0)), static_cast<Eigen::Index>(m_freeFwd.sol.data.extent(1))).col(32);
         const RowVectorXd ramp = RowVectorXd::LinSpaced(evoked.data.cols(), 1.0, static_cast<double>(evoked.data.cols())) * amplitude;
         evoked.data.setZero();
         for (int i = 0; i < g.size(); ++i)
@@ -603,8 +603,8 @@ void TestInvEloretaPython::writtenOperator_readsBack()
     MNE_COMPARE(read.isFixedOrient(), fixed);
     MNE_COMPARE(read.nsource, inv.nsource);
     MNE_VERIFY(read.sing.isApprox(inv.sing, 1e-6));
-    MNE_VERIFY(read.eigen_fields.data.isApprox(inv.eigen_fields.data, 1e-6));
-    MNE_VERIFY(read.eigen_leads.data.isApprox(inv.eigen_leads.data, 1e-6));
+    MNE_VERIFY(is_approx(read.eigen_fields.data, inv.eigen_fields.data, 1e-6));
+    MNE_VERIFY(is_approx(read.eigen_leads.data, inv.eigen_leads.data, 1e-6));
     MNE_VERIFY(read.source_cov.data.isApprox(inv.source_cov.data, 1e-6));
     MNE_VERIFY(read.noise_cov.data.isApprox(inv.noise_cov.data, 1e-6));
     MNE_COMPARE(read.source_nn.rows(), inv.source_nn.rows());

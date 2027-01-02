@@ -63,6 +63,7 @@
 #include <fstream>
 #include <iterator>
 #include <numbers>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -184,12 +185,12 @@ public:
         MatrixXd times;
         MNE_VERIFY(raw->read_raw_segment(all, times, first, first + nTimes - 1));
         const std::vector<std::string> names = strings_of(crop["ch_names"]);
-        Eigen::RowVectorXi sel(static_cast<Index>(names.size()));
+        std::vector<int> sel(static_cast<Index>(names.size()));
         m_data.resize(sel.size(), all.cols());
-        for (Index k = 0; k < sel.size(); ++k) {
-            sel(k) = raw->info.channelIndex(names[static_cast<std::size_t>(k)]);
-            MNE_VERIFY(sel(k) >= 0);
-            m_data.row(k) = all.row(sel(k));
+        for (Index k = 0; k < std::ssize(sel); ++k) {
+            sel[k] = raw->info.channelIndex(names[static_cast<std::size_t>(k)]);
+            MNE_VERIFY(sel[k] >= 0);
+            m_data.row(k) = all.row(sel[k]);
         }
         m_info = raw->info.pick_info(sel);
         MNE_COMPARE(m_info.bads, strings_of(crop["bads"]));
@@ -293,7 +294,7 @@ public:
             }
         }
         MNE_COMPARE(eeg.size(), std::size_t{4});
-        Info info = m_info.pick_info(Eigen::Map<const Eigen::RowVectorXi>(eeg.data(), 4));
+        Info info = m_info.pick_info(std::span<const int>(eeg).first(static_cast<std::size_t>(4)));
         info.projs.clear();
         constexpr Index kSamples = 600;
         MatrixXd data(4, kSamples);
@@ -317,7 +318,7 @@ public:
         Expected<ICA> one = ICA::fit(info, data, parameters);
         MNE_VERIFY(!one.has_value() && std::string(one.error().what()).find("one PCA component") != std::string::npos);
         // The active average reference projects one dimension away: three components remain (the fourth explains none)
-        NamedMatrix average(1, 4, StringList(), info.ch_names, MatrixXd::Constant(1, 4, 0.5));
+        NamedMatrix average(1, 4, StringList(), info.ch_names, mne::filled_matrix<double>(1, 4, 0.5));
         info.projs.push_back(Projection(FIFFV_PROJ_ITEM_EEG_AVREF, true, "Average EEG reference", average));
         parameters.variance = 0.0;
         Expected<ICA> projected = ICA::fit(info, data, parameters);

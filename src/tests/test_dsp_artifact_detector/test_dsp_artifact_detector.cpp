@@ -472,7 +472,7 @@ public:
         for (int i = 0; i < 6; ++i) {
             const Projection& p = projs[4 + i];
             MNE_COMPARE(p.desc, descs[i]);
-            const RowVectorXd v = p.data.data.row(0);
+            const RowVectorXd v = Eigen::Map<const Eigen::MatrixXd>(p.data.data.data_handle(), static_cast<Eigen::Index>(p.data.data.extent(0)), static_cast<Eigen::Index>(p.data.data.extent(1))).row(0);
             Index peakIdx = 0;
             const double peak = v.cwiseAbs().maxCoeff(&peakIdx);
             MNE_COMPARE(p.data.col_names.at(static_cast<int>(peakIdx)), peakNames[i]);

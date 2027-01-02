@@ -33,6 +33,7 @@
 #include <mne/base/string_utils.h>
 #include <stdio.h>
 #include <mne/math/linalg.h>
+#include <mne/math/linalg_kernels.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -55,6 +56,7 @@
 #include <string_view>
 #include <cmath>
 #include <array>
+#include <span>
 #include <stdexcept>
 #include <cstdint>
 
@@ -116,10 +118,10 @@ std::vector<Projection> pcaProjectors(const MatrixXd& data, const std::vector<in
         proj.data.nrow = 1;
         proj.data.ncol = static_cast<int>(chIdx.size());
         proj.data.col_names.clear();
-        proj.data.data = MatrixXd::Zero(1, static_cast<Index>(chIdx.size()));
+        proj.data.data = mne::Matrix<double>(1, chIdx.size());
         for (int c = 0; c < std::ssize(chIdx); ++c) {
             proj.data.col_names.push_back(chNames[static_cast<std::size_t>(chIdx[c])]);
-            proj.data.data(0, c) = svd.matrixU()(c, v);
+            proj.data.data[0, c] = svd.matrixU()(c, v);
         }
         projs.push_back(proj);
     }
@@ -178,18 +180,20 @@ void Projection::activate_projs(std::vector<Projection>& p_qListProjection)
 
 //=============================================================================================================
 
-std::int32_t Projection::make_projector(const std::vector<Projection>& projs, const StringList& ch_names, MatrixXd& proj, const StringList& bads, MatrixXd& U)
+std::int32_t Projection::make_projector(const std::vector<Projection>& projs, const StringList& ch_names, Matrix<double>& proj, const StringList& bads, Matrix<double>& U)
 {
     std::int32_t nchan = static_cast<int>(ch_names.size());
     if (nchan == 0) {
         throw std::invalid_argument("No channel names specified");
     }
 
-    //    if(proj)
-    //        delete proj;
-    proj = MatrixXd::Identity(nchan, nchan);
+    const auto channels = static_cast<std::size_t>(nchan);
+    proj = Matrix<double>(channels, channels);
+    for (std::size_t c = 0; c < channels; ++c) {
+        proj[c, c] = 1.0;
+    }
     std::int32_t nproj = 0;
-    U = MatrixXd();
+    U = {};
 
     //
     //   Check trivial cases first
@@ -202,8 +206,8 @@ std::int32_t Projection::make_projector(const std::vector<Projection>& projs, co
     for (k = 0; k < std::ssize(projs); ++k) {
         if (projs[k].active) {
             const auto& item = projs[k].data;
-            if (item.nrow <= 0 || item.nrow != item.data.rows() || item.data.cols() != std::ssize(item.col_names) ||
-                !item.data.allFinite() || item.nrow > std::numeric_limits<std::int32_t>::max() - nvec) {
+            if (item.nrow <= 0 || std::cmp_not_equal(item.nrow, item.data.extent(0)) || item.data.extent(1) != item.col_names.size() ||
+                !std::ranges::all_of(std::span(item.data.data_handle(), item.data.size()), [](double v) { return std::isfinite(v); }) || item.nrow > std::numeric_limits<std::int32_t>::max() - nvec) {
                 Log::warning("Invalid vector dimensions or coefficients in projector {}.", projs[k].desc);
                 return 0;
             }
@@ -225,7 +229,7 @@ std::int32_t Projection::make_projector(const std::vector<Projection>& projs, co
     //
     //   Pick the appropriate entries
     //
-    MatrixXd vecs = MatrixXd::Zero(nchan, nvec);
+    Matrix<double> vecs(channels, static_cast<std::size_t>(nvec));
     nvec = 0;
     std::int32_t nonzero = 0;
     // Use the same case- and space-insensitive names for uniqueness and lookup. Two aliases
@@ -243,8 +247,8 @@ std::int32_t Projection::make_projector(const std::vector<Projection>& projs, co
         if (!item.active)
             continue;
         const auto& one = item.data;
-        std::map<std::string, Index> columns;
-        for (Index col = 0; col < one.data.cols(); ++col) {
+        std::map<std::string, std::size_t> columns;
+        for (std::size_t col = 0; col < one.data.extent(1); ++col) {
             auto key = channelKey(one.col_names[col]);
             if (key.empty() || !columns.emplace(std::move(key), col).second) {
                 Log::warning("Empty or duplicate channel {} in projector {}.", one.col_names[col], item.desc);
@@ -253,15 +257,27 @@ std::int32_t Projection::make_projector(const std::vector<Projection>& projs, co
         }
         for (std::int32_t c = 0; c < nchan; ++c) {
             const auto found = columns.find(keys[c]);
-            if (found != columns.end())
-                vecs.row(c).segment(nvec, one.nrow) = one.data.col(found->second).transpose();
+            if (found != columns.end()) {
+                for (std::int32_t v = 0; v < one.nrow; ++v) {
+                    vecs[c, nvec + v] = one.data[v, found->second];
+                }
+            }
         }
         // Normalize selected rows of each projection before the rank threshold, as in MNE-Python.
         for (std::int32_t v = 0; v < one.nrow; ++v) {
-            auto vector = vecs.col(nvec + v);
-            const double norm = vector.stableNorm();
-            if (norm > 0) {
-                vector /= norm;
+            const VectorView<double> vector = column(vecs, static_cast<std::size_t>(nvec + v));
+            double largest = 0.0; // scaled by it, the squares of values near 1e-13 T do not underflow
+            for (const double value : vector) {
+                largest = std::max(largest, std::abs(value));
+            }
+            if (largest > 0) {
+                double sum = 0.0;
+                for (const double value : vector) {
+                    sum += (value / largest) * (value / largest);
+                }
+                for (double& value : vector) {
+                    value /= largest * std::sqrt(sum);
+                }
                 ++nonzero;
             }
         }
@@ -276,36 +292,34 @@ std::int32_t Projection::make_projector(const std::vector<Projection>& projs, co
     //
     //   Reorthogonalize the vectors
     //
-    JacobiSVD<MatrixXd> svd(vecs.block(0, 0, vecs.rows(), nvec), ComputeFullU);
-    //Sort singular values and singular vectors
-    VectorXd S = svd.singularValues();
-    MatrixXd t_U = svd.matrixU().leftCols(S.size());
-    static_assert(!decltype(t_U)::IsRowMajor);
-    Linalg::sort<double>({S.data(), static_cast<std::size_t>(S.size())}, MatrixView<double>(t_U.data(), t_U.rows(), t_U.cols()));
+    const std::size_t rank = std::min(channels, static_cast<std::size_t>(nvec));
+    Matrix<double> left(channels, rank);
+    Matrix<double> right(rank, static_cast<std::size_t>(nvec));
+    Vector<double> values(rank);
+    if (!linalg::svd<double>(vecs, left, values, right)) {
+        Log::warning("The projection vectors have no singular value decomposition.");
+        return 0;
+    }
 
     //
-    //   Throw away the linearly dependent guys
+    //   Throw away the linearly dependent guys: the values are in descending order
     //
-    nproj = 0;
-    for (k = 0; k < S.size(); ++k)
-        if (S[k] / S[0] > 1e-2)
-            ++nproj;
-
-    U = t_U.block(0, 0, t_U.rows(), nproj);
+    nproj = static_cast<std::int32_t>(std::ranges::count_if(std::span(values.data_handle(), rank), [&values](double value) { return value / values[0] > 1e-2; }));
+    U = to_matrix(mne::columns(left, 0, static_cast<std::size_t>(nproj)));
 
     //
     //   Here is the celebrated result
     //
-    proj -= U * U.transpose();
+    proj -= U * U.T();
 
     return nproj;
 }
 
 //=============================================================================================================
 
-std::int32_t Projection::make_projector(const std::vector<Projection>& projs, const StringList& ch_names, MatrixXd& proj, const StringList& bads)
+std::int32_t Projection::make_projector(const std::vector<Projection>& projs, const StringList& ch_names, Matrix<double>& proj, const StringList& bads)
 {
-    MatrixXd U;
+    Matrix<double> U;
     return make_projector(projs, ch_names, proj, bads, U);
 }
 
@@ -314,7 +328,7 @@ std::int32_t Projection::make_projector(const std::vector<Projection>& projs, co
 //=============================================================================================================
 
 std::vector<Projection> Projection::compute_from_raw(const Raw& raw,
-                                                     const MatrixXi& events,
+                                                     MatrixView<const int> events,
                                                      int eventCode,
                                                      float tmin,
                                                      float tmax,
@@ -345,11 +359,11 @@ std::vector<Projection> Projection::compute_from_raw(const Raw& raw,
     double magReject = reject("mag");
     double eegReject = reject("eeg");
 
-    for (int k = 0; k < events.rows(); ++k) {
-        if (events(k, 1) != 0 || events(k, 2) != eventCode)
+    for (int k = 0; k < static_cast<int>(events.extent(0)); ++k) {
+        if (events[k, 1] != 0 || events[k, 2] != eventCode)
             continue;
 
-        int evSample = events(k, 0);
+        int evSample = events[k, 0];
         int epochStart = evSample + minSamp;
         int epochEnd = evSample + maxSamp;
 

@@ -92,7 +92,7 @@ private:
     double dErrorEqualTol;
     double dLocalizationErrorTol;
     double dGofTol;
-    MatrixXd m_matProjectors;
+    mne::Matrix<double> m_matProjectors;
     std::vector<int> vFreqs;
 };
 
@@ -128,7 +128,10 @@ void TestHPIFit::initTestCase()
     }
 
     // Use SSP + SGM + calibration
-    m_matProjectors = MatrixXd::Identity(m_pInfo->chs.size(), m_pInfo->chs.size());
+    {
+        const Eigen::MatrixXd value = MatrixXd::Identity(m_pInfo->chs.size(), m_pInfo->chs.size());
+        m_matProjectors = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
 
     //Do a copy here because we are going to change the activity flags of the SSP's
     Info infoTemp = *(m_pInfo.get());
@@ -143,7 +146,7 @@ void TestHPIFit::initTestCase()
 
     //set columns of matrix to zero depending on bad channels indexes
     for (std::int32_t j = 0; j < static_cast<int>(infoTemp.bads.size()); ++j) {
-        m_matProjectors.col(mne::index_of(infoTemp.ch_names, infoTemp.bads.at(j))).setZero();
+        Eigen::Map<Eigen::MatrixXd>(m_matProjectors.data_handle(), static_cast<Eigen::Index>(m_matProjectors.extent(0)), static_cast<Eigen::Index>(m_matProjectors.extent(1))).col(mne::index_of(infoTemp.ch_names, infoTemp.bads.at(j))).setZero();
     }
 }
 
@@ -163,7 +166,7 @@ void TestHPIFit::testFit_dimensions_dataAndProjectors()
     HPIDataUpdater hpiDataUpdater = HPIDataUpdater(m_pInfo);
     HPIFit HPI = HPIFit(hpiDataUpdater.getSensors());
 
-    hpiDataUpdater.prepareDataAndProjectors(m_matData, m_matProjectors);
+    hpiDataUpdater.prepareDataAndProjectors(m_matData, Eigen::Map<const Eigen::MatrixXd>(m_matProjectors.data_handle(), static_cast<Eigen::Index>(m_matProjectors.extent(0)), static_cast<Eigen::Index>(m_matProjectors.extent(1))));
     const auto& matProjectedData = hpiDataUpdater.getProjectedData();
     const auto matPreparedProjectors = MatrixXd::Zero(306, 306);
     const auto& matCoilsHead = hpiDataUpdater.getHpiDigitizer();
@@ -187,7 +190,7 @@ void TestHPIFit::testFit_dimensions_nCoils()
     HPIDataUpdater hpiDataUpdater = HPIDataUpdater(m_pInfo);
     HPIFit HPI = HPIFit(hpiDataUpdater.getSensors());
 
-    hpiDataUpdater.prepareDataAndProjectors(m_matData, m_matProjectors);
+    hpiDataUpdater.prepareDataAndProjectors(m_matData, Eigen::Map<const Eigen::MatrixXd>(m_matProjectors.data_handle(), static_cast<Eigen::Index>(m_matProjectors.extent(0)), static_cast<Eigen::Index>(m_matProjectors.extent(1))));
     const auto& matProjectedData = hpiDataUpdater.getProjectedData();
     const auto matPreparedProjectors = hpiDataUpdater.getProjectors();
     const auto& matCoilsHead = hpiDataUpdater.getHpiDigitizer();
@@ -250,7 +253,7 @@ void TestHPIFit::testFit_dimensions_dataAndSensors()
     m_pInfo->bads.push_back("MEG0112");
     hpiDataUpdater.checkForUpdate(m_pInfo);
 
-    hpiDataUpdater.prepareDataAndProjectors(m_matData, m_matProjectors);
+    hpiDataUpdater.prepareDataAndProjectors(m_matData, Eigen::Map<const Eigen::MatrixXd>(m_matProjectors.data_handle(), static_cast<Eigen::Index>(m_matProjectors.extent(0)), static_cast<Eigen::Index>(m_matProjectors.extent(1))));
     const auto& matProjectedData = hpiDataUpdater.getProjectedData();
     const auto matPreparedProjectors = hpiDataUpdater.getProjectors();
     const auto& matCoilsHead = hpiDataUpdater.getHpiDigitizer();
@@ -282,7 +285,7 @@ void TestHPIFit::testFit_basic_gof()
 
     HPIDataUpdater hpiDataUpdater = HPIDataUpdater(m_pInfo);
     HPIFit HPI = HPIFit(hpiDataUpdater.getSensors());
-    hpiDataUpdater.prepareDataAndProjectors(m_matData, m_matProjectors);
+    hpiDataUpdater.prepareDataAndProjectors(m_matData, Eigen::Map<const Eigen::MatrixXd>(m_matProjectors.data_handle(), static_cast<Eigen::Index>(m_matProjectors.extent(0)), static_cast<Eigen::Index>(m_matProjectors.extent(1))));
     const auto& matProjectedData = hpiDataUpdater.getProjectedData();
     const auto& matPreparedProjectors = hpiDataUpdater.getProjectors();
     const auto& matCoilsHead = hpiDataUpdater.getHpiDigitizer();
@@ -316,7 +319,7 @@ void TestHPIFit::testFit_advanced_gof()
 
     HPIDataUpdater hpiDataUpdater = HPIDataUpdater(m_pInfo);
     HPIFit HPI = HPIFit(hpiDataUpdater.getSensors());
-    hpiDataUpdater.prepareDataAndProjectors(m_matData, m_matProjectors);
+    hpiDataUpdater.prepareDataAndProjectors(m_matData, Eigen::Map<const Eigen::MatrixXd>(m_matProjectors.data_handle(), static_cast<Eigen::Index>(m_matProjectors.extent(0)), static_cast<Eigen::Index>(m_matProjectors.extent(1))));
     const auto& matProjectedData = hpiDataUpdater.getProjectedData();
     const auto& matPreparedProjectors = hpiDataUpdater.getProjectors();
     const auto& matCoilsHead = hpiDataUpdater.getHpiDigitizer();
@@ -350,7 +353,7 @@ void TestHPIFit::testFit_basic_error()
 
     HPIDataUpdater hpiDataUpdater = HPIDataUpdater(m_pInfo);
     HPIFit HPI = HPIFit(hpiDataUpdater.getSensors());
-    hpiDataUpdater.prepareDataAndProjectors(m_matData, m_matProjectors);
+    hpiDataUpdater.prepareDataAndProjectors(m_matData, Eigen::Map<const Eigen::MatrixXd>(m_matProjectors.data_handle(), static_cast<Eigen::Index>(m_matProjectors.extent(0)), static_cast<Eigen::Index>(m_matProjectors.extent(1))));
     const auto& matProjectedData = hpiDataUpdater.getProjectedData();
     const auto& matPreparedProjectors = hpiDataUpdater.getProjectors();
     const auto& matCoilsHead = hpiDataUpdater.getHpiDigitizer();
@@ -384,7 +387,7 @@ void TestHPIFit::testFit_advanced_error()
 
     HPIDataUpdater hpiDataUpdater = HPIDataUpdater(m_pInfo);
     HPIFit HPI = HPIFit(hpiDataUpdater.getSensors());
-    hpiDataUpdater.prepareDataAndProjectors(m_matData, m_matProjectors);
+    hpiDataUpdater.prepareDataAndProjectors(m_matData, Eigen::Map<const Eigen::MatrixXd>(m_matProjectors.data_handle(), static_cast<Eigen::Index>(m_matProjectors.extent(0)), static_cast<Eigen::Index>(m_matProjectors.extent(1))));
     const auto& matProjectedData = hpiDataUpdater.getProjectedData();
     const auto& matPreparedProjectors = hpiDataUpdater.getProjectors();
     const auto& matCoilsHead = hpiDataUpdater.getHpiDigitizer();
@@ -425,7 +428,7 @@ void TestHPIFit::testCheckForUpdate()
 
     HPI.checkForUpdate(hpiDataUpdater.getSensors());
 
-    hpiDataUpdater.prepareDataAndProjectors(m_matData, m_matProjectors);
+    hpiDataUpdater.prepareDataAndProjectors(m_matData, Eigen::Map<const Eigen::MatrixXd>(m_matProjectors.data_handle(), static_cast<Eigen::Index>(m_matProjectors.extent(0)), static_cast<Eigen::Index>(m_matProjectors.extent(1))));
     const auto& matProjectedData = hpiDataUpdater.getProjectedData();
     const auto& matPreparedProjectors = hpiDataUpdater.getProjectors();
     const auto& matCoilsHead = hpiDataUpdater.getHpiDigitizer();
@@ -479,7 +482,7 @@ void TestHPIFit::testFindOrder()
     /// act
     HPIDataUpdater hpiDataUpdater = HPIDataUpdater(m_pInfo);
     HPIFit HPI = HPIFit(hpiDataUpdater.getSensors());
-    hpiDataUpdater.prepareDataAndProjectors(m_matData, m_matProjectors);
+    hpiDataUpdater.prepareDataAndProjectors(m_matData, Eigen::Map<const Eigen::MatrixXd>(m_matProjectors.data_handle(), static_cast<Eigen::Index>(m_matProjectors.extent(0)), static_cast<Eigen::Index>(m_matProjectors.extent(1))));
     const auto& matProjectedData = hpiDataUpdater.getProjectedData();
     const auto& matPreparedProjectors = hpiDataUpdater.getProjectors();
     const auto& matCoilsHead = hpiDataUpdater.getHpiDigitizer();
@@ -628,7 +631,7 @@ void TestHPIFit::testFindOrder()
 void TestHPIFit::testThreeCoilRegistration()
 {
     HPIDataUpdater updater(m_pInfo);
-    updater.prepareDataAndProjectors(m_matData, m_matProjectors);
+    updater.prepareDataAndProjectors(m_matData, Eigen::Map<const Eigen::MatrixXd>(m_matProjectors.data_handle(), static_cast<Eigen::Index>(m_matProjectors.extent(0)), static_cast<Eigen::Index>(m_matProjectors.extent(1))));
     const MatrixXd head = updater.getHpiDigitizer()(std::vector<int>{0, 1, 3}, Eigen::placeholders::all);
     const HPIModelParameters model({166, 154, 158}, m_pInfo->sfreq, m_pInfo->linefreq, false);
     HPIFit fit(updater.getSensors());

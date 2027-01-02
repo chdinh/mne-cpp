@@ -9,6 +9,7 @@
 #include <format>
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <random>
 
 #include <mne/base/log.h>
@@ -85,8 +86,8 @@ static MatrixXi deriveStimEvents(const Raw& raw)
         return MatrixXi();
     }
 
-    RowVectorXi picks(1);
-    picks << stimIdx;
+    std::vector<int> picks(1);
+    picks = {stimIdx};
 
     MatrixXd stimData;
     MatrixXd stimTimes;
@@ -437,7 +438,7 @@ public:
         MNE_VERIFY(!codes.empty());
 
         const Evoked evoked = Epochs::computeAverage(raw,
-                                                     events,
+                                                     mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())),
                                                      -0.1f,
                                                      0.3f,
                                                      codes.front(),
@@ -458,12 +459,13 @@ public:
         MNE_COMPARE(evoked.last, to);
         MNE_COMPARE(evoked.data.cols(), static_cast<Index>(to - from + 1));
         // Without a matching event there is nothing to average
-        MNE_COMPARE(Epochs::computeAverage(raw, events, -0.1f, 0.3f, 9999, false, 0.0f, 0.0f, {}).data.size(), Index(0));
+        MNE_COMPARE(Epochs::computeAverage(raw, mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())), -0.1f, 0.3f, 9999, false, 0.0f, 0.0f, {}).data.size(), Index(0));
 
         // Filtered epochs are the epochs of the filtered recording, sampled like mne.Epochs
-        const RowVectorXi picks = RowVectorXi::LinSpaced(raw.info.nchan, 0, raw.info.nchan - 1);
+        std::vector<int> picks(static_cast<std::size_t>(raw.info.nchan));
+        std::iota(picks.begin(), picks.end(), 0);
         const FilterKernel kernel("data_bp", 2, 256, 10.0 / raw.info.sfreq, 30.0 / raw.info.sfreq, 1.0 / raw.info.sfreq, raw.info.sfreq, 0);
-        const Evoked filtered = mne::compute_filtered_average(raw, events, -0.1f, 0.3f, codes.front(), true, -0.1f, 0.0f, {}, kernel);
+        const Evoked filtered = mne::compute_filtered_average(raw, mne::MatrixView<const int>(events.data(), events.rows(), events.cols()), -0.1f, 0.3f, codes.front(), true, -0.1f, 0.0f, {}, kernel);
         MatrixXd all, allTimes;
         MNE_VERIFY(raw.read_raw_segment(all, allTimes, raw.first_samp, raw.last_samp, picks));
         const MatrixXd allFiltered = mne::filter_data(all, kernel);
@@ -487,7 +489,7 @@ public:
         MNE_VERIFY2((filtered.data - sum / nave).cwiseAbs().maxCoeff() < 1e-6 * sum.cwiseAbs().maxCoeff() / nave,
                     std::format("{}", (filtered.data - sum / nave).cwiseAbs().maxCoeff()));
         MNE_VERIFY(std::abs(filtered.baseline.first + 0.1f) < 1e-6f);
-        MNE_COMPARE(mne::compute_filtered_average(raw, events, -0.1f, 0.3f, 9999, false, 0.0f, 0.0f, {}, kernel).data.size(), Index(0));
+        MNE_COMPARE(mne::compute_filtered_average(raw, mne::MatrixView<const int>(events.data(), events.rows(), events.cols()), -0.1f, 0.3f, 9999, false, 0.0f, 0.0f, {}, kernel).data.size(), Index(0));
     }
 
     //=========================================================================
@@ -514,7 +516,7 @@ public:
         }
 
         const EvokedSet evokedSet = Epochs::averageCategories(raw,
-                                                              events,
+                                                              mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())),
                                                               codes,
                                                               comments,
                                                               -0.1f,
@@ -550,7 +552,7 @@ public:
         MNE_VERIFY(!codes.empty());
 
         const Covariance cov = Covariance::compute_from_epochs(raw,
-                                                               events,
+                                                               mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())),
                                                                codes,
                                                                -0.2f,
                                                                0.0f,

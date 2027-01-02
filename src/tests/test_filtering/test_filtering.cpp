@@ -113,7 +113,7 @@ void TestFiltering::initTestCase()
     rawFirstInRaw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").value();
 
     // Only filter MEG channels
-    RowVectorXi vPicks = rawFirstInRaw.info.pick_types(true, true, false);
+    std::vector<int> vPicks = rawFirstInRaw.info.pick_types(true, true, false);
     RowVectorXd vCals;
     auto outfid = FIFFStream::start_writing_raw(t_fileOut, rawFirstInRaw.info, vCals);
 

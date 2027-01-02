@@ -186,7 +186,7 @@ private:
         info.nchan = static_cast<int>(names.size());
         info.sfreq = 1000.0f;
         Eigen::RowVectorXd cals;
-        auto out = mne::FIFFStream::start_writing_raw(path, info, cals, mne::defaultMatrixXi, false, type);
+        auto out = mne::FIFFStream::start_writing_raw(path, info, cals, {}, false, type);
         if (!out) {
             return false;
         }
@@ -2141,7 +2141,7 @@ public:
             MNE_COMPARE(projector.data.nrow, 1);
             MNE_COMPARE(projector.data.ncol, 366);
             MNE_COMPARE(projector.data.col_names.size(), 366);
-            MNE_VERIFY(projector.data.data.allFinite());
+            MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(projector.data.data.data_handle(), static_cast<Eigen::Index>(projector.data.data.extent(0)), static_cast<Eigen::Index>(projector.data.data.extent(1))).allFinite());
             MNE_VERIFY(projector.data.data.norm() > 0.0);
         }
     }

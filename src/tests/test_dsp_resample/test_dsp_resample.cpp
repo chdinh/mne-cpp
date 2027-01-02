@@ -342,8 +342,8 @@ void TestDspResample::resampleMatrix_picks()
         }
     }
 
-    RowVectorXi picks(2);
-    picks << 0, 2; // Only rows 0 and 2
+    std::vector<int> picks(2);
+    picks = {0, 2}; // Only rows 0 and 2
 
     MatrixXd out = Resample::resampleMatrix(data, 250.0, 1000.0, picks);
 

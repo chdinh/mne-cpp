@@ -178,10 +178,10 @@ public:
         include.push_back("MEG 0003");
         StringList exclude;
 
-        RowVectorXi picks = InfoBase::pick_channels(allNames, include, exclude);
+        std::vector<int> picks = InfoBase::pick_channels(allNames, include, exclude);
         MNE_COMPARE(picks.size(), 2);
-        MNE_COMPARE(picks(0), 0);
-        MNE_COMPARE(picks(1), 2);
+        MNE_COMPARE(picks[0], 0);
+        MNE_COMPARE(picks[1], 2);
     }
 
     void infoBase_pickChannelsExclude()
@@ -194,15 +194,15 @@ public:
         StringList exclude;
         exclude.push_back("MEG 0002");
 
-        RowVectorXi picks = InfoBase::pick_channels(allNames, include, exclude);
+        std::vector<int> picks = InfoBase::pick_channels(allNames, include, exclude);
         MNE_COMPARE(picks.size(), 2);
     }
 
     void infoBase_pickInfo()
     {
         InfoBase info = makeSyntheticInfoBase(4);
-        RowVectorXi picks(2);
-        picks << 0, 2;
+        std::vector<int> picks(2);
+        picks = {0, 2};
         InfoBase picked = info.pick_info(&picks);
         MNE_COMPARE(picked.nchan, 2);
         MNE_COMPARE(picked.ch_names.size(), 2);
@@ -249,7 +249,7 @@ public:
     void infoBase_pickTypes()
     {
         InfoBase info = makeSyntheticInfoBase(4);
-        RowVectorXi megPicks = info.pick_types("mag", false, false);
+        std::vector<int> megPicks = info.pick_types("mag", false, false);
         MNE_VERIFY(megPicks.size() > 0);
         // A default-constructed info has nchan -1 and no channels; this used to throw bad_alloc.
         MNE_COMPARE(InfoBase().pick_types("mag", true, true).size(), Index(0));
@@ -268,23 +268,23 @@ public:
         MNE_COMPARE(info.nchan, 376);
         MNE_COMPARE(info.bads, StringList({"MEG 2443", "EEG 053"}));
 
-        const RowVectorXi meg = info.pick_types(true, false, false, {}, info.bads);
+        const std::vector<int> meg = info.pick_types(true, false, false, {}, info.bads);
         MNE_COMPARE(meg.size(), Index(305));
-        MNE_COMPARE(meg(304), 305);
-        const RowVectorXi eeg = info.pick_types(false, true, false, {}, info.bads);
+        MNE_COMPARE(meg[304], 305);
+        const std::vector<int> eeg = info.pick_types(false, true, false, {}, info.bads);
         MNE_COMPARE(eeg.size(), Index(59));
-        MNE_COMPARE(eeg(0), 315);
-        MNE_COMPARE(eeg(58), 374);
-        const RowVectorXi stim = info.pick_types(false, false, true, {}, info.bads);
+        MNE_COMPARE(eeg[0], 315);
+        MNE_COMPARE(eeg[58], 374);
+        const std::vector<int> stim = info.pick_types(false, false, true, {}, info.bads);
         MNE_COMPARE(stim.size(), Index(9));
-        MNE_COMPARE(stim(0), 306);
-        MNE_COMPARE(stim(8), 314);
+        MNE_COMPARE(stim[0], 306);
+        MNE_COMPARE(stim[8], 314);
         MNE_COMPARE(info.pick_types(true, true, false).size(), Index(366));
 
-        MNE_COMPARE(InfoBase::pick_channels(info.ch_names, {"EEG 001", "MEG 0113", "STI 014"}), RowVectorXi((RowVectorXi(3) << 0, 312, 315).finished()));
+        MNE_COMPARE(InfoBase::pick_channels(info.ch_names, {"EEG 001", "MEG 0113", "STI 014"}), (std::vector<int>{0, 312, 315}));
         MNE_COMPARE(InfoBase::pick_channels(info.ch_names, {}, info.bads).size(), Index(374));
 
-        const RowVectorXi sel = (RowVectorXi(3) << 3, 10, 316).finished();
+        const std::vector<int> sel = {3, 10, 316};
         const Info sub = info.pick_info(sel);
         MNE_COMPARE(sub.ch_names, StringList({"MEG 0122", "MEG 0142", "EEG 002"}));
         MNE_COMPARE(sub.nchan, 3);
@@ -306,7 +306,7 @@ public:
         NamedMatrix data;
         data.nrow = 1;
         data.ncol = 3;
-        data.data = MatrixXd::Ones(1, 3) / std::sqrt(3.0);
+        data.data = mne::filled_matrix<double>(1, 3, 1.0 / std::sqrt(3.0));
         data.col_names.push_back("CH1");
         data.col_names.push_back("CH2");
         data.col_names.push_back("CH3");
@@ -342,7 +342,7 @@ public:
         NamedMatrix data;
         data.nrow = 1;
         data.ncol = 3;
-        data.data = MatrixXd::Ones(1, 3) / std::sqrt(3.0);
+        data.data = mne::filled_matrix<double>(1, 3, 1.0 / std::sqrt(3.0));
         data.col_names.push_back("CH1");
         data.col_names.push_back("CH2");
         data.col_names.push_back("CH3");
@@ -356,28 +356,28 @@ public:
         chNames.push_back("CH1");
         chNames.push_back("CH2");
         chNames.push_back("CH3");
-        MatrixXd P;
+        mne::Matrix<double> P;
         MNE_COMPARE(Projection::make_projector(projs, chNames, P), 1);
-        MNE_VERIFY((P - (MatrixXd::Identity(3, 3) - MatrixXd::Constant(3, 3, 1.0 / 3.0))).cwiseAbs().maxCoeff() < 1e-14);
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(P.data_handle(), static_cast<Eigen::Index>(P.extent(0)), static_cast<Eigen::Index>(P.extent(1))) - (MatrixXd::Identity(3, 3) - MatrixXd::Constant(3, 3, 1.0 / 3.0))).cwiseAbs().maxCoeff() < 1e-14);
 
         // A bad sensor is unchanged. The other two lose their common mode, even with aliases.
         projs.front().data.col_names[0] = "ch 1";
         MNE_COMPARE(Projection::make_projector(projs, chNames, P, {"ch 2"}), 1);
         MatrixXd expected(3, 3);
         expected << 0.5, 0, -0.5, 0, 1, 0, -0.5, 0, 0.5;
-        MNE_VERIFY((P - expected).cwiseAbs().maxCoeff() < 1e-14);
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(P.data_handle(), static_cast<Eigen::Index>(P.extent(0)), static_cast<Eigen::Index>(P.extent(1))) - expected).cwiseAbs().maxCoeff() < 1e-14);
 
         // Alias collisions must fail before indexing a short selection. Invalid dimensions
         // or missing support must return identity without reporting an active projection.
         projs.front().data.col_names[1] = "CH1";
         MNE_COMPARE(Projection::make_projector(projs, {"CH1"}, P), 0);
-        MNE_VERIFY(P.isIdentity());
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(P.data_handle(), static_cast<Eigen::Index>(P.extent(0)), static_cast<Eigen::Index>(P.extent(1))).isIdentity());
         projs.front().data.col_names[1] = "CH2";
         MNE_COMPARE(Projection::make_projector(projs, {"OTHER"}, P), 0);
-        MNE_VERIFY(P.isIdentity());
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(P.data_handle(), static_cast<Eigen::Index>(P.extent(0)), static_cast<Eigen::Index>(P.extent(1))).isIdentity());
         projs.front().data.nrow = 2;
         MNE_COMPARE(Projection::make_projector(projs, chNames, P), 0);
-        MNE_VERIFY(P.isIdentity());
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(P.data_handle(), static_cast<Eigen::Index>(P.extent(0)), static_cast<Eigen::Index>(P.extent(1))).isIdentity());
     }
 
     //=========================================================================
@@ -393,13 +393,13 @@ public:
         MNE_VERIFY(raw.info.nchan > 0);
         MNE_VERIFY(raw.info.sfreq > 0);
 
-        RowVectorXi megPicks = raw.info.pick_types("mag", false, false);
+        std::vector<int> megPicks = raw.info.pick_types("mag", false, false);
         MNE_VERIFY(megPicks.size() > 0);
 
-        RowVectorXi gradPicks = raw.info.pick_types("grad", false, false);
+        std::vector<int> gradPicks = raw.info.pick_types("grad", false, false);
         MNE_VERIFY(gradPicks.size() > 0);
 
-        RowVectorXi eegPicks = raw.info.pick_types("", true, false);
+        std::vector<int> eegPicks = raw.info.pick_types("", true, false);
         MNE_VERIFY(eegPicks.size() > 0);
 
         InfoBase pickedInfo = raw.info.pick_info(megPicks);
@@ -429,19 +429,19 @@ public:
         Raw raw = read_raw_fif(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif").value();
 
         // Pick magnetometers
-        RowVectorXi magPicks = raw.info.pick_types("mag", false, false);
+        std::vector<int> magPicks = raw.info.pick_types("mag", false, false);
         MNE_VERIFY(magPicks.size() > 0);
 
         // Pick gradiometers
-        RowVectorXi gradPicks = raw.info.pick_types("grad", false, false);
+        std::vector<int> gradPicks = raw.info.pick_types("grad", false, false);
         MNE_VERIFY(gradPicks.size() > 0);
 
         // Pick EEG
-        RowVectorXi eegPicks = raw.info.pick_types("", true, false);
+        std::vector<int> eegPicks = raw.info.pick_types("", true, false);
         MNE_VERIFY(eegPicks.size() > 0);
 
         // Pick STI
-        RowVectorXi stiPicks = raw.info.pick_types("", false, true);
+        std::vector<int> stiPicks = raw.info.pick_types("", false, true);
         MNE_VERIFY(stiPicks.size() > 0);
 
         // All combined should cover more
@@ -457,9 +457,9 @@ public:
         Raw raw = read_raw_fif(m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif").value();
 
         // Pick first 50 channels
-        RowVectorXi picks(50);
+        std::vector<int> picks(50);
         for (int i = 0; i < 50; ++i)
-            picks(i) = i;
+            picks[i] = i;
 
         Info pickedInfo = raw.info.pick_info(picks);
         MNE_COMPARE(pickedInfo.nchan, 50);
@@ -491,15 +491,15 @@ public:
             MNE_VERIFY(p.active);
 
         // Make projector matrix
-        MatrixXd P;
+        mne::Matrix<double> P;
         int nProj = Projection::make_projector(projs, raw.info.ch_names, P);
         MNE_VERIFY(nProj > 0);
-        MNE_COMPARE(P.rows(), (Eigen::Index)raw.info.nchan);
-        MNE_COMPARE(P.cols(), (Eigen::Index)raw.info.nchan);
+        MNE_COMPARE(static_cast<Eigen::Index>(P.extent(0)), (Eigen::Index)raw.info.nchan);
+        MNE_COMPARE(static_cast<Eigen::Index>(P.extent(1)), (Eigen::Index)raw.info.nchan);
 
         // P should be idempotent (P*P = P)
-        MatrixXd PP = P * P;
-        MNE_VERIFY(PP.isApprox(P, 1e-10));
+        const mne::Matrix<double> PP = P * P;
+        MNE_VERIFY(is_approx(PP, P, 1e-10));
     }
 
     //=========================================================================

@@ -145,7 +145,7 @@ void TestFiffSimulatorSsp::sspAndBadsRoundTripThroughFiffWrite()
         MNE_COMPARE(b.data.col_names, a.data.col_names);
         MNE_COMPARE(b.data.row_names, a.data.row_names);
         // Byte-equivalent numeric coefficients (FIFF preserves float32 exactly).
-        MNE_VERIFY2(b.data.data.isApprox(a.data.data, 0.0),
+        MNE_VERIFY2(is_approx(b.data.data, a.data.data, 0.0),
                     std::format("Projector {} ({}) coefficients differ", i, a.desc));
     }
 }

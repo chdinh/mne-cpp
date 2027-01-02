@@ -271,7 +271,7 @@ void test_eeg()
     const Eigen::RowVector3f mni(mniPoint[0], mniPoint[1], mniPoint[2]);
     CHECK((recording->channelFeatures.row(0) - mni.row(0)).cwiseAbs().maxCoeff() < 1e-7f);
     CHECK((recording->channelFeatures.row(2).array() == UniversalBrainPreprocessor::unknownPosition).all());
-    CHECK(recording->positions.frame() == FIFFV_MNE_COORD_MNI_TAL && std::isnan(recording->positions.rr()(2, 0)));
+    CHECK(recording->positions.frame() == FIFFV_MNE_COORD_MNI_TAL && std::isnan((recording->positions.rr()[2, 0])));
 
     // Windows: (windows, channels, samples), clipped; the channel features repeated
     auto x = recording->windows({0.0, 15.0}, 8.0);
@@ -359,7 +359,7 @@ void test_meg()
     auto shifted = preprocessor.channelFeatures(offset, cancel, positions);
     CHECK(shifted.has_value());
     if (shifted) {
-        CHECK((*shifted)(0, 2) == 1e-8f && positions.rr()(0, 2) == 1e-8f);
+        CHECK((*shifted)(0, 2) == 1e-8f && (positions.rr()[0, 2]) == 1e-8f);
         CHECK((*shifted)(0, 5) == 1.0f);
     }
 

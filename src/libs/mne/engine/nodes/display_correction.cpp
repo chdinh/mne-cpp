@@ -23,6 +23,7 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -39,7 +40,7 @@ void DisplayCorrection::reset(int channels)
 {
     m_projActive = false;
     m_compActive = false;
-    m_proj.resize(0, 0);
+    m_proj = mne::Matrix<double>(0, 0);
     m_comp.resize(0, 0);
     m_sparseProj = Eigen::SparseMatrix<double>(channels, channels);
     m_sparseProj.setIdentity();
@@ -56,14 +57,14 @@ void DisplayCorrection::update_projection(const Info& info)
     info.make_projector(m_proj);
 
     StringList emptyExclude;
-    const RowVectorXi bads = info.bads.empty() ? RowVectorXi() : InfoBase::pick_channels(info.ch_names, info.bads, emptyExclude);
-    for (Index j = 0; j < bads.size(); ++j) {
-        if (bads[j] < m_proj.cols()) {
-            m_proj.col(bads[j]).setZero();
+    const std::vector<int> bads = info.bads.empty() ? std::vector<int>() : InfoBase::pick_channels(info.ch_names, info.bads, emptyExclude);
+    for (Index j = 0; j < std::ssize(bads); ++j) {
+        if (bads[j] < static_cast<Eigen::Index>(m_proj.extent(1))) {
+            Eigen::Map<Eigen::MatrixXd>(m_proj.data_handle(), static_cast<Eigen::Index>(m_proj.extent(0)), static_cast<Eigen::Index>(m_proj.extent(1))).col(bads[j]).setZero();
         }
     }
 
-    m_sparseProj = m_proj.sparseView();
+    m_sparseProj = Eigen::Map<const Eigen::MatrixXd>(m_proj.data_handle(), static_cast<Eigen::Index>(m_proj.extent(0)), static_cast<Eigen::Index>(m_proj.extent(1))).sparseView();
     combine();
 }
 
@@ -76,7 +77,7 @@ void DisplayCorrection::update_compensator(const Info& info, int to)
     // Always from grade 0: the viewer receives uncompensated data and never re-applies to corrected data.
     Compensation comp;
     info.make_compensator(0, to, comp);
-    m_comp = comp.data.data;
+    m_comp = Eigen::Map<const Eigen::MatrixXd>(comp.data.data.data_handle(), static_cast<Eigen::Index>(comp.data.data.extent(0)), static_cast<Eigen::Index>(comp.data.data.extent(1)));
 
     m_sparseComp = m_comp.sparseView();
     combine();
@@ -86,7 +87,7 @@ void DisplayCorrection::update_compensator(const Info& info, int to)
 
 MatrixXd DisplayCorrection::apply(const MatrixXd& data) const
 {
-    const bool doProj = m_projActive && data.cols() > 0 && data.rows() == m_proj.cols();
+    const bool doProj = m_projActive && data.cols() > 0 && data.rows() == static_cast<Eigen::Index>(m_proj.extent(1));
     const bool doComp = m_compActive && data.cols() > 0 && data.rows() == m_comp.cols();
 
     if (doComp) {

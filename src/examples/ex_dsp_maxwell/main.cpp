@@ -234,7 +234,8 @@ int main(int argc, char* argv[])
 
     //! [reconstruct_proj_forward_usage]
     Forward internalModel;                                      // a gain matrix: the field of the internal moments up to order 3 (15)
-    internalModel.sol.data = basis->S_decomp_full.leftCols(15); // one row per MEG channel
+    const MatrixXd moments = basis->S_decomp_full.leftCols(15); // one row per MEG channel
+    internalModel.sol.data = mne::to_matrix(mne::MatrixView<const double>(moments.data(), static_cast<std::size_t>(moments.rows()), static_cast<std::size_t>(moments.cols())));
     for (const int channel : meg) {
         internalModel.sol.row_names.push_back(info.ch_names[channel]);
     }

@@ -38,6 +38,8 @@
 #include <cstdlib>
 #include <memory>
 #include <optional>
+#include <span>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -63,7 +65,7 @@ void Raw::clear()
     last_samp = -1;
     cals = RowVectorXd();
     source.reset();
-    proj = MatrixXd();
+    proj = {};
     comp.clear();
     annotations.clear();
 }
@@ -99,7 +101,7 @@ Expected<void> Raw::read_samples(MatrixView<double> samples, std::size_t start, 
     if (samples.extent(0) != rows || rows > std::numeric_limits<int>::max() || samples.data_handle() == nullptr || std::ranges::any_of(picks, [this](int channel) { return channel < 0 || channel >= info.nchan; })) {
         return fail(ErrorCode::InvalidArgument, "The destination rows and selected recording channels must agree.");
     }
-    RowVectorXi selection(static_cast<Eigen::Index>(picks.size()));
+    std::vector<int> selection(static_cast<Eigen::Index>(picks.size()));
     std::copy(picks.begin(), picks.end(), selection.data());
     const auto first = static_cast<std::int32_t>(first_samp + static_cast<std::int64_t>(start));
     const auto last = static_cast<std::int32_t>(first + static_cast<std::int64_t>(count) - 1);
@@ -117,7 +119,7 @@ bool Raw::read_raw_segment(MatrixXd& data,
                            MatrixXd& times,
                            std::int32_t from,
                            std::int32_t to,
-                           const RowVectorXi& sel,
+                           std::span<const int> sel,
                            bool do_debug) const
 {
     if (from == -1)
@@ -143,7 +145,7 @@ bool Raw::read_raw_segment(MatrixXd& data,
                            Eigen::SparseMatrix<double>& multSegment,
                            std::int32_t from,
                            std::int32_t to,
-                           const RowVectorXi& sel,
+                           std::span<const int> sel,
                            bool do_debug) const
 {
     if (!source) {
@@ -159,7 +161,7 @@ bool Raw::read_raw_segment_times(MatrixXd& data,
                                  MatrixXd& times,
                                  float from,
                                  float to,
-                                 const RowVectorXi& sel) const
+                                 std::span<const int> sel) const
 {
     //
     //   Convert to samples

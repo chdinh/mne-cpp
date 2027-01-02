@@ -525,7 +525,7 @@ void TestEngineApi::connectivityNode()
     settings.setSamplingFrequency(256);
     settings.setFFTSize(256);
     settings.setWindowType("hanning");
-    settings.setNodePositions(PositionSet(MatrixX3f::Identity(2, 3), FIFFV_COORD_HEAD));
+    settings.setNodePositions(PositionSet(mne::MatrixView<const float>(std::array<float, 6>{1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f}.data(), 2, 3), FIFFV_COORD_HEAD));
     settings.setConnectivityMethods({"COH"});
     MatrixXd trials(2, 256 * 6);
     for (Index t = 0; t < trials.cols(); ++t) {

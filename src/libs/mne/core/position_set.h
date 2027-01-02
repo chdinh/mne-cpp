@@ -30,15 +30,11 @@
 #include <mne/math/geometry.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <string_view>
@@ -91,8 +87,7 @@ public:
      *
      * @since 3.0.0
      */
-    template<typename Derived>
-    Position(const Eigen::MatrixBase<Derived>& r, std::int32_t frame)
+    Position(const Vec3<float>& r, std::int32_t frame)
     : m_r(r)
     , m_frame(frame)
     {
@@ -100,17 +95,22 @@ public:
 
     //=========================================================================================================
     /**
-     * @param[in] r         Coordinates in m.
+     * @param[in] r         Coordinates in m: anything with entries [0], [1] and [2], e.g. a vector of another library.
      * @param[in] frame     Coordinate frame (FIFFV_COORD_...).
      */
-    Position(const Vec3<float>& r, std::int32_t frame)
-    : m_r(r[0], r[1], r[2])
+    template<typename Point>
+    requires requires(const Point& point)
+    {
+        {point[0]}->std::convertible_to<float>;
+    }
+    Position(const Point& r, std::int32_t frame)
+    : m_r{static_cast<float>(r[0]), static_cast<float>(r[1]), static_cast<float>(r[2])}
     , m_frame(frame)
     {
     }
 
     /** @return The coordinates, in m. @since 3.0.0 */
-    const Eigen::Vector3f& r() const noexcept
+    const Vec3<float>& r() const noexcept
     {
         return m_r;
     }
@@ -133,8 +133,8 @@ public:
     [[nodiscard]] Expected<void> expect_frame(std::int32_t frame, std::string_view what) const;
 
 private:
-    Eigen::Vector3f m_r = Eigen::Vector3f::Zero(); /**< Coordinates in m. */
-    std::int32_t m_frame = 0;                      /**< Coordinate frame (FIFFV_COORD_...), FIFFV_COORD_UNKNOWN (0) by default. */
+    Vec3<float> m_r{};        /**< Coordinates in m. */
+    std::int32_t m_frame = 0; /**< Coordinate frame (FIFFV_COORD_...), FIFFV_COORD_UNKNOWN (0) by default. */
 };
 
 //=============================================================================================================
@@ -173,14 +173,14 @@ public:
      *
      * @since 3.0.0
      */
-    PositionSet(Eigen::MatrixX3f rr, std::int32_t frame)
-    : m_rr(std::move(rr))
+    PositionSet(MatrixView<const float> rr, std::int32_t frame)
+    : m_rr(to_matrix(rr))
     , m_frame(frame)
     {
     }
 
     /** @return The positions, one per row, in m. @since 3.0.0 */
-    const Eigen::MatrixX3f& rr() const noexcept
+    const Matrix<float>& rr() const noexcept
     {
         return m_rr;
     }
@@ -192,15 +192,15 @@ public:
     }
 
     /** @return The number of positions. @since 3.0.0 */
-    Eigen::Index size() const noexcept
+    std::ptrdiff_t size() const noexcept
     {
-        return m_rr.rows();
+        return static_cast<std::ptrdiff_t>(m_rr.extent(0));
     }
 
     /** @return Whether the set holds no position. @since 3.0.0 */
     bool empty() const noexcept
     {
-        return m_rr.rows() == 0;
+        return m_rr.extent(0) == 0;
     }
 
     //=========================================================================================================
@@ -211,9 +211,9 @@ public:
      *
      * @since 3.0.0
      */
-    Position at(Eigen::Index i) const
+    Position at(std::ptrdiff_t i) const
     {
-        return Position(m_rr.row(i).transpose(), m_frame);
+        return Position(row(m_rr, static_cast<std::size_t>(i)), m_frame);
     }
 
     //=========================================================================================================
@@ -252,8 +252,8 @@ public:
     [[nodiscard]] Expected<void> expect_frame(std::int32_t frame, std::string_view what) const;
 
 private:
-    Eigen::MatrixX3f m_rr = Eigen::MatrixX3f(0, 3); /**< Positions in m, one per row. */
-    std::int32_t m_frame = 0;                       /**< Coordinate frame (FIFFV_COORD_...), FIFFV_COORD_UNKNOWN (0) by default. */
+    Matrix<float> m_rr = Matrix<float>(0, 3); /**< Positions in m, one per row. */
+    std::int32_t m_frame = 0;                 /**< Coordinate frame (FIFFV_COORD_...), FIFFV_COORD_UNKNOWN (0) by default. */
 };
 
 } // namespace mne

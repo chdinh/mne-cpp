@@ -208,7 +208,7 @@ int main(int argc, char* argv[])
         Log::critical("The sensors cannot be placed on the head surface: {}", sensorPositions.error().what());
         return 1;
     }
-    const MatrixX3f& megSensors = sensorPositions->rr();
+    const Eigen::Map<const Eigen::MatrixX3f> megSensors(sensorPositions->rr().data_handle(), static_cast<Eigen::Index>(sensorPositions->rr().extent(0)), 3);
 
     //acquire surface data
     BEMSurfaceSet t_sensorSurfaceVV(path_from_utf8(appDir + "/../resources/data/MNE-sample-data/subjects/sample/bem/sample-5120-5120-5120-bem.fif"));
@@ -219,7 +219,7 @@ int main(int argc, char* argv[])
     //projecting with MEG
     std::int64_t startTimeProjecting = nowMs();
     // The sensors and the head surface are both in MRI coordinates; sensors of another frame are refused
-    auto projected = GeometryInfo::projectSensors(PositionSet(t_sensorSurfaceVV[0].rr, t_sensorSurfaceVV[0].coord_frame), *sensorPositions);
+    auto projected = GeometryInfo::projectSensors(PositionSet(mne::MatrixView<const float>(t_sensorSurfaceVV[0].rr.data(), static_cast<std::size_t>(t_sensorSurfaceVV[0].rr.rows()), 3), t_sensorSurfaceVV[0].coord_frame), *sensorPositions);
     if (!projected) {
         Log::critical("The sensors cannot be placed on the head surface: {}", projected.error().what());
         return 1;

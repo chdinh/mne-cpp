@@ -88,14 +88,14 @@ void test_combine()
 {
     Eigen::MatrixX3f electrodes(2, 3);
     electrodes << 0.07f, 0.0f, 0.04f, -0.07f, 0.0f, 0.04f;
-    const PositionSet inHead(electrodes, FIFFV_COORD_HEAD);
+    const PositionSet inHead(mne::MatrixView<const float>(electrodes.data(), static_cast<std::size_t>(electrodes.rows()), 3), FIFFV_COORD_HEAD);
     Eigen::MatrixX3f vertices(3, 3);
     vertices << 0.01f, 0.02f, 0.03f, 0.04f, 0.05f, 0.06f, -0.01f, -0.02f, 0.05f;
-    PositionSet inMri(vertices, FIFFV_COORD_MRI);
+    PositionSet inMri(mne::MatrixView<const float>(vertices.data(), static_cast<std::size_t>(vertices.rows()), 3), FIFFV_COORD_MRI);
 
     // A head-frame set is not combined with an MRI-frame one, and the set stays as it was
     CHECK(is_frame_mismatch(inMri.append(inHead), "head", "MRI"));
-    CHECK(inMri.size() == 3 && inMri.frame() == FIFFV_COORD_MRI && inMri.rr() == vertices);
+    CHECK(inMri.size() == 3 && inMri.frame() == FIFFV_COORD_MRI && Eigen::Map<const Eigen::MatrixX3f>(inMri.rr().data_handle(), static_cast<Eigen::Index>(inMri.rr().extent(0)), 3) == vertices);
     CHECK(is_frame_mismatch(inMri.append(inHead.at(0)), "head", "MRI"));
     CHECK(inMri.size() == 3);
     CHECK(is_frame_mismatch(inHead.expect_frame(FIFFV_COORD_MRI, "EEG electrodes on the white surface"), "head", "MRI"));
@@ -103,12 +103,12 @@ void test_combine()
     CHECK(inHead.expect_frame(FIFFV_COORD_HEAD, "EEG electrodes").has_value());
 
     // An unknown frame is a frame of its own: positions without a frame are not taken for MRI ones
-    CHECK(is_frame_mismatch(inMri.append(PositionSet(vertices, FIFFV_COORD_UNKNOWN)), "unknown", "MRI"));
+    CHECK(is_frame_mismatch(inMri.append(PositionSet(mne::MatrixView<const float>(vertices.data(), static_cast<std::size_t>(vertices.rows()), 3), FIFFV_COORD_UNKNOWN)), "unknown", "MRI"));
 
     // The same frame combines
     PositionSet more(FIFFV_COORD_MRI);
     CHECK(more.empty() && more.append(inMri).has_value() && more.append(inMri.at(2)).has_value());
-    CHECK(more.size() == 4 && more.rr().topRows(3) == vertices && more.rr().row(3) == vertices.row(2));
+    CHECK(more.size() == 4 && Eigen::Map<const Eigen::MatrixX3f>(more.rr().data_handle(), static_cast<Eigen::Index>(more.rr().extent(0)), 3).topRows(3) == vertices && Eigen::Map<const Eigen::MatrixX3f>(more.rr().data_handle(), static_cast<Eigen::Index>(more.rr().extent(0)), 3).row(3) == vertices.row(2));
 }
 
 //=============================================================================================================
@@ -118,7 +118,7 @@ void test_transform()
     const Transform headMri = head_to_mri();
     Eigen::MatrixX3f electrodes(2, 3);
     electrodes << 0.07f, 0.0f, 0.04f, -0.07f, 0.0f, 0.04f;
-    const PositionSet inHead(electrodes, FIFFV_COORD_HEAD);
+    const PositionSet inHead(mne::MatrixView<const float>(electrodes.data(), static_cast<std::size_t>(electrodes.rows()), 3), FIFFV_COORD_HEAD);
 
     // The transform moves head positions into MRI coordinates, exactly as apply_trans() moves the coordinates
     const Expected<PositionSet> moved = headMri.apply(inHead);
@@ -126,21 +126,22 @@ void test_transform()
     if (!moved) {
         return;
     }
-    CHECK(moved->frame() == FIFFV_COORD_MRI && moved->rr() == Eigen::Map<const Eigen::MatrixX3f>(headMri.apply_trans(mne::MatrixView<const float>(electrodes.data(), electrodes.rows(), 3)).data_handle(), electrodes.rows(), 3));
-    PositionSet inMri(Eigen::MatrixX3f::Zero(1, 3), FIFFV_COORD_MRI);
+    CHECK(moved->frame() == FIFFV_COORD_MRI && Eigen::Map<const Eigen::MatrixX3f>(moved->rr().data_handle(), static_cast<Eigen::Index>(moved->rr().extent(0)), 3) == Eigen::Map<const Eigen::MatrixX3f>(headMri.apply_trans(mne::MatrixView<const float>(electrodes.data(), electrodes.rows(), 3)).data_handle(), electrodes.rows(), 3));
+    const Matrix<float> origin(1, 3);
+    PositionSet inMri(origin, FIFFV_COORD_MRI);
     CHECK(inMri.append(*moved).has_value() && inMri.size() == 3);
     const Expected<Position> one = headMri.apply(inHead.at(1));
-    CHECK(one.has_value() && one->frame() == FIFFV_COORD_MRI && one->r() == moved->rr().row(1).transpose());
+    CHECK(one.has_value() && one->frame() == FIFFV_COORD_MRI && (one->r() == mne::Vec3<float>{moved->rr()[1, 0], moved->rr()[1, 1], moved->rr()[1, 2]}));
 
     // It refuses positions of another frame than its source frame: MRI ones, or device ones that need the device to
     // head transform first
     CHECK(is_frame_mismatch(headMri.apply(*moved), "MRI", "head"));
-    CHECK(is_frame_mismatch(headMri.apply(PositionSet(electrodes, FIFFV_COORD_DEVICE)), "device", "head"));
+    CHECK(is_frame_mismatch(headMri.apply(PositionSet(mne::MatrixView<const float>(electrodes.data(), static_cast<std::size_t>(electrodes.rows()), 3), FIFFV_COORD_DEVICE)), "device", "head"));
     CHECK(is_frame_mismatch(headMri.apply(Position(Eigen::Vector3f::Zero(), FIFFV_COORD_MRI)), "MRI", "head"));
 
     // Its inverse brings them back
     const Expected<PositionSet> back = headMri.inverted().apply(*moved);
-    CHECK(back.has_value() && back->frame() == FIFFV_COORD_HEAD && back->rr().isApprox(electrodes, 1e-6f));
+    CHECK(back.has_value() && back->frame() == FIFFV_COORD_HEAD && Eigen::Map<const Eigen::MatrixX3f>(back->rr().data_handle(), static_cast<Eigen::Index>(back->rr().extent(0)), 3).isApprox(electrodes, 1e-6f));
 }
 
 //=============================================================================================================

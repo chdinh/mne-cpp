@@ -231,8 +231,8 @@ int main(int argc, char* argv[])
         }
         const double sfreq = static_cast<double>(data.raw.info.sfreq);
         for (int e = 0; e < found->num_events(); ++e) {
-            const int previous = found->events(e, 1);
-            const int current = found->events(e, 2);
+            const int previous = found->events[e, 1];
+            const int current = found->events[e, 2];
             if (previous < 0 || current < 0) {
                 return parser.fail("format", std::format("Negative trigger codes on {}. Convert the stimulus channel to unsigned codes before exporting.", eventChannel));
             }
@@ -240,9 +240,9 @@ int main(int argc, char* argv[])
                 continue;
             }
             BIDSEvent event;
-            event.sample = found->events(e, 0) - data.raw.first_samp;
+            event.sample = found->events[e, 0] - data.raw.first_samp;
             event.onset = static_cast<double>(event.sample) / sfreq;
-            event.value = found->events(e, 2);
+            event.value = found->events[e, 2];
             event.trialType = std::format("event_{}", event.value);
             data.events.push_back(std::move(event));
         }

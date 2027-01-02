@@ -259,7 +259,7 @@ void TestMneLabelPython::pickRegions_matchesPython()
     const int nsrc = nuseLh + nuseRh;
 
     MNE_COMPARE(f.nsource, nsrc);
-    MNE_COMPARE(static_cast<int>(f.sol.data.cols()), 3 * nsrc);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(f.sol.data.extent(1))), 3 * nsrc);
     MNE_COMPARE(f.sol.ncol, 3 * nsrc);
     MNE_COMPARE(static_cast<int>(f.source_rr.rows()), nsrc);
     // Free orientation: three normals per source, as in mne-python.
@@ -278,7 +278,7 @@ void TestMneLabelPython::pickRegions_matchesPython()
     // The gain matrix is float32 on disk, so the sums of the same elements
     // agree to summation order (~1e-12 relative); 1e-9 catches one column
     // taken from a neighbouring source.
-    const double sum = f.sol.data.cwiseAbs().sum();
+    const double sum = Eigen::Map<const Eigen::MatrixXd>(f.sol.data.data_handle(), static_cast<Eigen::Index>(f.sol.data.extent(0)), static_cast<Eigen::Index>(f.sol.data.extent(1))).cwiseAbs().sum();
     MNE_VERIFY2(std::fabs(sum - gainAbsSum) < 1e-9 * gainAbsSum, std::format("gain abs sum {:.17g}, mne-python {:.17g}", sum, gainAbsSum));
 
     // Positions are float32, so compare at float precision.
@@ -339,7 +339,7 @@ void TestMneLabelPython::clusterForward_invariants()
     // the requested cluster size on average.
     MNE_COMPARE(nAssigned, small.nsource);
     MNE_COMPARE(c.nsource, nClusters);
-    MNE_COMPARE(static_cast<int>(c.sol.data.cols()), 3 * nClusters);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(c.sol.data.extent(1))), 3 * nClusters);
     MNE_VERIFY(nClusters >= (small.nsource + 39) / 40);
 
     // D averages the sources of each cluster: columns sum to one per
@@ -350,7 +350,7 @@ void TestMneLabelPython::clusterForward_invariants()
     MNE_VERIFY(((D.array() > 0).rowwise().count() == 1).all());
 
     // The clustered gain is the cluster average of the original gain columns.
-    MNE_VERIFY((c.sol.data - small.sol.data * D).cwiseAbs().maxCoeff() < 1e-9 * small.sol.data.cwiseAbs().maxCoeff());
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(c.sol.data.data_handle(), static_cast<Eigen::Index>(c.sol.data.extent(0)), static_cast<Eigen::Index>(c.sol.data.extent(1))) - Eigen::Map<const Eigen::MatrixXd>(small.sol.data.data_handle(), static_cast<Eigen::Index>(small.sol.data.extent(0)), static_cast<Eigen::Index>(small.sol.data.extent(1))) * D).cwiseAbs().maxCoeff() < 1e-9 * Eigen::Map<const Eigen::MatrixXd>(small.sol.data.data_handle(), static_cast<Eigen::Index>(small.sol.data.extent(0)), static_cast<Eigen::Index>(small.sol.data.extent(1))).cwiseAbs().maxCoeff());
 
     // Surface orientation, as make_inverse_operator applies it, rotates every cluster into the
     // frame of its centroid's normal (it read past vertno before nuse followed the clustering).
@@ -377,7 +377,7 @@ void TestMneLabelPython::clusterForward_invariants()
     MNE_COMPARE(static_cast<int>(Dw.rows()), 3 * small.nsource);
     MNE_VERIFY((Dw.colwise().sum().array() - 1.0).abs().maxCoeff() < 1e-12);
     MNE_VERIFY(((Dw.array() > 0).rowwise().count() == 1).all());
-    MNE_VERIFY((cw.sol.data - small.sol.data * Dw).cwiseAbs().maxCoeff() < 1e-9 * small.sol.data.cwiseAbs().maxCoeff());
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(cw.sol.data.data_handle(), static_cast<Eigen::Index>(cw.sol.data.extent(0)), static_cast<Eigen::Index>(cw.sol.data.extent(1))) - Eigen::Map<const Eigen::MatrixXd>(small.sol.data.data_handle(), static_cast<Eigen::Index>(small.sol.data.extent(0)), static_cast<Eigen::Index>(small.sol.data.extent(1))) * Dw).cwiseAbs().maxCoeff() < 1e-9 * Eigen::Map<const Eigen::MatrixXd>(small.sol.data.data_handle(), static_cast<Eigen::Index>(small.sol.data.extent(0)), static_cast<Eigen::Index>(small.sol.data.extent(1))).cwiseAbs().maxCoeff());
 
     // Fixed orientation is not supported and returns the input unchanged.
     Forward fixed = small;
@@ -460,14 +460,14 @@ void TestMneLabelPython::assembleKernel_label()
         prepared.getKernel() = kFull;
         const MatrixXd R = ResolutionMatrix::compute(fwd, prepared, evoked.info);
         MNE_COMPARE(R.rows(), kFull.rows());
-        MNE_COMPARE(R.cols(), fwd.sol.data.cols());
+        MNE_COMPARE(R.cols(), static_cast<Eigen::Index>(fwd.sol.data.extent(1)));
         // Only the inverse's 364 good channels of the 366-row forward enter K G.
         MNE_COMPARE(static_cast<int>(prepared.eigen_fields.col_names.size()), 364);
         Forward surfFwd = fwd;
         surfFwd.convert_to_surf_ori();
-        MatrixXd G(364, fwd.sol.data.cols());
+        MatrixXd G(364, static_cast<Eigen::Index>(fwd.sol.data.extent(1)));
         for (int c = 0; c < 364; ++c)
-            G.row(c) = surfFwd.sol.data.row(mne::channel_index(surfFwd.sol.row_names, prepared.eigen_fields.col_names[c]));
+            G.row(c) = Eigen::Map<const Eigen::MatrixXd>(surfFwd.sol.data.data_handle(), static_cast<Eigen::Index>(surfFwd.sol.data.extent(0)), static_cast<Eigen::Index>(surfFwd.sol.data.extent(1))).row(mne::channel_index(surfFwd.sol.row_names, prepared.eigen_fields.col_names[c]));
         MNE_VERIFY((R - kFull * G).norm() <= 1e-12 * R.norm());
         MNE_VERIFY2(std::abs(R.trace() - 43.488585536748346) <= 1e-5 * 43.488585536748346, std::format("{:.17g}", R.trace()));
         MNE_VERIFY2(std::abs(R.norm() - 7.8792209245077) <= 1e-5 * 7.8792209245077, std::format("{:.17g}", R.norm()));

@@ -41,6 +41,7 @@
 #include <utility>
 #include <format>
 #include <string>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -146,8 +147,8 @@ int main(int argc, char* argv[])
     Forward& fwd = *fwdRead;
     Log::info("  {} sources, {} channels", fwd.nsource, fwd.nchan);
 
-    if (fwd.nsource <= 0 || fwd.nchan <= 0 || fwd.isFixedOrient() || fwd.sol.data.cols() != 3 * static_cast<Index>(fwd.nsource) ||
-        fwd.sol.data.rows() != fwd.nchan || std::ssize(fwd.sol.row_names) != fwd.nchan || !fwd.sol.data.allFinite())
+    if (fwd.nsource <= 0 || fwd.nchan <= 0 || fwd.isFixedOrient() || static_cast<Eigen::Index>(fwd.sol.data.extent(1)) != 3 * static_cast<Index>(fwd.nsource) ||
+        static_cast<Eigen::Index>(fwd.sol.data.extent(0)) != fwd.nchan || std::ssize(fwd.sol.row_names) != fwd.nchan || !Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))).allFinite())
         return parser.fail("format", "Expected a finite three-component forward matrix with named channels.");
     if (!std::isfinite(srcEvokedSet.info.sfreq) || srcEvokedSet.info.sfreq <= 0)
         return parser.fail("format", "The source sampling frequency must be positive and finite.");
@@ -209,10 +210,10 @@ int main(int argc, char* argv[])
     int preparedNave = 0;
 
     // The forward solution's channels, in its order, from the target measurement info
-    RowVectorXi targetSel(static_cast<Index>(fwd.sol.row_names.size()));
-    for (int c = 0; c < targetSel.size(); ++c) {
-        targetSel(c) = mne::channel_index(targetInfo.ch_names, fwd.sol.row_names[static_cast<std::size_t>(c)]);
-        if (targetSel(c) < 0) {
+    std::vector<int> targetSel(static_cast<Index>(fwd.sol.row_names.size()));
+    for (int c = 0; c < std::ssize(targetSel); ++c) {
+        targetSel[c] = mne::channel_index(targetInfo.ch_names, fwd.sol.row_names[static_cast<std::size_t>(c)]);
+        if (targetSel[c] < 0) {
             return parser.fail("format", std::format("The target measurement info has no channel {} of the forward solution.", fwd.sol.row_names[static_cast<std::size_t>(c)]));
         }
     }
@@ -225,7 +226,7 @@ int main(int argc, char* argv[])
     JSONArray samples, averages;
 
     // 6. For each evoked set: the MNE estimate of the source moments, projected through the forward solution
-    const MatrixXd& G = fwd.sol.data; // nchan_fwd x (nsource * 3), source moments in x, y, z
+    const Eigen::Map<const Eigen::MatrixXd> G(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))); // nchan_fwd x (nsource * 3), source moments in x, y, z
 
     EvokedSet outEvokedSet;
     outEvokedSet.info = outInfo;

@@ -797,9 +797,9 @@ void TestInvDipoleRapMne::rapMusic_initAndCalculate()
 
     // Truncate to a small subset of sources so RAP MUSIC completes in
     // reasonable time under code-coverage instrumentation.
-    int maxSrc = std::min(200, (int)fwdMeg.sol.data.cols() / 3);
-    if (maxSrc * 3 < fwdMeg.sol.data.cols()) {
-        fwdMeg.sol.data.conservativeResize(Eigen::NoChange, maxSrc * 3);
+    int maxSrc = std::min(200, (int)static_cast<Eigen::Index>(fwdMeg.sol.data.extent(1)) / 3);
+    if (maxSrc * 3 < static_cast<Eigen::Index>(fwdMeg.sol.data.extent(1))) {
+        fwdMeg.sol.data = mne::to_matrix(mne::columns(fwdMeg.sol.data, 0, static_cast<std::size_t>(maxSrc) * 3));
         fwdMeg.nsource = maxSrc;
         fwdMeg.sol.ncol = maxSrc * 3;
     }

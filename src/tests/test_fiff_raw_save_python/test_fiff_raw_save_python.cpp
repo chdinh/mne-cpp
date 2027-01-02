@@ -74,7 +74,7 @@ public:
     void preservesWideTriggers();
 
 private:
-    RowVectorXi picks() const;
+    std::vector<int> picks() const;
 
     std::string m_rawPath;
     const mne::TemporaryDirectory m_dir{"test_fiff_raw_save_python"};
@@ -95,11 +95,11 @@ void TestFiffRawSavePython::initTestCase()
 
 //=============================================================================================================
 
-RowVectorXi TestFiffRawSavePython::picks() const
+std::vector<int> TestFiffRawSavePython::picks() const
 {
     // FIFF readers store channel names without spaces.
     const std::vector<std::string> names{"MEG 0113", "MEG 0112", "MEG 0111", "EEG 001", "STI 014", "EOG 061"};
-    RowVectorXi sel(std::ssize(names));
+    std::vector<int> sel(std::ssize(names));
     for (int k = 0; k < std::ssize(names); ++k)
         sel[k] = static_cast<int>(mne::index_of(m_raw.info.ch_names, names[k]));
     return sel;
@@ -125,8 +125,8 @@ void TestFiffRawSavePython::savesSubRange()
     MNE_FETCH(double, dataAbsSum);
     MNE_FETCH(int, stimNonZero);
 
-    const RowVectorXi sel = picks();
-    MNE_VERIFY(sel.minCoeff() >= 0);
+    const std::vector<int> sel = picks();
+    MNE_VERIFY(std::ranges::min(sel) >= 0);
     const std::string path = mne::utf8_from_path(m_dir.file_path(std::format("save-decim{}-raw.fif", decim)));
     {
         MNE_VERIFY(write_raw_fif(path, m_raw, sel, decim, 13900, 15899));
@@ -201,7 +201,7 @@ void TestFiffRawSavePython::rejectsInvalidRange()
     MNE_VERIFY(!write_raw_fif(path, m_raw, picks(), 1, m_raw.first_samp - 1));
     MNE_VERIFY(!write_raw_fif(path, m_raw, picks(), 1, -1, m_raw.last_samp + 1));
     MNE_VERIFY(!write_raw_fif(path, m_raw, picks(), 0));
-    MNE_VERIFY(!write_raw_fif(path, m_raw, RowVectorXi::Constant(1, m_raw.info.nchan)));
+    MNE_VERIFY(!write_raw_fif(path, m_raw, std::vector<int>{m_raw.info.nchan}));
     MNE_VERIFY(!std::filesystem::exists(path));
 
     const auto sparse = m_dir.file_path("sparse-raw.fif");

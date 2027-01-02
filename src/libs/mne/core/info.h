@@ -53,6 +53,7 @@
 //=============================================================================================================
 
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
 #include <chrono>
@@ -165,7 +166,7 @@ public:
      *
      * @return nproj - How many items in the projector.
      */
-    inline std::int32_t make_projector(Eigen::MatrixXd& proj) const;
+    inline std::int32_t make_projector(Matrix<double>& proj) const;
 
     //=========================================================================================================
     /**
@@ -178,7 +179,7 @@ public:
      *
      * @return nproj - How many items in the projector.
      */
-    inline std::int32_t make_projector(Eigen::MatrixXd& proj, const StringList& p_chNames) const;
+    inline std::int32_t make_projector(Matrix<double>& proj, const StringList& p_chNames) const;
 
     //=========================================================================================================
     /**
@@ -190,7 +191,7 @@ public:
      *
      * @return Info modified according to sel.
      */
-    Info pick_info(const Eigen::RowVectorXi& sel = Eigen::RowVectorXi()) const;
+    Info pick_info(std::span<const int> sel = {}) const;
 
     //=========================================================================================================
     /**
@@ -263,7 +264,7 @@ private:
      *
      * @return true if succeeded, false otherwise.
      */
-    bool make_compensator(std::int32_t kind, Eigen::MatrixXd& this_comp) const;
+    bool make_compensator(std::int32_t kind, Matrix<double>& this_comp) const;
 
 public:                                //Public because it's a mne struct
     InfoId file_id;                    /**< File ID. */
@@ -295,14 +296,14 @@ public:                                //Public because it's a mne struct
 // INLINE DEFINITIONS
 //=============================================================================================================
 
-inline std::int32_t Info::make_projector(Eigen::MatrixXd& proj) const
+inline std::int32_t Info::make_projector(Matrix<double>& proj) const
 {
     return Projection::make_projector(this->projs, this->ch_names, proj, this->bads);
 }
 
 //=============================================================================================================
 
-inline std::int32_t Info::make_projector(Eigen::MatrixXd& proj, const StringList& p_chNames) const
+inline std::int32_t Info::make_projector(Matrix<double>& proj, const StringList& p_chNames) const
 {
     return Projection::make_projector(this->projs, p_chNames, proj, this->bads);
 }

@@ -314,8 +314,8 @@ void MinimumNorm::computeELoreta()
         return;
     }
 
-    const MatrixXd& eigenFields = inv.eigen_fields.data;
-    const MatrixXd& eigenLeads = inv.eigen_leads.data;
+    const Eigen::Map<const Eigen::MatrixXd> eigenFields(inv.eigen_fields.data.data_handle(), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(1)));
+    const Eigen::Map<const Eigen::MatrixXd> eigenLeads(inv.eigen_leads.data.data_handle(), static_cast<Eigen::Index>(inv.eigen_leads.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_leads.data.extent(1)));
     const VectorXd& sing = inv.sing;
 
     MatrixXd G = eigenFields.transpose() * sing.asDiagonal() * eigenLeads.transpose();
@@ -359,7 +359,7 @@ void MinimumNorm::computeELoreta()
                 ++nNonZero;
         }
     } else if (!inv.noise_cov.empty()) {
-        MatrixXd proj;
+        mne::Matrix<double> proj;
         nNonZero = inv.noise_cov.dim - Projection::make_projector(inv.projs, inv.noise_cov.names, proj);
     }
     nNonZero = std::min(nNonZero, nChan);
@@ -627,8 +627,8 @@ void MinimumNorm::computeELoreta()
     const Map<const MatrixXd> newV(svd.V.data_handle(), static_cast<Index>(svd.V.extent(0)), static_cast<Index>(svd.V.extent(1)));
 
     // Build R^{1/2}-weighted eigen_leads: weightedLeads[i,:] = R_sqrt[i] * V[i,:]
-    MatrixXd& weightedLeads = inv.eigen_leads.data;
-    weightedLeads.resize(newV.rows(), newV.cols());
+    inv.eigen_leads.data = mne::Matrix<double>(static_cast<std::size_t>(newV.rows()), static_cast<std::size_t>(newV.cols()));
+    Eigen::Map<Eigen::MatrixXd> weightedLeads(inv.eigen_leads.data.data_handle(), static_cast<Eigen::Index>(inv.eigen_leads.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_leads.data.extent(1)));
     if (useScalar) {
         for (int i = 0; i < weightedLeads.rows(); ++i) {
             weightedLeads.row(i) = newV.row(i) * R_sqrt_vec(i);
@@ -642,7 +642,10 @@ void MinimumNorm::computeELoreta()
 
     // eigen_fields is stored (ncomp, nChan); weighted eigen leads make assemble_kernel use them directly.
     inv.sing = newSing;
-    inv.eigen_fields.data = newU.transpose();
+    {
+        const Eigen::MatrixXd value = newU.transpose();
+        inv.eigen_fields.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     inv.eigen_fields.nrow = static_cast<int>(newU.cols());
     inv.eigen_fields.ncol = static_cast<int>(newU.rows());
     inv.eigen_leads.ncol = static_cast<int>(weightedLeads.cols());

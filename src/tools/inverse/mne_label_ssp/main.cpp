@@ -142,8 +142,8 @@ int main(int argc, char* argv[])
     //
     // Process each label
     //
-    if (fwd.nchan <= 0 || fwd.nsource <= 0 || G.rows() != fwd.nchan || std::ssize(chNames) != fwd.nchan ||
-        G.cols() != static_cast<std::ptrdiff_t>(fwd.nsource) * colsPerSource || std::ssize(fwd.src.all_vertices()) != fwd.nsource || !G.allFinite())
+    if (fwd.nchan <= 0 || fwd.nsource <= 0 || static_cast<Eigen::Index>(G.extent(0)) != fwd.nchan || std::ssize(chNames) != fwd.nchan ||
+        static_cast<Eigen::Index>(G.extent(1)) != static_cast<std::ptrdiff_t>(fwd.nsource) * colsPerSource || std::ssize(fwd.src.all_vertices()) != fwd.nsource || !Eigen::Map<const Eigen::MatrixXd>(G.data_handle(), static_cast<Eigen::Index>(G.extent(0)), static_cast<Eigen::Index>(G.extent(1))).allFinite())
         return parser.fail("format", "Forward gain does not agree with its channel and source dimensions.");
     std::error_code fileError;
     if (std::filesystem::equivalent(path_from_utf8(fwdFile), path_from_utf8(outFile), fileError))
@@ -195,14 +195,14 @@ int main(int argc, char* argv[])
         if (colIndices.empty())
             return parser.fail("format", std::format("No projectors written. No active source vertices matched {}.", labelFile));
         matched.append(static_cast<int>(colIndices.size()) / colsPerSource);
-        const auto channels = static_cast<std::size_t>(G.rows());
+        const auto channels = static_cast<std::size_t>(static_cast<Eigen::Index>(G.extent(0)));
         const auto columns = colIndices.size();
         const auto rank = std::min(channels, columns);
         Matrix<double> restricted(channels, columns), left(channels, rank), right(rank, columns);
         Vector<double> singular(rank);
         for (std::size_t c = 0; c < columns; ++c)
             for (std::size_t i = 0; i < channels; ++i)
-                restricted[i, c] = G(i, colIndices[c]);
+                restricted[i, c] = G[i, colIndices[c]];
         if (!linalg::svd(restricted.view(), left.view(), singular.view(), right.view()))
             return parser.fail("computation", std::format("Cannot decompose the gain for {}.", labelFile));
         const int nUse = std::min(ncomp, static_cast<int>(rank));
@@ -216,7 +216,7 @@ int main(int argc, char* argv[])
 
             const StringList rowNames{std::format("Label-SSP-{}-comp-{}", labelName, k + 1)};
 
-            NamedMatrix namedMat(1, fwd.nchan, rowNames, chNames, projData);
+            NamedMatrix namedMat(1, fwd.nchan, rowNames, chNames, mne::to_matrix(mne::MatrixView<const double>(projData.data(), static_cast<std::size_t>(projData.rows()), static_cast<std::size_t>(projData.cols()))));
             Projection proj(FIFFV_PROJ_ITEM_FIELD, false,
                             std::format("Label-SSP {} #{}", labelName, k + 1),
                             namedMat);

@@ -135,15 +135,15 @@ Annotations mne::annotate_muscle_zscore(
             }
         }
     }
-    Expected<RowVectorXi> picked = chType.empty() ? Expected<RowVectorXi>(RowVectorXi()) : info.pick(StringList{chType});
+    Expected<std::vector<int>> picked = chType.empty() ? Expected<std::vector<int>>(std::vector<int>()) : info.pick(StringList{chType});
     if (!picked || picked->size() == 0) {
         Log::warning("annotate_muscle_zscore: no MEG or EEG channels found");
         return annot;
     }
-    const RowVectorXi& picks = *picked;
+    const auto& picks = *picked;
     MatrixXd sub(picks.size(), nTimes);
-    for (Index i = 0; i < picks.size(); ++i)
-        sub.row(i) = data.row(picks(i));
+    for (Index i = 0; i < std::ssize(picks); ++i)
+        sub.row(i) = data.row(picks[i]);
 
     const MatrixXd band = FIRFilter::filterData(sub, sfreq, params.dFilterLow, params.dFilterHigh);
     const int nFft = nextFastLen(static_cast<int>(nTimes));
@@ -271,7 +271,7 @@ Annotations mne::annotate_nan(const MatrixXd& data, const Info& info, double sfr
 //=============================================================================================================
 
 Expected<Annotations> mne::annotate_break(const Annotations& annotations,
-                                          const MatrixXi& events,
+                                          MatrixView<const int> events,
                                           double sfreq,
                                           int first_samp,
                                           Index n_times,
@@ -287,9 +287,9 @@ Expected<Annotations> mne::annotate_break(const Annotations& annotations,
     }
     // The spans in s from the first sample, in order of their onsets
     std::vector<std::pair<double, double>> spans;
-    if (events.rows() > 0) {
-        for (Index e = 0; e < events.rows(); ++e) {
-            const double onset = static_cast<double>(events(e, 0) - first_samp) / sfreq;
+    if (static_cast<Eigen::Index>(events.extent(0)) > 0) {
+        for (Index e = 0; e < static_cast<Eigen::Index>(events.extent(0)); ++e) {
+            const double onset = static_cast<double>(events[e, 0] - first_samp) / sfreq;
             spans.emplace_back(onset, onset);
         }
     } else {

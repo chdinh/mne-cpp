@@ -66,7 +66,7 @@ Projection averageReference(bool active)
     StringList rows;
     StringList cols = {"EEG001", "EEG002", "EEG003"};
     MatrixXd vec = RowVector3d::Constant(1.0 / std::sqrt(3.0));
-    NamedMatrix data(1, 3, rows, cols, vec);
+    NamedMatrix data(1, 3, rows, cols, mne::to_matrix(mne::MatrixView<const double>(vec.data(), static_cast<std::size_t>(vec.rows()), static_cast<std::size_t>(vec.cols()))));
     return Projection(FIFFV_PROJ_ITEM_EEG_AVREF, active, "Average EEG reference", data);
 }
 
@@ -128,10 +128,10 @@ public:
         correction.update_projection(*info);
 
         MNE_VERIFY(correction.projection_active());
-        MNE_COMPARE(correction.projector().col(1).norm(), 0.0);
+        MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(correction.projector().data_handle(), static_cast<Eigen::Index>(correction.projector().extent(0)), static_cast<Eigen::Index>(correction.projector().extent(1))).col(1).norm(), 0.0);
 
         const MatrixXd data = wave(4, 16);
-        MNE_VERIFY(correction.apply(data).isApprox(correction.projector() * data));
+        MNE_VERIFY(correction.apply(data).isApprox(Eigen::Map<const Eigen::MatrixXd>(correction.projector().data_handle(), static_cast<Eigen::Index>(correction.projector().extent(0)), static_cast<Eigen::Index>(correction.projector().extent(1))) * data));
 
         // A block with another channel count passes through.
         const MatrixXd other = wave(3, 16);
@@ -153,7 +153,7 @@ public:
         block.row(3).segment(20, 5).setConstant(1.0);
 
         const RawDisplayBuffer::Corrected corrected = display.correct(block);
-        MNE_VERIFY(corrected.data.isApprox(display.correction().projector() * block));
+        MNE_VERIFY(corrected.data.isApprox(Eigen::Map<const Eigen::MatrixXd>(display.correction().projector().data_handle(), static_cast<Eigen::Index>(display.correction().projector().extent(0)), static_cast<Eigen::Index>(display.correction().projector().extent(1))) * block));
         MNE_COMPARE(corrected.triggers.size(), std::size_t{1});
         MNE_COMPARE(corrected.triggers.front().sample, 20);
     }

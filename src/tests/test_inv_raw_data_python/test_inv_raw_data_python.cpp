@@ -137,11 +137,11 @@ Eigen::MatrixXd TestMneRawDataPython::fileProjector(const StringList& bads, int*
 {
     // The SSP of the file, switched on as the dipole fit reads them, over all channels
     const auto projs = detail::read_fit_projections({m_rawPath}, m_raw->info.chs);
-    Eigen::MatrixXd proj;
+    mne::Matrix<double> proj;
     const int count = projs ? Projection::make_projector(*projs, m_raw->ch_names, proj, bads) : -1;
     if (nvec)
         *nvec = count;
-    return proj;
+    return Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1)));
 }
 
 //=============================================================================================================
@@ -318,8 +318,8 @@ void TestMneRawDataPython::projectsSegment()
     MNE_COMPARE(made->size(), std::size_t{1});
     const Projection& avref = made->front();
     MNE_COMPARE(avref.kind, FIFFV_MNE_PROJ_ITEM_EEG_AVREF);
-    MNE_COMPARE(avref.data.data.cols(), static_cast<Eigen::Index>(eeg.size()));
-    MNE_VERIFY(std::fabs(avref.data.data(0, 0) - 1.0 / std::sqrt(static_cast<double>(eeg.size()))) < 1e-7);
+    MNE_COMPARE(static_cast<Eigen::Index>(avref.data.data.extent(1)), static_cast<Eigen::Index>(eeg.size()));
+    MNE_VERIFY(std::fabs((avref.data.data[0, 0]) - 1.0 / std::sqrt(static_cast<double>(eeg.size()))) < 1e-7);
     const std::string listing = detail::report_projections(*made, "#", true, {eeg[1].ch_name});
     MNE_VERIFY2(listing.starts_with(std::format("#\n## 1 : Average EEG reference : 1 vecs : {} chs EEG active\n#\n", eeg.size())), listing);
     // MNE-C mne_proj_op_report_data: names "%-10s", weights "%10.5g "; the excluded channel's weight is zero

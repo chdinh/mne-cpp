@@ -95,7 +95,7 @@ void Evoked::clear()
     comment.clear();
     times = RowVectorXf();
     data = MatrixXd();
-    proj = MatrixXd();
+    proj = {};
 }
 
 //=============================================================================================================
@@ -106,8 +106,8 @@ Evoked Evoked::pick_channels(const StringList& include,
     if (include.size() == 0 && exclude.size() == 0)
         return Evoked(*this);
 
-    RowVectorXi sel = Info::pick_channels(this->info.ch_names, include, exclude);
-    if (sel.cols() == 0) {
+    std::vector<int> sel = Info::pick_channels(this->info.ch_names, include, exclude);
+    if (std::ssize(sel) == 0) {
         Log::warning("Warning : No channels match the selection.\n");
         return Evoked(*this);
     }
@@ -120,15 +120,15 @@ Evoked Evoked::pick_channels(const StringList& include,
     //
     //   Create the reduced data set
     //
-    MatrixXd selBlock = MatrixXd::Zero(sel.cols(), res.data.cols());
-    for (std::int32_t l = 0; l < sel.cols(); ++l) {
-        if (sel(0, l) < res.data.rows()) {
-            selBlock.block(l, 0, 1, selBlock.cols()) = res.data.block(sel(0, l), 0, 1, selBlock.cols());
+    MatrixXd selBlock = MatrixXd::Zero(std::ssize(sel), res.data.cols());
+    for (std::int32_t l = 0; l < std::ssize(sel); ++l) {
+        if (sel[l] < res.data.rows()) {
+            selBlock.block(l, 0, 1, selBlock.cols()) = res.data.block(sel[l], 0, 1, selBlock.cols());
         } else {
             Log::warning("Evoked::pick_channels - Warning : Selected channel index out of bound.\n");
         }
     }
-    res.data.resize(sel.cols(), res.data.cols());
+    res.data.resize(std::ssize(sel), res.data.cols());
     res.data = selBlock;
 
     return res;
@@ -176,17 +176,17 @@ void Evoked::setInfo(const Info& p_info,
     //
     if (info.projs.size() == 0 || !applyProj) {
         Log::info("\tNo projector specified for these data.\n");
-        this->proj = MatrixXd();
+        this->proj = {};
     } else {
         //   Create the projector
-        MatrixXd projection;
+        mne::Matrix<double> projection;
         std::int32_t nproj = info.make_projector(projection);
         if (nproj == 0) {
             Log::warning("\tThe projection vectors do not apply to these channels\n");
-            this->proj = MatrixXd();
+            this->proj = {};
         } else {
             Log::info("\tCreated an SSP operator (subspace dimension = {})\n", nproj);
-            this->proj = projection;
+            this->proj = std::move(projection);
         }
 
         //   The projection items have been activated

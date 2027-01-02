@@ -273,7 +273,8 @@ public:
         Info info = m_info;
         MatrixXd data = m_all;
         int first = m_first;
-        MatrixXi events = events_of(expected["events"]);
+        const MatrixXi stored = events_of(expected["events"]);
+        mne::Matrix<int> events = mne::to_matrix(mne::MatrixView<const int>(stored.data(), static_cast<std::size_t>(stored.rows()), static_cast<std::size_t>(stored.cols())));
         MNE_VERIFY(resample_raw(info, data, first, 100.0, &events).has_value());
         MatrixXd picked(static_cast<Index>(m_picks.size()), data.cols());
         for (std::size_t k = 0; k < m_picks.size(); ++k) {
@@ -284,7 +285,7 @@ public:
         MNE_COMPARE(static_cast<double>(info.sfreq), expected["raw_100_sfreq"].to_double());
         MNE_COMPARE(first, static_cast<int>(expected["raw_100_first_samp"].to_integer()));
         MNE_VERIFY(std::abs(info.lowpass - expected["raw_100_lowpass"].to_double()) < 1e-5);
-        MNE_COMPARE(events, events_of(expected["raw_100_events"]));
+        MNE_COMPARE(Eigen::Map<const Eigen::MatrixXi>(events.data_handle(), static_cast<Eigen::Index>(events.extent(0)), static_cast<Eigen::Index>(events.extent(1))), events_of(expected["raw_100_events"]));
         // The stimulus channel: the first non-zero value of each new sample's span, every trigger kept
         const int stim = m_info.channelIndex("STI 014");
         std::vector<std::vector<int>> steps;

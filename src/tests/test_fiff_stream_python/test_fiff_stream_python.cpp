@@ -193,8 +193,8 @@ void TestFiffStreamPython::initTestCase()
         named.col_names.push_back("C1");
         named.col_names.push_back("C2");
         named.col_names.push_back("C3");
-        named.data.resize(2, 3);
-        named.data << 0.5, -1.0, 2.0, 3.5, 0.0, -4.25;
+        named.data = mne::Matrix<double>(2, 3);
+        named.data = {{0.5, -1.0, 2.0}, {3.5, 0.0, -4.25}};
         w->write_named_matrix(FIFF_MNE_CTF_COMP_DATA, named);
 
         std::vector<Projection> projs;
@@ -205,7 +205,7 @@ void TestFiffStreamPython::initTestCase()
             vec.col_names.push_back("MEG 0113");
             vec.col_names.push_back("MEG 0112");
             vec.col_names.push_back("MEG 0111");
-            vec.data = RowVector3d(k == 0 ? 0.6 : 0.0, 0.8, k == 0 ? 0.0 : 0.6);
+            vec.data = {{k == 0 ? 0.6 : 0.0, 0.8, k == 0 ? 0.0 : 0.6}};
             projs.push_back(Projection(FIFFV_PROJ_ITEM_FIELD, k == 0, std::format("PCA-{}", k + 1), vec));
         }
         w->write_proj(projs);
@@ -274,7 +274,7 @@ void TestFiffStreamPython::namedMatrix()
     MNE_COMPARE(back.col_names, StringList({"C1", "C2", "C3"}));
     MatrixXd expected(2, 3);
     expected << 0.5, -1.0, 2.0, 3.5, 0.0, -4.25;
-    MNE_COMPARE(back.data, expected);
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(back.data.data_handle(), static_cast<Eigen::Index>(back.data.extent(0)), static_cast<Eigen::Index>(back.data.extent(1))), expected);
 
     const auto path = m_dir.file_path("axis-labels.fif");
     {
@@ -292,10 +292,10 @@ void TestFiffStreamPython::namedMatrix()
     MNE_VERIFY(reader.read_named_matrix(reader.dirtree(), FIFF_MNE_FORWARD_SOLUTION, back));
     MNE_VERIFY(back.row_names.empty());
     MNE_COMPARE(back.col_names, StringList({"C1", "C2", "C3"}));
-    MNE_COMPARE(back.data, expected);
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(back.data.data_handle(), static_cast<Eigen::Index>(back.data.extent(0)), static_cast<Eigen::Index>(back.data.extent(1))), expected);
     MNE_VERIFY(!reader.read_named_matrix(reader.dirtree(), FIFF_MNE_FORWARD_SOLUTION_GRAD, back));
     MNE_COMPARE(back.col_names, StringList({"C1", "C2", "C3"}));
-    MNE_COMPARE(back.data, expected);
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(back.data.data_handle(), static_cast<Eigen::Index>(back.data.extent(0)), static_cast<Eigen::Index>(back.data.extent(1))), expected);
 }
 
 //=============================================================================================================
@@ -320,12 +320,12 @@ void TestFiffStreamPython::compensationCalibration()
     comp.ctfkind = 1194410578;
     MatrixXd stored(2, 3);
     stored << 0.5, -1, 2, 3.5, 0, -4.25;
-    comp.data = NamedMatrix(2, 3, {"R2", "R1"}, {"C3", "C1", "C2"}, stored);
+    comp.data = NamedMatrix(2, 3, {"R2", "R1"}, {"C3", "C1", "C2"}, mne::to_matrix(mne::MatrixView<const double>(stored.data(), static_cast<std::size_t>(stored.rows()), static_cast<std::size_t>(stored.cols()))));
     // Generated with MNE-Python 1.13.2, mne._fiff.ctf_comp._calibrate_comp, in matrix name order.
     MatrixXd expected(2, 3);
     expected << 2, -8, 1, 7, 0, -1.0625;
     MNE_VERIFY(comp.calibrate(channels));
-    MNE_COMPARE(comp.data.data, expected);
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(comp.data.data.data_handle(), static_cast<Eigen::Index>(comp.data.data.extent(0)), static_cast<Eigen::Index>(comp.data.data.extent(1))), expected);
     MNE_COMPARE(comp.rowcals, std::vector<double>({4, 2}));
     MNE_COMPARE(comp.colcals, std::vector<double>({1, 2, 0.125}));
 
@@ -340,21 +340,21 @@ void TestFiffStreamPython::compensationCalibration()
         writer->write_ctf_comp(comps);
         writer->end_file();
     }
-    MNE_COMPARE(comp.data.data, expected);
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(comp.data.data.data_handle(), static_cast<Eigen::Index>(comp.data.data.extent(0)), static_cast<Eigen::Index>(comp.data.data.extent(1))), expected);
     FIFFStream reader(path);
     MNE_VERIFY(reader.open());
     const auto blocks = reader.dirtree()->dir_tree_find(FIFFB_MNE_CTF_COMP_DATA);
     MNE_COMPARE(blocks.size(), 2);
     NamedMatrix disk;
     MNE_VERIFY(reader.read_named_matrix(blocks.front(), FIFF_MNE_CTF_COMP_DATA, disk));
-    MNE_COMPARE(disk.data, stored);
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(disk.data.data_handle(), static_cast<Eigen::Index>(disk.data.extent(0)), static_cast<Eigen::Index>(disk.data.extent(1))), stored);
     MNE_COMPARE(disk.row_names, comp.data.row_names);
     MNE_COMPARE(disk.col_names, comp.data.col_names);
     const auto back = reader.read_ctf_comp(reader.dirtree(), channels);
     MNE_COMPARE(back.size(), 2);
-    MNE_COMPARE(back.front().data.data, expected);
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(back.front().data.data.data_handle(), static_cast<Eigen::Index>(back.front().data.data.extent(0)), static_cast<Eigen::Index>(back.front().data.data.extent(1))), expected);
     MNE_VERIFY(back.back().save_calibrated);
-    MNE_COMPARE(back.back().data.data, expected);
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(back.back().data.data.data_handle(), static_cast<Eigen::Index>(back.back().data.data.extent(0)), static_cast<Eigen::Index>(back.back().data.data.extent(1))), expected);
     MNE_COMPARE(back.back().colcals, std::vector<double>({1, 1, 1}));
 
     channels.back().range = 0;
@@ -364,7 +364,7 @@ void TestFiffStreamPython::compensationCalibration()
     MNE_VERIFY(!comp.calibrate(channels));
     comp.data.col_names.pop_back();
     MNE_VERIFY(!comp.calibrate(channels));
-    MNE_COMPARE(comp.data.data, expected);
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(comp.data.data.data_handle(), static_cast<Eigen::Index>(comp.data.data.extent(0)), static_cast<Eigen::Index>(comp.data.data.extent(1))), expected);
     MNE_COMPARE(comp.colcals, std::vector<double>({1, 2, 0.125}));
 }
 
@@ -405,8 +405,8 @@ void TestFiffStreamPython::projectors()
     MNE_COMPARE(back[0].kind, static_cast<fiff_int_t>(FIFFV_PROJ_ITEM_FIELD));
     // Channel names are read without spaces (FIFF convention in MNE-CPP).
     MNE_COMPARE(back[0].data.col_names, StringList({"MEG 0113", "MEG 0112", "MEG 0111"}));
-    MNE_VERIFY((back[0].data.data - RowVector3d(0.6, 0.8, 0.0)).cwiseAbs().maxCoeff() < 1e-7);
-    MNE_VERIFY((back[1].data.data - RowVector3d(0.0, 0.8, 0.6)).cwiseAbs().maxCoeff() < 1e-7);
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(back[0].data.data.data_handle(), static_cast<Eigen::Index>(back[0].data.data.extent(0)), static_cast<Eigen::Index>(back[0].data.data.extent(1))) - RowVector3d(0.6, 0.8, 0.0)).cwiseAbs().maxCoeff() < 1e-7);
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(back[1].data.data.data_handle(), static_cast<Eigen::Index>(back[1].data.data.extent(0)), static_cast<Eigen::Index>(back[1].data.data.extent(1))) - RowVector3d(0.0, 0.8, 0.6)).cwiseAbs().maxCoeff() < 1e-7);
 }
 
 //=============================================================================================================
@@ -693,7 +693,7 @@ void TestFiffStreamPython::readsFloatCovariance()
     MNE_COMPARE(noise.projs[0].kind, static_cast<fiff_int_t>(FIFFV_PROJ_ITEM_FIELD));
     MNE_VERIFY(!noise.projs[0].active);
     MNE_COMPARE(noise.projs[0].data.col_names, StringList({"A", "B", "C"}));
-    MNE_VERIFY((noise.projs[0].data.data - RowVector3d(0.0, 0.6, 0.8)).cwiseAbs().maxCoeff() < 1e-7);
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(noise.projs[0].data.data.data_handle(), static_cast<Eigen::Index>(noise.projs[0].data.data.extent(0)), static_cast<Eigen::Index>(noise.projs[0].data.data.extent(1))) - RowVector3d(0.0, 0.6, 0.8)).cwiseAbs().maxCoeff() < 1e-7);
 
     Covariance source;
     MNE_VERIFY(stream.read_cov(stream.dirtree(), FIFFV_MNE_SOURCE_COV, source));
@@ -966,7 +966,7 @@ void TestFiffStreamPython::readsSignedShortRaw()
     // raw.get_data() and raw.first_time + raw.times, including the zero-filled three-frame gap.
     const auto path = m_dir.file_path("signed_short_raw.fif");
     RowVectorXd cals;
-    auto out = FIFFStream::start_writing_raw(path, raw_info(), cals, defaultMatrixXi, false, FIFFT_SHORT);
+    auto out = FIFFStream::start_writing_raw(path, raw_info(), cals, {}, false, FIFFT_SHORT);
     MNE_VERIFY(out);
     constexpr int first = 1 << 24; // adjacent sample numbers are no longer distinguishable in float
     constexpr int skip = 1;
@@ -1002,7 +1002,7 @@ void TestFiffStreamPython::readsSignedShortRaw()
         MNE_COMPARE(times(0, s), (first + s) / 1024.0);
     }
 
-    RowVectorXi pick(1);
+    std::vector<int> pick(1);
     pick[0] = 1;
     MatrixXd selected, selectedTimes;
     MNE_VERIFY(raw->read_raw_segment(selected, selectedTimes, first + 1, first + 6, pick, true));
@@ -1014,10 +1014,10 @@ void TestFiffStreamPython::readsSignedShortRaw()
 
     // Compensate x by subtracting y/4, then remove the two-channel mean. The operators do not commute.
     raw->comp.kind = 1;
-    raw->comp.data.data.resize(2, 2);
-    raw->comp.data.data << 1, -0.25, 0, 1;
-    raw->proj.resize(2, 2);
-    raw->proj << 0.5, -0.5, -0.5, 0.5;
+    raw->comp.data.data = mne::Matrix<double>(2, 2);
+    raw->comp.data.data = {{1.0, -0.25}, {0.0, 1.0}};
+    raw->proj = mne::Matrix<double>(2, 2);
+    raw->proj = {{0.5, -0.5}, {-0.5, 0.5}};
     MatrixXd projected;
     MNE_VERIFY(raw->read_raw_segment(projected, times));
     MNE_COMPARE(projected.rows(), 2);
@@ -1054,8 +1054,8 @@ void TestFiffStreamPython::writesPhysicalRaw()
     MNE_VERIFY(!shortOutput.write_raw_buffer(MatrixXd::Ones(2, 10)));
 
     // Calibrated volts, with channels written in reverse order. Preserving range must not scale the data twice.
-    MatrixXi picks(1, 2);
-    picks << 1, 0;
+    std::vector<int> picks(1, 2);
+    picks = {1, 0};
     MatrixXd volts(2, 3);
     volts << 2e-6, -4e-6, 8e-6, -2.7e-6, 5.4e-6, 0;
     for (bool reset : {false, true}) {
@@ -1344,7 +1344,7 @@ void TestFiffStreamPython::writesAnnotationsAndDevice()
     // info["line_freq"] stays None instead of reading -1).
     info.linefreq = -1.0f;
     const std::filesystem::path packedFile = dir.file_path(std::string("packed_raw.fif"));
-    auto packed = FIFFStream::start_writing_raw(dir.file_path(std::string("packed_raw.fif")), info, cals, defaultMatrixXi, false,
+    auto packed = FIFFStream::start_writing_raw(dir.file_path(std::string("packed_raw.fif")), info, cals, {}, false,
                                                 FIFFT_DAU_PACK16);
     MNE_VERIFY(packed);
     packed->finish_writing_raw();

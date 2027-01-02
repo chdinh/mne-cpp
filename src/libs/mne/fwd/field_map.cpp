@@ -541,11 +541,11 @@ std::unique_ptr<MatrixXf> FieldMap::computeMegMapping(
     VectorXd stds = adHocMegStds(coils);
 
     // Build SSP projector
-    MatrixXd projOp;
+    mne::Matrix<double> projOp;
     mne::Projection::make_projector(info.projs, chNames, projOp, info.bads);
 
     return computeMappingMatrix(selfDots, surfaceDots, stds,
-                                static_cast<double>(miss), projOp, false);
+                                static_cast<double>(miss), Eigen::Map<const Eigen::MatrixXd>(projOp.data_handle(), static_cast<Eigen::Index>(projOp.extent(0)), static_cast<Eigen::Index>(projOp.extent(1))), false);
 }
 
 //=============================================================================================================
@@ -598,7 +598,7 @@ std::unique_ptr<MatrixXf> FieldMap::computeEegMapping(
     VectorXd stds = adHocEegStds(coils.ncoil());
 
     // Build SSP projector
-    MatrixXd projOp;
+    mne::Matrix<double> projOp;
     mne::Projection::make_projector(info.projs, chNames, projOp, info.bads);
 
     // Check for average EEG reference projection
@@ -612,7 +612,7 @@ std::unique_ptr<MatrixXf> FieldMap::computeEegMapping(
     }
 
     return computeMappingMatrix(selfDots, surfaceDots, stds,
-                                static_cast<double>(miss), projOp, hasAvgRef);
+                                static_cast<double>(miss), Eigen::Map<const Eigen::MatrixXd>(projOp.data_handle(), static_cast<Eigen::Index>(projOp.extent(0)), static_cast<Eigen::Index>(projOp.extent(1))), hasAvgRef);
 }
 
 //=============================================================================================================

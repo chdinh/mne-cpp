@@ -38,6 +38,7 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <span>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -67,7 +68,7 @@ bool RawReaderSource::read_segment(const Raw& raw,
                                    Eigen::SparseMatrix<double>& multSegment,
                                    std::int32_t from,
                                    std::int32_t to,
-                                   const RowVectorXi& sel,
+                                   std::span<const int> sel,
                                    bool /*do_debug*/) const
 {
     if (from == -1) {
@@ -83,7 +84,7 @@ bool RawReaderSource::read_segment(const Raw& raw,
         return false;
     }
     const Index nchan = raw.info.nchan;
-    for (Index i = 0; i < sel.size(); ++i) {
+    for (Index i = 0; i < std::ssize(sel); ++i) {
         if (sel[i] < 0 || sel[i] >= nchan) {
             mne::Log::warning("Channel {} is not in the data", sel[i]);
             return false;
@@ -99,15 +100,15 @@ bool RawReaderSource::read_segment(const Raw& raw,
     const bool hasComp = raw.comp.kind != -1;
     MatrixXd mult;
     if (hasProj && hasComp) {
-        mult = raw.proj * raw.comp.data.data;
+        mult = Eigen::Map<const Eigen::MatrixXd>(raw.proj.data_handle(), static_cast<Eigen::Index>(raw.proj.extent(0)), static_cast<Eigen::Index>(raw.proj.extent(1))) * Eigen::Map<const Eigen::MatrixXd>(raw.comp.data.data.data_handle(), static_cast<Eigen::Index>(raw.comp.data.data.extent(0)), static_cast<Eigen::Index>(raw.comp.data.data.extent(1)));
     } else if (hasProj) {
-        mult = raw.proj;
+        mult = Eigen::Map<const Eigen::MatrixXd>(raw.proj.data_handle(), static_cast<Eigen::Index>(raw.proj.extent(0)), static_cast<Eigen::Index>(raw.proj.extent(1)));
     } else if (hasComp) {
-        mult = raw.comp.data.data;
+        mult = Eigen::Map<const Eigen::MatrixXd>(raw.comp.data.data.data_handle(), static_cast<Eigen::Index>(raw.comp.data.data.extent(0)), static_cast<Eigen::Index>(raw.comp.data.data.extent(1)));
     }
     if (mult.size() != 0 && sel.size() != 0) {
         MatrixXd picked(sel.size(), nchan);
-        for (Index i = 0; i < sel.size(); ++i) {
+        for (Index i = 0; i < std::ssize(sel); ++i) {
             picked.row(i) = mult.row(sel[i]);
         }
         mult = std::move(picked);
@@ -121,7 +122,7 @@ bool RawReaderSource::read_segment(const Raw& raw,
             data = physical;
         } else {
             data.resize(sel.size(), physical.cols());
-            for (Index i = 0; i < sel.size(); ++i) {
+            for (Index i = 0; i < std::ssize(sel); ++i) {
                 data.row(i) = physical.row(sel[i]);
             }
         }

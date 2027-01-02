@@ -127,7 +127,7 @@ bool writeFixture(const std::string& path, fiff_int_t type, fiff_int_t lastType 
     info->meas_date[0] = 1038900000;
     info->meas_date[1] = 654321;
     Eigen::RowVectorXd cals;
-    auto out = FIFFStream::start_writing_raw(path, *info, cals, defaultMatrixXi, false, type);
+    auto out = FIFFStream::start_writing_raw(path, *info, cals, {}, false, type);
     if (!out) {
         return false;
     }

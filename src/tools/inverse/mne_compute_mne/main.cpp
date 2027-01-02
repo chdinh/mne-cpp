@@ -450,9 +450,9 @@ static bool writeDipFile(const std::string& fileName,
  */
 static MatrixXd predictedData(const InverseOperator& inv, const MatrixXd& data)
 {
-    const MatrixXd& fields = inv.eigen_fields.data;
+    const Eigen::Map<const Eigen::MatrixXd> fields(inv.eigen_fields.data.data_handle(), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(1)));
     const VectorXd weights = inv.sing.cwiseProduct(inv.reginv);
-    const MatrixXd whitened = fields.transpose() * (weights.asDiagonal() * (fields * (inv.whitener * (inv.proj * data))));
+    const MatrixXd whitened = fields.transpose() * (weights.asDiagonal() * (fields * (inv.whitener * (Eigen::Map<const Eigen::MatrixXd>(inv.proj.data_handle(), static_cast<Eigen::Index>(inv.proj.extent(0)), static_cast<Eigen::Index>(inv.proj.extent(1))) * data))));
     if (inv.noise_cov.diag) {
         return inv.noise_cov.data.col(0).cwiseSqrt().asDiagonal() * whitened;
     }
@@ -854,13 +854,13 @@ int main(int argc, char* argv[])
         }
         Forward& fwd = *fwdRead;
 
-        MatrixXd pickedData(std::ssize(invOp.noise_cov.names), fwd.sol.data.cols());
+        MatrixXd pickedData(std::ssize(invOp.noise_cov.names), static_cast<Eigen::Index>(fwd.sol.data.extent(1)));
         for (int channel = 0; channel < static_cast<int>(invOp.noise_cov.names.size()); ++channel) {
             const int fwdChannel = mne::channel_index(fwd.sol.row_names, invOp.noise_cov.names[channel]);
             if (fwdChannel < 0) {
                 return parser.fail("usage", std::format("Error: Forward solution is missing inverse-operator channel {}.", invOp.noise_cov.names[channel]));
             }
-            pickedData.row(channel) = fwd.sol.data.row(fwdChannel) * fwdAmp;
+            pickedData.row(channel) = Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))).row(fwdChannel) * fwdAmp;
         }
 
         tstep = 0.001f; // 1 ms per source

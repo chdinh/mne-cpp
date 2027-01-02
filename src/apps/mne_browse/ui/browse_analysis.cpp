@@ -29,6 +29,7 @@
 #include <map>
 #include <numbers>
 #include <numeric>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -237,7 +238,7 @@ std::string BrowseAnalysis::show_spectrum(int first, int last, const std::string
     }
     // Raw.compute_psd(method="welch"): n_fft = min(2048, n), no overlap, Hamming, the mean of each segment removed
     const int nfft = std::min<int>(2048, static_cast<int>(picked.cols()));
-    const Spectrum spectrum = Spectrum::welch(picked, m_session.sfreq(), nfft, 0.0, Spectrum::Hamming, RowVectorXi(), true);
+    const Spectrum spectrum = Spectrum::welch(picked, m_session.sfreq(), nfft, 0.0, Spectrum::Hamming, std::vector<int>(), true);
     m_psd = spectrum.matPsd;
     m_frequencies = spectrum.vecFreqs;
     m_spectrumType = type;

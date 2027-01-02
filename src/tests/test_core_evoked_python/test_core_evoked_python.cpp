@@ -332,7 +332,7 @@ void TestCoreEvokedPython::appliesPendingProjections_matchPython()
             item.data.col_names = {"EEG 001", "EEG 003"};
         item.data.ncol = static_cast<int>(item.data.col_names.size());
         item.data.nrow = 1;
-        item.data.data = MatrixXd::Constant(1, item.data.ncol, 1.0 / item.data.ncol);
+        item.data.data = mne::filled_matrix<double>(1, item.data.ncol, 1.0 / item.data.ncol);
         info.projs.push_back(item);
         if (mode == "duplicate" || mode == "mixed") {
             item.active = false;
@@ -348,7 +348,7 @@ void TestCoreEvokedPython::appliesPendingProjections_matchPython()
             if (applicable && mode != "active")
                 expected = mode == "bad" || mode == "single" ? firstRemoved : centered;
             MNE_VERIFY2(response.data.isApprox(expected, 1e-12), mode);
-            MNE_COMPARE(response.proj.rows() > 0, applicable);
+            MNE_COMPARE(static_cast<Eigen::Index>(response.proj.extent(0)) > 0, applicable);
             MNE_COMPARE(response.info.projs.size(), info.projs.size());
             MNE_COMPARE(responses->info.projs.size(), info.projs.size());
             for (std::size_t j = 0; j < info.projs.size(); ++j) {
@@ -356,7 +356,7 @@ void TestCoreEvokedPython::appliesPendingProjections_matchPython()
                 MNE_COMPARE(responses->info.projs[j].active, applicable || info.projs[j].active);
             }
             if (applicable)
-                MNE_VERIFY2(std::abs(response.proj.trace() - 1.0) < 1e-12, mode);
+                MNE_VERIFY2(std::abs(Eigen::Map<const Eigen::MatrixXd>(response.proj.data_handle(), static_cast<Eigen::Index>(response.proj.extent(0)), static_cast<Eigen::Index>(response.proj.extent(1))).trace() - 1.0) < 1e-12, mode);
         }
     }
 }
@@ -373,7 +373,7 @@ void TestCoreEvokedPython::readSelectors_matchPython()
         const Evoked e = read_evoked(path, "Right visual", {}, proj).value();
         MNE_COMPARE(static_cast<int>(e.nave), 58);
         MNE_VERIFY(std::fabs(e.data.sum() - 94.42361010079253) < 1e-7 * 94.42361010079253);
-        MNE_COMPARE(e.proj.rows() > 0, proj);
+        MNE_COMPARE(static_cast<Eigen::Index>(e.proj.extent(0)) > 0, proj);
     }
 
     // condition=1, baseline=(-0.2, 0.0): sum 4.109845103910902, data[0, 0] 4.086686400793876e-13.

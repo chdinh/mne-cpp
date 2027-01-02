@@ -346,10 +346,10 @@ void TestMnaInversePipeline::testExecuteRealPipeline()
         MNE_VERIFY2(!fwd->empty(), "Forward solution is empty");
         MNE_VERIFY2(fwd->nsource > 0,
                     std::format("nsource = {}, expected > 0", fwd->nsource));
-        MNE_VERIFY(fwd->sol.data.rows() > 0);
-        MNE_VERIFY(fwd->sol.data.cols() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(fwd->sol.data.extent(0)) > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(fwd->sol.data.extent(1)) > 0);
         MNE_VERIFY(fwd->src.size() > 0);
-        Log::info("        {} channels, {} sources, {} hemispheres", fwd->sol.data.rows(), fwd->nsource, fwd->src.size());
+        Log::info("        {} channels, {} sources, {} hemispheres", static_cast<Eigen::Index>(fwd->sol.data.extent(0)), fwd->nsource, fwd->src.size());
     }
 
     // ── Stage 5: Verify InverseOperator from make_inv ────────────────────

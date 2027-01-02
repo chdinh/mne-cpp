@@ -150,7 +150,7 @@ bool InverseOperator::assemble_kernel(const Label& label,
                                       Eigen::SparseMatrix<double>& noise_norm,
                                       std::vector<std::vector<VertexIndex>>& vertno)
 {
-    MatrixXd t_eigen_leads = eigen_leads.data;
+    MatrixXd t_eigen_leads = Eigen::Map<const Eigen::MatrixXd>(eigen_leads.data.data_handle(), static_cast<Eigen::Index>(eigen_leads.data.extent(0)), static_cast<Eigen::Index>(eigen_leads.data.extent(1)));
     MatrixXd t_source_cov = source_cov.data;
     // As mne.minimum_norm: only dSPM and sLORETA are noise-normalised, eLORETA is a current estimate like MNE
     const bool normalized = method == "dSPM" || method == "sLORETA";
@@ -233,7 +233,7 @@ bool InverseOperator::assemble_kernel(const Label& label,
     Eigen::SparseMatrix<double> t_reginv(reginv.rows(), reginv.rows());
     t_reginv.setFromTriplets(tripletList.begin(), tripletList.end());
 
-    MatrixXd trans = t_reginv * eigen_fields.data * whitener * proj;
+    MatrixXd trans = t_reginv * Eigen::Map<const Eigen::MatrixXd>(eigen_fields.data.data_handle(), static_cast<Eigen::Index>(eigen_fields.data.extent(0)), static_cast<Eigen::Index>(eigen_fields.data.extent(1))) * whitener * Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1)));
     //
     //   Transformation into current distributions by weighting the eigenleads
     //   with the weights computed above
@@ -769,13 +769,19 @@ InverseOperator InverseOperator::make_inverse_operator(const Info& info, Forward
     const auto svd = Linalg::thin_svd(whitenedGain);
     inv.sing = Map<const VectorXd>(svd.singularValues.data_handle(), static_cast<Index>(svd.singularValues.size()));
     inv.nchan = inv.sing.rows();
-    inv.eigen_fields.data = Map<const MatrixXd>(svd.U.data_handle(), static_cast<Index>(svd.U.extent(0)), static_cast<Index>(svd.U.extent(1))).transpose();
-    inv.eigen_fields.nrow = inv.eigen_fields.data.rows();
-    inv.eigen_fields.ncol = inv.eigen_fields.data.cols();
+    {
+        const Eigen::MatrixXd value = Map<const MatrixXd>(svd.U.data_handle(), static_cast<Index>(svd.U.extent(0)), static_cast<Index>(svd.U.extent(1))).transpose();
+        inv.eigen_fields.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
+    inv.eigen_fields.nrow = static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0));
+    inv.eigen_fields.ncol = static_cast<Eigen::Index>(inv.eigen_fields.data.extent(1));
     inv.eigen_fields.col_names = gain_info.ch_names;
-    inv.eigen_leads.data = Map<const MatrixXd>(svd.V.data_handle(), static_cast<Index>(svd.V.extent(0)), static_cast<Index>(svd.V.extent(1)));
-    inv.eigen_leads.nrow = inv.eigen_leads.data.rows();
-    inv.eigen_leads.ncol = inv.eigen_leads.data.cols();
+    {
+        const Eigen::MatrixXd value = Map<const MatrixXd>(svd.V.data_handle(), static_cast<Index>(svd.V.extent(0)), static_cast<Index>(svd.V.extent(1)));
+        inv.eigen_leads.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
+    inv.eigen_leads.nrow = static_cast<Eigen::Index>(inv.eigen_leads.data.extent(0));
+    inv.eigen_leads.ncol = static_cast<Eigen::Index>(inv.eigen_leads.data.extent(1));
     Log::info("\tlargest singular value = {:f}\n", inv.sing.maxCoeff());
     Log::info("\tscaling factor to adjust the trace = {:f}\n", trace_GRGT);
 
@@ -924,7 +930,7 @@ InverseOperator InverseOperator::prepare_inverse_operator(std::int32_t nAve, flo
         }
         for (k = 0; k < inv.eigen_leads.nrow; ++k) {
             const double sourceStd = inv.eigen_leads_weighted ? 1.0 : sqrt(inv.source_cov.data(k, 0));
-            noise_norm[k] = (sourceStd * inv.eigen_leads.data.row(k).transpose().cwiseProduct(noise_weight)).norm();
+            noise_norm[k] = (sourceStd * Eigen::Map<const Eigen::MatrixXd>(inv.eigen_leads.data.data_handle(), static_cast<Eigen::Index>(inv.eigen_leads.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_leads.data.extent(1))).row(k).transpose().cwiseProduct(noise_weight)).norm();
         }
 
         //
@@ -1197,8 +1203,8 @@ void InverseOperator::write_to_stream(FIFFStream& stream) const
     leads.row_names = eigen_leads.col_names;
     leads.col_names = eigen_leads.row_names;
     leads.data = eigen_leads.data.transpose();
-    leads.nrow = static_cast<fiff_int_t>(leads.data.rows());
-    leads.ncol = static_cast<fiff_int_t>(leads.data.cols());
+    leads.nrow = static_cast<fiff_int_t>(static_cast<Eigen::Index>(leads.data.extent(0)));
+    leads.ncol = static_cast<fiff_int_t>(static_cast<Eigen::Index>(leads.data.extent(1)));
     stream.write_named_matrix(this->eigen_leads_weighted ? FIFF_MNE_INVERSE_LEADS_WEIGHTED : FIFF_MNE_INVERSE_LEADS, leads);
 
     stream.write_named_matrix(FIFF_MNE_INVERSE_FIELDS, eigen_fields);

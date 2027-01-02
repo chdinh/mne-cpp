@@ -30,6 +30,7 @@
 #include <limits>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 using namespace mne;
@@ -466,6 +467,39 @@ public:
         MNE_VERIFY(!is_approx(unknown, unknown, 1e-4f) && !is_approx(a, unknown, 1e-4f));
         MNE_VERIFY(is_approx(identity_transform<double>(), identity_transform<double>(), 1e-12));
     }
+
+    void borrowsPartsOfAMatrix()
+    {
+        Matrix<double> x(3, 4); // x[r, c] = 10 r + c
+        for (std::size_t r = 0; r < 3; ++r) {
+            for (std::size_t c = 0; c < 4; ++c) {
+                x[r, c] = static_cast<double>(10 * r + c);
+            }
+        }
+        const VectorView<double> second = column(x, 1);
+        MNE_VERIFY(second.size() == 3 && second[0] == 1.0 && second[2] == 21.0);
+        const auto last = row(x, 2);
+        MNE_VERIFY(last.extent(0) == 4 && last[0] == 20.0 && last[3] == 23.0);
+        const MatrixView<double> middle = columns(x, 1, 2);
+        MNE_VERIFY((middle.extent(0) == 3 && middle.extent(1) == 2 && middle[0, 0] == 1.0 && middle[2, 1] == 22.0));
+        const auto corner = block(x, 1, 2, 2, 2);
+        MNE_VERIFY((corner.extent(0) == 2 && corner.extent(1) == 2 && corner[0, 0] == 12.0 && corner[1, 1] == 23.0));
+
+        // They are views: a change is seen in the matrix. A copy is not
+        const Matrix<double> copy = to_matrix(corner);
+        corner[1, 0] = -1.0;
+        second[0] = -2.0;
+        last[3] = -3.0;
+        MNE_VERIFY((x[2, 2] == -1.0 && x[0, 1] == -2.0 && x[2, 3] == -3.0 && middle[2, 1] == -1.0));
+        MNE_VERIFY((copy.extent(0) == 2 && copy[1, 0] == 22.0 && copy[1, 1] == 23.0));
+
+        const Matrix<double>& constant = x;
+        static_assert(std::is_same_v<decltype(column(constant, 0)), VectorView<const double>>);
+        static_assert(std::is_same_v<decltype(columns(constant, 0, 1)), MatrixView<const double>>);
+        const Matrix<float> single = matrix_cast<float>(constant);
+        MNE_VERIFY((single.extent(1) == 4 && single[1, 3] == 13.0f));
+        MNE_VERIFY(columns(x, 4, 0).extent(1) == 0);
+    }
 };
 
-MNE_TEST_MAIN(TestMathSdk, MNE_TEST(storage), MNE_TEST(kernels), MNE_TEST(rankAndPseudoinverse), MNE_TEST(rectangularBlocks), MNE_TEST(invalidColumnKeys), MNE_TEST(simplexMinimum), MNE_TEST(simplexReports), MNE_TEST(simplexBudgetAndCollapse), MNE_TEST(simplexInvalidShape), MNE_TEST(offlineProducts), MNE_TEST(readableFormulas), MNE_TEST(complexTranspose), MNE_TEST(singleAndDouble), MNE_TEST(complexFactors), MNE_TEST(complexThinSvd), MNE_TEST(transforms), MNE_TEST(inverses), MNE_TEST(comparesRelativeToTheSize))
+MNE_TEST_MAIN(TestMathSdk, MNE_TEST(storage), MNE_TEST(kernels), MNE_TEST(rankAndPseudoinverse), MNE_TEST(rectangularBlocks), MNE_TEST(invalidColumnKeys), MNE_TEST(simplexMinimum), MNE_TEST(simplexReports), MNE_TEST(simplexBudgetAndCollapse), MNE_TEST(simplexInvalidShape), MNE_TEST(offlineProducts), MNE_TEST(readableFormulas), MNE_TEST(complexTranspose), MNE_TEST(singleAndDouble), MNE_TEST(complexFactors), MNE_TEST(complexThinSvd), MNE_TEST(transforms), MNE_TEST(inverses), MNE_TEST(comparesRelativeToTheSize), MNE_TEST(borrowsPartsOfAMatrix))

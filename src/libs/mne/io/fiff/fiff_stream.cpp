@@ -1549,11 +1549,14 @@ bool FIFFStream::read_named_matrix(const std::shared_ptr<FIFFDirNode>& p_Node, f
     } else {
         // FIFF stores matrices row by row; transpose while widening, in one pass
         const MatrixXf stored = t_pTag->to_float_matrix();
-        mat.data = stored.transpose().cast<double>();
+        {
+            const Eigen::MatrixXd value = stored.transpose().cast<double>();
+            mat.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
     }
 
-    mat.nrow = mat.data.rows();
-    mat.ncol = mat.data.cols();
+    mat.nrow = static_cast<Eigen::Index>(mat.data.extent(0));
+    mat.ncol = static_cast<Eigen::Index>(mat.data.extent(1));
 
     if (t_pTag = node->find_tag(*this, FIFF_MNE_NROW); t_pTag)
         if (fiff_int_of(t_pTag) != mat.nrow) {
@@ -1697,7 +1700,7 @@ std::vector<Projection> FIFFStream::read_proj(const std::shared_ptr<FIFFDirNode>
         //   create a named matrix for the data
         //
         StringList defaultList;
-        NamedMatrix t_fiffNamedMatrix(nvec, nchan, defaultList, names, data);
+        NamedMatrix t_fiffNamedMatrix(nvec, nchan, defaultList, names, to_matrix(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols()))));
 
         Projection one(kind, active, std::move(desc), t_fiffNamedMatrix);
         //
@@ -1855,11 +1858,11 @@ std::unique_ptr<FIFFStream> FIFFStream::open_update(const std::filesystem::path&
 std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(const std::filesystem::path& path,
                                                           const Info& info,
                                                           RowVectorXd& cals,
-                                                          MatrixXi sel,
+                                                          std::span<const int> sel,
                                                           bool bResetRange,
                                                           fiff_int_t dataType)
 {
-    return start_writing_raw(start_file(path), info, cals, std::move(sel), bResetRange, dataType);
+    return start_writing_raw(start_file(path), info, cals, sel, bResetRange, dataType);
 }
 
 //=============================================================================================================
@@ -1867,13 +1870,13 @@ std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(const std::filesystem:
 std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(std::unique_ptr<mne::ByteStream> bytes,
                                                           const Info& info,
                                                           RowVectorXd& cals,
-                                                          MatrixXi sel,
+                                                          std::span<const int> sel,
                                                           bool bResetRange,
                                                           fiff_int_t dataType)
 {
     if (!bytes)
         return {};
-    return start_writing_raw(start_file(std::make_unique<FIFFStream>(std::move(bytes))), info, cals, std::move(sel), bResetRange, dataType);
+    return start_writing_raw(start_file(std::make_unique<FIFFStream>(std::move(bytes))), info, cals, sel, bResetRange, dataType);
 }
 
 //=============================================================================================================
@@ -1881,24 +1884,21 @@ std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(std::unique_ptr<mne::B
 std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(std::unique_ptr<FIFFStream> t_pStream,
                                                           const Info& info,
                                                           RowVectorXd& cals,
-                                                          MatrixXi sel,
+                                                          std::span<const int> sel,
                                                           bool bResetRange,
                                                           fiff_int_t dataType)
 {
     fiff_int_t data_type = dataType;
 
     // The channel list is authoritative: nchan is -1 until a reader sets it
-    if (sel.cols() == 0) {
-        sel.resize(1, info.chs.size());
-        for (std::int32_t k = 0; k < std::ssize(info.chs); ++k)
-            sel(0, k) = k;
-    }
-
     std::vector<ChannelInfo> chs;
-
-    chs.reserve(static_cast<std::size_t>(sel.cols()));
-    for (std::int32_t k = 0; k < sel.cols(); ++k)
-        chs.push_back(info.chs.at(sel(0, k)));
+    if (sel.empty()) {
+        chs = info.chs;
+    }
+    chs.reserve(sel.size());
+    for (const int k : sel) {
+        chs.push_back(info.chs.at(static_cast<std::size_t>(k)));
+    }
 
     fiff_int_t nchan = static_cast<int>(chs.size());
 
@@ -2578,8 +2578,7 @@ fiff_long_t FIFFStream::write_float_sparse_ccs(fiff_int_t kind, const Eigen::Spa
     //
     //  Pointers
     //
-    RowVectorXi ptrs = RowVectorXi::Ones(ncol + 1);
-    ptrs.array() *= -1;
+    std::vector<int> ptrs(static_cast<std::size_t>(ncol) + 1, -1);
     std::uint32_t k = 0;
     for (k = 0; k < cols.size(); ++k)
         ptrs[cols[k]] = starts[k];
@@ -2672,8 +2671,7 @@ fiff_long_t FIFFStream::write_float_sparse_rcs(fiff_int_t kind, const Eigen::Spa
     //
     //  Pointers
     //
-    RowVectorXi ptrs = RowVectorXi::Ones(nrow + 1);
-    ptrs.array() *= -1;
+    std::vector<int> ptrs(static_cast<std::size_t>(nrow) + 1, -1);
     std::uint32_t k = 0;
     for (k = 0; k < rows.size(); ++k)
         ptrs[rows[k]] = starts[k];
@@ -2861,7 +2859,7 @@ fiff_long_t FIFFStream::write_named_matrix_data(fiff_int_t kind, const NamedMatr
         this->write_name_list(FIFF_MNE_ROW_NAMES, mat.row_names);
     if (mat.col_names.size() > 0)
         this->write_name_list(FIFF_MNE_COL_NAMES, mat.col_names);
-    const MatrixView<const double> values(mat.data.data(), mat.data.rows(), mat.data.cols());
+    const MatrixView<const double> values(mat.data.data_handle(), static_cast<Eigen::Index>(mat.data.extent(0)), static_cast<Eigen::Index>(mat.data.extent(1)));
     // In-memory compensators may have no factors to undo. Keep the caller's calibrated weights intact.
     const bool scaleRows = rowcals.size() == values.extent(0);
     const bool scaleCols = colcals.size() == values.extent(1);
@@ -2900,7 +2898,7 @@ fiff_long_t FIFFStream::write_proj(const std::vector<Projection>& projs)
         std::int32_t bValue = static_cast<std::int32_t>(proj.active);
         this->write_int(FIFF_MNE_PROJ_ITEM_ACTIVE, &bValue);
         this->write_name_list(FIFF_PROJ_ITEM_CH_NAME_LIST, proj.data.col_names);
-        this->write_float_matrix(FIFF_PROJ_ITEM_VECTORS, proj.data.data.cast<float>()); //rows == length(names)
+        this->write_float_matrix(FIFF_PROJ_ITEM_VECTORS, Eigen::Map<const Eigen::MatrixXd>(proj.data.data.data_handle(), static_cast<Eigen::Index>(proj.data.data.extent(0)), static_cast<Eigen::Index>(proj.data.data.extent(1))).cast<float>()); //rows == length(names)
         this->end_block(FIFFB_PROJ_ITEM);
     }
     this->end_block(FIFFB_PROJ);

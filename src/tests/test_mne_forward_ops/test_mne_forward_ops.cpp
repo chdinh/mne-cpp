@@ -172,13 +172,13 @@ public:
         MNE_VERIFY(!read.empty());
         MNE_COMPARE(read.nchan, nchan);
         MNE_COMPARE(read.nsource, 7928);
-        MNE_COMPARE(read.sol.data.cols(), 3 * 7928);
-        MNE_VERIFY(std::abs(read.sol.data.cwiseAbs().sum() - absSum) < 1e-5 * absSum);
+        MNE_COMPARE(static_cast<Eigen::Index>(read.sol.data.extent(1)), 3 * 7928);
+        MNE_VERIFY(std::abs(Eigen::Map<const Eigen::MatrixXd>(read.sol.data.data_handle(), static_cast<Eigen::Index>(read.sol.data.extent(0)), static_cast<Eigen::Index>(read.sol.data.extent(1))).cwiseAbs().sum() - absSum) < 1e-5 * absSum);
 
         // Read with fixed orientation it keeps one column per source
         Forward fixed(path, {.force_fixed = true});
         MNE_COMPARE(fixed.nchan, nchan);
-        MNE_COMPARE(fixed.sol.data.cols(), 7928);
+        MNE_COMPARE(static_cast<Eigen::Index>(fixed.sol.data.extent(1)), 7928);
     }
 
     // ── to_fixed_ori ────────────────────────────────────────────────────────
@@ -193,8 +193,8 @@ public:
         fwdCopy.to_fixed_ori();
 
         // After fixed orientation: sols should still be valid
-        MNE_VERIFY(fwdCopy.sol.data.cols() > 0);
-        MNE_VERIFY(fwdCopy.sol.data.rows() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(fwdCopy.sol.data.extent(1)) > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(fwdCopy.sol.data.extent(0)) > 0);
     }
 
     // ── read_forward_solution ───────────────────────────────────────────────
@@ -206,7 +206,7 @@ public:
 
         // Reference values produced by mne.read_forward_solution(fwd file) (mne 1.11): gain shape (366, 23784),
         // G[0, 0], G[200, 1000], G[365, 23783], sum |G|; nuse 3956 / 3972; mne.forward.is_fixed_orient(fwd) False
-        const MatrixXd& g = m_fwd.sol.data;
+        const Eigen::Map<const Eigen::MatrixXd> g(m_fwd.sol.data.data_handle(), static_cast<Eigen::Index>(m_fwd.sol.data.extent(0)), static_cast<Eigen::Index>(m_fwd.sol.data.extent(1)));
         MNE_COMPARE(g.rows(), Eigen::Index(366));
         MNE_COMPARE(g.cols(), Eigen::Index(23784));
         MNE_VERIFY(std::abs(g(0, 0) + 1.788588e-06) < 1e-12);
@@ -347,7 +347,7 @@ public:
         MNE_FETCH(double, at300);
 
         const Forward fwd = fixed ? Forward(m_sFwdFile, {.force_fixed = true}) : m_fwd;
-        MatrixXd gain = fwd.sol.data;
+        MatrixXd gain = Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1)));
         if (zeroSource) {
             gain.leftCols(fixed ? 1 : 3).setZero();
         }
@@ -357,10 +357,10 @@ public:
         }
         // The measurement info restricted to the forward's channels, in its order
         const Raw raw = read_raw_fif(m_sRawFile).value();
-        Eigen::RowVectorXi sel(fwd.info.ch_names.size());
-        for (int i = 0; i < sel.size(); ++i) {
-            sel(i) = static_cast<int>(mne::channel_index(raw.info.ch_names, fwd.info.ch_names[i]));
-            MNE_VERIFY(sel(i) >= 0);
+        std::vector<int> sel(fwd.info.ch_names.size());
+        for (int i = 0; i < std::ssize(sel); ++i) {
+            sel[i] = static_cast<int>(mne::channel_index(raw.info.ch_names, fwd.info.ch_names[i]));
+            MNE_VERIFY(sel[i] >= 0);
         }
         const Info info = raw.info.pick_info(sel);
         const Covariance prior = Forward::compute_depth_prior(gain, info, fixed, 0.8, 10.0, patchAreas, limitDepthChs);
@@ -478,8 +478,8 @@ public:
             MNE_SKIP("Forward solution not loaded");
 
         MNE_VERIFY(!m_fwd.sol.empty());
-        MNE_VERIFY(m_fwd.sol.data.rows() == m_fwd.nchan);
-        MNE_VERIFY(m_fwd.sol.data.cols() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(m_fwd.sol.data.extent(0)) == m_fwd.nchan);
+        MNE_VERIFY(static_cast<Eigen::Index>(m_fwd.sol.data.extent(1)) > 0);
     }
 
     void cleanupTestCase()

@@ -198,7 +198,7 @@ Compensation makeComp(int kind, const MatrixXd& data)
     Compensation comp;
     comp.kind = kind;
     comp.ctfkind = kind;
-    comp.data = NamedMatrix(2, 2, {"MEG1", "MEG2"}, {"REF2", "REF1"}, data);
+    comp.data = NamedMatrix(2, 2, {"MEG1", "MEG2"}, {"REF2", "REF1"}, mne::to_matrix(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols()))));
     return comp;
 }
 
@@ -217,7 +217,7 @@ public:
 
 private:
     static std::string dataPath(const std::string& file);
-    MatrixXi events(bool withBoundaryEvents) const;
+    mne::Matrix<int> events(bool withBoundaryEvents) const;
 
     std::unique_ptr<Raw> m_raw;
 
@@ -274,7 +274,7 @@ std::string TestFiffCorePython::dataPath(const std::string& file)
 
 //=============================================================================================================
 
-MatrixXi TestFiffCorePython::events(bool withBoundaryEvents) const
+mne::Matrix<int> TestFiffCorePython::events(bool withBoundaryEvents) const
 {
     // mne.find_events(raw, stim_channel='STI 014') on the truncated file.
     static const int ev[][3] = {
@@ -282,17 +282,25 @@ MatrixXi TestFiffCorePython::events(bool withBoundaryEvents) const
     const int n = static_cast<int>(sizeof(ev) / sizeof(ev[0]));
     const int extra = withBoundaryEvents ? 3 : 0;
 
-    MatrixXi m(n + extra, 3);
+    mne::Matrix<int> m(static_cast<std::size_t>(n + extra), 3);
     for (int k = 0; k < n; ++k) {
-        m.row(k) << ev[k][0], ev[k][1], ev[k][2];
+        m[k, 0] = ev[k][0];
+        m[k, 1] = ev[k][1];
+        m[k, 2] = ev[k][2];
     }
     if (withBoundaryEvents) {
         // Matching code but the epoch would start before the first sample or
         // end after the last; mne-python drops these as well. The third has a
         // non-zero "from" value and must not match code 1.
-        m.row(n) << m_raw->first_samp + 5, 0, 1;
-        m.row(n + 1) << m_raw->last_samp - 5, 0, 1;
-        m.row(n + 2) << 16000, 4, 1;
+        m[n, 0] = m_raw->first_samp + 5;
+        m[n, 1] = 0;
+        m[n, 2] = 1;
+        m[n + 1, 0] = m_raw->last_samp - 5;
+        m[n + 1, 1] = 0;
+        m[n + 1, 2] = 1;
+        m[n + 2, 0] = 16000;
+        m[n + 2, 1] = 4;
+        m[n + 2, 2] = 1;
     }
     return m;
 }
@@ -361,7 +369,8 @@ void TestFiffCorePython::computeAverages_matchPython()
     desc.rej = noRejection();
 
     std::string log;
-    const EvokedSet set = EvokedSet::computeAverages(*m_raw, desc, events(true), log);
+    const mne::Matrix<int> withBoundary = events(true);
+    const EvokedSet set = EvokedSet::computeAverages(*m_raw, desc, withBoundary, log);
     MNE_COMPARE(set.evoked.size(), 1);
     const Evoked& e = set.evoked.front();
 
@@ -440,7 +449,8 @@ void TestFiffCorePython::computeAverages_rejection()
     desc.rej = rej;
 
     std::string log;
-    const EvokedSet set = EvokedSet::computeAverages(*m_raw, desc, events(false), log);
+    const mne::Matrix<int> regular = events(false);
+    const EvokedSet set = EvokedSet::computeAverages(*m_raw, desc, regular, log);
     const Evoked& e = set.evoked.front();
 
     MNE_COMPARE(static_cast<int>(e.nave), nave);
@@ -470,7 +480,8 @@ void TestFiffCorePython::computeAverages_noMatchingEvents()
     desc.categories.push_back(cat);
 
     std::string log;
-    const EvokedSet set = EvokedSet::computeAverages(*m_raw, desc, events(false), log);
+    const mne::Matrix<int> regular = events(false);
+    const EvokedSet set = EvokedSet::computeAverages(*m_raw, desc, regular, log);
     MNE_COMPARE(set.evoked.size(), 1);
     MNE_COMPARE(static_cast<int>(set.evoked.front().nave), 0);
     MNE_COMPARE(set.evoked.front().data.cwiseAbs().sum(), 0.0);
@@ -550,7 +561,8 @@ void TestFiffCorePython::checkArtifacts_skipsBadChannels()
 
 void TestFiffCorePython::computeFromRaw_matchesPython()
 {
-    const std::vector<Projection> projs = Projection::compute_from_raw(*m_raw, events(true), 1, -0.1f, 0.2f, 2, 1, 1);
+    const mne::Matrix<int> withBoundary = events(true);
+    const std::vector<Projection> projs = Projection::compute_from_raw(*m_raw, withBoundary, 1, -0.1f, 0.2f, 2, 1, 1);
     MNE_COMPARE(projs.size(), 4);
 
     // mne.compute_proj_epochs(e, n_grad=2, n_mag=1, n_eeg=1): absolute sum of
@@ -583,7 +595,7 @@ void TestFiffCorePython::computeFromRaw_matchesPython()
 
         // As mne-python: the vector over the good channels of its type only (204 - 1 gradiometers, 102
         // magnetometers, 60 - 1 EEG channels)
-        const RowVectorXd v = p.data.data.row(0);
+        const RowVectorXd v = Eigen::Map<const Eigen::MatrixXd>(p.data.data.data_handle(), static_cast<Eigen::Index>(p.data.data.extent(0)), static_cast<Eigen::Index>(p.data.data.extent(1))).row(0);
         MNE_COMPARE(static_cast<int>(v.size()), i < 2 ? 203 : i == 2 ? 102
                                                                      : 59);
         MNE_COMPARE(static_cast<int>(p.data.col_names.size()), static_cast<int>(v.size()));
@@ -602,7 +614,7 @@ void TestFiffCorePython::computeFromRaw_matchesPython()
     }
 
     // The two gradiometer vectors span a two dimensional subspace.
-    MNE_VERIFY(std::fabs(projs[0].data.data.row(0).dot(projs[1].data.data.row(0))) < 1e-12);
+    MNE_VERIFY(std::fabs(Eigen::Map<const Eigen::MatrixXd>(projs[0].data.data.data_handle(), static_cast<Eigen::Index>(projs[0].data.data.extent(0)), static_cast<Eigen::Index>(projs[0].data.data.extent(1))).row(0).dot(Eigen::Map<const Eigen::MatrixXd>(projs[1].data.data.data_handle(), static_cast<Eigen::Index>(projs[1].data.data.extent(0)), static_cast<Eigen::Index>(projs[1].data.data.extent(1))).row(0))) < 1e-12);
 }
 
 //=============================================================================================================
@@ -611,10 +623,11 @@ void TestFiffCorePython::computeFromRaw_withRejection()
 {
     // mne-python with reject=dict(eeg=5.24e-5) keeps four of the six epochs (EEG peak-to-peak 43.6 to 53.4 uV):
     // mne.compute_proj_epochs(e, n_grad=0, n_mag=0, n_eeg=1)
-    const std::vector<Projection> projs = Projection::compute_from_raw(*m_raw, events(false), 1, -0.1f, 0.2f, 0, 0, 1, {{"eeg", 5.24e-5}});
+    const mne::Matrix<int> regular = events(false);
+    const std::vector<Projection> projs = Projection::compute_from_raw(*m_raw, regular, 1, -0.1f, 0.2f, 0, 0, 1, {{"eeg", 5.24e-5}});
     MNE_COMPARE(projs.size(), 1);
 
-    const RowVectorXd v = projs.front().data.data.row(0);
+    const RowVectorXd v = Eigen::Map<const Eigen::MatrixXd>(projs.front().data.data.data_handle(), static_cast<Eigen::Index>(projs.front().data.data.extent(0)), static_cast<Eigen::Index>(projs.front().data.data.extent(1))).row(0);
     Index peakIdx = 0;
     const double peak = v.cwiseAbs().maxCoeff(&peakIdx);
     MNE_COMPARE(projs.front().data.col_names.at(static_cast<std::size_t>(peakIdx)), std::string("EEG 008"));
@@ -627,13 +640,14 @@ void TestFiffCorePython::computeFromRaw_withRejection()
 void TestFiffCorePython::computeFromRaw_invalidInput()
 {
     // Reversed window.
-    MNE_VERIFY(Projection::compute_from_raw(*m_raw, events(false), 1, 0.2f, -0.1f, 1, 1, 1).empty());
+    const mne::Matrix<int> regular = events(false);
+    MNE_VERIFY(Projection::compute_from_raw(*m_raw, regular, 1, 0.2f, -0.1f, 1, 1, 1).empty());
     // No epoch matches.
-    MNE_VERIFY(Projection::compute_from_raw(*m_raw, events(false), 99, -0.1f, 0.2f, 1, 1, 1).empty());
+    MNE_VERIFY(Projection::compute_from_raw(*m_raw, regular, 99, -0.1f, 0.2f, 1, 1, 1).empty());
     // Every epoch rejected.
-    MNE_VERIFY(Projection::compute_from_raw(*m_raw, events(false), 1, -0.1f, 0.2f, 1, 1, 1, {{"mag", 1e-18}}).empty());
+    MNE_VERIFY(Projection::compute_from_raw(*m_raw, regular, 1, -0.1f, 0.2f, 1, 1, 1, {{"mag", 1e-18}}).empty());
     // Nothing requested.
-    MNE_VERIFY(Projection::compute_from_raw(*m_raw, events(false), 1, -0.1f, 0.2f, 0, 0, 0).empty());
+    MNE_VERIFY(Projection::compute_from_raw(*m_raw, regular, 1, -0.1f, 0.2f, 0, 0, 0).empty());
 }
 
 //=============================================================================================================
@@ -666,7 +680,7 @@ void TestFiffCorePython::computeFromEvoked_matchesPython()
         const Projection& p = projs.at(i);
         MNE_COMPARE(p.desc, std::string(expected[i].desc));
         MNE_VERIFY(!p.active);
-        const RowVectorXd v = p.data.data.row(0);
+        const RowVectorXd v = Eigen::Map<const Eigen::MatrixXd>(p.data.data.data_handle(), static_cast<Eigen::Index>(p.data.data.extent(0)), static_cast<Eigen::Index>(p.data.data.extent(1))).row(0);
         Index peakIdx = 0;
         const double peak = v.cwiseAbs().maxCoeff(&peakIdx);
         MNE_COMPARE(p.data.col_names.at(static_cast<std::size_t>(peakIdx)), std::string(expected[i].peakName));
@@ -717,7 +731,7 @@ void TestFiffCorePython::makeCompensator_matchesPython()
     Compensation comp;
     MNE_VERIFY(info.make_compensator(from, to, comp, exclude));
 
-    const MatrixXd& m = comp.data.data;
+    const Eigen::Map<const Eigen::MatrixXd> m(comp.data.data.data_handle(), static_cast<Eigen::Index>(comp.data.data.extent(0)), static_cast<Eigen::Index>(comp.data.data.extent(1)));
     MNE_COMPARE(static_cast<int>(m.rows()), static_cast<int>(expected.size() / 4));
     MNE_COMPARE(static_cast<int>(m.cols()), 4);
     for (int r = 0; r < m.rows(); ++r) {
@@ -756,7 +770,7 @@ void TestFiffCorePython::makeCompensator_errors()
     Info refsOnly = makeInfo({makeChannel("REF1", FIFFV_REF_MEG_CH, FIFF_UNIT_T), makeChannel("REF2", FIFFV_REF_MEG_CH, FIFF_UNIT_T)});
     Compensation refComp;
     refComp.kind = 1;
-    refComp.data = NamedMatrix(1, 2, {"REF1"}, {"REF2", "REF1"}, MatrixXd::Ones(1, 2));
+    refComp.data = NamedMatrix(1, 2, {"REF1"}, {"REF2", "REF1"}, mne::filled_matrix<double>(1, 2, 1.0));
     refsOnly.comps.push_back(refComp);
     MNE_VERIFY(refsOnly.make_compensator(0, 1, comp, false));
     MNE_VERIFY(!refsOnly.make_compensator(0, 1, comp, true));
@@ -799,7 +813,7 @@ void TestFiffCorePython::readEvoked_selection()
 
     MNE_COMPARE(e.comment, std::string("Right Auditory"));
     MNE_COMPARE(static_cast<int>(e.nave), nave);
-    MNE_COMPARE(proj, e.proj.rows() > 0);
+    MNE_COMPARE(proj, static_cast<Eigen::Index>(e.proj.extent(0)) > 0);
 
     // The epoch tags are float32 (relative precision ~1.2e-7); the two
     // libraries agree to ~1e-9 relative on these sums, see
@@ -1081,7 +1095,7 @@ void TestFiffCorePython::transSet_headToMniMatchesPython()
 
 void TestFiffCorePython::events_matchPython()
 {
-    const MatrixXi onsets = events(false);
+    const mne::Matrix<int> onsets = events(false);
 
     const Events found = Events::find_events(*m_raw).value();
     MNE_VERIFY(found.events == onsets);
@@ -1089,23 +1103,23 @@ void TestFiffCorePython::events_matchPython()
     // find_events(output='step', consecutive=True): each pulse returns to 0 after this many samples.
     const std::string widths = "5555455545555545554445554";
     const Events steps = Events::find_events(*m_raw, "STI 014", 0xFFFFFFFF, false).value();
-    MNE_COMPARE(static_cast<int>(steps.events.rows()), 2 * static_cast<int>(onsets.rows()));
-    for (int k = 0; k < onsets.rows(); ++k) {
-        MNE_VERIFY(steps.events.row(2 * k) == onsets.row(k));
-        MNE_COMPARE(steps.events(2 * k + 1, 0), onsets(k, 0) + (widths[k] - '0'));
-        MNE_COMPARE(steps.events(2 * k + 1, 1), onsets(k, 2));
-        MNE_COMPARE(steps.events(2 * k + 1, 2), 0);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(steps.events.extent(0))), 2 * static_cast<int>(static_cast<Eigen::Index>(onsets.extent(0))));
+    for (int k = 0; k < static_cast<Eigen::Index>(onsets.extent(0)); ++k) {
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXi>(steps.events.data_handle(), static_cast<Eigen::Index>(steps.events.extent(0)), static_cast<Eigen::Index>(steps.events.extent(1))).row(2 * k) == Eigen::Map<const Eigen::MatrixXi>(onsets.data_handle(), static_cast<Eigen::Index>(onsets.extent(0)), static_cast<Eigen::Index>(onsets.extent(1))).row(k));
+        MNE_COMPARE((steps.events[2 * k + 1, 0]), (onsets[k, 0]) + (widths[k] - '0'));
+        MNE_COMPARE((steps.events[2 * k + 1, 1]), (onsets[k, 2]));
+        MNE_COMPARE((steps.events[2 * k + 1, 2]), 0);
     }
 
     // One-sample pages at an onset, within its plateau and at its offset.
-    const auto first = static_cast<std::size_t>(onsets(0, 0) - m_raw->first_samp);
+    const auto first = static_cast<std::size_t>(onsets[0, 0] - m_raw->first_samp);
     const auto rising = Events::find_events_in(*m_raw, "STI014", first, 1).value();
     MNE_COMPARE(rising.num_events(), 1);
-    MNE_VERIFY(rising.events.row(0) == onsets.row(0));
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXi>(rising.events.data_handle(), static_cast<Eigen::Index>(rising.events.extent(0)), static_cast<Eigen::Index>(rising.events.extent(1))).row(0) == Eigen::Map<const Eigen::MatrixXi>(onsets.data_handle(), static_cast<Eigen::Index>(onsets.extent(0)), static_cast<Eigen::Index>(onsets.extent(1))).row(0));
     MNE_VERIFY(Events::find_events_in(*m_raw, "STI014", first + 1, 4).value().empty());
     const auto falling = Events::find_events_in(*m_raw, "STI014", first + 5, 1, 0xFFFFFFFF, false).value();
     MNE_COMPARE(falling.num_events(), 1);
-    MNE_VERIFY(falling.events.row(0) == steps.events.row(1));
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXi>(falling.events.data_handle(), static_cast<Eigen::Index>(falling.events.extent(0)), static_cast<Eigen::Index>(falling.events.extent(1))).row(0) == Eigen::Map<const Eigen::MatrixXi>(steps.events.data_handle(), static_cast<Eigen::Index>(steps.events.extent(0)), static_cast<Eigen::Index>(steps.events.extent(1))).row(1));
     MNE_COMPARE(Events::find_events_in(*m_raw, "STI014", first, 0).error().code, mne::ErrorCode::InvalidArgument);
     MNE_COMPARE(Events::find_events_in(*m_raw, "STI014", 1, static_cast<std::size_t>(m_raw->last_samp - m_raw->first_samp + 1)).error().code, mne::ErrorCode::InvalidArgument);
     MNE_COMPARE(Events::find_events_in(*m_raw, "MEG 0113", first, 8).error().code, mne::ErrorCode::Format);
@@ -1113,9 +1127,9 @@ void TestFiffCorePython::events_matchPython()
     // find_events(mask=3, mask_type='and'): codes 4 and 32 vanish, 5 becomes 1.
     const Events masked = Events::find_events(*m_raw, "STI 014", 3).value();
     const std::vector<int> maskedCodes{2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 1, 2, 3, 1, 2, 3, 1};
-    MNE_COMPARE(static_cast<int>(masked.events.rows()), static_cast<int>(maskedCodes.size()));
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(masked.events.extent(0))), static_cast<int>(maskedCodes.size()));
     for (int k = 0; k < std::ssize(maskedCodes); ++k)
-        MNE_COMPARE(masked.events(k, 2), maskedCodes[k]);
+        MNE_COMPARE((masked.events[k, 2]), maskedCodes[k]);
 
     MNE_COMPARE(Events::find_events(*m_raw, "STI 999").error().code, mne::ErrorCode::NotFound);
 
@@ -1135,8 +1149,8 @@ void TestFiffCorePython::events_matchPython()
     // The text file keeps the layout MNE-C writes, also under a locale with a decimal comma.
     const float sfreq = static_cast<float>(m_raw->info.sfreq);
     std::string expected;
-    for (int k = 0; k < found.events.rows(); ++k)
-        expected += std::format("{:>6} {:<10.3f} {:>3} {:>3}\n", found.events(k, 0), static_cast<float>(found.events(k, 0)) / sfreq, found.events(k, 1), found.events(k, 2));
+    for (int k = 0; k < static_cast<Eigen::Index>(found.events.extent(0)); ++k)
+        expected += std::format("{:>6} {:<10.3f} {:>3} {:>3}\n", found.events[k, 0], static_cast<float>(found.events[k, 0]) / sfreq, found.events[k, 1], found.events[k, 2]);
     const bool comma = std::setlocale(LC_NUMERIC, "de_DE.UTF-8") != nullptr;
     MNE_VERIFY(write_events(path("run.eve"), found, sfreq).has_value());
     std::setlocale(LC_NUMERIC, "C");
@@ -1152,7 +1166,7 @@ void TestFiffCorePython::events_matchPython()
 
     // Comment lines are skipped; a line that does not start with a sample is an error rather than event 0
     std::ofstream(path("commented.eve")) << "% sample time before after\n  100 0.166 0 5\n# trailer\n";
-    MNE_VERIFY(read_events_ascii(path("commented.eve")).value().events == (Eigen::RowVector3i(100, 0, 5)));
+    MNE_VERIFY(read_events_ascii(path("commented.eve")).value().events == (mne::Matrix<int>{{100, 0, 5}}));
     std::ofstream(path("broken.eve")) << "100 0 5\nonset 0 5\n";
     MNE_COMPARE(read_events_ascii(path("broken.eve")).error().code, mne::ErrorCode::Format);
     for (const char* row : {"100", "100 1", "100 nan 0 5", "100 inf 0 5", "100 text 0 5", "100 0.1 0 5 6"}) {
@@ -1164,8 +1178,8 @@ void TestFiffCorePython::events_matchPython()
     const auto inlineEvents = read_events_ascii(path("inline.eve"));
     MNE_VERIFY(inlineEvents);
     MNE_COMPARE(inlineEvents->num_events(), 2);
-    MNE_COMPARE(inlineEvents->events(0, 2), 5);
-    MNE_COMPARE(inlineEvents->events(1, 1), 5);
+    MNE_COMPARE((inlineEvents->events[0, 2]), 5);
+    MNE_COMPARE((inlineEvents->events[1, 1]), 5);
 
     auto incomplete = FIFFStream::start_file(path("incomplete-eve.fif"));
     MNE_VERIFY(incomplete);
@@ -1178,7 +1192,7 @@ void TestFiffCorePython::events_matchPython()
     MNE_COMPARE(read_events_fif(path("incomplete-eve.fif")).error().code, mne::ErrorCode::Format);
 
     Events malformed;
-    malformed.events = Eigen::MatrixXi::Zero(2, 2);
+    malformed.events = mne::Matrix<int>(static_cast<std::size_t>(2), static_cast<std::size_t>(2));
     MNE_COMPARE(write_events_ascii(path("invalid.eve"), malformed, sfreq).error().code, mne::ErrorCode::Format);
     MNE_COMPARE(write_events_fif(path("invalid-eve.fif"), malformed).error().code, mne::ErrorCode::Format);
     MNE_VERIFY(!std::filesystem::exists(path("invalid.eve")));
@@ -1191,62 +1205,52 @@ void TestFiffCorePython::eventUtilities_matchPython()
 {
     // Reference values produced by mne.pick_events, merge_events, count_events, concatenate_events,
     // event._find_stim_steps and make_fixed_length_events (mne-python 1.11)
-    const auto rows = [](std::initializer_list<std::array<int, 3>> list) {
-        MatrixXi m(static_cast<Index>(list.size()), 3);
-        Index r = 0;
-        for (const auto& row : list) {
-            m.row(r++) << row[0], row[1], row[2];
-        }
-        return m;
-    };
     Events ev;
-    ev.events = rows({{10, 0, 1}, {20, 1, 0}, {35, 0, 2}, {40, 2, 3}, {52, 3, 0}, {60, 0, 1}, {75, 0, 4}, {80, 4, 0}});
+    ev.events = mne::Matrix<int>({{10, 0, 1}, {20, 1, 0}, {35, 0, 2}, {40, 2, 3}, {52, 3, 0}, {60, 0, 1}, {75, 0, 4}, {80, 4, 0}});
 
-    MNE_COMPARE(ev.pick({1, 3}).events, rows({{10, 0, 1}, {40, 2, 3}, {60, 0, 1}}));
-    MNE_COMPARE(ev.pick({1, 3}, {}, true).events, rows({{10, 0, 1}, {20, 1, 0}, {40, 2, 3}, {52, 3, 0}, {60, 0, 1}}));
-    MNE_COMPARE(ev.pick({}, {0}).events, rows({{10, 0, 1}, {35, 0, 2}, {40, 2, 3}, {60, 0, 1}, {75, 0, 4}}));
-    MNE_COMPARE(ev.pick({}, {0, 1}, true).events, rows({{40, 2, 3}}));
+    MNE_COMPARE(ev.pick({1, 3}).events, mne::Matrix<int>({{10, 0, 1}, {40, 2, 3}, {60, 0, 1}}));
+    MNE_COMPARE(ev.pick({1, 3}, {}, true).events, mne::Matrix<int>({{10, 0, 1}, {20, 1, 0}, {40, 2, 3}, {52, 3, 0}, {60, 0, 1}}));
+    MNE_COMPARE(ev.pick({}, {0}).events, mne::Matrix<int>({{10, 0, 1}, {35, 0, 2}, {40, 2, 3}, {60, 0, 1}, {75, 0, 4}}));
+    MNE_COMPARE(ev.pick({}, {0, 1}, true).events, mne::Matrix<int>({{40, 2, 3}}));
 
-    MNE_COMPARE(ev.merge({1, 2}, 9).events, rows({{10, 0, 9}, {20, 9, 0}, {35, 0, 9}, {40, 9, 3}, {52, 3, 0}, {60, 0, 9}, {75, 0, 4}, {80, 4, 0}}));
+    MNE_COMPARE(ev.merge({1, 2}, 9).events, mne::Matrix<int>({{10, 0, 9}, {20, 9, 0}, {35, 0, 9}, {40, 9, 3}, {52, 3, 0}, {60, 0, 9}, {75, 0, 4}, {80, 4, 0}}));
     MNE_COMPARE(ev.merge({1, 2}, 9, false).events,
-                rows({{10, 0, 1}, {10, 0, 9}, {20, 1, 0}, {20, 9, 0}, {35, 0, 2}, {35, 0, 9}, {40, 2, 3}, {40, 9, 3}, {52, 3, 0}, {60, 0, 1}, {60, 0, 9}, {75, 0, 4}, {80, 4, 0}}));
+                mne::Matrix<int>({{10, 0, 1}, {10, 0, 9}, {20, 1, 0}, {20, 9, 0}, {35, 0, 2}, {35, 0, 9}, {40, 2, 3}, {40, 9, 3}, {52, 3, 0}, {60, 0, 1}, {60, 0, 9}, {75, 0, 4}, {80, 4, 0}}));
 
     MNE_COMPARE(ev.count(), (std::map<int, int>{{0, 3}, {1, 2}, {2, 1}, {3, 1}, {4, 1}}));
     MNE_COMPARE(ev.count({1, 5}), (std::map<int, int>{{1, 2}, {5, 0}}));
 
     Events second;
-    second.events = rows({{105, 0, 7}, {130, 7, 0}});
+    second.events = mne::Matrix<int>({{105, 0, 7}, {130, 7, 0}});
     MNE_COMPARE(Events::concatenate({ev, second}, {5, 100}, {99, 199}).events,
-                rows({{10, 0, 1}, {20, 1, 0}, {35, 0, 2}, {40, 2, 3}, {52, 3, 0}, {60, 0, 1}, {75, 0, 4}, {80, 4, 0}, {105, 0, 7}, {130, 7, 0}}));
+                mne::Matrix<int>({{10, 0, 1}, {20, 1, 0}, {35, 0, 2}, {40, 2, 3}, {52, 3, 0}, {60, 0, 1}, {75, 0, 4}, {80, 4, 0}, {105, 0, 7}, {130, 7, 0}}));
     MNE_VERIFY(Events::concatenate({ev, second}, {5}, {99, 199}).empty());
 
-    MatrixXi stim(1, 16);
-    stim << 0, 0, 1, 1, 1, 3, 3, 0, 0, 2, 2, 2, 0, 0, 0, 5;
-    const MatrixXi plain = rows({{102, 0, 1}, {105, 1, 3}, {107, 3, 0}, {109, 0, 2}, {112, 2, 0}, {115, 0, 5}});
+    const mne::Matrix<int> stim{{0, 0, 1, 1, 1, 3, 3, 0, 0, 2, 2, 2, 0, 0, 0, 5}};
+    const mne::Matrix<int> plain = mne::Matrix<int>({{102, 0, 1}, {105, 1, 3}, {107, 3, 0}, {109, 0, 2}, {112, 2, 0}, {115, 0, 5}});
     MNE_COMPARE(Events::find_stim_steps(stim, 100).events, plain);
     MNE_COMPARE(Events::find_stim_steps(stim, 100, 4, 6).events,
-                rows({{0, 4, 0}, {102, 0, 1}, {105, 1, 3}, {107, 3, 0}, {109, 0, 2}, {112, 2, 0}, {115, 0, 5}, {116, 5, 6}}));
+                mne::Matrix<int>({{0, 4, 0}, {102, 0, 1}, {105, 1, 3}, {107, 3, 0}, {109, 0, 2}, {112, 2, 0}, {115, 0, 5}, {116, 5, 6}}));
     MNE_COMPARE(Events::find_stim_steps(stim, 100, std::nullopt, std::nullopt, 1).events, plain);
-    MNE_COMPARE(Events::find_stim_steps(stim, 100, std::nullopt, std::nullopt, 2).events, rows({{102, 0, 1}, {109, 3, 2}, {112, 2, 0}, {115, 0, 5}}));
-    MNE_COMPARE(Events::find_stim_steps(stim, 100, std::nullopt, std::nullopt, -2).events, rows({{102, 0, 1}, {105, 1, 0}, {112, 2, 0}, {115, 0, 5}}));
-    MNE_COMPARE(Events::find_stim_steps(stim, 100, std::nullopt, std::nullopt, -3).events, rows({{102, 0, 3}}));
-    MNE_COMPARE(Events::find_stim_steps(stim, 100, std::nullopt, std::nullopt, 3).events, rows({{115, 2, 5}}));
-    MatrixXi twoChannels(2, 6);
-    twoChannels << 0, 0, 1, 1, 2, 2, 0, 5, 5, 6, 7, 7;
-    MNE_COMPARE(Events::find_stim_steps(twoChannels, 0).events, rows({{4, 1, 2}}));
+    MNE_COMPARE(Events::find_stim_steps(stim, 100, std::nullopt, std::nullopt, 2).events, mne::Matrix<int>({{102, 0, 1}, {109, 3, 2}, {112, 2, 0}, {115, 0, 5}}));
+    MNE_COMPARE(Events::find_stim_steps(stim, 100, std::nullopt, std::nullopt, -2).events, mne::Matrix<int>({{102, 0, 1}, {105, 1, 0}, {112, 2, 0}, {115, 0, 5}}));
+    MNE_COMPARE(Events::find_stim_steps(stim, 100, std::nullopt, std::nullopt, -3).events, mne::Matrix<int>({{102, 0, 3}}));
+    MNE_COMPARE(Events::find_stim_steps(stim, 100, std::nullopt, std::nullopt, 3).events, mne::Matrix<int>({{115, 2, 5}}));
+    const mne::Matrix<int> twoChannels{{0, 0, 1, 1, 2, 2}, {0, 5, 5, 6, 7, 7}};
+    MNE_COMPARE(Events::find_stim_steps(twoChannels, 0).events, mne::Matrix<int>({{4, 1, 2}}));
 
     Events fixed = Events::make_fixed_length(*m_raw);
     MNE_COMPARE(fixed.num_events(), 20);
-    MNE_COMPARE(fixed.events.topRows(2), rows({{12900, 0, 1}, {13200, 0, 1}}));
-    MNE_COMPARE(fixed.events.bottomRows(1), rows({{18605, 0, 1}}));
+    MNE_COMPARE(mne::to_matrix(mne::block(fixed.events, 0, 0, 2, 3)), mne::Matrix<int>({{12900, 0, 1}, {13200, 0, 1}}));
+    MNE_COMPARE(mne::to_matrix(mne::block(fixed.events, fixed.events.extent(0) - 1, 0, 1, 3)), mne::Matrix<int>({{18605, 0, 1}}));
     fixed = Events::make_fixed_length(*m_raw, 7, 1.5, 10.25, 2.0, true, 0.5);
     MNE_COMPARE(fixed.num_events(), 5);
-    MNE_COMPARE(fixed.events.topRows(2), rows({{13350, 0, 7}, {13800, 0, 7}}));
-    MNE_COMPARE(fixed.events.bottomRows(1), rows({{15151, 0, 7}}));
+    MNE_COMPARE(mne::to_matrix(mne::block(fixed.events, 0, 0, 2, 3)), mne::Matrix<int>({{13350, 0, 7}, {13800, 0, 7}}));
+    MNE_COMPARE(mne::to_matrix(mne::block(fixed.events, fixed.events.extent(0) - 1, 0, 1, 3)), mne::Matrix<int>({{15151, 0, 7}}));
     fixed = Events::make_fixed_length(*m_raw, 1, 0.0, -1.0, 3.3, false);
     MNE_COMPARE(fixed.num_events(), 6);
-    MNE_COMPARE(fixed.events.topRows(2), rows({{0, 0, 1}, {991, 0, 1}}));
-    MNE_COMPARE(fixed.events.bottomRows(1), rows({{4955, 0, 1}}));
+    MNE_COMPARE(mne::to_matrix(mne::block(fixed.events, 0, 0, 2, 3)), mne::Matrix<int>({{0, 0, 1}, {991, 0, 1}}));
+    MNE_COMPARE(mne::to_matrix(mne::block(fixed.events, fixed.events.extent(0) - 1, 0, 1, 3)), mne::Matrix<int>({{4955, 0, 1}}));
     MNE_VERIFY(Events::make_fixed_length(*m_raw, 1, 0.0, -1.0, 1.0, true, 1.0).empty());
 }
 
@@ -1287,17 +1291,17 @@ void TestFiffCorePython::channelTypes_matchPython()
     std::vector<int> data{0, 1, 2, 3, 4, 5, 6};
     for (int k = 20; k <= 30; ++k)
         data.push_back(k);
-    const RowVectorXi dataPicks = raw.info.pick_data_channels();
+    const std::vector<int> dataPicks = raw.info.pick_data_channels();
     MNE_COMPARE(std::vector<int>(dataPicks.data(), dataPicks.data() + dataPicks.size()), data);
     data.erase(std::ranges::find(data, 0));
     data.erase(std::ranges::find(data, 3));
-    const RowVectorXi goodPicks = raw.info.pick_data_channels({"CH00", "CH03"});
+    const std::vector<int> goodPicks = raw.info.pick_data_channels({"CH00", "CH03"});
     MNE_COMPARE(std::vector<int>(goodPicks.data(), goodPicks.data() + goodPicks.size()), data);
 
     // mne.pick_channels_regexp matches from the start of the name
-    MNE_COMPARE(InfoBase::pick_channels_regexp(raw.info.ch_names, std::string("CH1[0-2]")), RowVectorXi::LinSpaced(3, 10, 12));
+    MNE_COMPARE(InfoBase::pick_channels_regexp(raw.info.ch_names, std::string("CH1[0-2]")), (std::vector<int>{10, 11, 12}));
     MNE_COMPARE(InfoBase::pick_channels_regexp(raw.info.ch_names, std::string("H0")).size(), Index(0));
-    MNE_COMPARE(InfoBase::pick_channels_regexp(m_raw->info.ch_names, std::string("MEG ?01[1-2]")), RowVectorXi::LinSpaced(6, 0, 5));
+    MNE_COMPARE(InfoBase::pick_channels_regexp(m_raw->info.ch_names, std::string("MEG ?01[1-2]")), (std::vector<int>{0, 1, 2, 3, 4, 5}));
 }
 
 //=============================================================================================================

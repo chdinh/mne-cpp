@@ -322,11 +322,11 @@ public:
         Forward fwd(path);
         if (!fwd.empty() && fwd.info.nchan > 0) {
             // Pick MEG channels only
-            RowVectorXi megPicks = fwd.info.pick_types(true, false, false);
+            std::vector<int> megPicks = fwd.info.pick_types(true, false, false);
             if (megPicks.size() > 0) {
                 StringList megNames;
-                for (int i = 0; i < megPicks.size(); ++i)
-                    megNames.push_back(fwd.info.ch_names[megPicks(i)]);
+                for (int i = 0; i < std::ssize(megPicks); ++i)
+                    megNames.push_back(fwd.info.ch_names[megPicks[i]]);
                 Forward fwdMeg = fwd.pick_channels(megNames);
                 MNE_COMPARE(fwdMeg.nchan, (int)megPicks.size());
             }

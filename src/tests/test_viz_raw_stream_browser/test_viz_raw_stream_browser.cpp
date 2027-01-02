@@ -291,7 +291,7 @@ void test_projection_and_freeze()
     // An active projector removing the common mode of the three MEG channels
     Eigen::MatrixXd vec(1, 3);
     vec.setConstant(1.0 / std::sqrt(3.0));
-    NamedMatrix vectors(1, 3, {}, StringList(info->ch_names.begin(), info->ch_names.begin() + 3), vec);
+    NamedMatrix vectors(1, 3, {}, StringList(info->ch_names.begin(), info->ch_names.begin() + 3), mne::to_matrix(mne::MatrixView<const double>(vec.data(), static_cast<std::size_t>(vec.rows()), static_cast<std::size_t>(vec.cols()))));
     source.update_projection({Projection(FIFFV_PROJ_ITEM_FIELD, true, "common", vectors)});
     source.update_compensator(0);
     CHECK(info->projs.size() == 1);

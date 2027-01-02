@@ -34,14 +34,10 @@
 //=============================================================================================================
 
 #include "core_global.h"
+
+#include <mne/math/matrix.h>
 #include "named_matrix.h"
 #include <mne/base/string_utils.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -155,9 +151,9 @@ public:
      */
     static std::int32_t make_projector(const std::vector<Projection>& projs,
                                        const StringList& ch_names,
-                                       Eigen::MatrixXd& proj,
+                                       Matrix<double>& proj,
                                        const StringList& bads,
-                                       Eigen::MatrixXd& U);
+                                       Matrix<double>& U);
 
     //=========================================================================================================
     /**
@@ -174,7 +170,7 @@ public:
      */
     static std::int32_t make_projector(const std::vector<Projection>& projs,
                                        const StringList& ch_names,
-                                       Eigen::MatrixXd& proj,
+                                       Matrix<double>& proj,
                                        const StringList& bads = {});
 
     //=========================================================================================================
@@ -197,7 +193,7 @@ public:
      * @return List of Projection items, or empty list on failure.
      */
     static std::vector<Projection> compute_from_raw(const Raw& raw,
-                                                    const Eigen::MatrixXi& events,
+                                                    MatrixView<const int> events,
                                                     int eventCode,
                                                     float tmin,
                                                     float tmax,

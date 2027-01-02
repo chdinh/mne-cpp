@@ -353,7 +353,7 @@ void TestFiffFsLibrary::fiff_readRawSegmentWithSel()
     Raw raw = read_raw_fif(rawPath()).value();
 
     int nPick = std::min(10, (int)raw.info.nchan);
-    RowVectorXi sel(nPick);
+    std::vector<int> sel(nPick);
     for (int i = 0; i < nPick; i++)
         sel[i] = i;
 
@@ -521,11 +521,11 @@ void TestFiffFsLibrary::fiff_infoPickMeg()
         MNE_SKIP("No test data");
     Raw raw = read_raw_fif(rawPath()).value();
 
-    RowVectorXi megSel = raw.info.pick_types(true, false, false);
+    std::vector<int> megSel = raw.info.pick_types(true, false, false);
     MNE_VERIFY(megSel.size() > 0);
 
     int nMeg = std::min((int)megSel.size(), 30);
-    RowVectorXi sel = megSel.head(nMeg);
+    const std::vector<int> sel(megSel.begin(), megSel.begin() + nMeg);
     Info pickedInfo = raw.info.pick_info(sel);
     MNE_COMPARE(pickedInfo.nchan, nMeg);
 
@@ -539,19 +539,19 @@ void TestFiffFsLibrary::fiff_infoPickEeg()
         MNE_SKIP("No test data");
     Raw raw = read_raw_fif(rawPath()).value();
 
-    RowVectorXi eegSel = raw.info.pick_types(false, true, false);
+    std::vector<int> eegSel = raw.info.pick_types(false, true, false);
     if (eegSel.size() == 0)
         MNE_SKIP("No EEG channels in sample data");
 
     int nEeg = std::min((int)eegSel.size(), 20);
-    RowVectorXi sel = eegSel.head(nEeg);
+    const std::vector<int> sel(eegSel.begin(), eegSel.begin() + nEeg);
     Info pickedInfo = raw.info.pick_info(sel);
     MNE_COMPARE(pickedInfo.nchan, nEeg);
 
     StringList include;
     for (int i = 0; i < nEeg; i++)
         include.push_back(raw.info.ch_names[eegSel[i]]);
-    RowVectorXi sel2 = Info::pick_channels(raw.info.ch_names, include);
+    std::vector<int> sel2 = Info::pick_channels(raw.info.ch_names, include);
     MNE_COMPARE((int)sel2.size(), nEeg);
 }
 
@@ -606,7 +606,7 @@ void TestFiffFsLibrary::fiff_namedMatrixAccessors()
     m2.col_names.push_back("c1");
     m2.col_names.push_back("c2");
     m2.col_names.push_back("c3");
-    m2.data = MatrixXd::Identity(2, 3);
+    m2.data = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}};
 
     NamedMatrix m3(m2);
     MNE_COMPARE(m3.nrow, 2);
@@ -1044,9 +1044,9 @@ void TestFiffFsLibrary::fiffRaw_saveSubset()
     MNE_VERIFY(tmpDir.is_valid());
     std::string tmpPath = mne::utf8_from_path(tmpDir.path()) + "/raw_subset.fif";
     int nPick = std::min(10, raw.info.nchan);
-    RowVectorXi picks(nPick);
+    std::vector<int> picks(nPick);
     for (int i = 0; i < nPick; ++i)
-        picks(i) = i;
+        picks[i] = i;
     bool saved = write_raw_fif(tmpPath, raw, picks, 1, raw.first_samp, raw.first_samp + 2000);
     MNE_VERIFY(saved);
     MNE_VERIFY(std::filesystem::exists(mne::path_from_utf8(tmpPath)));
@@ -1062,9 +1062,9 @@ void TestFiffFsLibrary::fiffRaw_saveAndReload()
     MNE_VERIFY(tmpDir.is_valid());
     std::string tmpPath = mne::utf8_from_path(tmpDir.path()) + "/raw_roundtrip.fif";
     int nPick = std::min(5, raw.info.nchan);
-    RowVectorXi picks(nPick);
+    std::vector<int> picks(nPick);
     for (int i = 0; i < nPick; ++i)
-        picks(i) = i;
+        picks[i] = i;
     bool saved = write_raw_fif(tmpPath, raw, picks, 1, raw.first_samp, raw.first_samp + 1000);
     MNE_VERIFY(saved);
     Raw raw2 = read_raw_fif(tmpPath).value();
@@ -1100,7 +1100,7 @@ void TestFiffFsLibrary::fiffEvokedSet_subtractBaseline()
     int nCh = 10, nSamp = 100;
     MatrixXd epoch = MatrixXd::Random(nCh, nSamp);
     epoch.array() += 5.0;
-    EvokedSet::subtractBaseline(epoch, 0, 30);
+    EvokedSet::subtractBaseline(mne::MatrixView<double>(epoch.data(), static_cast<std::size_t>(epoch.rows()), static_cast<std::size_t>(epoch.cols())), 0, 30);
     double baselineMean = epoch.block(0, 0, nCh, 31).mean();
     MNE_VERIFY(std::abs(baselineMean) < 0.5);
 }
@@ -1180,9 +1180,9 @@ void TestFiffFsLibrary::fiffInfo_pickChannels()
     Raw raw = read_raw_fif(rawPath()).value();
     Info info = raw.info;
     int nPick = std::min(15, static_cast<int>(info.ch_names.size()));
-    RowVectorXi picks(nPick);
+    std::vector<int> picks(nPick);
     for (int i = 0; i < nPick; ++i)
-        picks(i) = i;
+        picks[i] = i;
     Info pickedInfo = info.pick_info(picks);
     MNE_COMPARE(pickedInfo.nchan, nPick);
 }
@@ -1345,7 +1345,7 @@ void TestFiffFsLibrary::fiffStream_writeProj()
     projData.col_names.push_back("CH1");
     projData.col_names.push_back("CH2");
     projData.col_names.push_back("CH3");
-    projData.data = MatrixXd::Ones(1, 3) / std::sqrt(3.0);
+    projData.data = mne::filled_matrix<double>(1, 3, 1.0 / std::sqrt(3.0));
     proj.data = projData;
     projs.push_back(proj);
     fiff_long_t pos = stream->write_proj(projs);
@@ -1364,7 +1364,7 @@ void TestFiffFsLibrary::fiffStream_writeNamedMatrix()
     named.col_names.push_back("COL1");
     named.col_names.push_back("COL2");
     named.col_names.push_back("COL3");
-    named.data = MatrixXd::Random(2, 3);
+    named.data = {{0.25, -0.5, 0.75}, {-1.0, 0.125, 0.5}};
     fiff_long_t pos = stream->write_named_matrix(FIFF_MNE_FORWARD_SOLUTION, named);
     MNE_VERIFY(pos >= 0);
     stream->end_file();

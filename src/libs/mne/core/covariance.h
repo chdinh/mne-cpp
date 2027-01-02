@@ -34,6 +34,8 @@
 //=============================================================================================================
 
 #include "core_global.h"
+
+#include <mne/math/matrix.h>
 #include "info.h"
 #include "projection.h"
 #include <mne/base/error.h>
@@ -166,7 +168,7 @@ public:
      * @return The computed noise covariance matrix, or empty Covariance on failure.
      */
     static Covariance compute_from_epochs(const Raw& raw,
-                                          const Eigen::MatrixXi& events,
+                                          MatrixView<const int> events,
                                           const std::vector<int>& eventCodes,
                                           float tmin,
                                           float tmax,
@@ -207,7 +209,7 @@ public:
      *
      * @since 3.0.0
      */
-    [[nodiscard]] static Expected<Covariance> compute_from_description(const Raw& raw, const Eigen::MatrixXi& events, const CovDescription& description, std::string& log);
+    [[nodiscard]] static Expected<Covariance> compute_from_description(const Raw& raw, MatrixView<const int> events, const CovDescription& description, std::string& log);
 
     //=========================================================================================================
     /**

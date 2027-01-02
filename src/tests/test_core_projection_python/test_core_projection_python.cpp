@@ -148,10 +148,10 @@ void TestProjectionPython::projections_matchPython()
     MNE_COMPARE(static_cast<int>(p.data.ncol), ncol);
     MNE_COMPARE(static_cast<int>(p.data.nrow), 1);
 
-    MNE_COMPARE(static_cast<int>(p.data.data.cols()), ncol);
-    MNE_COMPARE(static_cast<int>(p.data.data.rows()), 1);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(p.data.data.extent(1))), ncol);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(p.data.data.extent(0))), 1);
 
-    const double sum = p.data.data.sum();
+    const double sum = Eigen::Map<const Eigen::MatrixXd>(p.data.data.data_handle(), static_cast<Eigen::Index>(p.data.data.extent(0)), static_cast<Eigen::Index>(p.data.data.extent(1))).sum();
     MNE_VERIFY2(std::fabs(sum - dataSum) < 1.0e-6,
                 std::format("{} weights sum to {:.12g}, mne-python says {:.12g}", desc, sum, dataSum));
 
@@ -176,22 +176,22 @@ void TestProjectionPython::projector_matchesPython()
     Info info = m_info;
     Projection::activate_projs(info.projs);
 
-    MatrixXd proj;
+    mne::Matrix<double> proj;
     const std::int32_t nproj = info.make_projector(proj);
 
     // mne-python: nproj 4, shape 376x376, trace 372, sum 255.125263745.
     MNE_COMPARE(static_cast<int>(nproj), 4);
-    MNE_COMPARE(static_cast<int>(proj.rows()), 376);
-    MNE_COMPARE(static_cast<int>(proj.cols()), 376);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(proj.extent(0))), 376);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(proj.extent(1))), 376);
 
     // The trace of a projector is its rank. Removing four vectors from 376
     // channels has to leave 372, so this single number confirms the projector
     // removes exactly as much as it should, no more and no less.
-    const double trace = proj.trace();
+    const double trace = Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1))).trace();
     MNE_VERIFY2(std::fabs(trace - 372.0) < 1.0e-6,
                 std::format("projector trace is {:.12g}, expected 372 (376 channels minus 4 projections)", trace));
 
-    const double sum = proj.sum();
+    const double sum = Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1))).sum();
     MNE_VERIFY2(std::fabs(sum - 255.125263745) < 1.0e-5,
                 std::format("projector sums to {:.12g}, mne-python says 255.125263745", sum));
 }
@@ -203,25 +203,25 @@ void TestProjectionPython::projector_isIdempotentAndSymmetric()
     Info info = m_info;
     Projection::activate_projs(info.projs);
 
-    MatrixXd proj;
+    mne::Matrix<double> proj;
     MNE_COMPARE(static_cast<int>(info.make_projector(proj)), 4);
 
     // These are the defining properties of an orthogonal projector and they
     // hold whatever the data is, so they catch an error the reference numbers
     // above could only catch on this one file.
-    const double idem = (proj * proj - proj).cwiseAbs().maxCoeff();
+    const double idem = Eigen::Map<const Eigen::MatrixXd>((proj * proj - proj).data_handle(), static_cast<Eigen::Index>((proj * proj - proj).extent(0)), static_cast<Eigen::Index>((proj * proj - proj).extent(1))).cwiseAbs().maxCoeff();
     MNE_VERIFY2(idem < 1.0e-10,
                 std::format("P*P differs from P by up to {}, projector is not idempotent", idem));
 
-    const double asym = (proj - proj.transpose()).cwiseAbs().maxCoeff();
+    const double asym = Eigen::Map<const Eigen::MatrixXd>((proj - proj.transpose()).data_handle(), static_cast<Eigen::Index>((proj - proj.transpose()).extent(0)), static_cast<Eigen::Index>((proj - proj.transpose()).extent(1))).cwiseAbs().maxCoeff();
     MNE_VERIFY2(asym < 1.0e-12,
                 std::format("P differs from its transpose by up to {}", asym));
 
     // Applying the projector twice must equal applying it once, on real data
     // rather than on the matrix alone.
-    VectorXd v = VectorXd::LinSpaced(proj.cols(), -1.0, 1.0);
-    const VectorXd once = proj * v;
-    const VectorXd twice = proj * once;
+    VectorXd v = VectorXd::LinSpaced(static_cast<Eigen::Index>(proj.extent(1)), -1.0, 1.0);
+    const VectorXd once = Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1))) * v;
+    const VectorXd twice = Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1))) * once;
     MNE_VERIFY2((once - twice).cwiseAbs().maxCoeff() < 1.0e-10,
                 "projecting twice differs from projecting once");
 }
@@ -233,15 +233,15 @@ void TestProjectionPython::projector_withoutProjsIsIdentity()
     Info info = m_info;
     info.projs.clear();
 
-    MatrixXd proj;
+    mne::Matrix<double> proj;
     const std::int32_t nproj = info.make_projector(proj);
 
     // With nothing to remove the projector has to be the identity, otherwise
     // it would alter data it was never asked to touch.
     MNE_COMPARE(static_cast<int>(nproj), 0);
-    MNE_COMPARE(static_cast<int>(proj.rows()), 376);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(proj.extent(0))), 376);
 
-    const double err = (proj - MatrixXd::Identity(proj.rows(), proj.cols())).cwiseAbs().maxCoeff();
+    const double err = (Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1))) - MatrixXd::Identity(static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1)))).cwiseAbs().maxCoeff();
     MNE_VERIFY2(err < 1.0e-12,
                 std::format("empty projector differs from identity by up to {}", err));
 }
@@ -257,7 +257,7 @@ void TestProjectionPython::projector_ignoresInactiveProjections()
         MNE_COMPARE(p.active, false);
     }
 
-    MatrixXd proj;
+    mne::Matrix<double> proj;
     Info info = m_info;
     MNE_COMPARE(static_cast<int>(info.make_projector(proj)), 0);
 

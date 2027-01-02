@@ -29,6 +29,7 @@
 
 #include <memory>
 #include <cstdint>
+#include <span>
 #include <utility>
 #include <algorithm>
 #include <cmath>
@@ -93,7 +94,7 @@ public:
     }
 
     bool read_segment(const Raw& raw, MatrixXd& data, MatrixXd& times, Eigen::SparseMatrix<double>& multSegment,
-                      std::int32_t from, std::int32_t to, const RowVectorXi& sel, bool do_debug) const override
+                      std::int32_t from, std::int32_t to, std::span<const int> sel, bool do_debug) const override
     {
         from = from == -1 ? raw.first_samp : std::max(from, raw.first_samp);
         to = to == -1 ? raw.last_samp : std::min(to, raw.last_samp);
@@ -606,7 +607,7 @@ int BatchProcessor::run(const ProcessingSettings& settings, JSONObject* result)
                     partsWritten += utf8_from_path(output);
                 }
             } else {
-                if (!write_raw_fif(path_from_utf8(saveFile), raw, RowVectorXi(), settings.decimation)) {
+                if (!write_raw_fif(path_from_utf8(saveFile), raw, std::vector<int>(), settings.decimation)) {
                     Log::critical("Failed to save raw data to {}.", saveFile);
                     return 1;
                 }

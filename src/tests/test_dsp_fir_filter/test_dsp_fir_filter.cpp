@@ -372,8 +372,8 @@ void TestDspFIRFilter::applyZeroPhaseMatrix_picks_onlyFiltersSelectedRows()
     MatrixXd orig = data;
 
     // Only filter row 1
-    RowVectorXi picks(1);
-    picks(0) = 1;
+    std::vector<int> picks(1);
+    picks[0] = 1;
     MatrixXd out = FIRFilter::applyZeroPhaseMatrix(data, k, picks);
 
     // Rows 0, 2, 3 must be unchanged

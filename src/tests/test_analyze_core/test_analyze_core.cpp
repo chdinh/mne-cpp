@@ -1423,7 +1423,7 @@ void test_eeg_reference(const std::filesystem::path& dir)
     CHECK(written && written->info.projs.size() == 4 && !needs_eeg_average_ref_proj(written->info) && !has_eeg_average_ref_proj(written->info, true));
     if (written && written->info.projs.size() == 4) {
         const Projection& proj = written->info.projs.back();
-        CHECK(std::abs(proj.data.data(0, 0) - want["value"].to_double()) < 1e-7 && (proj.data.data.array() == proj.data.data(0, 0)).all());
+        CHECK(std::abs((proj.data.data[0, 0]) - want["value"].to_double()) < 1e-7 && (Eigen::Map<const Eigen::MatrixXd>(proj.data.data.data_handle(), static_cast<Eigen::Index>(proj.data.data.extent(0)), static_cast<Eigen::Index>(proj.data.data.extent(1))).array() == (proj.data.data[0, 0])).all());
         const Expected<EvokedSet> before = read_evokeds(noReference, {}, {}, false);
         CHECK(before && written->evoked.size() == before->evoked.size() && (written->evoked[0].data - before->evoked[0].data).cwiseAbs().maxCoeff() == 0.0);
     }

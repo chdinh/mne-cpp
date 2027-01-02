@@ -82,10 +82,10 @@ std::vector<Projection> exgProjectors(const MatrixXd& data, const Info& info, do
         std::ranges::copy(goodChannelsOfKind(info, kind), std::back_inserter(picks));
     }
     std::ranges::sort(picks);
-    RowVectorXi sel(picks.size());
+    std::vector<int> sel(picks.size());
     MatrixXd picked(picks.size(), data.cols());
     for (int c = 0; c < std::ssize(picks); ++c) {
-        sel(c) = picks[c];
+        sel[c] = picks[c];
         picked.row(c) = data.row(picks[c]);
     }
     const Info pickedInfo = info.pick_info(sel);
@@ -96,7 +96,7 @@ std::vector<Projection> exgProjectors(const MatrixXd& data, const Info& info, do
     for (Projection& proj : active) {
         proj.active = true;
     }
-    MatrixXd projector;
+    mne::Matrix<double> projector;
     Projection::make_projector(active, pickedInfo.ch_names, projector, pickedInfo.bads);
 
     std::vector<double> limits(picks.size(), 0.0);
@@ -119,7 +119,7 @@ std::vector<Projection> exgProjectors(const MatrixXd& data, const Info& info, do
         if (ev + first < 0 || ev + last >= filtered.cols()) {
             continue;
         }
-        const MatrixXd epoch = projector * filtered.middleCols(ev + first, last - first + 1);
+        const MatrixXd epoch = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * filtered.middleCols(ev + first, last - first + 1);
         bool good = true;
         for (int c = 0; c < std::ssize(picks) && good; ++c) {
             good = limits[c] <= 0.0 || epoch.row(c).maxCoeff() - epoch.row(c).minCoeff() <= limits[c];

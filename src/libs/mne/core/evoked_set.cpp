@@ -98,8 +98,8 @@ EvokedSet EvokedSet::pick_channels(const StringList& include,
     //
     //   Update info to match the channel selection
     //
-    RowVectorXi sel = Info::pick_channels(this->info.ch_names, include, exclude);
-    if (sel.cols() > 0) {
+    std::vector<int> sel = Info::pick_channels(this->info.ch_names, include, exclude);
+    if (std::ssize(sel) > 0) {
         res.info = this->info.pick_info(sel);
     } else {
         res.info = this->info;
@@ -129,8 +129,9 @@ bool EvokedSet::compensate_to(std::int32_t to)
         return false;
     }
 
+    const Map<const MatrixXd> compensator(ctf_comp.data.data.data_handle(), static_cast<Index>(ctf_comp.data.data.extent(0)), static_cast<Index>(ctf_comp.data.data.extent(1)));
     for (Evoked& response : evoked) {
-        response.data = ctf_comp.data.data * response.data;
+        response.data = compensator * response.data;
         response.info.set_current_comp(to);
     }
     info.set_current_comp(to);
@@ -212,19 +213,22 @@ EvokedSet EvokedSet::computeGrandAverage(const std::vector<EvokedSet>& evokedSet
 
 //=============================================================================================================
 
-void EvokedSet::subtractBaseline(Eigen::MatrixXd& epoch, int bminSamp, int bmaxSamp)
+void EvokedSet::subtractBaseline(MatrixView<double> epoch, int bminSamp, int bmaxSamp)
 {
-    if (bminSamp < 0)
-        bminSamp = 0;
-    if (bmaxSamp >= epoch.cols())
-        bmaxSamp = static_cast<int>(epoch.cols()) - 1;
-    if (bminSamp >= bmaxSamp)
+    const int first = std::max(bminSamp, 0);
+    const int last = std::min(bmaxSamp, static_cast<int>(epoch.extent(1)) - 1);
+    if (first >= last) {
         return;
-
-    int nBase = bmaxSamp - bminSamp + 1;
-    for (int c = 0; c < epoch.rows(); ++c) {
-        double baseVal = epoch.row(c).segment(bminSamp, nBase).mean();
-        epoch.row(c).array() -= baseVal;
+    }
+    for (std::size_t c = 0; c < epoch.extent(0); ++c) {
+        double sum = 0.0;
+        for (int s = first; s <= last; ++s) {
+            sum += epoch[c, s];
+        }
+        const double mean = sum / (last - first + 1);
+        for (std::size_t s = 0; s < epoch.extent(1); ++s) {
+            epoch[c, s] -= mean;
+        }
     }
 }
 
@@ -232,7 +236,7 @@ void EvokedSet::subtractBaseline(Eigen::MatrixXd& epoch, int bminSamp, int bmaxS
 
 EvokedSet EvokedSet::computeAverages(const Raw& raw,
                                      const AverageDescription& desc,
-                                     const MatrixXi& events,
+                                     MatrixView<const int> events,
                                      std::string& log)
 {
     EvokedSet evokedSet;
@@ -270,11 +274,11 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
         log += std::format("    t = {:.1f} ... {:.1f} ms\n", 1000.0 * cat.tmin, 1000.0 * cat.tmax);
 
         // Iterate over events
-        for (int k = 0; k < events.rows(); ++k) {
+        for (int k = 0; k < static_cast<int>(events.extent(0)); ++k) {
             if (!Events::match_event(cat, events, k))
                 continue;
 
-            int evSample = events(k, 0);
+            int evSample = events[k, 0];
             int epochStart = evSample + delaySamp + minSamp;
             int epochEnd = evSample + delaySamp + maxSamp;
 
@@ -294,13 +298,13 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
             std::string rejReason;
             const MatrixView<const double> epoch(epochData.data(), epochData.rows(), epochData.cols());
             if (!checkArtifacts(epoch, raw.info, raw.info.bads, desc.rej, rejReason)) {
-                log += std::format("    {:>7} {:<10.3f} {:>3} {:>3} [{}] {} [omit]\n", evSample, static_cast<float>(evSample) / sfreq, events(k, 1), events(k, 2), cat.comment, rejReason);
+                log += std::format("    {:>7} {:<10.3f} {:>3} {:>3} [{}] {} [omit]\n", evSample, static_cast<float>(evSample) / sfreq, events[k, 1], events[k, 2], cat.comment, rejReason);
                 continue;
             }
 
             // Baseline correction
             if (cat.doBaseline) {
-                subtractBaseline(epochData, bminSamp, bmaxSamp);
+                subtractBaseline(MatrixView<double>(epochData.data(), static_cast<std::size_t>(epochData.rows()), static_cast<std::size_t>(epochData.cols())), bminSamp, bmaxSamp);
             }
 
             // Absolute value
@@ -315,7 +319,7 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
             }
             nave++;
 
-            log += std::format("    {:>7} {:<10.3f} {:>3} {:>3} [{}]\n", evSample, static_cast<float>(evSample) / sfreq, events(k, 1), events(k, 2), cat.comment);
+            log += std::format("    {:>7} {:<10.3f} {:>3} {:>3} [{}]\n", evSample, static_cast<float>(evSample) / sfreq, events[k, 1], events[k, 2], cat.comment);
         }
 
         // Compute average

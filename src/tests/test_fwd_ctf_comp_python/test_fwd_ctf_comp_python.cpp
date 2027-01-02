@@ -231,12 +231,15 @@ void TestMneCtfCompPython::fiffRawDataPicksCompensated()
         VectorXd u = VectorXd::Zero(kNChan);
         u.head(kNMeg).setOnes();
         u.normalize();
-        raw.proj = MatrixXd::Identity(kNChan, kNChan) - u * u.transpose();
-        expected = raw.proj * expected;
+        {
+            const Eigen::MatrixXd value = MatrixXd::Identity(kNChan, kNChan) - u * u.transpose();
+            raw.proj = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
+        expected = Eigen::Map<const Eigen::MatrixXd>(raw.proj.data_handle(), static_cast<Eigen::Index>(raw.proj.extent(0)), static_cast<Eigen::Index>(raw.proj.extent(1))) * expected;
     }
 
-    RowVectorXi sel(5);
-    sel << 0, 3, 6, 10, 20;
+    std::vector<int> sel(5);
+    sel = {0, 3, 6, 10, 20};
     MatrixXd data, times;
     Eigen::SparseMatrix<double> mult;
     if (returnMult)
@@ -246,7 +249,7 @@ void TestMneCtfCompPython::fiffRawDataPicksCompensated()
     MNE_COMPARE(data.rows(), sel.size());
     MNE_COMPARE(data.cols(), kNSamp);
     MatrixXd picked(sel.size(), kNSamp);
-    for (int i = 0; i < sel.size(); ++i)
+    for (int i = 0; i < std::ssize(sel); ++i)
         picked.row(i) = expected.row(sel[i]);
     const double err = relError(data, picked, picked);
     MNE_VERIFY2(err < 1e-6, std::format("{}", err));

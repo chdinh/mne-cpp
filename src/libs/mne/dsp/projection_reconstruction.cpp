@@ -98,12 +98,12 @@ bool has_average_reference(const std::vector<Projection>& projs, const StringLis
 /** The projected data, the rows of the channels of @p info. */
 void apply_projector(const std::vector<Projection>& projs, const Info& info, const std::vector<MatrixXd*>& blocks)
 {
-    MatrixXd projector;
+    mne::Matrix<double> projector;
     if (Projection::make_projector(activated(projs), info.ch_names, projector, info.bads) == 0) {
         return;
     }
     for (MatrixXd* block : blocks) {
-        *block = projector * *block;
+        *block = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * *block;
     }
 }
 
@@ -173,7 +173,7 @@ Expected<int> field_covariance_rank(const MatrixXd& cov, const std::vector<Chann
         for (const int k : picks) {
             names.push_back(chs[static_cast<std::size_t>(k)].ch_name);
         }
-        MatrixXd proj_op;
+        mne::Matrix<double> proj_op;
         const int nproj = Projection::make_projector(projs, names, proj_op);
         if (rank.from_info) {
             total += (type != "eeg" && rank.sss_rank >= 0 ? rank.sss_rank : n) - nproj;
@@ -183,7 +183,8 @@ Expected<int> field_covariance_rank(const MatrixXd& cov, const std::vector<Chann
         // its singular values above n * max * eps
         MatrixXd sub = cov(picks, picks);
         if (nproj > 0) {
-            sub = proj_op * sub * proj_op.transpose();
+            const auto projection = Eigen::Map<const Eigen::MatrixXd>(proj_op.data_handle(), static_cast<Eigen::Index>(proj_op.extent(0)), static_cast<Eigen::Index>(proj_op.extent(1)));
+            sub = projection * sub * projection.transpose();
         }
         VectorXd scales(n);
         for (int i = 0; i < n; ++i) {
@@ -203,13 +204,13 @@ Expected<int> field_covariance_rank(const MatrixXd& cov, const std::vector<Chann
 /** The rows of the gain matrix of @p forward of the channels @p names, in that order. */
 Expected<MatrixXd> gain_rows(const Forward& forward, const StringList& names)
 {
-    MatrixXd gain(static_cast<Index>(names.size()), forward.sol.data.cols());
+    MatrixXd gain(static_cast<Index>(names.size()), static_cast<Eigen::Index>(forward.sol.data.extent(1)));
     for (std::size_t k = 0; k < names.size(); ++k) {
         const auto row = std::ranges::find_if(forward.sol.row_names, [&names, k](const std::string& name) { return same_channel(name, names[k]); });
-        if (row == forward.sol.row_names.end() || forward.sol.data.rows() != static_cast<Index>(forward.sol.row_names.size())) {
+        if (row == forward.sol.row_names.end() || static_cast<Eigen::Index>(forward.sol.data.extent(0)) != static_cast<Index>(forward.sol.row_names.size())) {
             return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("reconstruct_proj: the forward solution has no channel {}", names[k])));
         }
-        gain.row(static_cast<Index>(k)) = forward.sol.data.row(row - forward.sol.row_names.begin());
+        gain.row(static_cast<Index>(k)) = Eigen::Map<const Eigen::MatrixXd>(forward.sol.data.data_handle(), static_cast<Eigen::Index>(forward.sol.data.extent(0)), static_cast<Eigen::Index>(forward.sol.data.extent(1))).row(row - forward.sol.row_names.begin());
     }
     return gain;
 }
@@ -292,7 +293,7 @@ Expected<std::vector<std::string>> reconstruct(Info& info,
                 return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("reconstruct_proj: the projector '{}' is not one of the info", proj.desc)));
             }
             const auto index = static_cast<std::size_t>(found - info.projs.begin());
-            MatrixXd single;
+            mne::Matrix<double> single;
             if (!found->active && Projection::make_projector(activated({*found}), info.ch_names, single, info.bads) > 0 && !std::ranges::contains(to_apply, index)) {
                 to_apply.push_back(index);
             }
@@ -340,12 +341,12 @@ Expected<std::vector<std::string>> reconstruct(Info& info,
         if (picks.empty()) {
             continue;
         }
-        MatrixXd unused;
+        mne::Matrix<double> unused;
         if (projs && Projection::make_projector(activated(selected), names, unused) == 0) {
             continue;
         }
 
-        MatrixXd proj_op;
+        mne::Matrix<double> proj_op;
         Projection::make_projector(mapping_projs, names, proj_op);
         const bool average_reference = !meg && has_average_reference(mapping_projs, names);
         MatrixXd mapping;
@@ -360,9 +361,9 @@ Expected<std::vector<std::string>> reconstruct(Info& info,
             if (!covariance_rank) {
                 return std::unexpected(covariance_rank.error());
             }
-            mapping = FieldMap::computeFieldCovarianceMapping(field_covariance, field_mapping_noise(chs), proj_op, *covariance_rank, average_reference);
+            mapping = FieldMap::computeFieldCovarianceMapping(field_covariance, field_mapping_noise(chs), Eigen::Map<const Eigen::MatrixXd>(proj_op.data_handle(), static_cast<Eigen::Index>(proj_op.extent(0)), static_cast<Eigen::Index>(proj_op.extent(1))), *covariance_rank, average_reference);
         } else {
-            const Expected<MatrixXd> sphere = sphere_mapping(info, chs, meg, center, templates, proj_op, average_reference, fast);
+            const Expected<MatrixXd> sphere = sphere_mapping(info, chs, meg, center, templates, Eigen::Map<const Eigen::MatrixXd>(proj_op.data_handle(), static_cast<Eigen::Index>(proj_op.extent(0)), static_cast<Eigen::Index>(proj_op.extent(1))), average_reference, fast);
             if (!sphere) {
                 return std::unexpected(sphere.error());
             }

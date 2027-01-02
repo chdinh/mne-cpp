@@ -730,7 +730,7 @@ DipoleFitData* DipoleFitData::setup_dipole_fit_data(const std::string& mriname,
 
         res->nproj = Projection::make_projector(res->projs, res->ch_names, res->proj);
         if (res->nproj == 0)
-            res->proj.resize(0, 0);
+            res->proj = mne::Matrix<double>(0, 0);
     } else
         mne::Log::info("No projection will be applied to the data.");
 
@@ -769,7 +769,7 @@ DipoleFitData* DipoleFitData::setup_dipole_fit_data(const std::string& mriname,
        * Apply the projection operator to the noise-covariance matrix
        */
     if (res->nproj > 0) {
-        if (!detail::project_noise_cov(noise, res->proj))
+        if (!detail::project_noise_cov(noise, Eigen::Map<const Eigen::MatrixXd>(res->proj.data_handle(), static_cast<Eigen::Index>(res->proj.extent(0)), static_cast<Eigen::Index>(res->proj.extent(1)))))
             return nullptr;
         mne::Log::info("Projection applied to the covariance matrix.");
     }
@@ -856,7 +856,7 @@ bool DipoleFitData::print_fields(const Eigen::Vector3f& rd,
         mne::Log::warning("Cannot pick time: {:7.1f} ms", 1000 * time);
         return false;
     }
-    if (!apply_projector(fit.proj, measured))
+    if (!apply_projector(Eigen::Map<const Eigen::MatrixXd>(fit.proj.data_handle(), static_cast<Eigen::Index>(fit.proj.extent(0)), static_cast<Eigen::Index>(fit.proj.extent(1))), measured))
         return false;
 
     Eigen::MatrixXf fwd(nch, 3);
@@ -1228,7 +1228,7 @@ bool DipoleFitData::fit_one(DipoleFitData* fit,
     nchan = fit->nmeg + fit->neeg;
     user.fwd = nullptr;
 
-    if (!apply_projector(fit->proj, B))
+    if (!apply_projector(Eigen::Map<const Eigen::MatrixXd>(fit->proj.data_handle(), static_cast<Eigen::Index>(fit->proj.extent(0)), static_cast<Eigen::Index>(fit->proj.extent(1))), B))
         return false;
 
     if (fit->whitener.cols() != nchan) {
@@ -1411,7 +1411,7 @@ int DipoleFitData::compute_dipole_field(DipoleFitData& d, const Eigen::Vector3f&
     /*
    * Apply projection
    */
-    if (!apply_projector(d.proj, fwd))
+    if (!apply_projector(Eigen::Map<const Eigen::MatrixXd>(d.proj.data_handle(), static_cast<Eigen::Index>(d.proj.extent(0)), static_cast<Eigen::Index>(d.proj.extent(1))), fwd))
         return FAIL;
 
     /*

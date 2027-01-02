@@ -161,7 +161,7 @@ public:
      *
      * @return The channel indices in channel order.
      */
-    Eigen::RowVectorXi pick_data_channels(const StringList& exclude = {}) const;
+    std::vector<int> pick_data_channels(const StringList& exclude = {}) const;
 
     //=========================================================================================================
     /**
@@ -172,7 +172,7 @@ public:
      *
      * @return The selector (row vector).
      */
-    static Eigen::RowVectorXi pick_channels_regexp(const StringList& ch_names, const std::string& regexp);
+    static std::vector<int> pick_channels_regexp(const StringList& ch_names, const std::string& regexp);
 
     //=========================================================================================================
     /**
@@ -189,7 +189,7 @@ public:
      *
      * @since 3.0.0
      */
-    [[nodiscard]] Expected<Eigen::RowVectorXi> pick(const StringList& picks, bool exclude_bads = false) const;
+    [[nodiscard]] Expected<std::vector<int>> pick(const StringList& picks, bool exclude_bads = false) const;
 
     //=========================================================================================================
     /**
@@ -211,9 +211,9 @@ public:
      *
      * @return the selector matrix (row Vector).
      */
-    static Eigen::RowVectorXi pick_channels(const StringList& ch_names,
-                                            const StringList& include = {},
-                                            const StringList& exclude = {});
+    static std::vector<int> pick_channels(const StringList& ch_names,
+                                          const StringList& include = {},
+                                          const StringList& exclude = {});
 
     //=========================================================================================================
     /**
@@ -225,7 +225,7 @@ public:
      *
      * @return Info modified according to sel.
      */
-    InfoBase pick_info(const Eigen::RowVectorXi* sel = nullptr) const;
+    InfoBase pick_info(const std::vector<int>* sel = nullptr) const;
 
     //=========================================================================================================
     /**
@@ -241,18 +241,18 @@ public:
      *
      * @return the selector matrix (row vector).
      */
-    Eigen::RowVectorXi pick_types(const std::string& meg,
-                                  bool eeg = false,
-                                  bool stim = false,
-                                  const StringList& include = {},
-                                  const StringList& exclude = {}) const;
+    std::vector<int> pick_types(const std::string& meg,
+                                bool eeg = false,
+                                bool stim = false,
+                                const StringList& include = {},
+                                const StringList& exclude = {}) const;
 
     // Without this, a literal such as "mag" converts to bool and selects the overload below.
-    Eigen::RowVectorXi pick_types(const char* meg,
-                                  bool eeg = false,
-                                  bool stim = false,
-                                  const StringList& include = {},
-                                  const StringList& exclude = {}) const
+    std::vector<int> pick_types(const char* meg,
+                                bool eeg = false,
+                                bool stim = false,
+                                const StringList& include = {},
+                                const StringList& exclude = {}) const
     {
         return pick_types(std::string(meg), eeg, stim, include, exclude);
     }
@@ -272,11 +272,11 @@ public:
      *
      * @return the selector matrix (row vector).
      */
-    Eigen::RowVectorXi pick_types(bool meg,
-                                  bool eeg = false,
-                                  bool stim = false,
-                                  const StringList& include = {},
-                                  const StringList& exclude = {}) const;
+    std::vector<int> pick_types(bool meg,
+                                bool eeg = false,
+                                bool stim = false,
+                                const StringList& include = {},
+                                const StringList& exclude = {}) const;
 
     /**
      * Overloaded == operator to compare an object to this instance.

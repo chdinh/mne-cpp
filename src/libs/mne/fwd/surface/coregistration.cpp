@@ -491,7 +491,7 @@ int Coregistration::discard_outlier_digitizer_points(mne::DigitizerData& d,
         /*
         * Discard unless cardinal landmark or HPI coil
         */
-        if (std::fabs(d.dist(k)) > maxdist &&
+        if (std::fabs(d.dist[k]) > maxdist &&
             d.points[k].kind != FIFFV_POINT_CARDINAL &&
             d.points[k].kind != FIFFV_POINT_HPI) {
             discarded++;
@@ -522,15 +522,15 @@ void Coregistration::calculate_digitizer_distances(mne::DigitizerData& dig,
 
     SurfaceOrVolume::PointsT digPoints(static_cast<int>(dig.points.size()), 3);
 
-    dig.dist.conservativeResize(static_cast<int>(dig.points.size()));
+    dig.dist.resize(dig.points.size());
     if (dig.closest.size() == 0) {
         /*
         * Ensure that all closest values are initialized correctly
         */
-        dig.closest = Eigen::VectorXi::Constant(static_cast<int>(dig.points.size()), -1);
+        dig.closest.assign(dig.points.size(), -1);
     }
 
-    dig.closest_point.setZero(static_cast<int>(dig.points.size()), 3);
+    dig.closest_point.assign(dig.points.size(), {});
     Eigen::VectorXi closest(static_cast<int>(dig.points.size()));
     Eigen::VectorXf dists(static_cast<int>(dig.points.size()));
 
@@ -540,7 +540,7 @@ void Coregistration::calculate_digitizer_distances(mne::DigitizerData& dig,
             digPoints.row(nactive) = Eigen::Map<const Eigen::RowVector3f>(point.r);
             mne::Transform::apply_trans(digPoints.row(nactive).data(), t, FIFFV_MOVE);
             if (do_approx) {
-                closest[nactive] = dig.closest(k);
+                closest[nactive] = dig.closest[k];
                 if (closest[nactive] < 0)
                     do_approx = false;
             } else
@@ -557,12 +557,12 @@ void Coregistration::calculate_digitizer_distances(mne::DigitizerData& dig,
         mne::Log::info("Inside or outside for {} points...", nactive);
     for (k = 0, nactive = 0; k < static_cast<int>(dig.points.size()); k++) {
         if ((dig.active[k] && !dig.discard[k]) || do_all) {
-            dig.dist(k) = dists[nactive];
-            dig.closest(k) = closest[nactive];
+            dig.dist[k] = dists[nactive];
+            dig.closest[k] = closest[nactive];
             {
                 Eigen::Vector3f pt = Eigen::Map<const Eigen::Vector3f>(digPoints.row(nactive).data());
-                Eigen::Vector3f proj = m_head.project_to_triangle(dig.closest(k), pt);
-                dig.closest_point.row(k) = proj.transpose();
+                Eigen::Vector3f proj = m_head.project_to_triangle(dig.closest[k], pt);
+                dig.closest_point[k] = {proj[0], proj[1], proj[2]};
             }
             // The distance above is with respect to the closest triangle only,
             // so its sign says which side of that one triangle the point is on
@@ -594,9 +594,9 @@ void Coregistration::calculate_digitizer_distances(mne::DigitizerData& dig,
             if (bUseSolidAngleSign && !do_approx) {
                 Eigen::Vector3f pt = Eigen::Map<const Eigen::Vector3f>(digPoints.row(nactive).data());
                 if (m_head.sum_solids(pt) / (4 * std::numbers::pi) > 0.9)
-                    dig.dist(k) = -std::fabs(dig.dist(k));
+                    dig.dist[k] = -std::fabs(dig.dist[k]);
                 else
-                    dig.dist(k) = std::fabs(dig.dist(k));
+                    dig.dist[k] = std::fabs(dig.dist[k]);
             }
             nactive++;
         }
@@ -641,7 +641,7 @@ int Coregistration::iterate_alignment_once(mne::DigitizerData& dig,             
         if (dig.active[k] && !dig.discard[k]) {
             point = dig.points[k];
             rr_head.row(nactive) = Eigen::Map<const Eigen::RowVector3f>(point.r);
-            rr_mri.row(nactive) = dig.closest_point.row(k);
+            rr_mri.row(nactive) = Eigen::Map<const Eigen::RowVector3f>(dig.closest_point[k].data());
             /*
             * Special handling for the nasion
             */
@@ -696,7 +696,7 @@ float Coregistration::rms_digitizer_distance(mne::DigitizerData& dig) const
 
     for (k = 0, rms = 0.0, nactive = 0; k < static_cast<int>(dig.points.size()); k++)
         if (dig.active[k] && !dig.discard[k]) {
-            rms = rms + dig.dist(k) * dig.dist(k);
+            rms = rms + dig.dist[k] * dig.dist[k];
             nactive++;
         }
     if (nactive > 1)

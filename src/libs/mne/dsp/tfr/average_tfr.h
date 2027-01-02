@@ -56,6 +56,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -98,7 +99,7 @@ public:
                              double dSFreq,
                              const Eigen::RowVectorXd& freqs,
                              double dNCycles = 7.0,
-                             const Eigen::RowVectorXi& vecPicks = Eigen::RowVectorXi());
+                             std::span<const int> vecPicks = {});
 
     //=========================================================================================================
     /**

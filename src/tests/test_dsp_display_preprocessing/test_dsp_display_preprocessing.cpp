@@ -132,7 +132,7 @@ std::shared_ptr<Info> makeInfo(const std::vector<std::string>& bads = {})
     const StringList rows = {"MEG0111", "MEG0112"};
     const StringList cols = {"REF001", "REF002"};
     const MatrixXd weights = (MatrixXd(2, 2) << 0.3, -0.2, 0.1, 0.4).finished();
-    comp.data = NamedMatrix(2, 2, rows, cols, weights);
+    comp.data = NamedMatrix(2, 2, rows, cols, mne::to_matrix(mne::MatrixView<const double>(weights.data(), static_cast<std::size_t>(weights.rows()), static_cast<std::size_t>(weights.cols()))));
     info->comps.push_back(comp);
     return info;
 }
@@ -143,7 +143,7 @@ Projection averageReference(bool active)
     StringList rows;
     StringList cols = {"EEG001", "EEG002", "EEG003", "EEG004"};
     MatrixXd vec = RowVector4d::Constant(0.5);
-    NamedMatrix data(1, 4, rows, cols, vec);
+    NamedMatrix data(1, 4, rows, cols, mne::to_matrix(mne::MatrixView<const double>(vec.data(), static_cast<std::size_t>(vec.rows()), static_cast<std::size_t>(vec.cols()))));
     return Projection(FIFFV_PROJ_ITEM_EEG_AVREF, active, "Average EEG reference", data);
 }
 
@@ -153,7 +153,7 @@ Projection gradientProjector(bool active)
     StringList rows;
     StringList cols = {"MEG0111", "MEG0112"};
     MatrixXd vec = RowVector2d(0.6, 0.8);
-    NamedMatrix data(1, 2, rows, cols, vec);
+    NamedMatrix data(1, 2, rows, cols, mne::to_matrix(mne::MatrixView<const double>(vec.data(), static_cast<std::size_t>(vec.rows()), static_cast<std::size_t>(vec.cols()))));
     return Projection(FIFFV_PROJ_ITEM_FIELD, active, "Gradiometer field", data);
 }
 
@@ -251,7 +251,7 @@ class RawModel
 public:
     void set_info(std::shared_ptr<Info> info)
     {
-        RowVectorXi sel;
+        std::vector<int> sel;
         StringList emptyExclude;
         if (!info->bads.empty()) {
             sel = InfoBase::pick_channels(info->ch_names, info->bads, emptyExclude);
@@ -320,10 +320,10 @@ public:
             }
         }
         m_pInfo->make_projector(m_matProj);
-        for (Index j = 0; j < m_vecBadIdcs.cols(); ++j) {
-            m_matProj.col(m_vecBadIdcs[j]).setZero();
+        for (Index j = 0; j < std::ssize(m_vecBadIdcs); ++j) {
+            Eigen::Map<Eigen::MatrixXd>(m_matProj.data_handle(), static_cast<Eigen::Index>(m_matProj.extent(0)), static_cast<Eigen::Index>(m_matProj.extent(1))).col(m_vecBadIdcs[j]).setZero();
         }
-        m_matSparseProjMult = m_matProj.sparseView();
+        m_matSparseProjMult = Eigen::Map<const Eigen::MatrixXd>(m_matProj.data_handle(), static_cast<Eigen::Index>(m_matProj.extent(0)), static_cast<Eigen::Index>(m_matProj.extent(1))).sparseView();
         m_matSparseProjCompMult = m_matSparseProjMult * m_matSparseCompMult;
     }
 
@@ -332,7 +332,7 @@ public:
         m_bCompActivated = to != 0;
         Compensation newComp;
         m_pInfo->make_compensator(0, to, newComp);
-        m_matComp = newComp.data.data;
+        m_matComp = Eigen::Map<const Eigen::MatrixXd>(newComp.data.data.data_handle(), static_cast<Eigen::Index>(newComp.data.data.extent(0)), static_cast<Eigen::Index>(newComp.data.data.extent(1)));
         m_matSparseCompMult = m_matComp.sparseView();
         m_matSparseProjCompMult = m_matSparseProjMult * m_matSparseCompMult;
     }
@@ -413,7 +413,7 @@ public:
     {
         RingMatrix& matDataRaw = ring.raw;
         RingMatrix& matDataFiltered = ring.filtered;
-        const bool doProj = m_bProjActivated && matDataRaw.cols() > 0 && matDataRaw.rows() == m_matProj.cols();
+        const bool doProj = m_bProjActivated && matDataRaw.cols() > 0 && matDataRaw.rows() == static_cast<Eigen::Index>(m_matProj.extent(1));
         const bool doComp = m_bCompActivated && matDataRaw.cols() > 0 && matDataRaw.rows() == m_matComp.cols();
         const bool doSphara =
             m_bSpharaActivated && m_matSparseSpharaMult.cols() > 0 && matDataRaw.rows() == m_matSparseSpharaMult.cols();
@@ -517,7 +517,7 @@ private:
     }
 
     std::shared_ptr<Info> m_pInfo;
-    RowVectorXi m_vecBadIdcs;
+    std::vector<int> m_vecBadIdcs;
     bool m_bProjActivated = false;
     bool m_bCompActivated = false;
     bool m_bSpharaActivated = false;
@@ -530,7 +530,7 @@ private:
     std::string m_sFilterChannelType = "MEG";
     std::vector<std::string> m_filterChannelList;
     std::vector<FilterKernel> m_filterKernel;
-    MatrixXd m_matProj;
+    mne::Matrix<double> m_matProj;
     MatrixXd m_matComp;
     MatrixXd m_matOverlap;
     Eigen::SparseMatrix<double> m_matSparseProjMult;
@@ -589,15 +589,15 @@ public:
         m_info.projs = projs;
         m_bProjActivated = std::ranges::any_of(projs, [](const Projection& proj) { return proj.active; });
         m_info.make_projector(m_matProj);
-        RowVectorXi sel;
+        std::vector<int> sel;
         StringList emptyExclude;
         if (!m_info.bads.empty()) {
             sel = InfoBase::pick_channels(m_info.ch_names, m_info.bads, emptyExclude);
         }
-        for (Index j = 0; j < sel.cols(); ++j) {
-            m_matProj.col(sel[j]).setZero();
+        for (Index j = 0; j < std::ssize(sel); ++j) {
+            Eigen::Map<Eigen::MatrixXd>(m_matProj.data_handle(), static_cast<Eigen::Index>(m_matProj.extent(0)), static_cast<Eigen::Index>(m_matProj.extent(1))).col(sel[j]).setZero();
         }
-        m_matSparseProjMult = tripletSparse(m_matProj);
+        m_matSparseProjMult = tripletSparse(Eigen::Map<const Eigen::MatrixXd>(m_matProj.data_handle(), static_cast<Eigen::Index>(m_matProj.extent(0)), static_cast<Eigen::Index>(m_matProj.extent(1))));
         m_matSparseProjCompMult = m_matSparseProjMult * m_matSparseCompMult;
     }
 
@@ -606,14 +606,14 @@ public:
         m_bCompActivated = to != 0;
         Compensation newComp;
         m_info.make_compensator(0, to, newComp);
-        m_matComp = newComp.data.data;
+        m_matComp = Eigen::Map<const Eigen::MatrixXd>(newComp.data.data.data_handle(), static_cast<Eigen::Index>(newComp.data.data.extent(0)), static_cast<Eigen::Index>(newComp.data.data.extent(1)));
         m_matSparseCompMult = tripletSparse(m_matComp);
         m_matSparseProjCompMult = m_matSparseProjMult * m_matSparseCompMult;
     }
 
     MatrixXd apply(const MatrixXd& data) const
     {
-        const bool doProj = m_bProjActivated && data.cols() > 0 && data.rows() == m_matProj.cols();
+        const bool doProj = m_bProjActivated && data.cols() > 0 && data.rows() == static_cast<Eigen::Index>(m_matProj.extent(1));
         const bool doComp = m_bCompActivated && data.cols() > 0 && data.rows() == m_matComp.cols();
         if (doComp) {
             return doProj ? MatrixXd(m_matSparseProjCompMult * data) : MatrixXd(m_matSparseCompMult * data);
@@ -625,7 +625,7 @@ private:
     Info m_info;
     bool m_bProjActivated = false;
     bool m_bCompActivated = false;
-    MatrixXd m_matProj;
+    mne::Matrix<double> m_matProj;
     MatrixXd m_matComp;
     Eigen::SparseMatrix<double> m_matSparseProjMult;
     Eigen::SparseMatrix<double> m_matSparseCompMult;

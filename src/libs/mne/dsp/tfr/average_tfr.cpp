@@ -36,6 +36,7 @@
 #include <format>
 #include <numbers>
 #include <set>
+#include <span>
 #include <vector>
 
 //=============================================================================================================
@@ -148,12 +149,12 @@ AverageTFR AverageTFR::morlet(const MatrixXd& matData,
                               double dSFreq,
                               const RowVectorXd& freqs,
                               double dNCycles,
-                              const RowVectorXi& vecPicks)
+                              std::span<const int> vecPicks)
 {
     std::vector<int> picks;
     if (vecPicks.size() > 0) {
         picks.reserve(static_cast<std::size_t>(vecPicks.size()));
-        for (int i = 0; i < vecPicks.size(); ++i)
+        for (int i = 0; i < std::ssize(vecPicks); ++i)
             picks.push_back(vecPicks[i]);
     } else {
         picks.reserve(static_cast<std::size_t>(matData.rows()));

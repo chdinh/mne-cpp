@@ -35,6 +35,8 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <span>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -43,7 +45,6 @@
 using namespace mne;
 using Eigen::Index;
 using Eigen::MatrixXd;
-using Eigen::RowVectorXi;
 
 //=============================================================================================================
 // DEFINE STATICS AND LOCAL METHODS
@@ -72,7 +73,7 @@ Index round_half_even(double value)
 // DEFINE GLOBAL METHODS
 //=============================================================================================================
 
-Expected<void> mne::pick_raw(Info& info, MatrixXd& data, const RowVectorXi& sel)
+Expected<void> mne::pick_raw(Info& info, MatrixXd& data, std::span<const int> sel)
 {
     if (Expected<void> rows = check_rows(info, data, "pick_raw"); !rows) {
         return rows;
@@ -80,12 +81,12 @@ Expected<void> mne::pick_raw(Info& info, MatrixXd& data, const RowVectorXi& sel)
     if (sel.size() == 0) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, "pick_raw: no channel picked"));
     }
-    if (sel.minCoeff() < 0 || sel.maxCoeff() >= info.nchan) {
+    if (std::ranges::min(sel) < 0 || std::ranges::max(sel) >= info.nchan) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("pick_raw: a channel index outside 0 ... {}", info.nchan - 1)));
     }
     MatrixXd picked(sel.size(), data.cols());
-    for (Index k = 0; k < sel.size(); ++k) {
-        picked.row(k) = data.row(sel(k));
+    for (Index k = 0; k < std::ssize(sel); ++k) {
+        picked.row(k) = data.row(sel[k]);
     }
     info = info.pick_info(sel);
     data = std::move(picked);
@@ -107,7 +108,7 @@ Expected<void> mne::drop_channels(Info& info, MatrixXd& data, const std::vector<
             keep.push_back(k);
         }
     }
-    return pick_raw(info, data, Eigen::Map<const RowVectorXi>(keep.data(), static_cast<Index>(keep.size())));
+    return pick_raw(info, data, keep);
 }
 
 //=============================================================================================================
@@ -125,7 +126,7 @@ Expected<void> mne::reorder_channels(Info& info, MatrixXd& data, const std::vect
         }
         order.push_back(index);
     }
-    return pick_raw(info, data, Eigen::Map<const RowVectorXi>(order.data(), static_cast<Index>(order.size())));
+    return pick_raw(info, data, order);
 }
 
 //=============================================================================================================

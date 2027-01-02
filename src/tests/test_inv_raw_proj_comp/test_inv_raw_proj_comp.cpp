@@ -394,7 +394,7 @@ void TestMneRawProjComp::fitProjections_readFromFile()
     MNE_VERIFY(std::ranges::all_of(*projs, [](const Projection& p) { return p.active; }));
     MNE_VERIFY(detail::report_projections(*projs, "Test").starts_with("Test# 1 : "));
 
-    Eigen::MatrixXd proj;
+    mne::Matrix<double> proj;
     MNE_VERIFY(Projection::make_projector(*projs, rawData.info.ch_names, proj) > 0);
 }
 
@@ -408,11 +408,11 @@ void TestMneRawProjComp::fitProjections_averageReference()
     const auto avref = detail::average_eeg_reference(chs);
     MNE_VERIFY(avref);
 
-    Eigen::MatrixXd proj;
+    mne::Matrix<double> proj;
     MNE_COMPARE(Projection::make_projector({*avref}, {"EEG 001", "EEG 002", "EEG 003"}, proj), 1);
 
     // After average reference projection the mean should be ~0
-    const VectorXd projected = proj * Eigen::Vector3d(3.0, 6.0, 9.0);
+    const VectorXd projected = Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1))) * Eigen::Vector3d(3.0, 6.0, 9.0);
     MNE_VERIFY2(std::abs(projected.mean()) < 1e-5, std::format("Mean after projection: {}", projected.mean()));
 }
 

@@ -122,10 +122,10 @@ public:
     {
         // One event matrix per channel, in channel order: sample, 0, trigger value
         const std::map<int, std::vector<TriggerEdge>> triggers{{0, {{100, 5.0}, {200, 10.0}}}, {1, {{300, 2.0}}}};
-        const std::vector<MatrixXi> events = to_event_matrix(triggers);
+        const auto events = to_event_matrix(triggers);
         MNE_COMPARE(events.size(), std::size_t(2));
-        MNE_VERIFY(events[0] == (MatrixXi(2, 3) << 100, 0, 5, 200, 0, 10).finished());
-        MNE_VERIFY(events[1] == (MatrixXi(1, 3) << 300, 0, 2).finished());
+        MNE_VERIFY(events[0] == (mne::Matrix<int>{{100, 0, 5}, {200, 0, 10}}));
+        MNE_VERIFY(events[1] == (mne::Matrix<int>{{300, 0, 2}}));
     }
 
     // ==================== ParksMcClellan tests ====================
@@ -287,9 +287,9 @@ public:
 
         FilterKernel fk("LPF", 0, 64, 0.2, 0.0, 0.01, 1000.0, 0);
         // Provide explicit picks to avoid LinSpaced bug
-        RowVectorXi picks(nCh);
+        std::vector<int> picks(nCh);
         for (int i = 0; i < nCh; ++i)
-            picks(i) = i;
+            picks[i] = i;
         MatrixXd filtered = filter_data(data, fk, picks);
         MNE_COMPARE(filtered.rows(), nCh);
     }
@@ -301,9 +301,9 @@ public:
 
         FilterKernel fk("LPF", 0, 32, 0.2, 0.0, 0.01, 1000.0, 0);
         // Provide explicit picks to avoid LinSpaced bug with empty picks
-        RowVectorXi picks(nCh);
+        std::vector<int> picks(nCh);
         for (int i = 0; i < nCh; ++i)
-            picks(i) = i;
+            picks[i] = i;
         MatrixXd filtered = filter_data_block(data, picks, fk, false);
         MNE_COMPARE(filtered.rows(), nCh);
     }
@@ -324,9 +324,9 @@ public:
         }
 
         // Provide explicit picks to avoid LinSpaced bug in filter_data
-        RowVectorXi picks(nCh);
+        std::vector<int> picks(nCh);
         for (int i = 0; i < nCh; ++i)
-            picks(i) = i;
+            picks[i] = i;
 
         // Low-pass at 50 Hz
         MatrixXd filtered = filter_data(data, 0, 50.0, 0.0, 5.0, sFreq, 128, 0, picks);
@@ -343,9 +343,9 @@ public:
         OverlapAddFilter filter;
 
         int nCh = 2;
-        RowVectorXi picks(nCh);
+        std::vector<int> picks(nCh);
         for (int i = 0; i < nCh; ++i)
-            picks(i) = i;
+            picks[i] = i;
 
         // Process two blocks with explicit picks
         MatrixXd block1 = MatrixXd::Random(nCh, 256);
@@ -367,8 +367,8 @@ public:
         FilterKernel fk("LPF", 0, 32, 0.2, 0.0, 0.01, 1000.0, 0);
         OverlapAddFilter filter;
 
-        RowVectorXi picks(2);
-        picks << 0, 2;
+        std::vector<int> picks(2);
+        picks = {0, 2};
 
         MatrixXd block = MatrixXd::Random(3, 256);
         MatrixXd result = filter.calculate(block, fk, picks);

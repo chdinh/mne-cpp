@@ -335,9 +335,9 @@ std::vector<SourceToken> tokenize(const SourceEstimate& estimate, const SourceTo
             tokens.emplace_back(SourceTokenId::PosBegin);
             int nPos = static_cast<int>(estimate.positions.size());
             for (int i = 0; i < nPos; i += srcStride) {
-                tokens.emplace_back(SourceTokenId::PosX, estimate.positions.rr()(i, 0));
-                tokens.emplace_back(SourceTokenId::PosY, estimate.positions.rr()(i, 1));
-                tokens.emplace_back(SourceTokenId::PosZ, estimate.positions.rr()(i, 2));
+                tokens.emplace_back(SourceTokenId::PosX, estimate.positions.rr()[i, 0]);
+                tokens.emplace_back(SourceTokenId::PosY, estimate.positions.rr()[i, 1]);
+                tokens.emplace_back(SourceTokenId::PosZ, estimate.positions.rr()[i, 2]);
             }
             tokens.emplace_back(SourceTokenId::PosEnd);
         }
@@ -389,9 +389,9 @@ std::vector<SourceToken> tokenize(const SourceEstimate& estimate, const SourceTo
             tokens.emplace_back(SourceTokenId::DipoleBegin);
             tokens.emplace_back(SourceTokenId::TimeVal, dip.tmin);
             tokens.emplace_back(SourceTokenId::TimeVal, dip.tmax);
-            tokens.emplace_back(SourceTokenId::PosX, dip.position.r().x());
-            tokens.emplace_back(SourceTokenId::PosY, dip.position.r().y());
-            tokens.emplace_back(SourceTokenId::PosZ, dip.position.r().z());
+            tokens.emplace_back(SourceTokenId::PosX, dip.position.r()[0]);
+            tokens.emplace_back(SourceTokenId::PosY, dip.position.r()[1]);
+            tokens.emplace_back(SourceTokenId::PosZ, dip.position.r()[2]);
             tokens.emplace_back(SourceTokenId::MomX, dip.moment.x());
             tokens.emplace_back(SourceTokenId::MomY, dip.moment.y());
             tokens.emplace_back(SourceTokenId::MomZ, dip.moment.z());
@@ -551,7 +551,7 @@ SourceEstimate from_tokens(const std::vector<SourceToken>& tokens)
             MatrixX3f positions(static_cast<int>(posVec.size()), 3);
             for (int i = 0; i < static_cast<int>(posVec.size()); ++i)
                 positions.row(i) = posVec[i].transpose();
-            est.positions = PositionSet(std::move(positions), FIFFV_COORD_HEAD);
+            est.positions = PositionSet(mne::MatrixView<const float>(positions.data(), static_cast<std::size_t>(positions.rows()), 3), FIFFV_COORD_HEAD);
         }
 
         // --- Couplings ---

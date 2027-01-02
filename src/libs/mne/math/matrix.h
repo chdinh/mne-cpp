@@ -23,11 +23,13 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
 #include <concepts>
 #include <cstddef>
+#include <initializer_list>
 #include <limits>
 #include <mdspan>
 #include <memory_resource>
@@ -132,6 +134,29 @@ requires(ArithmeticScalar<Scalar> || std::same_as<Scalar, int>) class Matrix
 public:
     Matrix() = default;
     MATHSHARED_EXPORT Matrix(std::size_t rows, std::size_t columns);
+
+    /**
+     * Writes a matrix row by row, as numpy.array([[...], [...]]): `Matrix<int>{{10, 0, 1}, {20, 1, 0}}`.
+     *
+     * @param[in] rows   The rows, all of the same length; throws std::invalid_argument otherwise.
+     * @since 3.0.0
+     */
+    Matrix(std::initializer_list<std::initializer_list<Scalar>> rows)
+    : Matrix(rows.size(), rows.size() == 0 ? 0 : rows.begin()->size())
+    {
+        std::size_t r = 0;
+        for (const auto& row : rows) {
+            if (row.size() != m_columns) {
+                throw std::invalid_argument("The rows of a matrix must have the same length.");
+            }
+            std::size_t c = 0;
+            for (const Scalar& value : row) {
+                m_values[r + m_rows * c++] = value;
+            }
+            ++r;
+        }
+    }
+
     Matrix(const Matrix&) = default;
     Matrix(Matrix&& other) noexcept
     : m_values(std::move(other.m_values))
@@ -159,6 +184,13 @@ public:
         return view();
     }
     operator MatrixView<const Scalar>() const&& = delete;
+
+    /** @return Whether both have the same shape and the same values. NaN equals nothing. @since 3.0.0 */
+    friend bool operator==(const Matrix& a, const Matrix& b) noexcept
+    {
+        return a.m_rows == b.m_rows && a.m_columns == b.m_columns && std::ranges::equal(a.m_values, b.m_values);
+    }
+
     [[nodiscard]] std::size_t extent(std::size_t axis) const noexcept
     {
         return view().extent(axis);
@@ -406,6 +438,251 @@ template<ArithmeticScalar S>
  */
 template<ArithmeticScalar S>
 [[nodiscard]] MATHSHARED_EXPORT Vector<S> operator/(Vector<S> vector, std::type_identity_t<S> divisor);
+
+/**
+ * A view of rows or columns that are not adjacent in memory: row() and block().
+ *
+ * @since 3.0.0
+ */
+template<typename T>
+using StridedView = std::mdspan<T, std::dextents<std::size_t, 2>, std::layout_stride>;
+
+/** The entries of one row, [0] to [columns - 1]. @since 3.0.0 */
+template<typename T>
+using RowView = std::mdspan<T, std::dextents<std::size_t, 1>, std::layout_stride>;
+
+/**
+ * Borrows one column, e.g. the channels at one sample: its entries are adjacent in memory.
+ *
+ * @param[in] matrix   The matrix, which must outlive the view.
+ * @param[in] index    Its column, from 0.
+ * @return The column.
+ * @since 3.0.0
+ */
+template<typename T>
+[[nodiscard]] constexpr VectorView<T> column(MatrixView<T> matrix, std::size_t index) noexcept
+{
+    return VectorView<T>(matrix.data_handle() + index * matrix.extent(0), matrix.extent(0));
+}
+
+/**
+ * Borrows adjacent columns, e.g. the samples of an epoch from a recording of channels x samples.
+ *
+ * @param[in] matrix   The matrix, which must outlive the view.
+ * @param[in] first    The first column, from 0.
+ * @param[in] count    How many; first + count is at most the number of columns.
+ * @return All rows of these columns.
+ * @since 3.0.0
+ */
+template<typename T>
+[[nodiscard]] constexpr MatrixView<T> columns(MatrixView<T> matrix, std::size_t first, std::size_t count) noexcept
+{
+    return MatrixView<T>(matrix.data_handle() + first * matrix.extent(0), matrix.extent(0), count);
+}
+
+/**
+ * Borrows one row, e.g. the time course of a channel.
+ *
+ * @param[in] matrix   The matrix, which must outlive the view.
+ * @param[in] index    Its row, from 0.
+ * @return The row; its entries are as far apart as the matrix has rows.
+ * @since 3.0.0
+ */
+template<typename T>
+[[nodiscard]] constexpr RowView<T> row(MatrixView<T> matrix, std::size_t index) noexcept
+{
+    using Extents = std::dextents<std::size_t, 1>;
+    return RowView<T>(matrix.data_handle() + index, std::layout_stride::mapping<Extents>(Extents(matrix.extent(1)), std::array<std::size_t, 1>{matrix.extent(0)}));
+}
+
+/**
+ * Borrows a rectangle, e.g. some channels of an epoch.
+ *
+ * @param[in] matrix        The matrix, which must outlive the view.
+ * @param[in] firstRow      Its first row, from 0.
+ * @param[in] firstColumn   Its first column, from 0.
+ * @param[in] rowCount      How many rows.
+ * @param[in] columnCount   How many columns.
+ * @return The rectangle.
+ * @since 3.0.0
+ */
+template<typename T>
+[[nodiscard]] constexpr StridedView<T> block(MatrixView<T> matrix, std::size_t firstRow, std::size_t firstColumn, std::size_t rowCount, std::size_t columnCount) noexcept
+{
+    using Extents = std::dextents<std::size_t, 2>;
+    return StridedView<T>(matrix.data_handle() + firstColumn * matrix.extent(0) + firstRow,
+                          std::layout_stride::mapping<Extents>(Extents(rowCount, columnCount), std::array<std::size_t, 2>{1, matrix.extent(0)}));
+}
+
+/**
+ * Owners deduce no view: these name it. A view of a temporary would dangle and does not compile.
+ *
+ * @since 3.0.0
+ */
+template<typename T>
+[[nodiscard]] VectorView<T> column(Matrix<T>& matrix, std::size_t index) noexcept
+{
+    return column(matrix.view(), index);
+}
+
+/** @copydoc column(Matrix<T>&, std::size_t) */
+template<typename T>
+[[nodiscard]] VectorView<const T> column(const Matrix<T>& matrix, std::size_t index) noexcept
+{
+    return column(matrix.view(), index);
+}
+
+template<typename T>
+void column(const Matrix<T>&&, std::size_t) = delete;
+
+/** @copydoc columns(MatrixView<T>, std::size_t, std::size_t) */
+template<typename T>
+[[nodiscard]] MatrixView<T> columns(Matrix<T>& matrix, std::size_t first, std::size_t count) noexcept
+{
+    return columns(matrix.view(), first, count);
+}
+
+/** @copydoc columns(MatrixView<T>, std::size_t, std::size_t) */
+template<typename T>
+[[nodiscard]] MatrixView<const T> columns(const Matrix<T>& matrix, std::size_t first, std::size_t count) noexcept
+{
+    return columns(matrix.view(), first, count);
+}
+
+template<typename T>
+void columns(const Matrix<T>&&, std::size_t, std::size_t) = delete;
+
+/** @copydoc row(MatrixView<T>, std::size_t) */
+template<typename T>
+[[nodiscard]] RowView<T> row(Matrix<T>& matrix, std::size_t index) noexcept
+{
+    return row(matrix.view(), index);
+}
+
+/** @copydoc row(MatrixView<T>, std::size_t) */
+template<typename T>
+[[nodiscard]] RowView<const T> row(const Matrix<T>& matrix, std::size_t index) noexcept
+{
+    return row(matrix.view(), index);
+}
+
+template<typename T>
+void row(const Matrix<T>&&, std::size_t) = delete;
+
+/** @copydoc block(MatrixView<T>, std::size_t, std::size_t, std::size_t, std::size_t) */
+template<typename T>
+[[nodiscard]] StridedView<T> block(Matrix<T>& matrix, std::size_t firstRow, std::size_t firstColumn, std::size_t rowCount, std::size_t columnCount) noexcept
+{
+    return block(matrix.view(), firstRow, firstColumn, rowCount, columnCount);
+}
+
+/** @copydoc block(MatrixView<T>, std::size_t, std::size_t, std::size_t, std::size_t) */
+template<typename T>
+[[nodiscard]] StridedView<const T> block(const Matrix<T>& matrix, std::size_t firstRow, std::size_t firstColumn, std::size_t rowCount, std::size_t columnCount) noexcept
+{
+    return block(matrix.view(), firstRow, firstColumn, rowCount, columnCount);
+}
+
+template<typename T>
+void block(const Matrix<T>&&, std::size_t, std::size_t, std::size_t, std::size_t) = delete;
+
+/**
+ * @param[in] size   Number of rows and of columns.
+ * @return The identity matrix.
+ * @since 3.0.0
+ */
+template<typename T>
+[[nodiscard]] Matrix<T> identity_matrix(std::size_t size)
+{
+    Matrix<T> identity(size, size);
+    for (std::size_t i = 0; i < size; ++i) {
+        identity[i, i] = T{1};
+    }
+    return identity;
+}
+
+/**
+ * @param[in] rows      Number of rows.
+ * @param[in] columns   Number of columns.
+ * @param[in] value     The value of every entry.
+ * @return A matrix of one value, e.g. the weights of an average.
+ * @since 3.0.0
+ */
+template<typename T>
+[[nodiscard]] Matrix<T> filled_matrix(std::size_t rows, std::size_t columns, std::type_identity_t<T> value)
+{
+    Matrix<T> filled(rows, columns);
+    std::fill_n(filled.data_handle(), filled.size(), value);
+    return filled;
+}
+
+/**
+ * Compares two matrices relative to their size: |a - b| <= tolerance * min(|a|, |b|) in the Frobenius norm. Zeros are
+ * only approximately equal to zeros, and nothing is to NaN.
+ *
+ * @param[in] a           A matrix.
+ * @param[in] b           Another one, in the same unit.
+ * @param[in] tolerance   Largest relative difference.
+ * @return Whether they have the same shape and agree.
+ * @since 3.0.0
+ */
+template<std::floating_point T>
+[[nodiscard]] bool is_approx(MatrixView<const T> a, MatrixView<const T> b, std::type_identity_t<T> tolerance) noexcept
+{
+    if (a.extent(0) != b.extent(0) || a.extent(1) != b.extent(1)) {
+        return false;
+    }
+    T difference{};
+    T normA{};
+    T normB{};
+    for (std::size_t i = 0; i < a.extent(0) * a.extent(1); ++i) {
+        const T x = a.data_handle()[i];
+        const T y = b.data_handle()[i];
+        difference += (x - y) * (x - y);
+        normA += x * x;
+        normB += y * y;
+    }
+    return difference <= tolerance * tolerance * std::min(normA, normB);
+}
+
+/** @copydoc is_approx(MatrixView<const T>, MatrixView<const T>, std::type_identity_t<T>) */
+template<std::floating_point T>
+[[nodiscard]] bool is_approx(const Matrix<T>& a, const Matrix<T>& b, std::type_identity_t<T> tolerance) noexcept
+{
+    return is_approx<T>(a.view(), b.view(), tolerance);
+}
+
+/**
+ * Copies a view into a matrix of its own, e.g. a block that is changed or kept.
+ *
+ * @param[in] view   Any two-dimensional view.
+ * @return Its entries.
+ * @since 3.0.0
+ */
+template<typename T, typename Layout>
+[[nodiscard]] Matrix<std::remove_const_t<T>> to_matrix(std::mdspan<T, std::dextents<std::size_t, 2>, Layout> view)
+{
+    Matrix<std::remove_const_t<T>> copy(view.extent(0), view.extent(1));
+    for (std::size_t c = 0; c < view.extent(1); ++c) {
+        for (std::size_t r = 0; r < view.extent(0); ++r) {
+            copy[r, c] = view[r, c];
+        }
+    }
+    return copy;
+}
+
+/**
+ * @param[in] matrix   A matrix.
+ * @return The same values in the precision @p To.
+ * @since 3.0.0
+ */
+template<typename To, typename From>
+[[nodiscard]] Matrix<To> matrix_cast(const Matrix<From>& matrix)
+{
+    Matrix<To> converted(matrix.extent(0), matrix.extent(1));
+    std::transform(matrix.data_handle(), matrix.data_handle() + matrix.size(), converted.data_handle(), [](From value) { return static_cast<To>(value); });
+    return converted;
+}
 
 /**
  * @brief Zero-based compressed sparse columns.

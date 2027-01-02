@@ -145,8 +145,8 @@ void write_position_figure(const UniversalBrainRecording& eeg, const UniversalBr
         std::vector<Eigen::Vector3f> points;
         for (Index c = 0; c < inFsaverage->size(); ++c) {
             const Position position = inFsaverage->at(c);
-            if (position.r().allFinite()) {
-                points.push_back(position.r());
+            if (mne::is_finite(position.r())) {
+                points.push_back(Eigen::Map<const Eigen::Vector3f>(position.r().data()));
                 placement.add(role).at(position).with_name(recording->channelNames[static_cast<std::size_t>(c)]);
             }
         }
@@ -229,9 +229,9 @@ int main(int argc, char* argv[])
     // The window starts 2 s before the first left tone (event 1) after 20 s, in s from the first sample
     double onset = 22.0;
     if (auto events = Events::find_events(*raw); events) {
-        for (Index e = 0; e < events->events.rows(); ++e) {
-            const double t = static_cast<double>(events->events(e, 0) - raw->first_samp) / sfreq;
-            if (events->events(e, 2) == 1 && t > 20.0) {
+        for (Index e = 0; e < static_cast<Eigen::Index>(events->events.extent(0)); ++e) {
+            const double t = static_cast<double>(events->events[e, 0] - raw->first_samp) / sfreq;
+            if (events->events[e, 2] == 1 && t > 20.0) {
                 onset = t;
                 break;
             }
@@ -290,8 +290,8 @@ int main(int argc, char* argv[])
 
     // Where the electrodes land in MNI305: the one at the top of the head
     Index top = 0;
-    eeg->positions.rr().col(2).maxCoeff(&top);
-    const Eigen::RowVector3f vertex = eeg->positions.rr().row(top);
+    Eigen::Map<const Eigen::MatrixXf>(eeg->positions.rr().data_handle(), static_cast<Eigen::Index>(eeg->positions.rr().extent(0)), static_cast<Eigen::Index>(eeg->positions.rr().extent(1))).col(2).maxCoeff(&top);
+    const Eigen::RowVector3f vertex = Eigen::Map<const Eigen::MatrixXf>(eeg->positions.rr().data_handle(), static_cast<Eigen::Index>(eeg->positions.rr().extent(0)), static_cast<Eigen::Index>(eeg->positions.rr().extent(1))).row(top);
     std::println("Topmost electrode {} at MNI305 ({:.1f}, {:.1f}, {:.1f}) mm",
                  eeg->channelNames[static_cast<std::size_t>(top)],
                  1000.0f * vertex.x(),

@@ -180,11 +180,11 @@ CommandOutcome cross_validate(const JSONObject& params)
     int incomplete = 0;
     int overlapping = 0;
     for (int e = 0; e < events->num_events(); ++e) {
-        const int id = events->events(e, 2);
+        const int id = events->events[e, 2];
         if (!std::ranges::binary_search(ids, id)) {
             continue;
         }
-        const double onset = static_cast<double>(events->events(e, 0) - raw->first_samp) / raw->info.sfreq;
+        const double onset = static_cast<double>(events->events[e, 0] - raw->first_samp) / raw->info.sfreq;
         if (onset + seconds > length) {
             ++incomplete;
             continue;

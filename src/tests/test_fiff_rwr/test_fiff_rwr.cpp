@@ -210,11 +210,11 @@ void TestFiffRWR::initTestCase()
     bool bWantStim = false;
     StringList include{"STI 014"};
 
-    MatrixXi vPicks = rawFirstInRaw.info.pick_types(bWantMeg, bWantEeg, bWantStim, include, rawFirstInRaw.info.bads); // prefer member function
-    if (vPicks.cols() == 0) {
+    std::vector<int> vPicks = rawFirstInRaw.info.pick_types(bWantMeg, bWantEeg, bWantStim, include, rawFirstInRaw.info.bads); // prefer member function
+    if (std::ssize(vPicks) == 0) {
         include = {"STI 101", "STI 201", "STI 301"};
         vPicks = rawFirstInRaw.info.pick_types(bWantMeg, bWantEeg, bWantStim, include, rawFirstInRaw.info.bads); // prefer member function
-        if (vPicks.cols() == 0) {
+        if (std::ssize(vPicks) == 0) {
             printf("channel list may need modification\n");
         }
     }
@@ -286,10 +286,10 @@ void TestFiffRWR::initTestCase()
     //
 
     vPicks = rawSecondInRaw.info.pick_types(bWantMeg, bWantEeg, bWantStim, include, rawSecondInRaw.info.bads); // prefer member function
-    if (vPicks.cols() == 0) {
+    if (std::ssize(vPicks) == 0) {
         include = {"STI 101", "STI 201", "STI 301"};
         vPicks = rawSecondInRaw.info.pick_types(bWantMeg, bWantEeg, bWantStim, include, rawSecondInRaw.info.bads); // prefer member function
-        if (vPicks.cols() == 0) {
+        if (std::ssize(vPicks) == 0) {
             printf("channel list may need modification\n");
         }
     }
@@ -350,7 +350,7 @@ void TestFiffRWR::compareInfo()
 
     for (std::int32_t i = 0; i < std::ssize(rawFirstInRaw.info.projs); ++i) {
         std::cout << "Projector " << i << std::endl;
-        MatrixXd mTmp = rawFirstInRaw.info.projs[i].data.data - rawSecondInRaw.info.projs[i].data.data;
+        MatrixXd mTmp = Eigen::Map<const Eigen::MatrixXd>(rawFirstInRaw.info.projs[i].data.data.data_handle(), static_cast<Eigen::Index>(rawFirstInRaw.info.projs[i].data.data.extent(0)), static_cast<Eigen::Index>(rawFirstInRaw.info.projs[i].data.data.extent(1))) - Eigen::Map<const Eigen::MatrixXd>(rawSecondInRaw.info.projs[i].data.data.data_handle(), static_cast<Eigen::Index>(rawSecondInRaw.info.projs[i].data.data.extent(0)), static_cast<Eigen::Index>(rawSecondInRaw.info.projs[i].data.data.extent(1)));
         MNE_VERIFY(mTmp.sum() < dEpsilon);
     }
 
@@ -360,7 +360,7 @@ void TestFiffRWR::compareInfo()
 
     for (std::int32_t i = 0; i < std::ssize(rawFirstInRaw.info.comps); ++i) {
         std::cout << "Compensator " << i << std::endl;
-        MatrixXd mTmp = rawFirstInRaw.info.comps[i].data.data - rawSecondInRaw.info.comps[i].data.data;
+        MatrixXd mTmp = Eigen::Map<const Eigen::MatrixXd>(rawFirstInRaw.info.comps[i].data.data.data_handle(), static_cast<Eigen::Index>(rawFirstInRaw.info.comps[i].data.data.extent(0)), static_cast<Eigen::Index>(rawFirstInRaw.info.comps[i].data.data.extent(1))) - Eigen::Map<const Eigen::MatrixXd>(rawSecondInRaw.info.comps[i].data.data.data_handle(), static_cast<Eigen::Index>(rawSecondInRaw.info.comps[i].data.data.extent(0)), static_cast<Eigen::Index>(rawSecondInRaw.info.comps[i].data.data.extent(1)));
         MNE_VERIFY(mTmp.sum() < dEpsilon);
     }
 }
@@ -492,7 +492,7 @@ void TestFiffRWR::readsRawByPathAndStream()
     MNE_VERIFY(!FIFFStream::start_writing_raw(m_tempDir.file_path("no/dir/raw.fif"), byPath.info, cals));
 
     const std::string savedPath = mne::utf8_from_path(m_tempDir.file_path("saved_raw.fif"));
-    MNE_VERIFY(write_raw_fif(savedPath, byPath, RowVectorXi(), 1, from, to));
+    MNE_VERIFY(write_raw_fif(savedPath, byPath, std::vector<int>(), 1, from, to));
     const Raw back = read_raw_fif(savedPath).value();
     MNE_VERIFY(back.read_raw_segment(data, times, from, to));
     MNE_VERIFY(data.isApprox(expected, 1e-6));
@@ -775,7 +775,7 @@ void TestFiffRWR::writersStable()
             comp.save_calibrated = true;
             MatrixXd data(2, 3);
             data << 0.5, -1.25, 2.0, 1e-3, 3.5, -0.75;
-            comp.data = NamedMatrix(2, 3, {"MEG 0111", "MEG 0112"}, {"REF 001", "REF 002", "REF 003"}, data);
+            comp.data = NamedMatrix(2, 3, {"MEG 0111", "MEG 0112"}, {"REF 001", "REF 002", "REF 003"}, mne::to_matrix(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols()))));
             stream->write_ctf_comp({comp});
         } else if (writer == "trans-set") {
             TransformSet transforms;

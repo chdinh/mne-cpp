@@ -255,7 +255,7 @@ int main(int argc, char* argv[])
     const Covariance noiseCov = read_cov(data + "/MEG/sample/sample_audvis-cov.fif").value().pick_channels(good).prepare_noise_cov(info, good);
 
     // 20 nAm at V1 source 10 and 30 nAm at source 50, both along z.
-    const MatrixXd& G = fwd.sol.data;
+    const Eigen::Map<const Eigen::MatrixXd> G(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1)));
     const VectorXd g1 = G.col(3 * 10 + 2) * 20e-9;
     const VectorXd g2 = G.col(3 * 50 + 2) * 30e-9;
 

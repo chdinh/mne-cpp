@@ -361,7 +361,7 @@ Expected<DipoleCourses> DipoleFit::calculateFixedFit(const Dipole& dipoles, cons
             continue;
         // Projected in single precision, as calculateFit() projects
         if (fit->proj.size() > 0) {
-            const Eigen::VectorXf projected = (fit->proj * one.cast<double>()).cast<float>();
+            const Eigen::VectorXf projected = (Eigen::Map<const Eigen::MatrixXd>(fit->proj.data_handle(), static_cast<Eigen::Index>(fit->proj.extent(0)), static_cast<Eigen::Index>(fit->proj.extent(1))) * one.cast<double>()).cast<float>();
             one = projected;
         }
         times.push_back(time);

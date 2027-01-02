@@ -65,7 +65,7 @@ SourceEstimate makeEstimate()
     MatrixX3f positions(6, 3);
     for (int s = 0; s < 6; ++s)
         positions.row(s) = RowVector3f(0.01f * s, -0.02f * s, 0.03f + 0.001f * s);
-    est.positions = PositionSet(positions, FIFFV_COORD_HEAD);
+    est.positions = PositionSet(mne::MatrixView<const float>(positions.data(), static_cast<std::size_t>(positions.rows()), 3), FIFFV_COORD_HEAD);
 
     // Windows starting at zero are the common case for evoked responses.
     SourceCoupling grp;
@@ -140,7 +140,7 @@ void TestSourceToken::roundTripsAllLayers()
     MNE_COMPARE(back.tstep, est.tstep);
     MNE_COMPARE(back.times.size(), est.times.size());
     MNE_VERIFY((back.times - est.times).cwiseAbs().maxCoeff() < 1e-6f);
-    MNE_VERIFY(back.positions.rr() == est.positions.rr() && back.positions.frame() == FIFFV_COORD_HEAD);
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixX3f>(back.positions.rr().data_handle(), static_cast<Eigen::Index>(back.positions.rr().extent(0)), 3) == Eigen::Map<const Eigen::MatrixX3f>(est.positions.rr().data_handle(), static_cast<Eigen::Index>(est.positions.rr().extent(0)), 3) && back.positions.frame() == FIFFV_COORD_HEAD);
 
     MNE_COMPARE(back.couplings.size(), est.couplings.size());
     for (size_t g = 0; g < est.couplings.size(); ++g) {

@@ -42,6 +42,7 @@
 #include <cstdint>
 #include <exception>
 #include <format>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -190,7 +191,7 @@ bool FIFFFile::write_raw(const std::filesystem::path& path, fiff_int_t idx) cons
     // Read and write in 30 s chunks
     const fiff_int_t quantum = static_cast<fiff_int_t>(std::ceil(30.0 * data.info.sfreq));
     Eigen::SparseMatrix<double> mult;
-    RowVectorXi sel;
+    std::vector<int> sel;
     MatrixXd buffer;
     MatrixXd times;
     for (fiff_int_t first = data.first_samp; first < data.last_samp; first += quantum) {

@@ -60,6 +60,7 @@
 #include <format>
 #include <optional>
 #include <string>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -159,9 +160,9 @@ void TestCrossvalCovariance::computeCppCovariance()
     Raw raw = read_raw_fif(mne::path_from_utf8(m_sRawFile)).value();
 
     // 2. Pick MEG channels only
-    RowVectorXi picks = raw.info.pick_types(true /*meg*/,
-                                            false /*eeg*/,
-                                            false /*stim*/);
+    std::vector<int> picks = raw.info.pick_types(true /*meg*/,
+                                                 false /*eeg*/,
+                                                 false /*stim*/);
     m_nChannels = picks.size();
     MNE_VERIFY2(m_nChannels > 0, "No MEG channels found in raw file");
 

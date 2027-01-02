@@ -148,7 +148,7 @@ public:
         ConnectivityData settings;
         MatrixX3f pos(4, 3);
         pos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(PositionSet(pos, FIFFV_COORD_HEAD));
+        settings.setNodePositions(PositionSet(mne::MatrixView<const float>(pos.data(), static_cast<std::size_t>(pos.rows()), 3), FIFFV_COORD_HEAD));
         MNE_COMPARE(settings.getNodePositions().size(), 4);
 
         // From the picked channels of a recording, in head coordinates: an EEG electrode at its position, an MEG
@@ -172,7 +172,7 @@ public:
         MNE_VERIFY(settings.setNodePositions(info, RowVector3i(1, 0, 2)).has_value());
         MatrixX3f expected(3, 3);
         expected << 2, 2, -1, 0, 0, 0, 3, 4, -0.5f;
-        MNE_COMPARE(settings.getNodePositions().rr(), expected);
+        MNE_COMPARE(Eigen::Map<const Eigen::MatrixX3f>(settings.getNodePositions().rr().data_handle(), static_cast<Eigen::Index>(settings.getNodePositions().rr().extent(0)), static_cast<Eigen::Index>(settings.getNodePositions().rr().extent(1))), expected);
         MNE_COMPARE(settings.getNodePositions().frame(), FIFFV_COORD_HEAD);
 
         // An electrode in MRI coordinates is not taken for one in head coordinates
@@ -219,7 +219,7 @@ public:
         MatrixX3f expected(3, 3);
         expected << -0.001f, 0.001f, -0.01f, -0.003f, 0.009f, -0.01f, 0.004f, 0.016f, -0.02f;
         MNE_COMPARE(settings.getNodePositions().frame(), FIFFV_COORD_MRI);
-        MNE_VERIFY(settings.getNodePositions().rr().isApprox(expected));
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixX3f>(settings.getNodePositions().rr().data_handle(), static_cast<Eigen::Index>(settings.getNodePositions().rr().extent(0)), 3).isApprox(expected));
 
         // The right hemisphere alone is the first source space, but not the left surface
         Forward right;
@@ -227,7 +227,7 @@ public:
         settings.setNodePositions(right, surfaces);
         MatrixX3f onTheRight(2, 3);
         onTheRight << 0.002f, 0.004f, -0.02f, 0.004f, 0.016f, -0.02f;
-        MNE_VERIFY(settings.getNodePositions().rr().isApprox(onTheRight));
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixX3f>(settings.getNodePositions().rr().data_handle(), static_cast<Eigen::Index>(settings.getNodePositions().rr().extent(0)), 3).isApprox(onTheRight));
 
         // Without its surface, or off it, a source has no position rather than a wrong one
         ScopedLogCapture capture;
@@ -370,7 +370,7 @@ public:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
+        settings.setNodePositions(PositionSet(mne::MatrixView<const float>(nodePos.data(), static_cast<std::size_t>(nodePos.rows()), 3), FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         MNE_COMPARE(networks.size(), 1);
@@ -404,7 +404,7 @@ public:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
+        settings.setNodePositions(PositionSet(mne::MatrixView<const float>(nodePos.data(), static_cast<std::size_t>(nodePos.rows()), 3), FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         MNE_COMPARE(networks.size(), 1);
@@ -459,7 +459,7 @@ public:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
+        settings.setNodePositions(PositionSet(mne::MatrixView<const float>(nodePos.data(), static_cast<std::size_t>(nodePos.rows()), 3), FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         MNE_COMPARE(networks.size(), 1);
@@ -477,7 +477,7 @@ public:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
+        settings.setNodePositions(PositionSet(mne::MatrixView<const float>(nodePos.data(), static_cast<std::size_t>(nodePos.rows()), 3), FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         MNE_COMPARE(networks.size(), 1);
@@ -495,7 +495,7 @@ public:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
+        settings.setNodePositions(PositionSet(mne::MatrixView<const float>(nodePos.data(), static_cast<std::size_t>(nodePos.rows()), 3), FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         MNE_COMPARE(networks.size(), 1);
@@ -513,7 +513,7 @@ public:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
+        settings.setNodePositions(PositionSet(mne::MatrixView<const float>(nodePos.data(), static_cast<std::size_t>(nodePos.rows()), 3), FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         MNE_COMPARE(networks.size(), 1);
@@ -531,7 +531,7 @@ public:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
+        settings.setNodePositions(PositionSet(mne::MatrixView<const float>(nodePos.data(), static_cast<std::size_t>(nodePos.rows()), 3), FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         MNE_COMPARE(networks.size(), 1);
@@ -549,7 +549,7 @@ public:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
+        settings.setNodePositions(PositionSet(mne::MatrixView<const float>(nodePos.data(), static_cast<std::size_t>(nodePos.rows()), 3), FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         MNE_COMPARE(networks.size(), 1);
@@ -567,7 +567,7 @@ public:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
+        settings.setNodePositions(PositionSet(mne::MatrixView<const float>(nodePos.data(), static_cast<std::size_t>(nodePos.rows()), 3), FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         MNE_COMPARE(networks.size(), 1);
@@ -585,7 +585,7 @@ public:
 
         MatrixX3f nodePos(4, 3);
         nodePos << 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;
-        settings.setNodePositions(PositionSet(nodePos, FIFFV_COORD_HEAD));
+        settings.setNodePositions(PositionSet(mne::MatrixView<const float>(nodePos.data(), static_cast<std::size_t>(nodePos.rows()), 3), FIFFV_COORD_HEAD));
 
         std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         MNE_COMPARE(networks.size(), 3);

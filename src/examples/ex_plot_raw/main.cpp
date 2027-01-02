@@ -106,7 +106,7 @@ int main(int argc, char* argv[])
     bool want_eeg = false;
     bool want_stim = false;
 
-    RowVectorXi picks = raw.info.pick_types(want_meg, want_eeg, want_stim, include, raw.info.bads);
+    std::vector<int> picks = raw.info.pick_types(want_meg, want_eeg, want_stim, include, raw.info.bads);
 
     // SSP operator and CTF compensation, both applied by read_raw_segment
     raw.activate_projections();
@@ -139,7 +139,7 @@ int main(int argc, char* argv[])
     //ImagePlot example: one row per gradiometer, one column per sample, in fT/cm
     std::vector<int> grads;
     for (int c = 0; c < data.rows(); ++c) {
-        if (raw.info.chs[picks(c)].unit == FIFF_UNIT_T_M) {
+        if (raw.info.chs[picks[c]].unit == FIFF_UNIT_T_M) {
             grads.push_back(c);
         }
     }
@@ -163,7 +163,7 @@ int main(int argc, char* argv[])
     VectorXd dataColFtCm = 1e13 * dataCol;
     VectorPlot plot; // the counterpart of MATLAB's plot(v)
     plot.set_data(std::vector<double>(dataColFtCm.data(), dataColFtCm.data() + dataColFtCm.size()));
-    plot.set_title(raw.info.ch_names[picks(0)]);
+    plot.set_title(raw.info.ch_names[picks[0]]);
     plot.set_x_label("Sample");
     plot.set_y_label("Amplitude [fT/cm]");
 
@@ -174,8 +174,8 @@ int main(int argc, char* argv[])
     tfplot.set_time_frequency(dataSpectrum, raw.info.sfreq, 0.0, 100.0, times(0, 0));
 
     FigureWriter::save(imagesc.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "image_sc", std::format("ImagePlot of {} MEG channels from {} s to {} s.", data.rows(), from, to));
-    FigureWriter::save(plot.render(800, 450, FontTextMetrics(FontLibrary::shared())), "plot", std::format("Plot of {} over the same segment.", raw.info.ch_names[picks(0)]));
-    FigureWriter::save(tfplot.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "tf_plot", std::format("ImagePlot::set_time_frequency: spectrogram (0-100 Hz) of {}.", raw.info.ch_names[picks(0)]));
+    FigureWriter::save(plot.render(800, 450, FontTextMetrics(FontLibrary::shared())), "plot", std::format("Plot of {} over the same segment.", raw.info.ch_names[picks[0]]));
+    FigureWriter::save(tfplot.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "tf_plot", std::format("ImagePlot::set_time_frequency: spectrogram (0-100 Hz) of {}.", raw.info.ch_names[picks[0]]));
     if (!FigureWriter::directory().empty()) {
         return 0;
     }

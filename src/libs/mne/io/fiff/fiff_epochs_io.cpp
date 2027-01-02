@@ -295,7 +295,7 @@ Expected<EpochsFile> mne::read_epochs(const std::filesystem::path& path, bool pr
 
     // The data: epochs x channels x samples, calibrated by cal as MNE-Python (in double precision)
     // MNE-Python's setup_proj: the projector of all projection vectors, active ones included
-    Eigen::MatrixXd projector;
+    mne::Matrix<double> projector;
     std::vector<Projection> all = out.info.projs;
     Projection::activate_projs(all);
     const bool project = proj && !all.empty() && Projection::make_projector(all, out.info.ch_names, projector, out.info.bads) > 0;
@@ -318,7 +318,7 @@ Expected<EpochsFile> mne::read_epochs(const std::filesystem::path& path, bool pr
             }
         }
         if (project) {
-            epoch->data = projector * epoch->data;
+            epoch->data = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * epoch->data;
         }
         epoch->event = out.events[e, 2];
         epoch->eventSample = out.events[e, 0];

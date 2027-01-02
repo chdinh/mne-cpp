@@ -322,7 +322,7 @@ void TestFiffIoEvokedInfo::evokedSet_subtractBaseline()
     }
 
     // Subtract baseline from samples 0 to 20
-    EvokedSet::subtractBaseline(epoch, 0, 20);
+    EvokedSet::subtractBaseline(mne::MatrixView<double>(epoch.data(), static_cast<std::size_t>(epoch.rows()), static_cast<std::size_t>(epoch.cols())), 0, 20);
 
     // After baseline subtraction, the mean of columns 0..20 should be ~0
     for (int c = 0; c < nChan; c++) {
@@ -507,9 +507,9 @@ void TestFiffIoEvokedInfo::fiffInfo_pickInfo()
     Raw raw = read_raw_fif(rawPath()).value();
 
     // Pick first 10 channels
-    RowVectorXi sel(10);
+    std::vector<int> sel(10);
     for (int i = 0; i < 10; i++)
-        sel(i) = i;
+        sel[i] = i;
 
     Info picked = raw.info.pick_info(sel);
     MNE_COMPARE(picked.nchan, 10);
@@ -543,8 +543,8 @@ void TestFiffIoEvokedInfo::fiffInfo_makeCompensator()
     // from==to returns false (identity, no transformation needed)
     MNE_VERIFY(!ok);
     // The data should be identity matrix
-    MNE_VERIFY(comp.data.data.rows() == raw.info.nchan);
-    MNE_VERIFY(comp.data.data.cols() == raw.info.nchan);
+    MNE_VERIFY(static_cast<Eigen::Index>(comp.data.data.extent(0)) == raw.info.nchan);
+    MNE_VERIFY(static_cast<Eigen::Index>(comp.data.data.extent(1)) == raw.info.nchan);
 }
 
 void TestFiffIoEvokedInfo::fiffInfo_writeToStream()

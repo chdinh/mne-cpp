@@ -31,6 +31,8 @@
 //=============================================================================================================
 
 #include "core_global.h"
+
+#include <mne/math/matrix.h>
 #include <mne/base/string_utils.h>
 #include "evoked.h"
 #include "evoked_set.h"
@@ -51,6 +53,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -90,7 +93,7 @@ struct CORESHARED_EXPORT EpochData
      *
      * @param[in] sel     The selected rows to keep.
      */
-    void pick_channels(const Eigen::RowVectorXi& sel);
+    void pick_channels(std::span<const int> sel);
 
     //=========================================================================================================
     /**
@@ -170,13 +173,13 @@ public:
      *         TOO_SHORT for one that ends after it); no epochs if no event matches.
      */
     static Epochs readEpochs(const Raw& raw,
-                             const Eigen::MatrixXi& events,
+                             MatrixView<const int> events,
                              float tmin,
                              float tmax,
                              std::int32_t event,
                              const std::map<std::string, double>& mapReject,
                              const StringList& lExcludeChs = {},
-                             const Eigen::RowVectorXi& picks = Eigen::RowVectorXi());
+                             std::span<const int> picks = {});
 
     //=========================================================================================================
     /**
@@ -226,7 +229,7 @@ public:
      *
      * @param[in] sel     The selected rows to keep.
      */
-    void pick_channels(const Eigen::RowVectorXi& sel);
+    void pick_channels(std::span<const int> sel);
 
     //=========================================================================================================
     /**
@@ -285,7 +288,7 @@ public:
      * @return EvokedSet containing one Evoked per category.
      */
     static EvokedSet averageCategories(const Raw& raw,
-                                       const Eigen::MatrixXi& events,
+                                       MatrixView<const int> events,
                                        const std::vector<int>& eventCodes,
                                        const StringList& comments,
                                        float tmin,
@@ -314,7 +317,7 @@ public:
      * @return The averaged evoked data.
      */
     static Evoked computeAverage(const Raw& raw,
-                                 const Eigen::MatrixXi& matEvents,
+                                 MatrixView<const int> matEvents,
                                  float fTMinS,
                                  float fTMaxS,
                                  std::int32_t eventType,
@@ -323,7 +326,7 @@ public:
                                  float fTBaselineToS,
                                  const std::map<std::string, double>& mapReject,
                                  const StringList& lExcludeChs = {},
-                                 const Eigen::RowVectorXi& vecPicks = Eigen::RowVectorXi());
+                                 std::span<const int> vecPicks = {});
 
     //=========================================================================================================
     /**

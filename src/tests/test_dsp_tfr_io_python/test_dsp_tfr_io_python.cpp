@@ -197,7 +197,7 @@ std::string check_info(const Info& info, const JSONObject& o)
     for (std::size_t i = 0; i < info.projs.size(); ++i) {
         const JSONObject& p = projs[i].to_object();
         Hash h;
-        h.add(info.projs[i].data.data);
+        h.add(Eigen::MatrixXd(Eigen::Map<const Eigen::MatrixXd>(info.projs[i].data.data.data_handle(), static_cast<Eigen::Index>(info.projs[i].data.data.extent(0)), static_cast<Eigen::Index>(info.projs[i].data.data.extent(1)))));
         if (info.projs[i].desc != p["desc"].to_string() || info.projs[i].active != p["active"].to_bool() || info.projs[i].kind != p["kind"].to_integer() || h.hex() != p["data"].to_object()["sha256"].to_string() || std::ssize(info.projs[i].data.col_names) != std::ssize(p["col_names"].to_array())) {
             return std::format("projector {} differs", info.projs[i].desc);
         }

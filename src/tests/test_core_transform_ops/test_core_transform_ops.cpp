@@ -256,8 +256,7 @@ public:
         nm.col_names.push_back("C1");
         nm.col_names.push_back("C2");
         nm.col_names.push_back("C3");
-        nm.data = MatrixXd(2, 3);
-        nm.data << 1, 2, 3, 4, 5, 6;
+        nm.data = {{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}};
 
         nm.transpose_named_matrix();
         MNE_COMPARE(nm.nrow, 3);

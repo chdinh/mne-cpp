@@ -23,6 +23,7 @@
 //=============================================================================================================
 
 #include <mne/engine/engine_global.h>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -122,7 +123,7 @@ public:
      *
      * @since 3.0.0
      */
-    const Eigen::MatrixXd& projector() const
+    const Matrix<double>& projector() const
     {
         return m_proj;
     }
@@ -143,7 +144,7 @@ private:
 
     bool m_projActive = false;
     bool m_compActive = false;
-    Eigen::MatrixXd m_proj;
+    mne::Matrix<double> m_proj;
     Eigen::MatrixXd m_comp;
     Eigen::SparseMatrix<double> m_sparseProj;
     Eigen::SparseMatrix<double> m_sparseComp;

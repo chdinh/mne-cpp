@@ -35,12 +35,6 @@
 #include "constants.h"
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -92,20 +86,20 @@ public:
      */
     void pick_cardinal_fiducials();
 
-    std::filesystem::path filename;                                         /**< Source file. */
-    std::optional<Transform> head_mri_t;                                    /**< Head to MRI coordinate transformation. */
-    std::optional<Transform> head_mri_t_adj;                                /**< Adjusted head to MRI transformation. */
-    DigPointSet points;                                                     /**< The digitizer points. */
-    int coord_frame = FIFFV_COORD_UNKNOWN;                                  /**< The coordinate frame of the points. */
-    std::vector<bool> active;                                               /**< Which points are active. */
-    std::vector<bool> discard;                                              /**< Which points should be discarded. */
-    DigPointSet mri_fids;                                                   /**< MRI coordinate system fiducials. */
-    bool show = false;                                                      /**< Whether the digitizer data should be shown. */
-    bool show_minimal = false;                                              /**< Show fiducials and coils only. */
-    Eigen::VectorXf dist;                                                   /**< Distance of each point from the head surface. */
-    Eigen::VectorXi closest;                                                /**< Closest vertex number on the head surface. */
-    Eigen::Matrix<float, Eigen::Dynamic, 3, Eigen::RowMajor> closest_point; /**< Closest vertex locations on the head surface (points x 3). */
-    bool dist_valid = false;                                                /**< Whether the above distance data is valid. */
+    std::filesystem::path filename;          /**< Source file. */
+    std::optional<Transform> head_mri_t;     /**< Head to MRI coordinate transformation. */
+    std::optional<Transform> head_mri_t_adj; /**< Adjusted head to MRI transformation. */
+    DigPointSet points;                      /**< The digitizer points. */
+    int coord_frame = FIFFV_COORD_UNKNOWN;   /**< The coordinate frame of the points. */
+    std::vector<bool> active;                /**< Which points are active. */
+    std::vector<bool> discard;               /**< Which points should be discarded. */
+    DigPointSet mri_fids;                    /**< MRI coordinate system fiducials. */
+    bool show = false;                       /**< Whether the digitizer data should be shown. */
+    bool show_minimal = false;               /**< Show fiducials and coils only. */
+    std::vector<float> dist;                 /**< Distance of each point from the head surface. */
+    std::vector<int> closest;                /**< Closest vertex number on the head surface. */
+    std::vector<Vec3<float>> closest_point;  /**< Closest vertex locations on the head surface in m. */
+    bool dist_valid = false;                 /**< Whether the above distance data is valid. */
 };
 
 } // NAMESPACE

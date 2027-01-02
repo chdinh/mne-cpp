@@ -39,6 +39,7 @@
 //=============================================================================================================
 
 #include <format>
+#include <span>
 #include <vector>
 #include <utility>
 
@@ -380,15 +381,15 @@ bool ConnectivityData::IntermediateTrialData::computeSpectra(MatrixView<const do
 //*******************************************************************************************************
 
 Expected<void> ConnectivityData::setNodePositions(const Info& fiffInfo,
-                                                  const RowVectorXi& picks)
+                                                  std::span<const int> picks)
 {
     // All nodes in head coordinates: MEG coils move there from the device
-    MatrixX3f positions = MatrixX3f::Zero(picks.cols(), 3);
-    for (int i = 0; i < picks.cols(); ++i) {
-        if (picks(i) < 0 || picks(i) >= std::ssize(fiffInfo.chs)) {
-            return fail(ErrorCode::InvalidArgument, "channel {} of {}", picks(i), fiffInfo.chs.size());
+    MatrixX3f positions = MatrixX3f::Zero(std::ssize(picks), 3);
+    for (int i = 0; i < std::ssize(picks); ++i) {
+        if (picks[i] < 0 || picks[i] >= std::ssize(fiffInfo.chs)) {
+            return fail(ErrorCode::InvalidArgument, "channel {} of {}", picks[i], fiffInfo.chs.size());
         }
-        const ChannelInfo& ch = fiffInfo.chs.at(static_cast<std::size_t>(picks(i)));
+        const ChannelInfo& ch = fiffInfo.chs.at(static_cast<std::size_t>(picks[i]));
         if (ch.kind != FIFFV_EEG_CH && ch.kind != FIFFV_MEG_CH) {
             continue;
         }
@@ -406,9 +407,9 @@ Expected<void> ConnectivityData::setNodePositions(const Info& fiffInfo,
         if (auto inHead = position.expect_frame(FIFFV_COORD_HEAD, std::format("ConnectivityData: channel {}", ch.ch_name)); !inHead) {
             return inHead;
         }
-        positions.row(i) = position.r().transpose();
+        positions.row(i) = Eigen::Map<const Eigen::Vector3f>(position.r().data()).transpose();
     }
-    m_nodePositions = PositionSet(std::move(positions), FIFFV_COORD_HEAD);
+    m_nodePositions = PositionSet(mne::MatrixView<const float>(positions.data(), static_cast<std::size_t>(positions.rows()), 3), FIFFV_COORD_HEAD);
     return {};
 }
 
@@ -449,7 +450,7 @@ void ConnectivityData::setNodePositions(const Forward& forwardSolution, const Fr
         }
     }
     // FreeSurfer surfaces are in MRI (surface RAS) coordinates
-    m_nodePositions = PositionSet(std::move(positions), FIFFV_COORD_MRI);
+    m_nodePositions = PositionSet(mne::MatrixView<const float>(positions.data(), static_cast<std::size_t>(positions.rows()), 3), FIFFV_COORD_MRI);
 }
 
 //*******************************************************************************************************

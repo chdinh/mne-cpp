@@ -509,12 +509,12 @@ Expected<Evoked> FIFFEvokedFile::read(int set, const Evoked::Baseline& baseline,
         auto projections = evokedInfo.projs;
         if (pending)
             Projection::activate_projs(projections);
-        MatrixXd projection;
+        mne::Matrix<double> projection;
         const auto rank = Projection::make_projector(projections, evokedInfo.ch_names, projection, evokedInfo.bads);
         if (rank > 0) {
-            p_Evoked.proj = std::move(projection);
+            p_Evoked.proj = mne::to_matrix(mne::MatrixView<const double>(projection.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(projection.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(projection.extent(1)))));
             if (pending) {
-                all_data = p_Evoked.proj * all_data;
+                all_data = Eigen::Map<const Eigen::MatrixXd>(p_Evoked.proj.data_handle(), static_cast<Eigen::Index>(p_Evoked.proj.extent(0)), static_cast<Eigen::Index>(p_Evoked.proj.extent(1))) * all_data;
                 evokedInfo.projs = std::move(projections);
                 Log::info("\tApplied SSP projectors (subspace dimension = {})", rank);
             }

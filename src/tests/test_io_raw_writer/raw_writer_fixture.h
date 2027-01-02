@@ -37,6 +37,7 @@
 #include <cstdint>
 #include <format>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -61,7 +62,7 @@ public:
     }
 
     bool read_segment(const Raw& raw, Eigen::MatrixXd& data, Eigen::MatrixXd& times, Eigen::SparseMatrix<double>& multSegment,
-                      std::int32_t from, std::int32_t to, const Eigen::RowVectorXi& sel, bool /*do_debug*/) const override
+                      std::int32_t from, std::int32_t to, std::span<const int> sel, bool /*do_debug*/) const override
     {
         from = from < 0 ? raw.first_samp : from;
         to = to < 0 ? raw.last_samp : to;

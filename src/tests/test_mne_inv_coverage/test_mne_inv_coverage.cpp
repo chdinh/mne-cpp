@@ -438,9 +438,9 @@ void TestMneInvCoverage::testForwardSolutionDimensions()
     Forward fwd(fwdPath());
 
     // sol should be nchan x (nsource * source_ori)
-    MNE_VERIFY(fwd.sol.data.rows() > 0);
-    MNE_VERIFY(fwd.sol.data.cols() > 0);
-    MNE_COMPARE(fwd.sol.data.rows(), (Eigen::Index)fwd.nchan);
+    MNE_VERIFY(static_cast<Eigen::Index>(fwd.sol.data.extent(0)) > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(fwd.sol.data.extent(1)) > 0);
+    MNE_COMPARE(static_cast<Eigen::Index>(fwd.sol.data.extent(0)), (Eigen::Index)fwd.nchan);
 }
 
 void TestMneInvCoverage::testForwardSolutionPickChannelTypes()
@@ -483,7 +483,7 @@ void TestMneInvCoverage::testEpochDataListFromRaw()
     Epochs epochList;
     std::map<std::string, double> mapReject; // No rejection thresholds
     epochList = Epochs::readEpochs(
-        raw, events, tmin, tmax, 1, // event ID
+        raw, mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())), tmin, tmax, 1, // event ID
         mapReject,
         {} // no bads
     );

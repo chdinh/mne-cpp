@@ -137,7 +137,7 @@ void TestLCMVPython::initTestCase()
             fwdGood.push_back(name);
     }
     m_fwd = fullFwd.pick_channels(fwdGood);
-    MNE_COMPARE(static_cast<int>(m_fwd.sol.data.rows()), 305);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(m_fwd.sol.data.extent(0))), 305);
     MNE_COMPARE(m_fwd.source_ori, FIFFV_MNE_FREE_ORI);
     m_fwd.sol.row_names = good;
 
@@ -149,7 +149,7 @@ void TestLCMVPython::initTestCase()
     m_noiseCov = cov.pick_channels(good).prepare_noise_cov(m_info, good);
     MNE_COMPARE(static_cast<int>(m_noiseCov.eig.size()), 305);
 
-    const MatrixXd& G = m_fwd.sol.data;
+    const Eigen::Map<const Eigen::MatrixXd> G(m_fwd.sol.data.data_handle(), static_cast<Eigen::Index>(m_fwd.sol.data.extent(0)), static_cast<Eigen::Index>(m_fwd.sol.data.extent(1)));
     const VectorXd g1 = G.col(300) * 20e-9;
     const VectorXd g2 = G.col(15002) * 30e-9;
     m_dataCov = m_noiseCov;

@@ -23,11 +23,16 @@
 #include "named_matrix.h"
 
 //=============================================================================================================
+// STL INCLUDES
+//=============================================================================================================
+
+#include <utility>
+
+//=============================================================================================================
 // USED NAMESPACES
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
@@ -41,12 +46,12 @@ NamedMatrix::NamedMatrix()
 
 //=============================================================================================================
 
-NamedMatrix::NamedMatrix(std::int32_t p_nrow, std::int32_t p_ncol, const StringList& p_row_names, const StringList& p_col_names, const MatrixXd& p_data)
+NamedMatrix::NamedMatrix(std::int32_t p_nrow, std::int32_t p_ncol, const StringList& p_row_names, const StringList& p_col_names, Matrix<double> p_data)
 : nrow(p_nrow)
 , ncol(p_ncol)
 , row_names(p_row_names)
 , col_names(p_col_names)
-, data(p_data)
+, data(std::move(p_data))
 {
 }
 
@@ -58,7 +63,7 @@ void NamedMatrix::clear()
     ncol = -1;
     row_names.clear();
     col_names.clear();
-    data = MatrixXd();
+    data = {};
 }
 
 //=============================================================================================================
@@ -69,8 +74,8 @@ void NamedMatrix::transpose_named_matrix()
     this->col_names = this->row_names;
     this->row_names = col_names_old;
 
-    this->data.transposeInPlace();
+    this->data = this->data.T();
 
-    this->nrow = this->data.rows();
-    this->ncol = this->data.cols();
+    this->nrow = static_cast<std::int32_t>(this->data.extent(0));
+    this->ncol = static_cast<std::int32_t>(this->data.extent(1));
 }

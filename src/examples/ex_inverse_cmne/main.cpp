@@ -129,12 +129,12 @@ int main(int argc, char* argv[])
     }
     // Restore the four recorded null directions after FIFF rounding. Project all three
     // operands in the same good-channel basis before the mixed-unit whitening step.
-    MatrixXd projector;
+    mne::Matrix<double> projector;
     if (evoked.info.make_projector(projector) != 4) {
         std::println(stderr, "Expected three sample SSP components and the average EEG reference.");
         return 1;
     }
-    const MatrixXd projectedNoise = projector * noiseCov.data * projector.transpose();
+    const MatrixXd projectedNoise = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * noiseCov.data * Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))).transpose();
     const int nLh = static_cast<int>(fwd.src[0].vertno.size());
     const std::vector<VertexIndex> vertices = fwd.src.all_vertices();
 
@@ -158,7 +158,7 @@ int main(int argc, char* argv[])
 
     //! [inv_cmne_usage]
     const MatrixXd sourceCov; // Implicit identity prior, scaled to the retained noise rank.
-    CMNE cmne = CMNE::compute(projector * evoked.data, projector * fwd.sol.data, projectedNoise, sourceCov, settings);
+    CMNE cmne = CMNE::compute(Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * evoked.data, Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))), projectedNoise, sourceCov, settings);
     if (cmne.stcDspm.empty()) {
         std::println(stderr, "Cannot whiten the projected sample data. Check the noise covariance and sensor units.");
         return 1;

@@ -252,8 +252,8 @@ void TestSpectrum::testChannelPicks()
     const int nfft = 256;
     MatrixXd mat = MatrixXd::Random(nCh, nSamp);
 
-    RowVectorXi picks(3);
-    picks << 0, 4, 9;
+    std::vector<int> picks(3);
+    picks = {0, 4, 9};
     auto r = Spectrum::welch(mat, 500.0, nfft, 0.5, Spectrum::Hann, picks);
     MNE_COMPARE(r.matPsd.rows(), 3);
 }
@@ -302,7 +302,7 @@ void TestSpectrum::testMatchesMnePython()
         x(1, i) = 0.5 * std::sin(2.0 * std::numbers::pi * 40.0 * t + 0.7) - 0.1 * t;
     }
     const Spectrum r = Spectrum::welch(x, 250.0, nfft, overlap, static_cast<Spectrum::WindowType>(window),
-                                       RowVectorXi(), removeDc);
+                                       std::vector<int>(), removeDc);
     MNE_COMPARE(r.matPsd.cols(), Eigen::Index(nfft / 2 + 1));
     const int bins[] = {0, 1, 10, 24, nfft / 2};
     for (int k = 0; k < 5; ++k) {

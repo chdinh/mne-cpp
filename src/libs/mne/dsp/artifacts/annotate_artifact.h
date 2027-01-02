@@ -38,6 +38,7 @@
 
 #include <mne/base/error.h>
 #include <mne/dsp/dsp_global.h>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -211,7 +212,7 @@ DSPSHARED_EXPORT mne::Annotations annotate_nan(const Eigen::MatrixXd& data, cons
  * @since 3.0.0
  */
 DSPSHARED_EXPORT Expected<mne::Annotations> annotate_break(const mne::Annotations& annotations,
-                                                           const Eigen::MatrixXi& events,
+                                                           MatrixView<const int> events,
                                                            double sfreq,
                                                            int first_samp,
                                                            Eigen::Index n_times,

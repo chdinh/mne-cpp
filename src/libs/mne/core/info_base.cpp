@@ -48,7 +48,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
@@ -129,7 +128,7 @@ std::string InfoBase::channel_type(std::int32_t idx) const
 
 //=============================================================================================================
 
-Expected<RowVectorXi> InfoBase::pick(const StringList& picks, bool exclude_bads) const
+Expected<std::vector<int>> InfoBase::pick(const StringList& picks, bool exclude_bads) const
 {
     static const std::vector<std::string_view> types{"grad", "mag", "ref_meg", "eeg", "csd", "seeg", "dbs", "ecog", "eog", "emg", "ecg", "resp", "bio",
                                                      "misc", "stim", "exci", "syst", "ias", "gof", "dipole", "chpi", "temperature", "gsr", "hbo", "hbr",
@@ -169,7 +168,7 @@ Expected<RowVectorXi> InfoBase::pick(const StringList& picks, bool exclude_bads)
     if (sel.empty()) {
         return std::unexpected(Error(ErrorCode::NotFound, "pick: no channel picked"));
     }
-    return RowVectorXi(Map<const RowVectorXi>(sel.data(), static_cast<Index>(sel.size())));
+    return sel;
 }
 
 //=============================================================================================================
@@ -208,7 +207,7 @@ std::map<std::string, std::vector<int>> InfoBase::channel_indices_by_type(const 
 
 //=============================================================================================================
 
-RowVectorXi InfoBase::pick_data_channels(const StringList& exclude) const
+std::vector<int> InfoBase::pick_data_channels(const StringList& exclude) const
 {
     static const std::vector<std::string_view> dataTypes{"mag", "grad", "ref_meg", "eeg", "csd", "seeg", "ecog", "dbs", "hbo", "hbr"};
     std::vector<int> picks;
@@ -218,12 +217,12 @@ RowVectorXi InfoBase::pick_data_channels(const StringList& exclude) const
         if (isData && std::find(exclude.begin(), exclude.end(), chs[i].ch_name) == exclude.end())
             picks.push_back(i);
     }
-    return Map<const RowVectorXi>(picks.data(), static_cast<Index>(picks.size()));
+    return picks;
 }
 
 //=============================================================================================================
 
-RowVectorXi InfoBase::pick_channels_regexp(const StringList& ch_names, const std::string& regexp)
+std::vector<int> InfoBase::pick_channels_regexp(const StringList& ch_names, const std::string& regexp)
 {
     // Like re.match in Python: anchored at the start only
     const std::regex re(regexp);
@@ -232,7 +231,7 @@ RowVectorXi InfoBase::pick_channels_regexp(const StringList& ch_names, const std
         if (std::regex_search(ch_names[static_cast<std::size_t>(k)], re, std::regex_constants::match_continuous))
             sel.push_back(k);
     }
-    return Eigen::Map<const RowVectorXi>(sel.data(), static_cast<Eigen::Index>(sel.size()));
+    return sel;
 }
 
 //=============================================================================================================
@@ -252,11 +251,11 @@ void InfoBase::clear()
 
 //=============================================================================================================
 
-RowVectorXi InfoBase::pick_types(const std::string& meg, bool eeg, bool stim, const StringList& include, const StringList& exclude) const
+std::vector<int> InfoBase::pick_types(const std::string& meg, bool eeg, bool stim, const StringList& include, const StringList& exclude) const
 {
     // A default-constructed info has nchan -1; count the channels actually present.
     const std::int32_t nchPresent = static_cast<std::int32_t>(this->chs.size());
-    RowVectorXi pick = RowVectorXi::Zero(nchPresent);
+    std::vector<int> pick(static_cast<std::size_t>(nchPresent));
 
     std::int32_t kind;
     std::int32_t k;
@@ -265,23 +264,23 @@ RowVectorXi InfoBase::pick_types(const std::string& meg, bool eeg, bool stim, co
 
         if ((kind == FIFFV_MEG_CH || kind == FIFFV_REF_MEG_CH)) {
             if (meg == "all") {
-                pick(k) = 1;
+                pick[k] = 1;
             } else if (meg == "grad" && this->chs[k].unit == FIFF_UNIT_T_M) {
-                pick(k) = 1;
+                pick[k] = 1;
             } else if (meg == "mag" && this->chs[k].unit == FIFF_UNIT_T) {
-                pick(k) = 1;
+                pick[k] = 1;
             }
         } else if (kind == FIFFV_EEG_CH && eeg)
-            pick(k) = 1;
+            pick[k] = 1;
         else if (kind == FIFFV_STIM_CH && stim)
-            pick(k) = 1;
+            pick[k] = 1;
     }
 
     // restrict channels to selection if provided
     std::int32_t p = 0;
     StringList myinclude;
     for (k = 0; k < nchPresent; ++k) {
-        if (pick(0, k)) {
+        if (pick[k]) {
             myinclude.push_back(this->ch_names[static_cast<std::size_t>(k)]);
             ++p;
         }
@@ -289,7 +288,7 @@ RowVectorXi InfoBase::pick_types(const std::string& meg, bool eeg, bool stim, co
     myinclude.insert(myinclude.end(), include.begin(), include.end());
     p += static_cast<std::int32_t>(include.size());
 
-    RowVectorXi sel;
+    std::vector<int> sel;
     if (p != 0)
         sel = InfoBase::pick_channels(this->ch_names, myinclude, exclude);
 
@@ -298,32 +297,29 @@ RowVectorXi InfoBase::pick_types(const std::string& meg, bool eeg, bool stim, co
 
 //=============================================================================================================
 
-RowVectorXi InfoBase::pick_types(bool meg, bool eeg, bool stim, const StringList& include, const StringList& exclude) const
+std::vector<int> InfoBase::pick_types(bool meg, bool eeg, bool stim, const StringList& include, const StringList& exclude) const
 {
     return this->pick_types(std::string(meg ? "all" : ""), eeg, stim, include, exclude);
 }
 
 //=============================================================================================================
 
-RowVectorXi InfoBase::pick_channels(const StringList& ch_names, const StringList& include, const StringList& exclude)
+std::vector<int> InfoBase::pick_channels(const StringList& ch_names, const StringList& include, const StringList& exclude)
 {
-    RowVectorXi sel = RowVectorXi::Zero(static_cast<Index>(ch_names.size()));
+    std::vector<int> sel;
     std::unordered_set<std::string> selected;
-    std::int32_t count = 0;
     for (std::size_t k = 0; k < ch_names.size(); ++k) {
         const std::string& name = ch_names[k];
         if ((include.empty() || has_channel(include, name)) && !has_channel(exclude, name) && selected.insert(name).second) {
-            sel[count] = static_cast<int>(k);
-            ++count;
+            sel.push_back(static_cast<int>(k));
         }
     }
-    sel.conservativeResize(count);
     return sel;
 }
 
 //=============================================================================================================
 
-InfoBase InfoBase::pick_info(const RowVectorXi* sel) const
+InfoBase InfoBase::pick_info(const std::vector<int>* sel) const
 {
     InfoBase res = *this; //new Info(this);
     if (sel == nullptr)
@@ -333,13 +329,11 @@ InfoBase InfoBase::pick_info(const RowVectorXi* sel) const
     res.chs.clear();
     res.ch_names.clear();
 
-    std::int32_t idx;
-    for (std::int32_t i = 0; i < sel->size(); ++i) {
-        idx = (*sel)(0, i);
+    for (const int idx : *sel) {
         res.chs.push_back(this->chs[idx]);
         res.ch_names.push_back(this->ch_names[static_cast<std::size_t>(idx)]);
     }
-    res.nchan = sel->size();
+    res.nchan = static_cast<int>(sel->size());
     std::erase_if(res.bads, [&res](const std::string& bad) { return res.channelIndex(bad) < 0; });
 
     return res;

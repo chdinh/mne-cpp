@@ -35,6 +35,7 @@
 //=============================================================================================================
 
 #include "dsp_global.h"
+#include <mne/math/matrix.h>
 
 #include <mne/base/error.h>
 
@@ -172,7 +173,7 @@ struct BadSpan
 [[nodiscard]] DSPSHARED_EXPORT EpochGroup cut_epochs(const Eigen::MatrixXd& data,
                                                      const Info& info,
                                                      int first_samp,
-                                                     const Eigen::MatrixXi& events,
+                                                     MatrixView<const int> events,
                                                      int event_id,
                                                      const EpochParameters& parameters,
                                                      const Eigen::MatrixXd& projector,
@@ -225,7 +226,7 @@ struct BadSpan
 [[nodiscard]] DSPSHARED_EXPORT Expected<Covariance> epochs_covariance(const Eigen::MatrixXd& data,
                                                                       const Info& info,
                                                                       int first_samp,
-                                                                      const Eigen::MatrixXi& events,
+                                                                      MatrixView<const int> events,
                                                                       const std::vector<int>& event_ids,
                                                                       const EpochParameters& parameters,
                                                                       const Eigen::MatrixXd& projector,
@@ -343,7 +344,7 @@ struct BadSpan
  *
  * @since 3.0.0
  */
-[[nodiscard]] DSPSHARED_EXPORT Eigen::MatrixXi fixed_length_events(int first_samp, int last_samp, double sfreq, int id, double start, std::optional<double> stop, double duration);
+[[nodiscard]] DSPSHARED_EXPORT Matrix<int> fixed_length_events(int first_samp, int last_samp, double sfreq, int id, double start, std::optional<double> stop, double duration);
 
 //=============================================================================================================
 /**
@@ -365,7 +366,7 @@ struct BadSpan
  *
  * @since 3.0.0
  */
-DSPSHARED_EXPORT Expected<void> resample_raw(Info& info, Eigen::MatrixXd& data, int& first_samp, double sfreq, Eigen::MatrixXi* events = nullptr, const std::string& method = "fft");
+DSPSHARED_EXPORT Expected<void> resample_raw(Info& info, Eigen::MatrixXd& data, int& first_samp, double sfreq, Matrix<int>* events = nullptr, const std::string& method = "fft");
 
 } // namespace mne
 

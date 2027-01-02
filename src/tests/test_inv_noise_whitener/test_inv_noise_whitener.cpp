@@ -165,7 +165,10 @@ void TestInvNoiseWhitener::testSameAsExamples()
     const MatrixXd matrix = compute_whitener(m_noiseCov.prepare_noise_cov(m_evoked.info, channels)).first;
     Forward expectedFwd = m_fwd.pick_channels(channels);
     Evoked expectedEvoked = m_evoked.pick_channels(channels);
-    expectedFwd.sol.data = matrix * expectedFwd.sol.data;
+    {
+        const Eigen::MatrixXd value = matrix * Eigen::Map<const Eigen::MatrixXd>(expectedFwd.sol.data.data_handle(), static_cast<Eigen::Index>(expectedFwd.sol.data.extent(0)), static_cast<Eigen::Index>(expectedFwd.sol.data.extent(1)));
+        expectedFwd.sol.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     expectedEvoked.data = matrix * expectedEvoked.data;
 
     MNE_VERIFY(whitener.channels() == channels);

@@ -67,9 +67,7 @@ namespace mne
 
 static Eigen::MatrixXd defaultMatrixXd = Eigen::MatrixXd::Constant(1, 1, -1);
 const static Eigen::MatrixXd defaultConstMatrixXd(0, 0);
-const static Eigen::MatrixXi defaultMatrixXi(0, 0);
 const static Eigen::VectorXi defaultVectorXi;
-const static Eigen::RowVectorXi defaultRowVectorXi;
 
 typedef Eigen::Matrix<std::int16_t, Eigen::Dynamic, Eigen::Dynamic> MatrixDau16;
 typedef Eigen::Matrix<short, Eigen::Dynamic, Eigen::Dynamic> MatrixShort;

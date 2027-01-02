@@ -257,7 +257,7 @@ public:
      * @since 3.0.0
      */
     [[nodiscard]] mne::Expected<void> setNodePositions(const mne::Info& fiffInfo,
-                                                       const Eigen::RowVectorXi& picks);
+                                                       std::span<const int> picks);
 
     //=========================================================================================================
     /**

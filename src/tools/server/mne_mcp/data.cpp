@@ -784,13 +784,13 @@ CommandOutcome MCPData::State::events(const JSONObject& params, const Recording&
         }
         cursor += count;
         for (int i = 0; i < changes->num_events(); ++i) {
-            const int code = changes->events(i, 2);
-            if ((mode == "onset" && code == 0) || (mode == "increasing" && code <= changes->events(i, 1))) {
+            const int code = changes->events[i, 2];
+            if ((mode == "onset" && code == 0) || (mode == "increasing" && code <= changes->events[i, 1])) {
                 continue;
             }
-            const auto sample = changes->events(i, 0);
+            const auto sample = changes->events[i, 0];
             const auto offset = static_cast<std::int64_t>(sample) - raw.first_samp;
-            rows.append(JSONObject{{"sample", sample}, {"sample_offset", offset}, {"onset_s", static_cast<double>(offset) / raw.info.sfreq}, {"previous", changes->events(i, 1)}, {"code", code}});
+            rows.append(JSONObject{{"sample", sample}, {"sample_offset", offset}, {"onset_s", static_cast<double>(offset) / raw.info.sfreq}, {"previous", changes->events[i, 1]}, {"code", code}});
             if (rows.size() == limit) {
                 cursor = offset + 1;
                 break;

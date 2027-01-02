@@ -777,7 +777,7 @@ void compareAverages(const std::string& actualPath, const std::string& expectedP
 MatrixXi readFifEvents(const std::string& path)
 {
     auto events = read_events_fif(path);
-    return events ? events->events : MatrixXi();
+    return events ? MatrixXi(Eigen::Map<const MatrixXi>(events->events.data_handle(), static_cast<Index>(events->events.extent(0)), static_cast<Index>(events->events.extent(1)))) : MatrixXi();
 }
 
 /** Compares the events @p actual with @p expected. */
@@ -808,7 +808,7 @@ VectorXd projectorWeights(const Projection& proj, const StringList& names)
     for (std::size_t c = 0; c < names.size(); ++c) {
         const int col = channel_index(proj.data.col_names, names[c]);
         if (col >= 0) {
-            weights(static_cast<Index>(c)) = proj.data.data(0, col);
+            weights(static_cast<Index>(c)) = proj.data.data[0, col];
         }
     }
     return weights;
@@ -1472,7 +1472,7 @@ void TestToolPreprocHelpers::testCovarianceProjectors()
         MNE_COMPARE(item.kind, FIFFV_PROJ_ITEM_FIELD);
         MNE_VERIFY(!item.active);
         MNE_COMPARE(item.data.col_names, cov->names);
-        const auto v = item.data.data.transpose();
+        const auto v = Eigen::Map<const Eigen::MatrixXd>(item.data.data.data_handle(), static_cast<Eigen::Index>(item.data.data.extent(0)), static_cast<Eigen::Index>(item.data.data.extent(1))).transpose();
         MNE_VERIFY(std::abs(v.norm() - 1.0) < 1e-7);
         MNE_VERIFY((cov->data * v - eigenvalues[i] * v).norm() < 1e-7 * eigenvalues[i]);
     }
@@ -1834,7 +1834,7 @@ void TestToolPreprocHelpers::testCreateCompDataMatchesMneC()
     const mne::JSONObject oracle = m_oracle["comp_matrix"].to_object();
     MNE_COMPARE(matrix.row_names, oracleStrings(oracle["rows"]));
     MNE_COMPARE(matrix.col_names, oracleStrings(oracle["cols"]));
-    MNE_VERIFY((matrix.data - oracleMatrix(oracle["data"])).cwiseAbs().maxCoeff() < 1e-6);
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(matrix.data.data_handle(), static_cast<Eigen::Index>(matrix.data.extent(0)), static_cast<Eigen::Index>(matrix.data.extent(1))) - oracleMatrix(oracle["data"])).cwiseAbs().maxCoeff() < 1e-6);
 }
 
 //=============================================================================================================

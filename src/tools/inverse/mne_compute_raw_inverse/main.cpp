@@ -819,10 +819,10 @@ int main(int argc, char* argv[])
 
         // Pick the raw channels of the inverse operator, in the operator's channel order
         const StringList& invChNames = inverseOperator.noise_cov.names;
-        RowVectorXi picks(static_cast<Index>(invChNames.size()));
+        std::vector<int> picks(static_cast<Index>(invChNames.size()));
         for (int i = 0; i < static_cast<int>(invChNames.size()); ++i) {
-            picks(i) = mne::channel_index(raw.info.ch_names, invChNames[i]);
-            if (picks(i) < 0) {
+            picks[i] = mne::channel_index(raw.info.ch_names, invChNames[i]);
+            if (picks[i] < 0) {
                 return parser.fail("format", std::format("Error: The raw data has no channel {} of the inverse operator.", invChNames[i]));
             }
         }

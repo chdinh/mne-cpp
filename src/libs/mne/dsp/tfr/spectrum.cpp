@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 #include <vector>
 
 //=============================================================================================================
@@ -145,13 +146,13 @@ Spectrum Spectrum::welch(const MatrixXd& matData,
                          int iNfft,
                          double dOverlap,
                          WindowType window,
-                         const RowVectorXi& vecPicks,
+                         std::span<const int> vecPicks,
                          bool bRemoveDc)
 {
     std::vector<int> picks;
     if (vecPicks.size() > 0) {
         picks.reserve(static_cast<std::size_t>(vecPicks.size()));
-        for (int i = 0; i < vecPicks.size(); ++i)
+        for (int i = 0; i < std::ssize(vecPicks); ++i)
             picks.push_back(vecPicks[i]);
     } else {
         picks.reserve(static_cast<std::size_t>(matData.rows()));

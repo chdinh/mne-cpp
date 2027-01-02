@@ -44,6 +44,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <span>
 #include <vector>
 
 //=============================================================================================================
@@ -161,7 +162,7 @@ public:
      */
     static Eigen::MatrixXd applyZeroPhaseMatrix(const Eigen::MatrixXd& matData,
                                                 FilterKernel& kernel,
-                                                const Eigen::RowVectorXi& vecPicks = Eigen::RowVectorXi());
+                                                std::span<const int> vecPicks = {});
 
     //=========================================================================================================
     /**

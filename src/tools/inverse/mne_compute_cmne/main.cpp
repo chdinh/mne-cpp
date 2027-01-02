@@ -176,10 +176,10 @@ static int do_compute(const CommandLineParser& parser)
     const Evoked& evoked = *evokedRead;
     const auto& names = fwd.sol.row_names;
     const bool diagonal = noiseCov.diag && noiseCov.data.cols() == 1;
-    if (std::ssize(names) != fwd.sol.data.rows() || std::ssize(evoked.ch_names()) != evoked.data.rows() ||
+    if (std::ssize(names) != static_cast<Eigen::Index>(fwd.sol.data.extent(0)) || std::ssize(evoked.ch_names()) != evoked.data.rows() ||
         std::ssize(noiseCov.names) != noiseCov.data.rows() || (!diagonal && noiseCov.data.rows() != noiseCov.data.cols()))
         return parser.fail("format", "Forward, covariance and evoked matrices must match their channel lists.");
-    const int nSources = static_cast<int>(fwd.sol.data.cols());
+    const int nSources = static_cast<int>(static_cast<Eigen::Index>(fwd.sol.data.extent(1)));
     const auto vertno = fwd.src.get_vertno();
     const auto vertices = fwd.src.all_vertices();
     if (nSources <= 0 || std::ssize(vertices) != nSources || vertno.empty() || vertno.size() > 2 ||
@@ -219,7 +219,7 @@ static int do_compute(const CommandLineParser& parser)
     StringList sensors;
     for (int i = 0; i < nChannels; ++i) {
         sensors.push_back(evoked.ch_names()[evokedRows[i]]);
-        matGain.row(i) = fwd.sol.data.row(gainRows[i]);
+        matGain.row(i) = Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))).row(gainRows[i]);
         matEvoked.row(i) = evoked.data.row(evokedRows[i]);
         for (int j = 0; j < nChannels; ++j)
             matNoiseCovPicked(i, j) = diagonal ? (i == j ? noiseCov.data(covRows[i], 0) : 0.0) : noiseCov.data(covRows[i], covRows[j]);
@@ -233,11 +233,11 @@ static int do_compute(const CommandLineParser& parser)
     projections.insert(projections.end(), noiseCov.projs.begin(), noiseCov.projs.end());
     for (auto& projection : projections)
         projection.active = true;
-    MatrixXd projector;
+    mne::Matrix<double> projector;
     if (Projection::make_projector(projections, sensors, projector, {}) > 0) {
-        matGain = projector * matGain;
-        matEvoked = projector * matEvoked;
-        matNoiseCovPicked = projector * matNoiseCovPicked * projector.transpose();
+        matGain = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * matGain;
+        matEvoked = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * matEvoked;
+        matNoiseCovPicked = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * matNoiseCovPicked * Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))).transpose();
     }
     if (!parser.json_output())
         std::println("{} channels, {} sources, {} samples (tmin={:g} s, tstep={:g} ms)", nChannels, nSources, matEvoked.cols(), tmin, tstep * 1000.0f);

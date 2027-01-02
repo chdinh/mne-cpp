@@ -63,9 +63,13 @@ Expected<void> PositionSet::append(const PositionSet& other)
     if (other.m_frame != m_frame) {
         return frame_mismatch("PositionSet::append", other.m_frame, m_frame);
     }
-    const Eigen::Index rows = m_rr.rows();
-    m_rr.conservativeResize(rows + other.m_rr.rows(), Eigen::NoChange);
-    m_rr.bottomRows(other.m_rr.rows()) = other.m_rr;
+    Matrix<float> all(m_rr.extent(0) + other.m_rr.extent(0), 3);
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        const auto joined = column(all, axis);
+        const auto end = std::ranges::copy(column(std::as_const(m_rr), axis), joined.begin()).out;
+        std::ranges::copy(column(other.m_rr, axis), end);
+    }
+    m_rr = std::move(all);
     return {};
 }
 
@@ -76,10 +80,11 @@ Expected<void> PositionSet::append(const Position& position)
     if (position.frame() != m_frame) {
         return frame_mismatch("PositionSet::append", position.frame(), m_frame);
     }
-    const Eigen::Index rows = m_rr.rows();
-    m_rr.conservativeResize(rows + 1, Eigen::NoChange);
-    m_rr.row(rows) = position.r().transpose();
-    return {};
+    Matrix<float> one(1, 3);
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        one[0, axis] = position.r()[axis];
+    }
+    return append(PositionSet(one, m_frame));
 }
 
 //=============================================================================================================

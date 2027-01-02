@@ -267,11 +267,11 @@ void test_processing()
     CHECK(unchanged.size() == inputSamples.size() && std::equal(data.data(), data.data() + data.size(), unchanged.data_handle()));
 
     // Fixed-length events as mne.make_fixed_length_events: start, step and the last full segment
-    const Eigen::MatrixXi events = fixed_length_events(100, 1099, 100.0, 7, 0.0, std::nullopt, 2.0);
-    CHECK(events.rows() == 5 && events.cols() == 3);
-    CHECK(events(0, 0) == 100 && events(4, 0) == 900 && events(2, 2) == 7);
-    const Eigen::MatrixXi stopped = fixed_length_events(100, 1099, 100.0, 1, 1.0, 5.0, 1.0);
-    CHECK(stopped.rows() == 4 && stopped(0, 0) == 200);
+    const auto events = fixed_length_events(100, 1099, 100.0, 7, 0.0, std::nullopt, 2.0);
+    CHECK(static_cast<Eigen::Index>(events.extent(0)) == 5 && static_cast<Eigen::Index>(events.extent(1)) == 3);
+    CHECK((events[0, 0]) == 100 && (events[4, 0]) == 900 && (events[2, 2]) == 7);
+    const auto stopped = fixed_length_events(100, 1099, 100.0, 1, 1.0, 5.0, 1.0);
+    CHECK(static_cast<Eigen::Index>(stopped.extent(0)) == 4 && (stopped[0, 0]) == 200);
 }
 
 //=============================================================================================================
@@ -284,7 +284,7 @@ void test_session_recovery(const std::filesystem::path& dir, viz::Application& a
     const auto projector = [](double a, double b, bool active) {
         Eigen::MatrixXd vector(1, 2);
         vector << a, b;
-        NamedMatrix data(1, 2, {"SSP"}, {"EEG 002", "EEG 001"}, vector);
+        NamedMatrix data(1, 2, {"SSP"}, {"EEG 002", "EEG 001"}, mne::to_matrix(mne::MatrixView<const double>(vector.data(), static_cast<std::size_t>(vector.rows()), static_cast<std::size_t>(vector.cols()))));
         return Projection(1, active, "Repeated name", data);
     };
     const auto first = projector(0.6, 0.8, true);
@@ -421,7 +421,7 @@ void test_raw_exports(const std::filesystem::path& dir)
             info.chs.push_back(ch);
         }
         Eigen::RowVectorXd cals;
-        auto stream = FIFFStream::start_writing_raw(source, info, cals, Eigen::MatrixXi(), true, FIFFT_INT);
+        auto stream = FIFFStream::start_writing_raw(source, info, cals, {}, true, FIFFT_INT);
         CHECK(stream);
         if (!stream) {
             return;
@@ -898,7 +898,9 @@ void test_commands(const std::filesystem::path& dir)
         CHECK(relative_difference(reread.data(), reference) < 1e-12);
 
         // The epoch reader runs before baseline and projection; SSP fitting requests only a subset of rows.
-        const auto expectedCov = epochs_covariance(reference, session.info(), session.first_sample(), session.events(), {1, 2},
+        const Eigen::MatrixXi& shownEvents = session.events();
+        const mne::MatrixView<const int> eventTable(shownEvents.data(), static_cast<std::size_t>(shownEvents.rows()), static_cast<std::size_t>(shownEvents.cols()));
+        const auto expectedCov = epochs_covariance(reference, session.info(), session.first_sample(), eventTable, {1, 2},
                                                    session.epoch_parameters(), session.projector(), session.bad_spans(), std::nullopt, 0.0);
         run(application, "browse.covariance.epochs", JSONObject{{"event_ids", JSONArray{1, 2}}, {"tmax", 0.0}});
         CHECK(expectedCov && session.covariance() && expectedCov->nfree == session.covariance()->covariance.nfree &&
@@ -912,7 +914,7 @@ void test_commands(const std::filesystem::path& dir)
             for (std::size_t i = 0; i < expectedProjs->size() && before + i < session.projectors().size(); ++i) {
                 const auto& got = session.projectors()[before + i].data;
                 const auto& want = (*expectedProjs)[i].data;
-                CHECK(got.col_names == want.col_names && relative_difference(got.data, want.data) < 1e-12);
+                CHECK(got.col_names == want.col_names && relative_difference(Eigen::Map<const Eigen::MatrixXd>(got.data.data_handle(), static_cast<Eigen::Index>(got.data.extent(0)), static_cast<Eigen::Index>(got.data.extent(1))), Eigen::Map<const Eigen::MatrixXd>(want.data.data_handle(), static_cast<Eigen::Index>(want.data.extent(0)), static_cast<Eigen::Index>(want.data.extent(1)))) < 1e-12);
             }
         }
         run(application, "edit.undo");
@@ -1196,7 +1198,7 @@ void test_sample_data(const std::filesystem::path& dir)
         const Projection& proj = session.projectors().at(3 + k);
         CHECK(proj.desc == wanted.at(k)["desc"].to_std_string());
         CHECK(proj.data.ncol == wanted.at(k)["channels"].to_integer());
-        Eigen::RowVectorXd vector = proj.data.data.row(0);
+        Eigen::RowVectorXd vector = Eigen::Map<const Eigen::MatrixXd>(proj.data.data.data_handle(), static_cast<Eigen::Index>(proj.data.data.extent(0)), static_cast<Eigen::Index>(proj.data.data.extent(1))).row(0);
         Eigen::Index largest = 0;
         vector.cwiseAbs().maxCoeff(&largest);
         vector *= vector(largest) < 0.0 ? -1.0 : 1.0;

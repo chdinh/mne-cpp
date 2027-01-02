@@ -421,7 +421,7 @@ void test_locate(const Forward& fwd, const Forward& clustered)
         CHECK(located->hemi == hemi && located->space == hemi && located->index == SourceIndex(k) && located->vertex == vertex && !located->label.valid());
         CHECK(located->vertices == std::vector<VertexIndex>{vertex});
         // The position carries the frame of the source space: head coordinates in a forward solution, as in MNE-Python
-        CHECK(located->position.r() == fwd.src[hemi].rr.row(vertex.value()).transpose() && located->position.frame() == fwd.src[hemi].coord_frame);
+        CHECK(Eigen::Map<const Eigen::Vector3f>(located->position.r().data()) == fwd.src[hemi].rr.row(vertex.value()).transpose() && located->position.frame() == fwd.src[hemi].coord_frame);
         CHECK(located->position.frame() == FIFFV_COORD_HEAD);
         CHECK(located->name == std::string(hemi == 0 ? "lh" : "rh") + " vertex " + std::to_string(vertex.value()));
     }
@@ -794,10 +794,10 @@ void test_sensors(const Info& info, const Transform& headMri)
             r = Eigen::Map<const Eigen::MatrixX3f>(info.dev_head_t.apply_trans(mne::MatrixView<const float>(r.data(), r.rows(), 3)).data_handle(), r.rows(), 3);
         }
         r = Eigen::Map<const Eigen::MatrixX3f>(headMri.apply_trans(mne::MatrixView<const float>(r.data(), r.rows(), 3)).data_handle(), r.rows(), 3);
-        largest = std::max(largest, (positions->rr().row(static_cast<Eigen::Index>(i)) - r.row(0)).norm());
+        largest = std::max(largest, (Eigen::Map<const Eigen::MatrixXf>(positions->rr().data_handle(), static_cast<Eigen::Index>(positions->rr().extent(0)), static_cast<Eigen::Index>(positions->rr().extent(1))).row(static_cast<Eigen::Index>(i)) - r.row(0)).norm());
     }
     CHECK(largest < 1e-6f);
-    CHECK((positions->rr() - inverse->rr()).cwiseAbs().maxCoeff() < 1e-6f);
+    CHECK((Eigen::Map<const Eigen::MatrixX3f>(positions->rr().data_handle(), static_cast<Eigen::Index>(positions->rr().extent(0)), 3) - Eigen::Map<const Eigen::MatrixX3f>(inverse->rr().data_handle(), static_cast<Eigen::Index>(inverse->rr().extent(0)), 3)).cwiseAbs().maxCoeff() < 1e-6f);
 
     // Wrong input
     CHECK(!GeometryInfo::channelPositionsInMri(info, {static_cast<int>(info.chs.size())}, headMri).has_value());
@@ -841,7 +841,7 @@ void test_frames(const Info& info, const Transform& headMri, const std::array<Fr
             CHECK(electrodes.append(Position(ch.chpos.r0, ch.coord_frame)).has_value());
         }
     }
-    const PositionSet surface(white[0].rr(), FIFFV_COORD_MRI);
+    const PositionSet surface(mne::MatrixView<const float>(white[0].rr().data(), static_cast<std::size_t>(white[0].rr().rows()), 3), FIFFV_COORD_MRI);
     CHECK(electrodes.size() == 60);
 
     // Head-frame electrodes are not drawn on the MRI-frame surface, nor combined with its vertices
@@ -854,7 +854,8 @@ void test_frames(const Info& info, const Transform& headMri, const std::array<Fr
     CHECK(inMri.has_value());
     if (inMri) {
         const auto projected = GeometryInfo::projectSensors(surface, *inMri);
-        const auto direct = GeometryInfo::projectSensors(surface, PositionSet(Eigen::Map<const Eigen::MatrixX3f>(headMri.apply_trans(mne::MatrixView<const float>(electrodes.rr().data(), electrodes.rr().rows(), 3)).data_handle(), electrodes.rr().rows(), 3), FIFFV_COORD_MRI));
+        const mne::Matrix<float> moved = headMri.apply_trans(electrodes.rr());
+        const auto direct = GeometryInfo::projectSensors(surface, PositionSet(moved, FIFFV_COORD_MRI));
         CHECK(projected.has_value() && direct.has_value() && *projected == *direct && projected->size() == 60);
         CHECK(combined.append(*inMri).has_value() && combined.size() == surface.size() + 60);
     }

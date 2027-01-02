@@ -387,7 +387,7 @@ void TestIoAnnotationsPython::rawFilesKeepTheirAnnotations()
     // A part of the data, as raw.save(tmin=2.0, tmax=6.0): every annotation is written, the reader crops them
     const std::filesystem::path cropped = m_tempDir.file_path("cropped_" + file);
     const int from = wanted.value("cropped_first_samp").to_int();
-    MNE_VERIFY(write_raw_fif(cropped, raw, Eigen::RowVectorXi(), 1, from, from + wanted.value("cropped_n_times").to_int() - 1));
+    MNE_VERIFY(write_raw_fif(cropped, raw, std::vector<int>(), 1, from, from + wanted.value("cropped_n_times").to_int() - 1));
     const Raw part = read_raw_fif(cropped).value();
     MNE_COMPARE(part.first_samp, from);
     compare_placed(part, wanted.value("cropped").to_object());

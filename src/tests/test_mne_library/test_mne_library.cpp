@@ -839,7 +839,7 @@ void TestMneLibrary::inverseOp_readFullFile()
 
     const InverseOperator inv(invPath);
 
-    MNE_VERIFY(inv.eigen_fields.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)) > 0);
     MNE_VERIFY(inv.source_cov.data.rows() > 0);
 }
 
@@ -1095,7 +1095,7 @@ void TestMneLibrary::forwardSolution_computeDepthPrior()
     if (fwdMeg.empty())
         MNE_SKIP("No MEG forward");
 
-    Eigen::MatrixXd Gain = fwdMeg.sol.data.cast<double>();
+    Eigen::MatrixXd Gain = Eigen::Map<const Eigen::MatrixXd>(fwdMeg.sol.data.data_handle(), static_cast<Eigen::Index>(fwdMeg.sol.data.extent(0)), static_cast<Eigen::Index>(fwdMeg.sol.data.extent(1)));
     Covariance depth_prior = Forward::compute_depth_prior(
         Gain, raw.info, fwdMeg.isFixedOrient(), 0.8, 10.0);
     MNE_VERIFY(depth_prior.data.rows() > 0);
@@ -1118,7 +1118,7 @@ void TestMneLibrary::forwardSolution_pickRegions()
 
     Raw raw = read_raw_fif(rawPath()).value();
     Covariance depthPrior = Forward::compute_depth_prior(
-        fwd.sol.data, raw.info, (fwd.source_ori == FIFFV_MNE_FIXED_ORI));
+        Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))), raw.info, (fwd.source_ori == FIFFV_MNE_FIXED_ORI));
     MNE_VERIFY(depthPrior.data.rows() > 0);
 
     Covariance orientPrior = fwd.compute_orient_prior(0.2f);
@@ -1140,7 +1140,7 @@ void TestMneLibrary::namedMatrix_readFromStream()
     if (fwd.empty())
         MNE_SKIP("Could not read forward solution");
 
-    MNE_VERIFY(fwd.sol.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(fwd.sol.data.extent(0)) > 0);
     MNE_VERIFY(fwd.sol.nrow > 0);
     MNE_VERIFY(fwd.sol.ncol > 0);
 }
@@ -1176,8 +1176,8 @@ void TestMneLibrary::epochData_pickChannels()
         list.push_back(epoch);
     }
 
-    RowVectorXi sel(3);
-    sel << 0, 2, 4;
+    std::vector<int> sel(3);
+    sel = {0, 2, 4};
     list.pick_channels(sel);
     MNE_COMPARE(list[0]->data.rows(), 3);
 }
@@ -1223,7 +1223,7 @@ void TestMneLibrary::epochData_readEpochs()
     }
 
     std::map<std::string, double> reject;
-    Epochs epochList = Epochs::readEpochs(raw, events, -0.1f, 0.3f, 1, reject);
+    Epochs epochList = Epochs::readEpochs(raw, mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())), -0.1f, 0.3f, 1, reject);
     // epochs = mne.Epochs(raw, events, 1, tmin=-0.1, tmax=0.3, baseline=None, proj=False): 5 x 376 x 121, both ends
     // rounded; epochs.get_data(picks=np.arange(376))[0, 0, 0] and [4, 0, 120], and
     // np.linalg.norm(epochs.average(picks=np.arange(306)).data) (mne 1.11)
@@ -1545,7 +1545,7 @@ void TestMneLibrary::inverseOp_makeSmallChannelSet()
 
     // Make inverse operator
     InverseOperator inv = InverseOperator::make_inverse_operator(info, fwd, noiseCov, 0.2f, 0.8f);
-    MNE_VERIFY(inv.eigen_fields.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)) > 0);
 }
 
 void TestMneLibrary::inverseOp_writeReadRoundTrip()
@@ -1556,13 +1556,13 @@ void TestMneLibrary::inverseOp_writeReadRoundTrip()
         MNE_SKIP("Inverse operator file not found");
 
     const InverseOperator inv(invPath);
-    MNE_VERIFY(inv.eigen_fields.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)) > 0);
 
     mne::TemporaryDirectory dir;
     const std::filesystem::path path = dir.file_path("round-trip-inv.fif");
     MNE_VERIFY(inv.write(path));
     const InverseOperator inv2(path);
-    MNE_COMPARE(inv2.eigen_fields.data.rows(), inv.eigen_fields.data.rows());
+    MNE_COMPARE(static_cast<Eigen::Index>(inv2.eigen_fields.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)));
     MNE_COMPARE(inv2.source_cov.data.rows(), inv.source_cov.data.rows());
 }
 
@@ -1575,7 +1575,7 @@ void TestMneLibrary::inverseOp_checkChNames()
     const InverseOperator inv(invPath);
 
     // Inverse operator should have channel names
-    MNE_VERIFY(inv.eigen_fields.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)) > 0);
     MNE_VERIFY(inv.noise_cov.names.size() > 0);
 }
 

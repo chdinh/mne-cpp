@@ -48,11 +48,42 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 using mne::ErrorCode;
 using mne::Expected;
 using mne::fail;
+
+//=============================================================================================================
+// DEFINE STATIC METHODS
+//=============================================================================================================
+
+namespace
+{
+
+/** One event: sample, value before, value after. */
+using Row = std::array<int, 3>;
+
+std::vector<Row> rows_of(MatrixView<const int> events)
+{
+    std::vector<Row> rows(events.extent(0));
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        rows[i] = {events[i, 0], events[i, 1], events[i, 2]};
+    }
+    return rows;
+}
+
+Matrix<int> table_of(const std::vector<Row>& rows)
+{
+    Matrix<int> events(rows.size(), 3);
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        for (std::size_t column = 0; column < 3; ++column) {
+            events[i, column] = rows[i][column];
+        }
+    }
+    return events;
+}
+
+} // namespace
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
@@ -83,7 +114,7 @@ Expected<Events> Events::find_events_in(const Raw& raw, std::string_view stim_ch
     const auto stop = start + count;
     constexpr std::size_t block = 4096;
     std::vector<double> data(std::min(stop - offset, block));
-    std::vector<std::array<int, 3>> rows;
+    std::vector<Row> rows;
     int previous = 0;
     while (offset < stop) {
         const auto size = std::min(stop - offset, block);
@@ -105,14 +136,7 @@ Expected<Events> Events::find_events_in(const Raw& raw, std::string_view stim_ch
         }
         offset += size;
     }
-    Events out;
-    out.events.resize(static_cast<Eigen::Index>(rows.size()), 3);
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        for (int column = 0; column < 3; ++column) {
-            out.events(static_cast<Eigen::Index>(i), column) = rows[i][static_cast<std::size_t>(column)];
-        }
-    }
-    return out;
+    return Events(table_of(rows));
 }
 
 //=============================================================================================================
@@ -144,13 +168,13 @@ Expected<int> Events::stimulus_channel(const Raw& raw, std::string_view name, bo
 
 //=============================================================================================================
 
-bool Events::match_event(const AverageCategory& cat, const MatrixXi& events, int event_idx)
+bool Events::match_event(const AverageCategory& cat, MatrixView<const int> events, int event_idx)
 {
-    if (event_idx < 0 || event_idx >= events.rows())
+    if (event_idx < 0 || event_idx >= static_cast<int>(events.extent(0)))
         return false;
 
-    int evFrom = events(event_idx, 1);
-    int evTo = events(event_idx, 2);
+    int evFrom = events[event_idx, 1];
+    int evTo = events[event_idx, 2];
 
     // Check if any of the category's event codes match
     bool match = false;
@@ -168,9 +192,9 @@ bool Events::match_event(const AverageCategory& cat, const MatrixXi& events, int
     if (cat.prevEvent != 0) {
         bool found = false;
         for (int j = event_idx - 1; j >= 0; --j) {
-            if ((events(j, 1) & ~cat.prevIgnore) == 0) {
+            if ((events[j, 1] & ~cat.prevIgnore) == 0) {
                 found = true;
-                match = match && ((events(j, 2) & ~cat.prevIgnore) == cat.prevEvent);
+                match = match && ((events[j, 2] & ~cat.prevIgnore) == cat.prevEvent);
                 break;
             }
         }
@@ -181,10 +205,10 @@ bool Events::match_event(const AverageCategory& cat, const MatrixXi& events, int
     // Check next event constraint
     if (cat.nextEvent != 0) {
         bool found = false;
-        for (int j = event_idx + 1; j < events.rows(); ++j) {
-            if ((events(j, 1) & ~cat.nextIgnore) == 0) {
+        for (int j = event_idx + 1; j < static_cast<int>(events.extent(0)); ++j) {
+            if ((events[j, 1] & ~cat.nextIgnore) == 0) {
                 found = true;
-                match = match && ((events(j, 2) & ~cat.nextIgnore) == cat.nextEvent);
+                match = match && ((events[j, 2] & ~cat.nextIgnore) == cat.nextEvent);
                 break;
             }
         }
@@ -197,67 +221,40 @@ bool Events::match_event(const AverageCategory& cat, const MatrixXi& events, int
 
 //=============================================================================================================
 
-namespace
-{
-
-/** The rows of @p events whose flag is set, in order. */
-MatrixXi selectRows(const MatrixXi& events, const std::vector<bool>& keep)
-{
-    MatrixXi out(std::count(keep.cbegin(), keep.cend(), true), events.cols());
-    Index r = 0;
-    for (Index i = 0; i < events.rows(); ++i) {
-        if (keep[i])
-            out.row(r++) = events.row(i);
-    }
-    return out;
-}
-
-} // namespace
-
-//=============================================================================================================
-
 Events Events::pick(const std::vector<int>& include, const std::vector<int>& exclude, bool step) const
 {
-    std::vector<bool> keep(static_cast<std::size_t>(events.rows()));
-    for (Index i = 0; i < events.rows(); ++i) {
-        keep[static_cast<std::size_t>(i)] = !include.empty()
-            ? std::ranges::contains(include, events(i, 2)) || (step && std::ranges::contains(include, events(i, 1)))
-            : !(std::ranges::contains(exclude, events(i, 2)) || (step && std::ranges::contains(exclude, events(i, 1))));
-    }
-    Events out;
-    out.events = selectRows(events, keep);
-    return out;
+    std::vector<Row> rows = rows_of(events);
+    std::erase_if(rows, [&](const Row& row) {
+        const auto listed = [&](const std::vector<int>& codes) {
+            return std::ranges::contains(codes, row[2]) || (step && std::ranges::contains(codes, row[1]));
+        };
+        return include.empty() ? listed(exclude) : !listed(include);
+    });
+    return Events(table_of(rows));
 }
 
 //=============================================================================================================
 
 Events Events::merge(const std::vector<int>& ids, int new_id, bool replace_events) const
 {
-    Events out;
-    out.events = events;
-    std::vector<bool> touched(events.rows(), false);
-    for (Index i = 0; i < events.rows(); ++i) {
-        for (int col = 1; col <= 2; ++col) {
-            if (std::ranges::find(ids, events(i, col)) != ids.end()) {
-                out.events(i, col) = new_id;
-                touched[i] = true;
+    std::vector<Row> rows = rows_of(events);
+    std::vector<Row> originals;
+    for (Row& row : rows) {
+        const Row original = row;
+        for (const std::size_t column : {1U, 2U}) {
+            if (std::ranges::contains(ids, row[column])) {
+                row[column] = new_id;
             }
+        }
+        if (row != original) {
+            originals.push_back(original);
         }
     }
     if (!replace_events) {
-        const MatrixXi originals = selectRows(events, touched);
-        MatrixXi all(out.events.rows() + originals.rows(), 3);
-        all << out.events, originals;
-        std::vector<Index> order(all.rows());
-        std::iota(order.begin(), order.end(), 0);
-        std::stable_sort(order.begin(), order.end(), [&all](Index a, Index b) {
-            return std::lexicographical_compare(all.row(a).begin(), all.row(a).end(), all.row(b).begin(), all.row(b).end());
-        });
-        out.events.resize(all.rows(), 3);
-        for (Index i = 0; i < all.rows(); ++i)
-            out.events.row(i) = all.row(order[i]);
+        rows.insert(rows.end(), originals.begin(), originals.end());
+        std::ranges::stable_sort(rows);
     }
-    return out;
+    return Events(table_of(rows));
 }
 
 //=============================================================================================================
@@ -265,11 +262,13 @@ Events Events::merge(const std::vector<int>& ids, int new_id, bool replace_event
 std::map<int, int> Events::count(const std::vector<int>& ids) const
 {
     std::map<int, int> counts;
-    for (const int id : ids)
+    for (const int id : ids) {
         counts.emplace(id, 0);
-    for (Index i = 0; i < events.rows(); ++i) {
-        if (ids.empty() || counts.contains(events(i, 2)))
-            ++counts[events(i, 2)];
+    }
+    for (const Row& row : rows_of(events)) {
+        if (ids.empty() || counts.contains(row[2])) {
+            ++counts[row[2]];
+        }
     }
     return counts;
 }
@@ -278,74 +277,78 @@ std::map<int, int> Events::count(const std::vector<int>& ids) const
 
 Events Events::concatenate(const std::vector<Events>& events, const std::vector<int>& first_samps, const std::vector<int>& last_samps)
 {
-    Events out;
-    if (events.empty() || events.size() != first_samps.size() || events.size() != last_samps.size())
-        return out;
-    Index rows = 0;
-    for (const Events& e : events)
-        rows += e.events.rows();
-    out.events.resize(rows, 3);
-    Index r = 0;
+    if (events.empty() || events.size() != first_samps.size() || events.size() != last_samps.size()) {
+        return {};
+    }
+    std::vector<Row> all;
     int offset = 0;
     for (std::size_t k = 0; k < events.size(); ++k) {
-        MatrixXi shifted = events[k].events;
-        if (k > 0)
-            shifted.col(0).array() += offset + first_samps[0] - first_samps[k];
-        out.events.middleRows(r, shifted.rows()) = shifted;
-        r += shifted.rows();
+        for (Row row : rows_of(events[k].events)) {
+            if (k > 0) {
+                row[0] += offset + first_samps[0] - first_samps[k];
+            }
+            all.push_back(row);
+        }
         offset += last_samps[k] - first_samps[k] + 1;
     }
-    return out;
+    return Events(table_of(all));
 }
 
 //=============================================================================================================
 
-Events Events::find_stim_steps(const MatrixXi& stim_data, int first_samp, std::optional<int> pad_start, std::optional<int> pad_stop, int merge)
+Events Events::find_stim_steps(MatrixView<const int> stim_data, int first_samp, std::optional<int> pad_start, std::optional<int> pad_stop, int merge)
 {
-    std::vector<RowVector3i> steps;
-    for (Index t = 0; t + 1 < stim_data.cols(); ++t) {
-        if ((stim_data.col(t + 1).array() != stim_data.col(t).array()).all())
-            steps.emplace_back(static_cast<int>(t + 1) + first_samp, stim_data(0, t), stim_data(0, t + 1));
+    std::vector<Row> steps;
+    for (std::size_t t = 0; t + 1 < stim_data.extent(1); ++t) {
+        bool all = true;
+        for (std::size_t channel = 0; channel < stim_data.extent(0); ++channel) {
+            all = all && stim_data[channel, t + 1] != stim_data[channel, t];
+        }
+        if (all && stim_data.extent(0) > 0) {
+            steps.push_back({static_cast<int>(t + 1) + first_samp, stim_data[0, t], stim_data[0, t + 1]});
+        }
     }
-    Events out;
-    if (steps.empty())
-        return out;
-    if (pad_start && steps.front()(1) != *pad_start)
-        steps.insert(steps.begin(), RowVector3i(0, *pad_start, steps.front()(1)));
-    if (pad_stop && steps.back()(2) != *pad_stop)
-        steps.emplace_back(static_cast<int>(stim_data.cols()) + first_samp, steps.back()(2), *pad_stop);
+    if (steps.empty()) {
+        return {};
+    }
+    if (pad_start && steps.front()[1] != *pad_start) {
+        steps.insert(steps.begin(), Row{0, *pad_start, steps.front()[1]});
+    }
+    if (pad_stop && steps.back()[2] != *pad_stop) {
+        steps.push_back({static_cast<int>(stim_data.extent(1)) + first_samp, steps.back()[2], *pad_stop});
+    }
     if (merge != 0) {
-        const size_t n = steps.size();
-        std::vector<bool> close(n > 0 ? n - 1 : 0);
-        for (size_t i = 0; i + 1 < n; ++i)
-            close[i] = steps[i + 1](0) - steps[i](0) <= std::abs(merge);
-        if (std::find(close.cbegin(), close.cend(), true) != close.cend()) {
+        const std::size_t n = steps.size();
+        std::vector<bool> close(n - 1);
+        for (std::size_t i = 0; i + 1 < n; ++i) {
+            close[i] = steps[i + 1][0] - steps[i][0] <= std::abs(merge);
+        }
+        if (std::ranges::contains(close, true)) {
             // Merged steps take the outer values; the step that is merged away is dropped
             std::vector<bool> keep(n, true);
-            const std::vector<RowVector3i> original = steps;
-            for (size_t i = 0; i + 1 < n; ++i) {
-                if (!close[i])
+            const std::vector<Row> original = steps;
+            for (std::size_t i = 0; i + 1 < n; ++i) {
+                if (!close[i]) {
                     continue;
+                }
                 if (merge > 0) {
-                    steps[i + 1](1) = original[i](1);
+                    steps[i + 1][1] = original[i][1];
                     keep[i] = false;
                 } else {
-                    steps[i](2) = original[i + 1](2);
+                    steps[i][2] = original[i + 1][2];
                     keep[i + 1] = false;
                 }
             }
-            std::vector<RowVector3i> kept;
-            for (size_t i = 0; i < n; ++i) {
-                if (keep[i] && steps[i](1) != steps[i](2))
+            std::vector<Row> kept;
+            for (std::size_t i = 0; i < n; ++i) {
+                if (keep[i] && steps[i][1] != steps[i][2]) {
                     kept.push_back(steps[i]);
+                }
             }
             steps.swap(kept);
         }
     }
-    out.events.resize(static_cast<Index>(steps.size()), 3);
-    for (size_t i = 0; i < steps.size(); ++i)
-        out.events.row(static_cast<Index>(i)) = steps[i];
-    return out;
+    return Events(table_of(steps));
 }
 
 //=============================================================================================================
@@ -366,11 +369,11 @@ Events Events::make_fixed_length(const Raw& raw, int id, double start, double st
     }
     last -= std::nearbyint(sfreq * duration);
     const double stepSamples = sfreq * (duration - overlap);
-    const auto count = static_cast<Index>(std::max(0.0, std::ceil((last + 1.0 - first) / stepSamples)));
-    out.events = MatrixXi::Zero(count, 3);
-    for (Index i = 0; i < count; ++i) {
-        out.events(i, 0) = static_cast<int>(first + static_cast<double>(i) * stepSamples);
-        out.events(i, 2) = id;
+    const auto count = static_cast<std::size_t>(std::max(0.0, std::ceil((last + 1.0 - first) / stepSamples)));
+    out.events = Matrix<int>(count, 3);
+    for (std::size_t i = 0; i < count; ++i) {
+        out.events[i, 0] = static_cast<int>(first + static_cast<double>(i) * stepSamples);
+        out.events[i, 2] = id;
     }
     return out;
 }

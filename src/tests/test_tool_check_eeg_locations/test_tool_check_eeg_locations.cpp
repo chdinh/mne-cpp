@@ -100,7 +100,7 @@ private:
     std::string write(const Raw& raw, const std::vector<int>& picks, const std::string& name) const
     {
         const std::string path = mne::utf8_from_path(m_dir.file_path(name));
-        const Eigen::RowVectorXi sel = Eigen::Map<const Eigen::RowVectorXi>(picks.data(), static_cast<Eigen::Index>(picks.size()));
+        const std::vector<int> sel = picks;
         if (!write_raw_fif(path, raw, sel, 1, raw.first_samp, raw.first_samp + 99)) {
             return {};
         }

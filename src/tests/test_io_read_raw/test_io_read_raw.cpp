@@ -276,8 +276,8 @@ void TestIoReadRaw::testSelectionAndProjection()
     MNE_COMPARE(mult.rows(), Index(25));
     MNE_COMPARE(MatrixXd(mult), MatrixXd(MatrixXd::Identity(25, 25)));
 
-    RowVectorXi sel(2);
-    sel << 3, 0;
+    std::vector<int> sel(2);
+    sel = {3, 0};
     MatrixXd picked;
     MNE_VERIFY(raw->read_raw_segment(picked, times, 10, 59, sel));
     MNE_COMPARE(picked.row(0), all.row(3));
@@ -285,11 +285,14 @@ void TestIoReadRaw::testSelectionAndProjection()
 
     // A projector applies to the physical samples; the calibrations are not applied twice
     const Index n = raw->info.nchan;
-    raw->proj = MatrixXd::Identity(n, n) - MatrixXd::Constant(n, n, 1.0 / static_cast<double>(n));
+    {
+        const Eigen::MatrixXd value = MatrixXd::Identity(n, n) - MatrixXd::Constant(n, n, 1.0 / static_cast<double>(n));
+        raw->proj = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     MatrixXd projected;
     MNE_VERIFY(raw->read_raw_segment(projected, times, mult, 10, 59));
-    MNE_VERIFY((projected - raw->proj * all).cwiseAbs().maxCoeff() < 1e-12);
-    MNE_VERIFY((MatrixXd(mult) - raw->proj).cwiseAbs().maxCoeff() < 1e-15);
+    MNE_VERIFY((projected - Eigen::Map<const Eigen::MatrixXd>(raw->proj.data_handle(), static_cast<Eigen::Index>(raw->proj.extent(0)), static_cast<Eigen::Index>(raw->proj.extent(1))) * all).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY((MatrixXd(mult) - Eigen::Map<const Eigen::MatrixXd>(raw->proj.data_handle(), static_cast<Eigen::Index>(raw->proj.extent(0)), static_cast<Eigen::Index>(raw->proj.extent(1)))).cwiseAbs().maxCoeff() < 1e-15);
     MNE_VERIFY(raw->read_raw_segment(picked, times, 10, 59, sel));
     MNE_VERIFY((picked.row(0) - projected.row(3)).cwiseAbs().maxCoeff() < 1e-12);
 
@@ -297,8 +300,8 @@ void TestIoReadRaw::testSelectionAndProjection()
     MNE_VERIFY(raw->read_raw_segment(projected, times, 1200, 5000));
     MNE_COMPARE(projected.cols(), Index(28));
     MNE_VERIFY(!raw->read_raw_segment(projected, times, 2000, 3000));
-    RowVectorXi bad(1);
-    bad << 25;
+    std::vector<int> bad(1);
+    bad = {25};
     MNE_VERIFY(!raw->read_raw_segment(projected, times, 0, 10, bad));
 }
 

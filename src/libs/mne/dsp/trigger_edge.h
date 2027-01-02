@@ -32,6 +32,7 @@
 //=============================================================================================================
 
 #include "dsp_global.h"
+#include <mne/math/matrix.h>
 #include <mne/base/realtime.h>
 
 //=============================================================================================================
@@ -130,7 +131,7 @@ DSPSHARED_EXPORT std::size_t find_trigger_flanks_grad(const Eigen::Map<const Eig
  *
  * @return One event matrix per channel, in channel order, with rows (sample, 0, value).
  */
-DSPSHARED_EXPORT std::vector<Eigen::MatrixXi> to_event_matrix(const std::map<int, std::vector<TriggerEdge>>& triggers);
+DSPSHARED_EXPORT std::vector<Matrix<int>> to_event_matrix(const std::map<int, std::vector<TriggerEdge>>& triggers);
 
 //=============================================================================================================
 /**

@@ -368,8 +368,8 @@ mne::Expected<std::vector<VertexIndex>> GeometryInfo::projectSensors(const Posit
     if (auto sameFrame = sensorPositions.expect_frame(vertices.frame(), "GeometryInfo::projectSensors: sensors drawn on a surface"); !sameFrame) {
         return std::unexpected(sameFrame.error());
     }
-    const MatrixX3f& matVertices = vertices.rr();
-    const MatrixX3f& matSensorPositions = sensorPositions.rr();
+    const Eigen::Map<const Eigen::MatrixX3f> matVertices(vertices.rr().data_handle(), vertices.size(), 3);
+    const Eigen::Map<const Eigen::MatrixX3f> matSensorPositions(sensorPositions.rr().data_handle(), sensorPositions.size(), 3);
     const std::int32_t iNumSensors = static_cast<std::int32_t>(matSensorPositions.rows());
 
     std::int32_t iCores = static_cast<int>(std::thread::hardware_concurrency());
@@ -539,7 +539,7 @@ mne::Expected<PositionSet> GeometryInfo::channelPositionsInMri(const mne::Info& 
             positions.row(rows[kind][static_cast<std::size_t>(k)]) = group.row(k);
         }
     }
-    return PositionSet(std::move(positions), FIFFV_COORD_MRI);
+    return PositionSet(mne::MatrixView<const float>(positions.data(), static_cast<std::size_t>(positions.rows()), 3), FIFFV_COORD_MRI);
 }
 
 //=============================================================================================================

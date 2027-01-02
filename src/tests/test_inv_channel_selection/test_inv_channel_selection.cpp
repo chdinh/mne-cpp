@@ -45,6 +45,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 #include <string>
 
@@ -68,8 +69,8 @@ InverseOperator diagonal_inverse()
     inv.noise_cov.data = Eigen::Vector2d(4e-28, 16e-28);
     inv.source_cov.data = Eigen::Vector2d(1e-16, 4e-16);
     inv.sing = Eigen::Vector2d(2, 1);
-    inv.eigen_fields = NamedMatrix(2, 2, {}, inv.noise_cov.names, Eigen::Matrix2d::Identity());
-    inv.eigen_leads = NamedMatrix(2, 2, {}, {}, Eigen::Matrix2d::Identity());
+    inv.eigen_fields = NamedMatrix(2, 2, {}, inv.noise_cov.names, mne::identity_matrix<double>(2));
+    inv.eigen_leads = NamedMatrix(2, 2, {}, {}, mne::identity_matrix<double>(2));
     inv.source_nn = Eigen::MatrixXf::Zero(2, 3);
     for (int h = 0; h < 2; ++h) {
         SourceSpaceHemisphere hemi;
@@ -167,7 +168,7 @@ public:
         MNE_COMPARE(peak->hemi, 1);
         MNE_COMPARE(peak->vertex.value(), 7);
         MNE_COMPARE(peak->position.frame(), FIFFV_COORD_HEAD);
-        MNE_VERIFY(peak->position.r().isApprox(Eigen::Vector3f(0.04f, -0.02f, 0.03f)));
+        MNE_VERIFY(Eigen::Map<const Eigen::Vector3f>(peak->position.r().data()).isApprox(Eigen::Vector3f(0.04f, -0.02f, 0.03f)));
     }
 
     void testInverseSensorPrediction()
@@ -187,7 +188,7 @@ public:
         struct Recording final : RawSource
         {
             bool read_segment(const Raw&, Eigen::MatrixXd& data, Eigen::MatrixXd&, Eigen::SparseMatrix<double>&,
-                              std::int32_t, std::int32_t, const Eigen::RowVectorXi& sel, bool) const override
+                              std::int32_t, std::int32_t, std::span<const int> sel, bool) const override
             {
                 data = permuted_evoked().data(sel, Eigen::placeholders::all);
                 return true;
@@ -209,7 +210,7 @@ public:
     {
         auto inv = diagonal_inverse();
         inv.eigen_leads_weighted = true;
-        inv.eigen_leads.data.diagonal() = Eigen::Vector2d(10e-9, 20e-9);
+        Eigen::Map<Eigen::MatrixXd>(inv.eigen_leads.data.data_handle(), static_cast<Eigen::Index>(inv.eigen_leads.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_leads.data.extent(1))).diagonal() = Eigen::Vector2d(10e-9, 20e-9);
         const Evoked evoked = permuted_evoked();
         MinimumNorm solver(inv, 1.0f, "MNE");
         const Eigen::Matrix2d currents{{-2, 4}, {15, -25}};
@@ -244,8 +245,8 @@ public:
         inv.source_cov.dim = 6;
         inv.source_cov.data = Eigen::VectorXd::Constant(6, 1e-16);
         inv.source_cov.data.bottomRows(3).setConstant(4e-16);
-        inv.eigen_leads = NamedMatrix(6, 2, {}, {}, Eigen::MatrixXd::Zero(6, 2));
-        inv.eigen_leads.data(2, 0) = inv.eigen_leads.data(5, 1) = 1.0;
+        inv.eigen_leads = NamedMatrix(6, 2, {}, {}, mne::Matrix<double>(6, 2));
+        inv.eigen_leads.data[2, 0] = inv.eigen_leads.data[5, 1] = 1.0;
         const auto evoked = permuted_evoked();
         MinimumNorm freeSolver(inv, 1.0f, "MNE");
         MNE_VERIFY(freeSolver.calculateInverse(evoked, true).empty());

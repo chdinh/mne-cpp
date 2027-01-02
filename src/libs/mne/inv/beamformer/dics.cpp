@@ -81,7 +81,7 @@ Beamformer DICS::makeDICS([[maybe_unused]] const Info& info,
         return result;
     }
 
-    MatrixXd G = forward.sol.data;
+    MatrixXd G = Eigen::Map<const Eigen::MatrixXd>(forward.sol.data.data_handle(), static_cast<Eigen::Index>(forward.sol.data.extent(0)), static_cast<Eigen::Index>(forward.sol.data.extent(1)));
     const int nChannels = static_cast<int>(G.rows());
     const int nOrient = (forward.source_ori == FIFFV_MNE_FREE_ORI) ? 3 : 1;
     const int nSources = static_cast<int>(G.cols()) / nOrient;

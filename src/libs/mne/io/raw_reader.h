@@ -58,6 +58,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string_view>
 
 //=============================================================================================================
@@ -209,7 +210,7 @@ public:
                       Eigen::SparseMatrix<double>& multSegment,
                       std::int32_t from,
                       std::int32_t to,
-                      const Eigen::RowVectorXi& sel,
+                      std::span<const int> sel,
                       bool do_debug) const override;
 
 private:

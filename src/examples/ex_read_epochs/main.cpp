@@ -103,13 +103,13 @@ int main(int argc, char* argv[])
     if (!keep_comp)
         raw.apply_gradient_compensation(dest_comp).value();
 
-    RowVectorXi picks;
+    std::vector<int> picks;
     if (pick_all) {
         // Pick all
         picks.resize(raw.info.nchan);
 
         for (int k = 0; k < raw.info.nchan; ++k) {
-            picks(k) = k;
+            picks[k] = k;
         }
     } else {
         StringList include{"STI 014"};
@@ -125,7 +125,7 @@ int main(int argc, char* argv[])
     }
 
     // Read the events
-    MatrixXi events;
+    mne::Matrix<int> events;
     events = read_events(path_from_utf8(t_sEventName)).value().events;
 
     // Read the epochs and reject epochs with EOG higher than 300e-06
@@ -167,8 +167,8 @@ int main(int argc, char* argv[])
     const double sfreq = raw.info.sfreq;
     int channel = -1;
     double strongest = -1.0;
-    for (int c = 0; c < picks.size(); ++c) {
-        if (raw.info.chs[picks(c)].unit != FIFF_UNIT_T_M) {
+    for (int c = 0; c < std::ssize(picks); ++c) {
+        if (raw.info.chs[picks[c]].unit != FIFF_UNIT_T_M) {
             continue;
         }
         RowVectorXd mean = RowVectorXd::Zero(nSamples);
@@ -191,11 +191,11 @@ int main(int argc, char* argv[])
     epochsImage.set_data(image);
     epochsImage.set_colormap("red_blue");
     epochsImage.set_color_range(-limit, limit);
-    epochsImage.set_title(std::format("{}, {} epochs [fT/cm]", raw.info.ch_names[picks(channel)], kept.size()));
+    epochsImage.set_title(std::format("{}, {} epochs [fT/cm]", raw.info.ch_names[picks[channel]], kept.size()));
     epochsImage.set_x_label("Time [ms]");
     epochsImage.set_y_label("Epoch");
     epochsImage.set_extent(1000.0 * fTMin, 1000.0 * fTMax, kept.size(), 1.0);
-    FigureWriter::save(epochsImage.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "epochs_image", std::format("Every epoch of event {} in {}, baseline-corrected: the evoked response after the stimulus recurs from trial to trial under the noise.", event, raw.info.ch_names[picks(channel)]));
+    FigureWriter::save(epochsImage.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "epochs_image", std::format("Every epoch of event {} in {}, baseline-corrected: the evoked response after the stimulus recurs from trial to trial under the noise.", event, raw.info.ch_names[picks[channel]]));
 
     return 0;
 }

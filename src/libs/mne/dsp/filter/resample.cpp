@@ -213,7 +213,7 @@ std::vector<double> Resample::resample(std::span<const double> samples,
 MatrixXd Resample::resampleMatrix(const MatrixXd& matData,
                                   double dNewSFreq,
                                   double dOldSFreq,
-                                  const RowVectorXi& vecPicks,
+                                  std::span<const int> vecPicks,
                                   int iNZeros)
 {
     if (matData.size() == 0)

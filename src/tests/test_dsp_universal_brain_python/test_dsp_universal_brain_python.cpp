@@ -316,17 +316,17 @@ void compare_device(const char* device,
     auto subjectFeatures = preprocessor.channelFeatures(raw.info, subjectHeadToMni305, subject);
     CHECK(subjectFeatures.has_value());
     const MatrixXd wantSubject = matrix_of(want["subject_mni"]);
-    const double subjectError = absolute_difference(subject.rr().cast<double>(), wantSubject);
+    const double subjectError = absolute_difference(Eigen::Map<const Eigen::MatrixX3f>(subject.rr().data_handle(), static_cast<Eigen::Index>(subject.rr().extent(0)), 3).cast<double>(), wantSubject);
     CHECK(subjectError < subject_mni_tolerance);
-    const double chainDistance = (recording->positions.rr() - subject.rr()).rowwise().norm().cast<double>().mean();
+    const double chainDistance = Eigen::Map<const Eigen::MatrixXf>((recording->positions.rr() - subject.rr()).data_handle(), static_cast<Eigen::Index>((recording->positions.rr() - subject.rr()).extent(0)), static_cast<Eigen::Index>((recording->positions.rr() - subject.rr()).extent(1))).rowwise().norm().cast<double>().mean();
 
     // Placement on the fsaverage scalp (MNI305): electrodes on it, MEG sensors outside it
-    const Eigen::VectorXd onScalp = scalp_distance(recording->positions.rr(), scalp);
+    const Eigen::VectorXd onScalp = scalp_distance(Eigen::Map<const Eigen::MatrixX3f>(recording->positions.rr().data_handle(), recording->positions.size(), 3), scalp);
     if (which == UniversalBrainDevice::Eeg) {
         CHECK(onScalp.cwiseAbs().maxCoeff() < 0.015);
         Index top = 0;
-        recording->positions.rr().col(2).maxCoeff(&top);
-        const Eigen::RowVector3f vertex = recording->positions.rr().row(top);
+        Eigen::Map<const Eigen::MatrixXf>(recording->positions.rr().data_handle(), static_cast<Eigen::Index>(recording->positions.rr().extent(0)), static_cast<Eigen::Index>(recording->positions.rr().extent(1))).col(2).maxCoeff(&top);
+        const Eigen::RowVector3f vertex = Eigen::Map<const Eigen::MatrixXf>(recording->positions.rr().data_handle(), static_cast<Eigen::Index>(recording->positions.rr().extent(0)), static_cast<Eigen::Index>(recording->positions.rr().extent(1))).row(top);
         CHECK(std::abs(vertex.x()) < 0.03f && vertex.y() > -0.06f && vertex.y() < 0.02f && vertex.z() > 0.08f && vertex.z() < 0.12f);
     } else {
         CHECK(onScalp.minCoeff() > 0.01 && onScalp.maxCoeff() < 0.06);

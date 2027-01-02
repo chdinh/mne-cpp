@@ -313,7 +313,7 @@ int main(int argc, char* argv[])
     mne.doInverseSetup(evoked.nave);
     const MatrixXd& kernel = mne.getKernel(); // 210 source components x 364 good channels
     const Forward goodFwd = fwd.pick_channels(inverse.noise_cov.names);
-    const MatrixXd resolution = ResolutionMatrix::compute(kernel, goodFwd.sol.data);
+    const MatrixXd resolution = ResolutionMatrix::compute(kernel, Eigen::Map<const Eigen::MatrixXd>(goodFwd.sol.data.data_handle(), static_cast<Eigen::Index>(goodFwd.sol.data.extent(0)), static_cast<Eigen::Index>(goodFwd.sol.data.extent(1))));
     //! [inv_resolution_matrix_usage]
     // mne.minimum_norm.make_inverse_resolution_matrix(fwd, inv, "MNE", 1/9): 210 x 210, Frobenius norm 6.13353
     ok &= expect(resolution.rows() == 210 && resolution.cols() == 210 && near(resolution.norm(), 6.13352636100184, 1e-4),
@@ -360,7 +360,7 @@ int main(int argc, char* argv[])
     }
     const bool written = clusters.write(tmp.file_path("v1-clusters.txt")); // plus centroids_v1-clusters.txt
     //! [mne_cluster_info_usage]
-    ok &= expect(written && clustered.isClustered() && clusters.numClust() == clustered.nsource && assigned == 70 && clusters.numClust() >= 4 && (clustered.sol.data - fwd.sol.data * clusterMean).norm() <= 1e-9 * fwd.sol.data.norm() && std::filesystem::exists(tmp.file_path("centroids_v1-clusters.txt")),
+    ok &= expect(written && clustered.isClustered() && clusters.numClust() == clustered.nsource && assigned == 70 && clusters.numClust() >= 4 && (Eigen::Map<const Eigen::MatrixXd>(clustered.sol.data.data_handle(), static_cast<Eigen::Index>(clustered.sol.data.extent(0)), static_cast<Eigen::Index>(clustered.sol.data.extent(1))) - Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))) * clusterMean).norm() <= 1e-9 * fwd.sol.data.norm() && std::filesystem::exists(tmp.file_path("centroids_v1-clusters.txt")),
                  "ForwardClusterInfo: every V1 source in one cluster, clustered gain is the cluster mean");
 
     //! [mne_inverse_cluster_kernel]
@@ -420,7 +420,7 @@ int main(int argc, char* argv[])
     // Whitened data and a gain per nAm make the noise level 1, as mne.inverse_sparse.mixed_norm does.
     const auto [whitener, rank] = compute_whitener(inverse.noise_cov); // rank 360: 364 channels minus 4 projectors
     const Forward fixedFwd = Forward(fwdPath, {.force_fixed = true, .surf_ori = true}).pick_regions({v1}).pick_channels(inverse.noise_cov.names);
-    const MatrixXd gain = whitener * fixedFwd.sol.data * 1e-9;
+    const MatrixXd gain = whitener * Eigen::Map<const Eigen::MatrixXd>(fixedFwd.sol.data.data_handle(), static_cast<Eigen::Index>(fixedFwd.sol.data.extent(0)), static_cast<Eigen::Index>(fixedFwd.sol.data.extent(1))) * 1e-9;
     const MatrixXd measured = whitener * evoked.pick_channels(inverse.noise_cov.names).data.middleCols(170, 40); // 83-148 ms
     const double alphaMax = (gain.transpose() * measured).rowwise().norm().maxCoeff();
     const MxNE mxne = MxNE::compute(gain, measured, 0.5 * alphaMax, 1000, 1e-10);

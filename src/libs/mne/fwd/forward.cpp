@@ -59,6 +59,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 #include <algorithm>
 #include <numeric>
@@ -247,14 +248,14 @@ Expected<void> Forward::write(const std::filesystem::path& path) const
         }
     }
     const auto inFileOrder = [&sourceOrder](const NamedMatrix& matrix) {
-        if (sourceOrder.empty() || matrix.data.cols() % std::ssize(sourceOrder) != 0)
+        if (sourceOrder.empty() || static_cast<Eigen::Index>(matrix.data.extent(1)) % std::ssize(sourceOrder) != 0)
             return matrix;
-        const Index perSource = matrix.data.cols() / std::ssize(sourceOrder);
+        const Index perSource = static_cast<Eigen::Index>(matrix.data.extent(1)) / std::ssize(sourceOrder);
         NamedMatrix ordered = matrix;
-        const bool named = std::ssize(matrix.col_names) == matrix.data.cols();
+        const bool named = std::ssize(matrix.col_names) == static_cast<Eigen::Index>(matrix.data.extent(1));
         for (Index s = 0; s < std::ssize(sourceOrder); ++s) {
             const Index from = sourceOrder[static_cast<std::size_t>(s)] * perSource;
-            ordered.data.middleCols(s * perSource, perSource) = matrix.data.middleCols(from, perSource);
+            Eigen::Map<Eigen::MatrixXd>(ordered.data.data_handle(), static_cast<Eigen::Index>(ordered.data.extent(0)), static_cast<Eigen::Index>(ordered.data.extent(1))).middleCols(s * perSource, perSource) = Eigen::Map<const Eigen::MatrixXd>(matrix.data.data_handle(), static_cast<Eigen::Index>(matrix.data.extent(0)), static_cast<Eigen::Index>(matrix.data.extent(1))).middleCols(from, perSource);
             for (Index c = 0; named && c < perSource; ++c)
                 ordered.col_names[static_cast<std::size_t>(s * perSource + c)] = matrix.col_names[static_cast<std::size_t>(from + c)];
         }
@@ -347,7 +348,7 @@ Expected<void> Forward::write(const std::filesystem::path& path) const
         MatrixXd data(nRows, nCols);
         StringList row_names;
         for (int r = 0; r < nRows; ++r) {
-            data.row(r) = combined.data.row(rowIdx[r]);
+            data.row(r) = Eigen::Map<const Eigen::MatrixXd>(combined.data.data_handle(), static_cast<Eigen::Index>(combined.data.extent(0)), static_cast<Eigen::Index>(combined.data.extent(1))).row(rowIdx[r]);
             row_names.push_back(combined.row_names[rowIdx[r]]);
         }
         NamedMatrix sub;
@@ -355,7 +356,7 @@ Expected<void> Forward::write(const std::filesystem::path& path) const
         sub.ncol = nCols;
         sub.row_names = row_names;
         sub.col_names = combined.col_names;
-        sub.data = data;
+        sub.data = mne::to_matrix(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())));
         return sub;
     };
 
@@ -565,11 +566,11 @@ Forward Forward::cluster_forward_solution(const FreeSurferAnnotationSet& p_Annot
                 idcs.conservativeResize(c);
 
                 //get selected G
-                MatrixXd t_G(this->sol.data.rows(), idcs.rows() * 3);
+                MatrixXd t_G(static_cast<Eigen::Index>(this->sol.data.extent(0)), idcs.rows() * 3);
                 MatrixXd t_G_Whitened_Roi(t_G_Whitened.rows(), idcs.rows() * 3);
 
                 for (std::int32_t j = 0; j < idcs.rows(); ++j) {
-                    t_G.block(0, j * 3, t_G.rows(), 3) = this->sol.data.block(0, (idcs[j] + offset) * 3, t_G.rows(), 3);
+                    t_G.block(0, j * 3, t_G.rows(), 3) = Eigen::Map<const Eigen::MatrixXd>(this->sol.data.data_handle(), static_cast<Eigen::Index>(this->sol.data.extent(0)), static_cast<Eigen::Index>(this->sol.data.extent(1))).block(0, (idcs[j] + offset) * 3, t_G.rows(), 3);
                     if (t_bUseWhitened)
                         t_G_Whitened_Roi.block(0, j * 3, t_G_Whitened_Roi.rows(), 3) = t_G_Whitened.block(0, (idcs[j] + offset) * 3, t_G_Whitened_Roi.rows(), 3);
                 }
@@ -757,9 +758,9 @@ Forward Forward::cluster_forward_solution(const FreeSurferAnnotationSet& p_Annot
         totalNumOfClust += static_cast<std::int32_t>(p_fwdOut.src.hemisphereAt(h)->cluster_info.clusterVertnos.size());
 
     if (this->isFixedOrient())
-        p_D = MatrixXd::Zero(this->sol.data.cols(), totalNumOfClust);
+        p_D = MatrixXd::Zero(static_cast<Eigen::Index>(this->sol.data.extent(1)), totalNumOfClust);
     else
-        p_D = MatrixXd::Zero(this->sol.data.cols(), totalNumOfClust * 3);
+        p_D = MatrixXd::Zero(static_cast<Eigen::Index>(this->sol.data.extent(1)), totalNumOfClust * 3);
 
     std::int32_t currentCluster = 0;
     for (std::int32_t h = 0; h < this->src.size(); ++h) {
@@ -793,7 +794,7 @@ Forward Forward::cluster_forward_solution(const FreeSurferAnnotationSet& p_Annot
     //
     // Put it all together
     //
-    p_fwdOut.sol.data = t_G_new;
+    p_fwdOut.sol.data = mne::to_matrix(mne::MatrixView<const double>(t_G_new.data(), static_cast<std::size_t>(t_G_new.rows()), static_cast<std::size_t>(t_G_new.cols())));
     p_fwdOut.sol.ncol = t_G_new.cols();
 
     p_fwdOut.nsource = p_fwdOut.sol.ncol / 3;
@@ -808,7 +809,7 @@ Forward Forward::reduce_forward_solution(std::int32_t p_iNumDipoles, MatrixXd& p
     Forward p_fwdOut = Forward(*this);
 
     bool isFixed = p_fwdOut.isFixedOrient();
-    std::int32_t np = isFixed ? p_fwdOut.sol.data.cols() : p_fwdOut.sol.data.cols() / 3;
+    std::int32_t np = isFixed ? static_cast<Eigen::Index>(p_fwdOut.sol.data.extent(1)) : static_cast<Eigen::Index>(p_fwdOut.sol.data.extent(1)) / 3;
 
     if (p_iNumDipoles > np)
         return p_fwdOut;
@@ -823,18 +824,19 @@ Forward Forward::reduce_forward_solution(std::int32_t p_iNumDipoles, MatrixXd& p
     }
 
     if (isFixed) {
-        p_D = MatrixXd::Zero(p_fwdOut.sol.data.cols(), p_iNumDipoles);
+        p_D = MatrixXd::Zero(static_cast<Eigen::Index>(p_fwdOut.sol.data.extent(1)), p_iNumDipoles);
         for (std::int32_t i = 0; i < p_iNumDipoles; ++i)
             p_D(sel[i], i) = 1;
     } else {
-        p_D = MatrixXd::Zero(p_fwdOut.sol.data.cols(), p_iNumDipoles * 3);
+        p_D = MatrixXd::Zero(static_cast<Eigen::Index>(p_fwdOut.sol.data.extent(1)), p_iNumDipoles * 3);
         for (std::int32_t i = 0; i < p_iNumDipoles; ++i)
             for (std::int32_t j = 0; j < 3; ++j)
                 p_D((sel[i] * 3) + j, (i * 3) + j) = 1;
     }
 
     // New gain matrix
-    p_fwdOut.sol.data = this->sol.data * p_D;
+    const Eigen::MatrixXd product = Eigen::Map<const Eigen::MatrixXd>(this->sol.data.data_handle(), static_cast<Eigen::Index>(this->sol.data.extent(0)), static_cast<Eigen::Index>(this->sol.data.extent(1))) * p_D;
+    p_fwdOut.sol.data = mne::to_matrix(mne::MatrixView<const double>(product.data(), static_cast<std::size_t>(product.rows()), static_cast<std::size_t>(product.cols())));
 
     MatrixX3f rr(p_iNumDipoles, 3);
 
@@ -848,7 +850,7 @@ Forward Forward::reduce_forward_solution(std::int32_t p_iNumDipoles, MatrixXd& p
     p_fwdOut.source_rr = rr;
     p_fwdOut.source_nn = nn;
 
-    p_fwdOut.sol.ncol = p_fwdOut.sol.data.cols();
+    p_fwdOut.sol.ncol = static_cast<Eigen::Index>(p_fwdOut.sol.data.extent(1));
 
     p_fwdOut.nsource = p_iNumDipoles;
 
@@ -957,7 +959,7 @@ Covariance Forward::compute_depth_prior(const MatrixXd& Gain, const Info& gain_i
 Covariance Forward::compute_orient_prior(float loose)
 {
     bool is_fixed_ori = this->isFixedOrient();
-    std::int32_t n_sources = this->sol.data.cols();
+    std::int32_t n_sources = static_cast<Eigen::Index>(this->sol.data.extent(1));
 
     if (0 <= loose && loose <= 1) {
         if (loose < 1 && !this->surf_ori) {
@@ -1004,26 +1006,27 @@ void select_gain_columns(const Forward& original, Forward& selected, int count, 
 {
     const auto gather = [&](const NamedMatrix& from, NamedMatrix& to, Index width) {
         const Index columns = width * static_cast<Index>(count);
-        const bool named = std::ssize(from.col_names) == from.data.cols();
+        const bool named = std::ssize(from.col_names) == static_cast<Eigen::Index>(from.data.extent(1));
         if (&from != &to) {
-            to.data.resize(from.data.rows(), columns);
+            to.data = mne::Matrix<double>(static_cast<Eigen::Index>(from.data.extent(0)), columns);
             if (named)
                 to.col_names.resize(static_cast<std::size_t>(columns));
         }
         for (int i = 0; i < count; ++i) {
             const Index first = width * column(i);
-            to.data.middleCols(width * i, width) = from.data.middleCols(first, width);
+            Eigen::Map<Eigen::MatrixXd>(to.data.data_handle(), static_cast<Eigen::Index>(to.data.extent(0)), static_cast<Eigen::Index>(to.data.extent(1))).middleCols(width * i, width) = Eigen::Map<const Eigen::MatrixXd>(from.data.data_handle(), static_cast<Eigen::Index>(from.data.extent(0)), static_cast<Eigen::Index>(from.data.extent(1))).middleCols(first, width);
             for (int j = 0; named && j < width; ++j)
                 to.col_names[width * i + j] = from.col_names[first + j];
         }
-        to.nrow = static_cast<int>(from.data.rows());
+        to.nrow = static_cast<int>(static_cast<Eigen::Index>(from.data.extent(0)));
         to.ncol = static_cast<int>(columns);
-        if (&from == &to)
-            to.data.conservativeResize(NoChange, to.ncol);
+        if (&from == &to) {
+            to.data = mne::to_matrix(mne::columns(to.data, 0, static_cast<std::size_t>(to.ncol)));
+        }
         to.col_names.resize(named ? to.ncol : 0);
     };
     if (!original.sol_grad.empty()) {
-        if (count <= std::numeric_limits<int>::max() / 3 && original.sol_grad.data.rows() == original.sol.data.rows() && original.sol_grad.data.cols() % 3 == 0 && original.sol_grad.data.cols() / 3 == original.sol.data.cols()) {
+        if (count <= std::numeric_limits<int>::max() / 3 && static_cast<Eigen::Index>(original.sol_grad.data.extent(0)) == static_cast<Eigen::Index>(original.sol.data.extent(0)) && static_cast<Eigen::Index>(original.sol_grad.data.extent(1)) % 3 == 0 && static_cast<Eigen::Index>(original.sol_grad.data.extent(1)) / 3 == static_cast<Eigen::Index>(original.sol.data.extent(1))) {
             gather(original.sol_grad, selected.sol_grad, 3);
         } else {
             Log::warning("[Forward] Omitting position gradients: expected three derivatives per gain column for every channel.");
@@ -1040,7 +1043,7 @@ Forward picked_channels(Forward fwd, const StringList& include, const StringList
     if (include.size() == 0 && exclude.size() == 0)
         return fwd;
 
-    RowVectorXi sel = Info::pick_channels(fwd.sol.row_names, include, exclude);
+    std::vector<int> sel = Info::pick_channels(fwd.sol.row_names, include, exclude);
 
     // Do we have something?
     const int nuse = static_cast<int>(sel.size());
@@ -1052,23 +1055,23 @@ Forward picked_channels(Forward fwd, const StringList& include, const StringList
     Log::info("\t{} out of {} channels remain after picking", nuse, fwd.nchan);
 
     //   Pick the correct rows of the forward operator
-    MatrixXd newData(nuse, fwd.sol.data.cols());
+    MatrixXd newData(nuse, static_cast<Eigen::Index>(fwd.sol.data.extent(1)));
     for (int i = 0; i < nuse; ++i)
-        newData.row(i) = fwd.sol.data.row(sel[i]);
+        newData.row(i) = Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))).row(sel[i]);
 
-    fwd.sol.data = std::move(newData);
+    fwd.sol.data = mne::to_matrix(mne::MatrixView<const double>(newData.data(), static_cast<std::size_t>(newData.rows()), static_cast<std::size_t>(newData.cols())));
     fwd.sol.nrow = nuse;
 
     StringList ch_names;
     ch_names.reserve(nuse);
-    for (std::int32_t i = 0; i < sel.cols(); ++i)
-        ch_names.push_back(fwd.sol.row_names[sel(i)]);
+    for (std::int32_t i = 0; i < std::ssize(sel); ++i)
+        ch_names.push_back(fwd.sol.row_names[sel[i]]);
     fwd.nchan = nuse;
 
     std::vector<ChannelInfo> chs;
     chs.reserve(nuse);
-    for (std::int32_t i = 0; i < sel.cols(); ++i)
-        chs.push_back(fwd.info.chs[sel(i)]);
+    for (std::int32_t i = 0; i < std::ssize(sel); ++i)
+        chs.push_back(fwd.info.chs[sel[i]]);
     fwd.info.chs = std::move(chs);
     fwd.info.ch_names = ch_names;
     fwd.info.nchan = nuse;
@@ -1081,14 +1084,14 @@ Forward picked_channels(Forward fwd, const StringList& include, const StringList
     fwd.sol.row_names = std::move(ch_names);
 
     if (!fwd.sol_grad.empty()) {
-        newData = MatrixXd(nuse, fwd.sol_grad.data.cols());
+        newData = MatrixXd(nuse, static_cast<Eigen::Index>(fwd.sol_grad.data.extent(1)));
         for (int i = 0; i < nuse; ++i)
-            newData.row(i) = fwd.sol_grad.data.row(sel[i]);
-        fwd.sol_grad.data = std::move(newData);
+            newData.row(i) = Eigen::Map<const Eigen::MatrixXd>(fwd.sol_grad.data.data_handle(), static_cast<Eigen::Index>(fwd.sol_grad.data.extent(0)), static_cast<Eigen::Index>(fwd.sol_grad.data.extent(1))).row(sel[i]);
+        fwd.sol_grad.data = mne::to_matrix(mne::MatrixView<const double>(newData.data(), static_cast<std::size_t>(newData.rows()), static_cast<std::size_t>(newData.cols())));
         fwd.sol_grad.nrow = nuse;
         StringList row_names;
-        for (std::int32_t i = 0; i < sel.cols(); ++i)
-            row_names.push_back(fwd.sol_grad.row_names[sel(i)]);
+        for (std::int32_t i = 0; i < std::ssize(sel); ++i)
+            row_names.push_back(fwd.sol_grad.row_names[sel[i]]);
         fwd.sol_grad.row_names = row_names;
     }
 
@@ -1150,10 +1153,10 @@ Forward Forward::pick_regions(const std::vector<Label>& p_qListLabels) const
 
 Forward Forward::pick_types(bool meg, bool eeg, const StringList& include, const StringList& exclude) const
 {
-    RowVectorXi sel = info.pick_types(meg, eeg, false, include, exclude);
+    std::vector<int> sel = info.pick_types(meg, eeg, false, include, exclude);
 
     StringList include_ch_names;
-    for (std::int32_t i = 0; i < sel.cols(); ++i)
+    for (std::int32_t i = 0; i < std::ssize(sel); ++i)
         include_ch_names.push_back(info.ch_names[sel[i]]);
 
     return this->pick_channels(include_ch_names);
@@ -1236,9 +1239,9 @@ void Forward::prepare_forward(const Info& p_info,
     fwd_idx.conservativeResize(count_fwd_idx);
     info_idx.conservativeResize(count_info_idx);
 
-    gain.resize(count_fwd_idx, this->sol.data.cols());
+    gain.resize(count_fwd_idx, static_cast<Eigen::Index>(this->sol.data.extent(1)));
     for (std::int32_t i = 0; i < count_fwd_idx; ++i)
-        gain.row(i) = this->sol.data.row(fwd_idx[i]);
+        gain.row(i) = Eigen::Map<const Eigen::MatrixXd>(this->sol.data.data_handle(), static_cast<Eigen::Index>(this->sol.data.extent(0)), static_cast<Eigen::Index>(this->sol.data.extent(1))).row(fwd_idx[i]);
 
     p_outFwdInfo = p_info.pick_info(info_idx);
 
@@ -1338,7 +1341,7 @@ Expected<Forward> Forward::read(const std::filesystem::path& path, const ReadOpt
     Forward fwd;
 
     if (!megfwd.empty() && !eegfwd.empty()) {
-        if (megfwd.sol.data.cols() != eegfwd.sol.data.cols() ||
+        if (static_cast<Eigen::Index>(megfwd.sol.data.extent(1)) != static_cast<Eigen::Index>(eegfwd.sol.data.extent(1)) ||
             megfwd.source_ori != eegfwd.source_ori ||
             megfwd.nsource != eegfwd.nsource ||
             megfwd.coord_frame != eegfwd.coord_frame) {
@@ -1346,19 +1349,22 @@ Expected<Forward> Forward::read(const std::filesystem::path& path, const ReadOpt
         }
 
         fwd = Forward(megfwd);
-        fwd.sol.data = MatrixXd(megfwd.sol.nrow + eegfwd.sol.nrow, megfwd.sol.ncol);
-
-        fwd.sol.data.block(0, 0, megfwd.sol.nrow, megfwd.sol.ncol) = megfwd.sol.data;
-        fwd.sol.data.block(megfwd.sol.nrow, 0, eegfwd.sol.nrow, eegfwd.sol.ncol) = eegfwd.sol.data;
+        // The EEG channels follow the MEG channels
+        const auto stack = [](const mne::Matrix<double>& above, const mne::Matrix<double>& below) {
+            mne::Matrix<double> both(above.extent(0) + below.extent(0), above.extent(1));
+            for (std::size_t c = 0; c < both.extent(1); ++c) {
+                const auto joined = mne::column(both, c);
+                const auto next = std::ranges::copy(mne::column(above, c), joined.begin()).out;
+                std::ranges::copy(mne::column(below, c), next);
+            }
+            return both;
+        };
+        fwd.sol.data = stack(megfwd.sol.data, eegfwd.sol.data);
         fwd.sol.nrow = megfwd.sol.nrow + eegfwd.sol.nrow;
         fwd.sol.row_names.insert(fwd.sol.row_names.end(), eegfwd.sol.row_names.begin(), eegfwd.sol.row_names.end());
 
         if (!fwd.sol_grad.empty()) {
-            fwd.sol_grad.data.resize(megfwd.sol_grad.data.rows() + eegfwd.sol_grad.data.rows(), megfwd.sol_grad.data.cols());
-
-            fwd.sol_grad.data.block(0, 0, megfwd.sol_grad.data.rows(), megfwd.sol_grad.data.cols()) = megfwd.sol_grad.data;
-            fwd.sol_grad.data.block(megfwd.sol_grad.data.rows(), 0, eegfwd.sol_grad.data.rows(), eegfwd.sol_grad.data.cols()) = eegfwd.sol_grad.data;
-
+            fwd.sol_grad.data = stack(megfwd.sol_grad.data, eegfwd.sol_grad.data);
             fwd.sol_grad.nrow = megfwd.sol_grad.nrow + eegfwd.sol_grad.nrow;
             fwd.sol_grad.row_names.insert(fwd.sol_grad.row_names.end(), eegfwd.sol_grad.row_names.begin(), eegfwd.sol_grad.row_names.end());
         }
@@ -1449,7 +1455,10 @@ Expected<Forward> Forward::read(const std::filesystem::path& path, const ReadOpt
                                                                                 static_cast<Index>(fixedRotation.extent(1)),
                                                                                 static_cast<Index>(fixedRotation.values().size()),
                                                                                 fixedRotation.outer_starts().data(), fixedRotation.inner_indices().data(), fixedRotation.values().data());
-            fwd.sol.data *= fix_rot;
+            {
+                const Eigen::MatrixXd product = Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))) * fix_rot;
+                fwd.sol.data = mne::to_matrix(mne::MatrixView<const double>(product.data(), static_cast<std::size_t>(product.rows()), static_cast<std::size_t>(product.cols())));
+            }
             fwd.sol.ncol = fwd.nsource;
             fwd.source_ori = FIFFV_MNE_FIXED_ORI;
 
@@ -1459,7 +1468,10 @@ Expected<Forward> Forward::read(const std::filesystem::path& path, const ReadOpt
                 for (std::int32_t i = 0; i < 3; ++i)
                     t_eye.insert(i, i) = 1.0f;
                 t_matKron = kroneckerProduct(fix_rot, t_eye); //kron(fix_rot,eye(3));
-                fwd.sol_grad.data *= t_matKron;
+                {
+                    const Eigen::MatrixXd product = Eigen::Map<const Eigen::MatrixXd>(fwd.sol_grad.data.data_handle(), static_cast<Eigen::Index>(fwd.sol_grad.data.extent(0)), static_cast<Eigen::Index>(fwd.sol_grad.data.extent(1))) * t_matKron;
+                    fwd.sol_grad.data = mne::to_matrix(mne::MatrixView<const double>(product.data(), static_cast<std::size_t>(product.rows()), static_cast<std::size_t>(product.cols())));
+                }
                 fwd.sol_grad.ncol = 3 * fwd.nsource;
             }
             Log::info("[done]");
@@ -1567,16 +1579,16 @@ bool Forward::read_one(FIFFStream& stream,
         one.sol_grad.clear();
     }
 
-    if (one.sol.data.rows() != one.nchan ||
-        (one.sol.data.cols() != one.nsource && one.sol.data.cols() != 3 * one.nsource)) {
+    if (static_cast<Eigen::Index>(one.sol.data.extent(0)) != one.nchan ||
+        (static_cast<Eigen::Index>(one.sol.data.extent(1)) != one.nsource && static_cast<Eigen::Index>(one.sol.data.extent(1)) != 3 * one.nsource)) {
         stream.close();
         Log::warning("Forward solution matrix has wrong dimensions.");
         //error(me,'Forward solution matrix has wrong dimensions');
         return false;
     }
     if (!one.sol_grad.empty()) {
-        if (one.sol_grad.data.rows() != one.nchan ||
-            (one.sol_grad.data.cols() != 3 * one.nsource && one.sol_grad.data.cols() != 3 * 3 * one.nsource)) {
+        if (static_cast<Eigen::Index>(one.sol_grad.data.extent(0)) != one.nchan ||
+            (static_cast<Eigen::Index>(one.sol_grad.data.extent(1)) != 3 * one.nsource && static_cast<Eigen::Index>(one.sol_grad.data.extent(1)) != 3 * 3 * one.nsource)) {
             stream.close();
             Log::warning("Forward solution gradient matrix has wrong dimensions.");
             //error(me,'Forward solution gradient matrix has wrong dimensions');
@@ -1595,23 +1607,23 @@ void Forward::restrict_gain_matrix(MatrixXd& G, const Info& info)
         return;
     }
 
-    RowVectorXi sel = info.pick_types(std::string("grad"));
+    std::vector<int> sel = info.pick_types(std::string("grad"));
     if (sel.size() > 0) {
-        for (std::int32_t i = 0; i < sel.size(); ++i)
+        for (std::int32_t i = 0; i < std::ssize(sel); ++i)
             G.row(i) = G.row(sel[i]);
         G.conservativeResize(sel.size(), G.cols());
         Log::info("\t{} planar channels", sel.size());
     } else {
         sel = info.pick_types(std::string("mag"));
         if (sel.size() > 0) {
-            for (std::int32_t i = 0; i < sel.size(); ++i)
+            for (std::int32_t i = 0; i < std::ssize(sel); ++i)
                 G.row(i) = G.row(sel[i]);
             G.conservativeResize(sel.size(), G.cols());
             Log::info("\t{} magnetometer or axial gradiometer channels", sel.size());
         } else {
             sel = info.pick_types(false, true);
             if (sel.size() > 0) {
-                for (std::int32_t i = 0; i < sel.size(); ++i)
+                for (std::int32_t i = 0; i < std::ssize(sel); ++i)
                     G.row(i) = G.row(sel[i]);
                 G.conservativeResize(sel.size(), G.cols());
                 Log::info("\t{} EEG channels", sel.size());
@@ -1695,7 +1707,10 @@ void Forward::convert_to_surf_ori()
                                                                          static_cast<Index>(surfaceRotation.values().size()),
                                                                          surfaceRotation.outer_starts().data(), surfaceRotation.inner_indices().data(), surfaceRotation.values().data());
 
-    this->sol.data *= surf_rot;
+    {
+        const Eigen::MatrixXd product = Eigen::Map<const Eigen::MatrixXd>(this->sol.data.data_handle(), static_cast<Eigen::Index>(this->sol.data.extent(0)), static_cast<Eigen::Index>(this->sol.data.extent(1))) * surf_rot;
+        this->sol.data = mne::to_matrix(mne::MatrixView<const double>(product.data(), static_cast<std::size_t>(product.rows()), static_cast<std::size_t>(product.cols())));
+    }
 
     if (!this->sol_grad.empty()) {
         Eigen::SparseMatrix<double> t_matKron;
@@ -1703,7 +1718,10 @@ void Forward::convert_to_surf_ori()
         for (std::int32_t i = 0; i < 3; ++i)
             t_eye.insert(i, i) = 1.0f;
         t_matKron = kroneckerProduct(surf_rot, t_eye); //kron(surf_rot,eye(3));
-        this->sol_grad.data *= t_matKron;
+        {
+            const Eigen::MatrixXd product = Eigen::Map<const Eigen::MatrixXd>(this->sol_grad.data.data_handle(), static_cast<Eigen::Index>(this->sol_grad.data.extent(0)), static_cast<Eigen::Index>(this->sol_grad.data.extent(1))) * t_matKron;
+            this->sol_grad.data = mne::to_matrix(mne::MatrixView<const double>(product.data(), static_cast<std::size_t>(product.rows()), static_cast<std::size_t>(product.cols())));
+        }
     }
     this->surf_ori = true;
     Log::info("[done]");
@@ -1717,7 +1735,7 @@ void Forward::to_fixed_ori()
         Log::warning("Cannot convert to fixed orientation: requires surface-oriented, free-orientation forward solution");
         return;
     }
-    const int count = static_cast<int>(sol.data.cols() / 3);
+    const int count = static_cast<int>(static_cast<Eigen::Index>(sol.data.extent(1)) / 3);
     const auto normal = [](int i) {
         return 3 * i + 2;
     };

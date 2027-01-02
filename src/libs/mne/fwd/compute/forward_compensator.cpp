@@ -149,8 +149,8 @@ int ForwardCompensator::make_compensation(const std::vector<Compensation>& comps
     const NamedMatrix& data = found->data;
     mne::Log::info("\tDesired compensation data (grade {}) found.\n", first_comp);
 
-    Eigen::VectorXi sel(data.data.cols());
-    for (Eigen::Index j = 0; j < data.data.cols(); j++) {
+    Eigen::VectorXi sel(static_cast<Eigen::Index>(data.data.extent(1)));
+    for (Eigen::Index j = 0; j < static_cast<Eigen::Index>(data.data.extent(1)); j++) {
         const std::string& name = data.col_names[static_cast<std::size_t>(j)];
         sel[j] = -1;
         for (int p = 0; p < sources->ncoil(); p++) {
@@ -166,7 +166,7 @@ int ForwardCompensator::make_compensation(const std::vector<Compensation>& comps
     }
     mne::Log::info("\tAll compensation channels found.\n");
 
-    Eigen::MatrixXf matrix = Eigen::MatrixXf::Zero(ncoil, data.data.cols());
+    Eigen::MatrixXf matrix = Eigen::MatrixXf::Zero(ncoil, static_cast<Eigen::Index>(data.data.extent(1)));
     for (int k = 0; k < ncoil; k++) {
         if (grades[k] == MNE_CTFV_COMP_NONE)
             continue;
@@ -175,7 +175,7 @@ int ForwardCompensator::make_compensation(const std::vector<Compensation>& comps
             mne::Log::critical("Channel {} not found in the compensation data.", coils->coils[k]->chname);
             return FAIL;
         }
-        matrix.row(k) = data.data.row(row).cast<float>();
+        matrix.row(k) = Eigen::Map<const Eigen::MatrixXd>(data.data.data_handle(), static_cast<Eigen::Index>(data.data.extent(0)), static_cast<Eigen::Index>(data.data.extent(1))).row(row).cast<float>();
     }
     comp_matrix = std::move(matrix);
     comp_sel = std::move(sel);

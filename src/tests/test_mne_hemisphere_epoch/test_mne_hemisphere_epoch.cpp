@@ -385,8 +385,8 @@ public:
             list.push_back(e);
         }
 
-        RowVectorXi sel(2);
-        sel << 0, 3; // pick channels 0 and 3
+        std::vector<int> sel(2);
+        sel = {0, 3}; // pick channels 0 and 3
         list.pick_channels(sel);
 
         for (int i = 0; i < std::ssize(list); ++i) {
@@ -406,7 +406,8 @@ public:
 
         // sol with proper dimensions
         fwd.sol = NamedMatrix();
-        fwd.sol.data = MatrixXd::Random(10, 12); // 4 sources * 3 orientations
+        const MatrixXd gain = MatrixXd::Random(10, 12); // 4 sources * 3 orientations
+        fwd.sol.data = mne::to_matrix(mne::MatrixView<const double>(gain.data(), static_cast<std::size_t>(gain.rows()), static_cast<std::size_t>(gain.cols())));
         fwd.sol.ncol = 12;
         fwd.sol.nrow = 10;
 
@@ -573,11 +574,11 @@ public:
 
         Forward fwd(path);
         if (!fwd.empty() && fwd.info.nchan > 0) {
-            RowVectorXi megIdx = fwd.info.pick_types(true, false, false);
+            std::vector<int> megIdx = fwd.info.pick_types(true, false, false);
             if (megIdx.size() > 0) {
                 StringList megNames;
-                for (int i = 0; i < megIdx.size(); ++i)
-                    megNames.push_back(fwd.info.ch_names[megIdx(i)]);
+                for (int i = 0; i < std::ssize(megIdx); ++i)
+                    megNames.push_back(fwd.info.ch_names[megIdx[i]]);
                 Forward fwdMeg = fwd.pick_channels(megNames);
                 MNE_COMPARE(fwdMeg.nchan, (int)megIdx.size());
             }
@@ -689,9 +690,9 @@ public:
         }
 
         // Pick first 10 channels
-        RowVectorXi sel(10);
+        std::vector<int> sel(10);
         for (int i = 0; i < 10; ++i)
-            sel(i) = i;
+            sel[i] = i;
         epochList.pick_channels(sel);
         for (int i = 0; i < std::ssize(epochList); ++i)
             MNE_COMPARE(epochList[i]->data.rows(), (Eigen::Index)10);
@@ -758,11 +759,11 @@ public:
             MNE_VERIFY(p.active);
 
         // Make projector matrix
-        MatrixXd P;
+        mne::Matrix<double> P;
         int nProj = Projection::make_projector(projs, raw.info.ch_names, P);
         MNE_VERIFY(nProj > 0);
-        MNE_COMPARE(P.rows(), (Index)raw.info.nchan);
-        MNE_COMPARE(P.cols(), (Index)raw.info.nchan);
+        MNE_COMPARE(static_cast<Eigen::Index>(P.extent(0)), (Index)raw.info.nchan);
+        MNE_COMPARE(static_cast<Eigen::Index>(P.extent(1)), (Index)raw.info.nchan);
     }
 
     //=========================================================================

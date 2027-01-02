@@ -143,21 +143,21 @@ MatrixXd HeadPositionStream::make_projectors() const
         for (Projection& projection : all.projs) {
             projection.active = true;
         }
-        MatrixXd ssp;
+        mne::Matrix<double> ssp;
         all.make_projector(ssp);
-        if (ssp.rows() == n && ssp.cols() == n) {
+        if (static_cast<Eigen::Index>(ssp.extent(0)) == n && static_cast<Eigen::Index>(ssp.extent(1)) == n) {
             for (const std::string& bad : all.bads) {
                 if (const int index = index_of(all.ch_names, bad); index >= 0) {
-                    ssp.col(index).setZero();
+                    Eigen::Map<Eigen::MatrixXd>(ssp.data_handle(), static_cast<Eigen::Index>(ssp.extent(0)), static_cast<Eigen::Index>(ssp.extent(1))).col(index).setZero();
                 }
             }
-            projectors = ssp;
+            projectors = Eigen::Map<const Eigen::MatrixXd>(ssp.data_handle(), static_cast<Eigen::Index>(ssp.extent(0)), static_cast<Eigen::Index>(ssp.extent(1)));
         }
     }
     if (m_compensator != 0) {
         Compensation compensation;
-        if (m_info->make_compensator(0, m_compensator, compensation) && compensation.data.data.rows() == n) {
-            projectors = projectors * compensation.data.data;
+        if (m_info->make_compensator(0, m_compensator, compensation) && static_cast<Eigen::Index>(compensation.data.data.extent(0)) == n) {
+            projectors = projectors * Eigen::Map<const Eigen::MatrixXd>(compensation.data.data.data_handle(), static_cast<Eigen::Index>(compensation.data.data.extent(0)), static_cast<Eigen::Index>(compensation.data.data.extent(1)));
         }
     }
     return projectors;

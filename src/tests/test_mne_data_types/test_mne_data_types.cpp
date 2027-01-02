@@ -449,7 +449,7 @@ public:
 
         MNE_VERIFY(!fwd.empty());
         MNE_VERIFY(!fwd.isFixedOrient());
-        MNE_VERIFY(fwd.sol.data.rows() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(fwd.sol.data.extent(0)) > 0);
 
         VectorXi testSel(2);
         testSel << 0, 1;
@@ -457,7 +457,7 @@ public:
         MNE_COMPARE(triplets.size(), 6);
 
         Forward fwdMeg = fwd.pick_types(true, false);
-        MNE_VERIFY(fwdMeg.sol.data.rows() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(fwdMeg.sol.data.extent(0)) > 0);
     }
 
     void fwd_restrictGainMatrix()
@@ -657,7 +657,7 @@ public:
 
         // Test pick_types for EEG only
         Forward fwdEeg = fwd.pick_types(false, true);
-        MNE_VERIFY(fwdEeg.sol.data.rows() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(fwdEeg.sol.data.extent(0)) > 0);
 
         // Test nchan, nsource accessors
         MNE_VERIFY(fwd.nchan > 0);
@@ -680,7 +680,10 @@ public:
         fwd.nchan = nSensors;
 
         NamedMatrix solData;
-        solData.data = MatrixXd::Random(nSensors, nSources);
+        {
+            const Eigen::MatrixXd value = MatrixXd::Random(nSensors, nSources);
+            solData.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         solData.nrow = nSensors;
         solData.ncol = nSources;
         for (int i = 0; i < nSensors; ++i)
@@ -702,7 +705,7 @@ public:
         }
 
         // Test restrict_gain_matrix
-        MatrixXd gain = fwd.sol.data;
+        MatrixXd gain = Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1)));
         Forward::restrict_gain_matrix(gain, info);
         MNE_COMPARE(gain.rows(), nSensors);
     }
@@ -816,12 +819,15 @@ public:
         NamedMatrix nm;
         MNE_COMPARE(nm.nrow, -1);
         MNE_COMPARE(nm.ncol, -1);
-        MNE_VERIFY(nm.data.rows() == 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(nm.data.extent(0)) == 0);
 
         // Build a populated named matrix
         nm.nrow = 3;
         nm.ncol = 4;
-        nm.data = MatrixXd::Random(3, 4);
+        {
+            const Eigen::MatrixXd value = MatrixXd::Random(3, 4);
+            nm.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         for (int i = 0; i < 3; ++i)
             nm.row_names.push_back(std::format("r{}", i));
         for (int j = 0; j < 4; ++j)
@@ -834,8 +840,8 @@ public:
         NamedMatrix nm2(nm);
         MNE_COMPARE(nm2.nrow, 3);
         MNE_COMPARE(nm2.ncol, 4);
-        MNE_COMPARE(nm2.data.rows(), 3);
-        MNE_COMPARE(nm2.data.cols(), 4);
+        MNE_COMPARE(static_cast<Eigen::Index>(nm2.data.extent(0)), 3);
+        MNE_COMPARE(static_cast<Eigen::Index>(nm2.data.extent(1)), 4);
         MNE_COMPARE(nm2.row_names.size(), 3);
     }
 
@@ -844,7 +850,10 @@ public:
         NamedMatrix nm;
         nm.nrow = 2;
         nm.ncol = 3;
-        nm.data = MatrixXd::Random(2, 3);
+        {
+            const Eigen::MatrixXd value = MatrixXd::Random(2, 3);
+            nm.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         nm.row_names.push_back("r0");
         nm.row_names.push_back("r1");
         nm.col_names.push_back("c0");
@@ -1023,7 +1032,7 @@ public:
         // Prepare inverse operator
         float lambda2 = 1.0f / 9.0f;
         InverseOperator prepared = invOp.prepare_inverse_operator(1, lambda2, false, false);
-        MNE_VERIFY(prepared.eigen_leads.data.rows() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(prepared.eigen_leads.data.extent(0)) > 0);
     }
 
     void invOp_writeReadRoundtrip()
@@ -1061,8 +1070,8 @@ public:
         MNE_COMPARE(invRead.sing.size(), invOp.sing.size());
         MNE_VERIFY(invRead.sing.isApprox(invOp.sing, 1e-5f));
         MNE_VERIFY(invRead.source_nn.isApprox(invOp.source_nn, 1e-5f));
-        MNE_VERIFY(invRead.eigen_fields.data.isApprox(invOp.eigen_fields.data, 1e-5f));
-        MNE_VERIFY(invRead.eigen_leads.data.isApprox(invOp.eigen_leads.data, 1e-5f));
+        MNE_VERIFY(is_approx(invRead.eigen_fields.data, invOp.eigen_fields.data, 1e-5f));
+        MNE_VERIFY(is_approx(invRead.eigen_leads.data, invOp.eigen_leads.data, 1e-5f));
     }
 
     //=========================================================================
@@ -1090,7 +1099,7 @@ public:
 
         // activate_projections activates the projectors and builds the operator
         MNE_VERIFY(raw.activate_projections() > 0);
-        MNE_COMPARE(raw.proj.rows(), static_cast<Eigen::Index>(raw.info.nchan));
+        MNE_COMPARE(static_cast<Eigen::Index>(raw.proj.extent(0)), static_cast<Eigen::Index>(raw.info.nchan));
         for (int k = 0; k < std::ssize(raw.info.projs); ++k) {
             MNE_VERIFY(raw.info.projs[k].active);
         }
@@ -1249,8 +1258,7 @@ public:
         data.col_names.push_back("MEG 001");
         data.col_names.push_back("MEG 002");
         data.col_names.push_back("MEG 003");
-        data.data = MatrixXd(1, 3);
-        data.data << 0.577, 0.577, 0.577;
+        data.data = {{0.577, 0.577, 0.577}};
 
         Projection proj(FIFFV_PROJ_ITEM_FIELD, true, "Test SSP", data);
         MNE_COMPARE(proj.kind, static_cast<fiff_int_t>(FIFFV_PROJ_ITEM_FIELD));
@@ -1266,8 +1274,7 @@ public:
         data.row_names.push_back("v1");
         data.col_names.push_back("ch1");
         data.col_names.push_back("ch2");
-        data.data = MatrixXd(1, 2);
-        data.data << 1.0, 0.0;
+        data.data = {{1.0, 0.0}};
 
         Projection proj(FIFFV_PROJ_ITEM_FIELD, false, "CopyTest", data);
         Projection copy(proj);
@@ -1284,8 +1291,7 @@ public:
         data.row_names.push_back("v1");
         data.col_names.push_back("ch1");
         data.col_names.push_back("ch2");
-        data.data = MatrixXd(1, 2);
-        data.data << 1.0, 0.0;
+        data.data = {{1.0, 0.0}};
 
         std::vector<Projection> projs;
         projs.push_back(Projection(FIFFV_PROJ_ITEM_FIELD, false, "P1", data));
@@ -1308,19 +1314,18 @@ public:
         data.col_names.push_back("ch1");
         data.col_names.push_back("ch2");
         data.col_names.push_back("ch3");
-        data.data = MatrixXd(1, 3);
-        data.data << 1.0, 0.0, 0.0;
+        data.data = {{1.0, 0.0, 0.0}};
 
         std::vector<Projection> projs;
         projs.push_back(Projection(FIFFV_PROJ_ITEM_FIELD, true, "TestProj", data));
 
         StringList ch_names{"ch1", "ch2", "ch3"};
-        MatrixXd proj;
+        mne::Matrix<double> proj;
         fiff_int_t nproj = Projection::make_projector(projs, ch_names, proj);
         MNE_VERIFY(nproj >= 0);
         if (nproj > 0) {
-            MNE_COMPARE(proj.rows(), static_cast<Eigen::Index>(3));
-            MNE_COMPARE(proj.cols(), static_cast<Eigen::Index>(3));
+            MNE_COMPARE(static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(3));
+            MNE_COMPARE(static_cast<Eigen::Index>(proj.extent(1)), static_cast<Eigen::Index>(3));
         }
     }
 
@@ -1436,10 +1441,7 @@ public:
     void fiffEvents_asciiRoundtrip()
     {
         // Create events matrix: N x 3 (sample, prev, event_id)
-        MatrixXi evMat(3, 3);
-        evMat << 100, 0, 1,
-            200, 0, 2,
-            300, 0, 1;
+        const mne::Matrix<int> evMat{{100, 0, 1}, {200, 0, 2}, {300, 0, 1}};
 
         Events evWrite;
         evWrite.events = evMat;
@@ -1454,9 +1456,7 @@ public:
 
     void fiffEvents_fifRoundtrip()
     {
-        MatrixXi evMat(2, 3);
-        evMat << 500, 0, 3,
-            600, 0, 4;
+        const mne::Matrix<int> evMat{{500, 0, 3}, {600, 0, 4}};
 
         Events evWrite;
         evWrite.events = evMat;
@@ -1762,10 +1762,7 @@ public:
     void fiffEvents_matchEventBasicMatch()
     {
         // events matrix: [N x 3] = sample, from, to
-        MatrixXi events(3, 3);
-        events << 100, 0, 1,
-            200, 0, 2,
-            300, 0, 1;
+        const mne::Matrix<int> events{{100, 0, 1}, {200, 0, 2}, {300, 0, 1}};
 
         AverageCategory cat;
         cat.events = {1};
@@ -1774,18 +1771,16 @@ public:
         cat.nextEvent = 0;
 
         // Event 0: from=0, to=1 → matches cat.events[0]=1
-        MNE_VERIFY(Events::match_event(cat, events, 0));
+        MNE_VERIFY(Events::match_event(cat, mne::MatrixView<const int>(events.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(1)))), 0));
         // Event 1: from=0, to=2 → no match
-        MNE_VERIFY(!Events::match_event(cat, events, 1));
+        MNE_VERIFY(!Events::match_event(cat, mne::MatrixView<const int>(events.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(1)))), 1));
         // Event 2: from=0, to=1 → matches
-        MNE_VERIFY(Events::match_event(cat, events, 2));
+        MNE_VERIFY(Events::match_event(cat, mne::MatrixView<const int>(events.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(1)))), 2));
     }
 
     void fiffEvents_matchEventOutOfRange()
     {
-        MatrixXi events(2, 3);
-        events << 100, 0, 1,
-            200, 0, 2;
+        const mne::Matrix<int> events{{100, 0, 1}, {200, 0, 2}};
 
         AverageCategory cat;
         cat.events = {1};
@@ -1794,17 +1789,14 @@ public:
         cat.nextEvent = 0;
 
         // Out of range indices
-        MNE_VERIFY(!Events::match_event(cat, events, -1));
-        MNE_VERIFY(!Events::match_event(cat, events, 2));
+        MNE_VERIFY(!Events::match_event(cat, mne::MatrixView<const int>(events.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(1)))), -1));
+        MNE_VERIFY(!Events::match_event(cat, mne::MatrixView<const int>(events.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(1)))), 2));
     }
 
     void fiffEvents_matchEventWithPrevEvent()
     {
         // events: ev0=(100, 0, 1), ev1=(200, 0, 2), ev2=(300, 0, 1)
-        MatrixXi events(3, 3);
-        events << 100, 0, 1,
-            200, 0, 2,
-            300, 0, 1;
+        const mne::Matrix<int> events{{100, 0, 1}, {200, 0, 2}, {300, 0, 1}};
 
         AverageCategory cat;
         cat.events = {1};
@@ -1814,17 +1806,14 @@ public:
         cat.nextEvent = 0;
 
         // Event 0: to=1 matches events, but no previous event → false
-        MNE_VERIFY(!Events::match_event(cat, events, 0));
+        MNE_VERIFY(!Events::match_event(cat, mne::MatrixView<const int>(events.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(1)))), 0));
         // Event 2: to=1 matches events, prev event 1 has from=0, to=2 → prevEvent==2 ✓
-        MNE_VERIFY(Events::match_event(cat, events, 2));
+        MNE_VERIFY(Events::match_event(cat, mne::MatrixView<const int>(events.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(1)))), 2));
     }
 
     void fiffEvents_matchEventWithNextEvent()
     {
-        MatrixXi events(3, 3);
-        events << 100, 0, 1,
-            200, 0, 2,
-            300, 0, 3;
+        const mne::Matrix<int> events{{100, 0, 1}, {200, 0, 2}, {300, 0, 3}};
 
         AverageCategory cat;
         cat.events = {1};
@@ -1834,14 +1823,12 @@ public:
         cat.nextIgnore = 0;
 
         // Event 0: to=1 matches, next event 1 has from=0 (from & ~ignore==0 ✓), to=2==nextEvent ✓
-        MNE_VERIFY(Events::match_event(cat, events, 0));
+        MNE_VERIFY(Events::match_event(cat, mne::MatrixView<const int>(events.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(1)))), 0));
     }
 
     void fiffEvents_matchEventNextNotFound()
     {
-        MatrixXi events(2, 3);
-        events << 100, 0, 1,
-            200, 5, 2; // from=5, so (5 & ~0) != 0 → "found" is true but match fails
+        const mne::Matrix<int> events{{100, 0, 1}, {200, 5, 2}}; // from=5, so (5 & ~0) != 0 → "found" is true but match fails
 
         AverageCategory cat;
         cat.events = {1};
@@ -1854,7 +1841,7 @@ public:
         // The loop finds j=1 where (events(1,1) & ~0) = 5 ≠ 0, so found stays false
         // Actually: found = true only when (from & ~ignore) == 0. from=5, ~0=0xFFFF..→ 5≠0 → found stays false
         // So "if (!found) match = false" → false
-        MNE_VERIFY(!Events::match_event(cat, events, 0));
+        MNE_VERIFY(!Events::match_event(cat, mne::MatrixView<const int>(events.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(events.extent(1)))), 0));
     }
 };
 

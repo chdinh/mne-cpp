@@ -117,16 +117,16 @@ int main(int argc, char* argv[])
         return parser.fail(fwdRead.error());
     }
     const Forward& fwd = *fwdRead;
-    const int nChan = static_cast<int>(fwd.sol.data.rows());
+    const int nChan = static_cast<int>(static_cast<Eigen::Index>(fwd.sol.data.extent(0)));
     const int components = fwd.isFixedOrient() ? 1 : 3;
     const auto vertices = fwd.src.all_vertices();
     if (nChan <= 0 || std::ssize(fwd.sol.row_names) != nChan || fwd.nsource <= 0 ||
-        fwd.sol.data.cols() != static_cast<std::ptrdiff_t>(fwd.nsource) * components ||
+        static_cast<Eigen::Index>(fwd.sol.data.extent(1)) != static_cast<std::ptrdiff_t>(fwd.nsource) * components ||
         fwd.source_rr.rows() != fwd.nsource || !fwd.source_rr.allFinite() || std::ssize(vertices) != fwd.nsource)
         return parser.fail("format", "Forward model channels, gain and source locations disagree.");
     if (sourceIdx < 0 || sourceIdx >= fwd.nsource || component < 0 || component >= components)
         return parser.fail("usage", std::format("Invalid --source {} or --component {}. Choose --source in [0,{}) and --component in [0,{}).", parser.value("source"), parser.value("component"), fwd.nsource, components));
-    const auto gain = fwd.sol.data.col(sourceIdx * components + component);
+    const auto gain = Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))).col(sourceIdx * components + component);
     if (!gain.allFinite() || gain.isZero(0))
         return parser.fail("format", "The selected source component has no finite, nonzero gain.");
     const auto raw = read_info(path_from_utf8(rawFile));
@@ -143,7 +143,7 @@ int main(int argc, char* argv[])
     const int nSamples = static_cast<int>(duration * sfreq);
 
     // Keep only channels represented by the forward model, in lead-field row order.
-    Eigen::RowVectorXi selection(nChan);
+    std::vector<int> selection(nChan);
     std::vector<bool> used(raw->ch_names.size());
     for (int i = 0; i < nChan; ++i) {
         const auto& name = fwd.sol.row_names[i];

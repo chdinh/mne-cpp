@@ -543,15 +543,15 @@ Expected<ICA> ICA::fit(const Info& raw_info, const MatrixXd& data, const ICAPara
     if (parameters.n_components > static_cast<int>(use.size()) || parameters.n_components == 1) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("ICA.fit: n_components {} for {} channels", parameters.n_components, use.size())));
     }
-    RowVectorXi sel(static_cast<Index>(use.size()));
+    std::vector<int> sel(static_cast<Index>(use.size()));
     MatrixXd picked(sel.size(), data.cols());
     std::set<int> selected;
-    for (Index k = 0; k < sel.size(); ++k) {
-        sel(k) = use[static_cast<std::size_t>(k)];
-        if (sel(k) < 0 || sel(k) >= data.rows() || !selected.insert(sel(k)).second) {
-            return fail(ErrorCode::InvalidArgument, "ICA.fit: invalid or repeated channel index {}", sel(k));
+    for (Index k = 0; k < std::ssize(sel); ++k) {
+        sel[k] = use[static_cast<std::size_t>(k)];
+        if (sel[k] < 0 || sel[k] >= data.rows() || !selected.insert(sel[k]).second) {
+            return fail(ErrorCode::InvalidArgument, "ICA.fit: invalid or repeated channel index {}", sel[k]);
         }
-        picked.row(k) = data.row(sel(k));
+        picked.row(k) = data.row(sel[k]);
     }
     if (!picked.allFinite()) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, "ICA.fit: the data contain non-finite values"));
@@ -564,7 +564,7 @@ Expected<ICA> ICA::fit(const Info& raw_info, const MatrixXd& data, const ICAPara
     ica.n_samples = static_cast<int>(data.cols());
 
     // The pre-whitener: the standard deviation of each channel type after the active projectors
-    MatrixXd projector;
+    mne::Matrix<double> projector;
     std::vector<Projection> active;
     for (const Projection& proj : ica.info.projs) {
         if (proj.active) {
@@ -572,7 +572,7 @@ Expected<ICA> ICA::fit(const Info& raw_info, const MatrixXd& data, const ICAPara
         }
     }
     if (!active.empty() && Projection::make_projector(active, ica.info.ch_names, projector) > 0) {
-        picked = projector * picked;
+        picked = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * picked;
     }
     ica.pre_whitener = VectorXd::Ones(sel.size());
     for (const auto& [type, members] : ica.info.channel_indices_by_type()) {
@@ -732,9 +732,9 @@ Expected<MatrixXd> ICA::fitted_data(const Info& raw_info, const MatrixXd& data) 
             active.push_back(proj);
         }
     }
-    MatrixXd projector;
+    mne::Matrix<double> projector;
     if (!active.empty() && Projection::make_projector(active, info.ch_names, projector) > 0) {
-        fitted = projector * fitted;
+        fitted = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * fitted;
     }
     return MatrixXd(fitted.array().colwise() / pre_whitener.array());
 }

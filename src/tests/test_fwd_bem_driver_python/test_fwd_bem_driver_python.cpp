@@ -183,8 +183,8 @@ MatrixXd TestFwdBemDriverPython::forward(bool meg, bool fixedOri, bool threads, 
     if (stat != 0)
         return {};
     if (gradOut)
-        *gradOut = respGrad.data;
-    return resp.data;
+        *gradOut = Eigen::Map<const Eigen::MatrixXd>(respGrad.data.data_handle(), static_cast<Eigen::Index>(respGrad.data.extent(0)), static_cast<Eigen::Index>(respGrad.data.extent(1)));
+    return Eigen::Map<const Eigen::MatrixXd>(resp.data.data_handle(), static_cast<Eigen::Index>(resp.data.extent(0)), static_cast<Eigen::Index>(resp.data.extent(1)));
 }
 
 //=============================================================================================================
@@ -320,13 +320,13 @@ void TestFwdBemDriverPython::selectedGradients()
         // The right label is listed first, but its vertex 0 is source 3, after left vertex 2.
         auto selected = surface.pick_regions({right, left});
         MNE_COMPARE(selected.nsource, 2);
-        MNE_COMPARE(selected.sol_grad.data.cols(), 18);
+        MNE_COMPARE(static_cast<Eigen::Index>(selected.sol_grad.data.extent(1)), 18);
         MNE_COMPARE(selected.sol_grad.ncol, 18);
-        MNE_COMPARE(selected.sol_grad.data, surface.sol_grad.data.middleCols(18, 18));
+        MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(selected.sol_grad.data.data_handle(), static_cast<Eigen::Index>(selected.sol_grad.data.extent(0)), static_cast<Eigen::Index>(selected.sol_grad.data.extent(1))), Eigen::Map<const Eigen::MatrixXd>(surface.sol_grad.data.data_handle(), static_cast<Eigen::Index>(surface.sol_grad.data.extent(0)), static_cast<Eigen::Index>(surface.sol_grad.data.extent(1))).middleCols(18, 18));
         selected.to_fixed_ori();
         MNE_COMPARE(selected.sol_grad.ncol, 6);
-        MNE_COMPARE(selected.sol_grad.data.cols(), 6);
-        MNE_COMPARE(selected.sol_grad.data.rows(), 2);
+        MNE_COMPARE(static_cast<Eigen::Index>(selected.sol_grad.data.extent(1)), 6);
+        MNE_COMPARE(static_cast<Eigen::Index>(selected.sol_grad.data.extent(0)), 2);
         MNE_COMPARE(selected.sol.col_names, StringList({"2-n", "3-n"}));
         MNE_COMPARE(selected.sol_grad.col_names, StringList({"2-n-x", "2-n-y", "2-n-z", "3-n-x", "3-n-y", "3-n-z"}));
         MNE_COMPARE(selected.coord_frame, FIFFV_COORD_HEAD);
@@ -336,7 +336,7 @@ void TestFwdBemDriverPython::selectedGradients()
         for (int r = 0; r < 2; ++r) {
             for (int c = 0; c < 6; ++c) {
                 const double expected = gradients[(meg ? 0 : 2) + r][c];
-                const double actual = selected.sol_grad.data(r, c);
+                const double actual = selected.sol_grad.data[r, c];
                 MNE_VERIFY2(std::abs(actual - expected) < 1e-3 * std::abs(expected),
                             std::format("{} derivative {}: {} vs {}", names[r], c, actual, expected));
             }
@@ -349,7 +349,10 @@ void TestFwdBemDriverPython::selectedGradients()
         MNE_COMPARE(fixed.sol.data, selected.sol.data);
 
         // A partial gradient must not silently associate derivatives with the wrong channel or source.
-        surface.sol_grad.data.conservativeResize(meg ? 1 : 2, meg ? 3 * kNSrc : 3 * kNSrc - 1);
+        {
+            const Eigen::MatrixXd partialGradient = Eigen::Map<const Eigen::MatrixXd>(surface.sol_grad.data.data_handle(), static_cast<Eigen::Index>(surface.sol_grad.data.extent(0)), static_cast<Eigen::Index>(surface.sol_grad.data.extent(1))).topLeftCorner(meg ? 1 : 2, meg ? 3 * kNSrc : 3 * kNSrc - 1);
+            surface.sol_grad.data = mne::to_matrix(mne::MatrixView<const double>(partialGradient.data(), static_cast<std::size_t>(partialGradient.rows()), static_cast<std::size_t>(partialGradient.cols())));
+        }
         ScopedLogCapture capture;
         const auto partial = surface.pick_regions({right, left});
         MNE_VERIFY(partial.sol_grad.empty());

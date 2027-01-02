@@ -47,6 +47,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -314,7 +315,7 @@ std::expected<ChannelChoice, CommandError> channels_of(const Info& info, const J
     }
     StringList names;
     for (const std::string& type : types) {
-        if (const Expected<Eigen::RowVectorXi> picked = info.pick(StringList{type}, true)) {
+        if (const Expected<std::vector<int>> picked = info.pick(StringList{type}, true)) {
             for (const int index : *picked) {
                 names.push_back(info.ch_names[static_cast<std::size_t>(index)]);
             }

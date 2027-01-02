@@ -28,11 +28,11 @@ using namespace Eigen;
 class TestFilterData
 {
 private:
-    RowVectorXi makePicks(int nCh)
+    std::vector<int> makePicks(int nCh)
     {
-        RowVectorXi picks(nCh);
+        std::vector<int> picks(nCh);
         for (int i = 0; i < nCh; ++i)
-            picks(i) = i;
+            picks[i] = i;
         return picks;
     }
 
@@ -44,7 +44,7 @@ public:
     {
         int nCh = 4, N = 512;
         MatrixXd data = MatrixXd::Random(nCh, N);
-        RowVectorXi picks = makePicks(nCh);
+        std::vector<int> picks = makePicks(nCh);
 
         MatrixXd filtered = filter_data(data, 0, 40.0, 0.0, 5.0, 1000.0, 128, 0, picks);
         MNE_COMPARE(filtered.rows(), nCh);
@@ -55,7 +55,7 @@ public:
     {
         int nCh = 3, N = 512;
         MatrixXd data = MatrixXd::Random(nCh, N);
-        RowVectorXi picks = makePicks(nCh);
+        std::vector<int> picks = makePicks(nCh);
 
         MatrixXd filtered = filter_data(data, 1, 0.0, 5.0, 2.0, 1000.0, 128, 0, picks);
         MNE_COMPARE(filtered.rows(), nCh);
@@ -65,7 +65,7 @@ public:
     {
         int nCh = 3, N = 512;
         MatrixXd data = MatrixXd::Random(nCh, N);
-        RowVectorXi picks = makePicks(nCh);
+        std::vector<int> picks = makePicks(nCh);
 
         MatrixXd filtered = filter_data(data, 2, 20.0, 10.0, 5.0, 1000.0, 128, 0, picks);
         MNE_COMPARE(filtered.rows(), nCh);
@@ -75,7 +75,7 @@ public:
     {
         int nCh = 3, N = 512;
         MatrixXd data = MatrixXd::Random(nCh, N);
-        RowVectorXi picks = makePicks(nCh);
+        std::vector<int> picks = makePicks(nCh);
 
         FilterKernel fk("LPF", 0, 128, 0.2, 0.0, 0.01, 1000.0, 0);
         MatrixXd filtered = filter_data(data, fk, picks);
@@ -91,7 +91,7 @@ public:
     {
         int nCh = 2, N = 256;
         MatrixXd data = MatrixXd::Random(nCh, N);
-        RowVectorXi picks = makePicks(nCh);
+        std::vector<int> picks = makePicks(nCh);
 
         FilterKernel fk("LPF", 0, 64, 0.2, 0.0, 0.01, 1000.0, 0);
         MatrixXd filtered = filter_data(data, fk, picks, true, true);
@@ -106,7 +106,7 @@ public:
     {
         int nCh = 3, N = 256;
         MatrixXd data = MatrixXd::Random(nCh, N);
-        RowVectorXi picks = makePicks(nCh);
+        std::vector<int> picks = makePicks(nCh);
 
         FilterKernel fk("LPF", 0, 32, 0.2, 0.0, 0.01, 1000.0, 0);
         MatrixXd filtered = filter_data_block(data, picks, fk, false);
@@ -117,7 +117,7 @@ public:
     {
         int nCh = 4, N = 256;
         MatrixXd data = MatrixXd::Random(nCh, N);
-        RowVectorXi picks = makePicks(nCh);
+        std::vector<int> picks = makePicks(nCh);
 
         FilterKernel fk("LPF", 0, 32, 0.2, 0.0, 0.01, 1000.0, 0);
         MatrixXd filtered = filter_data_block(data, picks, fk, true);
@@ -131,7 +131,7 @@ public:
     {
         OverlapAddFilter filter;
         int nCh = 3;
-        RowVectorXi picks = makePicks(nCh);
+        std::vector<int> picks = makePicks(nCh);
 
         MatrixXd block = MatrixXd::Random(nCh, 256);
         MatrixXd result = filter.calculate(block, 0, 40.0, 0.0, 5.0, 1000.0, 128, 0, picks);
@@ -142,7 +142,7 @@ public:
     {
         OverlapAddFilter filter;
         int nCh = 3;
-        RowVectorXi picks = makePicks(nCh);
+        std::vector<int> picks = makePicks(nCh);
         FilterKernel fk("LPF", 0, 32, 0.2, 0.0, 0.01, 1000.0, 0);
 
         for (int b = 0; b < 5; ++b) {
@@ -159,7 +159,7 @@ public:
         // At 256 Hz, the causal record lags by 16 samples (62.5 ms). Impulses on either side
         // of the join must add, while the trigger retains its alignment with the EEG.
         const FilterKernel kernel("LPF", 0, 32, 0.25, 0.0, 0.0625, 256.0, 0);
-        const RowVectorXi picks = RowVectorXi::Zero(1);
+        const std::vector<int> picks(static_cast<std::size_t>(1));
         MatrixXd data = MatrixXd::Zero(2, 128);
         data(0, 95) = 2e-6;
         data(0, 96) = -1e-6;
@@ -182,7 +182,7 @@ public:
     {
         const FilterKernel kernel("LPF", 0, 32, 0.25, 0.0, 0.0625, 256.0, 0);
         const MatrixXd data = MatrixXd::Random(2, 31);
-        const RowVectorXi picks = RowVectorXi::Zero(1);
+        const std::vector<int> picks(static_cast<std::size_t>(1));
         MNE_COMPARE(filter_data(data, kernel, picks), data);
         MNE_COMPARE(filter_data(data, 0, 32.0, 0.0, 8.0, 256.0, 32), data);
         MNE_COMPARE(filter_data_block(data, picks, kernel), data);
@@ -261,7 +261,7 @@ public:
         RowVectorXd taps = RowVectorXd::Zero(32);
         taps.segment(15, 3) << 0.25, 0.5, 0.25;
         kernel.set_coefficients(taps);
-        const Evoked average = compute_filtered_average(*raw, events, -8.0f / 256, 8.0f / 256, 2, false, 0, 0, {{"eeg", 5e-6}}, kernel);
+        const Evoked average = compute_filtered_average(*raw, mne::MatrixView<const int>(events.data(), events.rows(), events.cols()), -8.0f / 256, 8.0f / 256, 2, false, 0, 0, {{"eeg", 5e-6}}, kernel);
         MNE_COMPARE(average.nave, 2);
         MNE_COMPARE(average.data.cols(), Index{17});
         MNE_COMPARE(average.times(0), -0.03125f);
@@ -271,7 +271,7 @@ public:
         expected.segment(7, 3) << 0.75e-6, 1.5e-6, 0.75e-6;
         MNE_VERIFY((average.data.row(0) - expected).cwiseAbs().maxCoeff() < 1e-13);
         // A one-sample epoch has less than a kernel length of context at either edge.
-        const Evoked peak = compute_filtered_average(*raw, events, 0, 0, 2, false, 0, 0, {}, kernel);
+        const Evoked peak = compute_filtered_average(*raw, mne::MatrixView<const int>(events.data(), events.rows(), events.cols()), 0, 0, 2, false, 0, 0, {}, kernel);
         MNE_COMPARE(peak.nave, 3);
         MNE_VERIFY(std::abs(peak.data(0, 0) - (2 + 100 + 4) * 0.5e-6 / 3) < 1e-12);
     }
@@ -300,8 +300,8 @@ public:
         taps(16) = 1;
         kernel.set_coefficients(taps);
         // At 256 Hz, MNE-Python rounds [-2.5, 2.5] samples to [-2, 2]. Only the second EOG epoch survives.
-        const RowVectorXi picks = RowVectorXi::Constant(1, 1);
-        const auto average = compute_filtered_average(*raw, events, -2.5f / 256, 2.5f / 256, 2, false, 0, 0, {{"eog", 50e-6}}, kernel, {}, picks);
+        const std::vector<int> picks = std::vector<int>{1};
+        const auto average = compute_filtered_average(*raw, mne::MatrixView<const int>(events.data(), events.rows(), events.cols()), -2.5f / 256, 2.5f / 256, 2, false, 0, 0, {{"eog", 50e-6}}, kernel, {}, picks);
         MNE_COMPARE(average.nave, 1);
         MNE_COMPARE(average.info.ch_names, StringList{"EOG 001"});
         MNE_COMPARE(average.first, -2);
@@ -365,8 +365,8 @@ public:
         MNE_VERIFY(tmpDir.is_valid());
         const std::filesystem::path outPath = tmpDir.file_path("filtered.fif");
 
-        RowVectorXi picks(3);
-        picks << 0, 1, 2;
+        std::vector<int> picks(3);
+        picks = {0, 1, 2};
         FilterKernel fk("LPF", 0, 64, 0.2, 0.0, 0.01, raw->info.sfreq, 0);
         bool ok = filter_file(outPath, raw, fk, picks);
         MNE_VERIFY(ok);

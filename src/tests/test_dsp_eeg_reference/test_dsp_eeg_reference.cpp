@@ -430,7 +430,7 @@ public:
         MNE_COMPARE(proj.kind, static_cast<std::int32_t>(FIFFV_PROJ_ITEM_EEG_AVREF));
         MNE_VERIFY(!proj.active);
         MNE_COMPARE(proj.data.col_names, StringList({"EEG1", "EEG2"}));
-        MNE_VERIFY(proj.data.data.isApprox(MatrixXd::Constant(1, 2, 1.0 / std::sqrt(2.0))));
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(proj.data.data.data_handle(), static_cast<Eigen::Index>(proj.data.data.extent(0)), static_cast<Eigen::Index>(proj.data.data.extent(1))).isApprox(MatrixXd::Constant(1, 2, 1.0 / std::sqrt(2.0))));
     }
 
     //=========================================================================================================

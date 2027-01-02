@@ -33,6 +33,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -106,8 +107,9 @@ void mne::set_eeg_reference(MatrixXd& data,
             Log::warning("set_eeg_reference: no good EEG channels for an average reference projector.");
             return;
         }
-        NamedMatrix vec(1, static_cast<int>(names.size()), StringList(), names,
-                        MatrixXd::Constant(1, names.size(), 1.0 / std::sqrt(static_cast<double>(names.size()))));
+        mne::Matrix<double> average(1, names.size());
+        std::fill_n(average.data_handle(), average.size(), 1.0 / std::sqrt(static_cast<double>(names.size())));
+        NamedMatrix vec(1, static_cast<int>(names.size()), StringList(), names, std::move(average));
         info.projs.push_back(Projection(FIFFV_PROJ_ITEM_EEG_AVREF, false, "Average EEG reference", vec));
         // As MNE-Python: the projector makes any reference the average one
         info.custom_ref_applied = FIFFV_MNE_CUSTOM_REF_OFF;

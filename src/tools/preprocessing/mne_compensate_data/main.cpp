@@ -136,7 +136,7 @@ int main(int argc, char* argv[])
     Log::info("Read {} channels x {} samples", static_cast<int>(data.rows()), static_cast<int>(data.cols()));
 
     // Apply compensation
-    data = comp.data.data.cast<double>() * data;
+    data = Eigen::Map<const Eigen::MatrixXd>(comp.data.data.data_handle(), static_cast<Eigen::Index>(comp.data.data.extent(0)), static_cast<Eigen::Index>(comp.data.data.extent(1))) * data;
     Log::info("Compensation applied.");
 
     // Update compensation info

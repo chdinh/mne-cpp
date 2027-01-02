@@ -174,7 +174,7 @@ void TestInterpolation::testDimensionsForInterpolation()
 void TestInterpolation::testSumOfRow()
 {
     // projecting with MEG:
-    std::vector<VertexIndex> vMappedSubSet = GeometryInfo::projectSensors(PositionSet(realSurface.rr, realSurface.coord_frame), megSensors).value();
+    std::vector<VertexIndex> vMappedSubSet = GeometryInfo::projectSensors(PositionSet(mne::MatrixView<const float>(realSurface.rr.data(), static_cast<std::size_t>(realSurface.rr.rows()), 3), realSurface.coord_frame), megSensors).value();
 
     // SCDC with cancel distance 0.20 m:
     std::shared_ptr<MatrixXd> pDistanceMatrix = GeometryInfo::scdc(realSurface.rr,

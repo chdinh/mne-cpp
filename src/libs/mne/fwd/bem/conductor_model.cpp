@@ -2885,7 +2885,10 @@ int ConductorModel::compute_forward_meg(std::vector<std::unique_ptr<SourceSpace>
     resp.ncol = nmeg;
     resp.row_names = emptyList;
     resp.col_names = names;
-    resp.data = res_mat.transpose().cast<double>();
+    {
+        const Eigen::MatrixXd value = res_mat.transpose().cast<double>();
+        resp.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     resp.transpose_named_matrix();
 
     if (bDoGrad && res_grad_mat.size() > 0) {
@@ -2894,7 +2897,10 @@ int ConductorModel::compute_forward_meg(std::vector<std::unique_ptr<SourceSpace>
         resp_grad.ncol = nmeg;
         resp_grad.row_names = emptyList;
         resp_grad.col_names = names;
-        resp_grad.data = res_grad_mat.transpose().cast<double>();
+        {
+            const Eigen::MatrixXd value = res_grad_mat.transpose().cast<double>();
+            resp_grad.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         resp_grad.transpose_named_matrix();
     }
     return OK;
@@ -3076,7 +3082,10 @@ int ConductorModel::compute_forward_eeg(std::vector<std::unique_ptr<SourceSpace>
     resp.ncol = neeg;
     resp.row_names = emptyList;
     resp.col_names = names;
-    resp.data = res_mat.transpose().cast<double>();
+    {
+        const Eigen::MatrixXd value = res_mat.transpose().cast<double>();
+        resp.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     resp.transpose_named_matrix();
 
     if (bDoGrad && res_grad_mat.size() > 0) {
@@ -3085,7 +3094,10 @@ int ConductorModel::compute_forward_eeg(std::vector<std::unique_ptr<SourceSpace>
         resp_grad.ncol = neeg;
         resp_grad.row_names = emptyList;
         resp_grad.col_names = names;
-        resp_grad.data = res_grad_mat.transpose().cast<double>();
+        {
+            const Eigen::MatrixXd value = res_grad_mat.transpose().cast<double>();
+            resp_grad.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         resp_grad.transpose_named_matrix();
     }
     return OK;

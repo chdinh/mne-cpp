@@ -302,7 +302,7 @@ int main(int argc, char* argv[])
     //
     Raw raw = read_raw_fif(parser.value("fileIn")).value();
 
-    RowVectorXi picks;
+    std::vector<int> picks;
     if (pick_all) {
         //
         // Pick all
@@ -310,7 +310,7 @@ int main(int argc, char* argv[])
         picks.resize(raw.info.nchan);
 
         for (k = 0; k < raw.info.nchan; ++k)
-            picks(k) = k;
+            picks[k] = k;
         //
     } else {
         StringList include{"STI 014"};
@@ -322,8 +322,8 @@ int main(int argc, char* argv[])
     }
 
     StringList ch_names;
-    for (k = 0; k < picks.cols(); ++k)
-        ch_names.push_back(raw.info.ch_names[picks(0, k)]);
+    for (k = 0; k < std::ssize(picks); ++k)
+        ch_names.push_back(raw.info.ch_names[picks[k]]);
 
     // SSP operator and CTF compensation, both applied by read_raw_segment
     raw.activate_projections();
@@ -336,7 +336,7 @@ int main(int argc, char* argv[])
     //
     //  Read the events
     //
-    MatrixXi events;
+    mne::Matrix<int> events;
     if (t_sEventName.size() == 0) {
         p = static_cast<int>(t_fileRaw.find(".fif")); // -1 if it is missing
         if (p > 0) {
@@ -409,9 +409,9 @@ int main(int argc, char* argv[])
     //    Select the desired events
     //
     int count = 0;
-    MatrixXi selected = MatrixXi::Zero(1, events.rows());
-    for (p = 0; p < events.rows(); ++p) {
-        if (events(p, 1) == 0 && events(p, 2) == event) {
+    MatrixXi selected = MatrixXi::Zero(1, static_cast<Eigen::Index>(events.extent(0)));
+    for (p = 0; p < static_cast<Eigen::Index>(events.extent(0)); ++p) {
+        if (events[p, 1] == 0 && events[p, 2] == event) {
             selected(0, count) = p;
             ++count;
         }
@@ -437,7 +437,7 @@ int main(int argc, char* argv[])
         //
         //       Read a data segment
         //
-        event_samp = events(selected(p), 0);
+        event_samp = events[selected(p), 0];
         // The first sample rounded as mne.Epochs rounds it; a truncated product would start one sample early
         from = event_samp + static_cast<fiff_int_t>(std::lround(tmin * raw.info.sfreq));
         to = event_samp + floor(tmax * raw.info.sfreq + 0.5);
@@ -557,11 +557,11 @@ int main(int argc, char* argv[])
     mne::Vector<double> s;
 
     const auto& forwardData = t_Fwd.sol.data;
-    double t_dConditionNumber = Linalg::getConditionNumber(MatrixView<const double>(forwardData.data(), forwardData.rows(), forwardData.cols()), s);
+    double t_dConditionNumber = Linalg::getConditionNumber(MatrixView<const double>(forwardData.data_handle(), static_cast<Eigen::Index>(forwardData.extent(0)), static_cast<Eigen::Index>(forwardData.extent(1))), s);
 
     std::cout << "Condition Number:\n"
               << t_dConditionNumber << std::endl;
-    std::cout << "ForwardSolution" << t_Fwd.sol.data.block(0, 0, 10, 10) << std::endl;
+    std::cout << "ForwardSolution" << Eigen::Map<Eigen::MatrixXd>(t_Fwd.sol.data.data_handle(), static_cast<Eigen::Index>(t_Fwd.sol.data.extent(0)), static_cast<Eigen::Index>(t_Fwd.sol.data.extent(1))).block(0, 0, 10, 10) << std::endl;
 
     //Source Estimate end
     //########################################################################################

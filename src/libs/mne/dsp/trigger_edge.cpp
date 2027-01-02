@@ -55,15 +55,15 @@ std::size_t most_flanks(Index samples, int burstLength)
 // DEFINE GLOBAL METHODS
 //=============================================================================================================
 
-std::vector<MatrixXi> mne::to_event_matrix(const std::map<int, std::vector<TriggerEdge>>& triggers)
+std::vector<mne::Matrix<int>> mne::to_event_matrix(const std::map<int, std::vector<TriggerEdge>>& triggers)
 {
-    std::vector<MatrixXi> events;
+    std::vector<Matrix<int>> events;
     events.reserve(triggers.size());
     for (const auto& [channel, flanks] : triggers) {
-        MatrixXi& matrix = events.emplace_back(MatrixXi::Zero(std::ssize(flanks), 3));
-        for (Index i = 0; i < matrix.rows(); ++i) {
-            matrix(i, 0) = flanks[static_cast<std::size_t>(i)].sample;
-            matrix(i, 2) = static_cast<int>(flanks[static_cast<std::size_t>(i)].value);
+        Matrix<int>& matrix = events.emplace_back(flanks.size(), 3);
+        for (Index i = 0; i < static_cast<Eigen::Index>(matrix.extent(0)); ++i) {
+            matrix[i, 0] = flanks[static_cast<std::size_t>(i)].sample;
+            matrix[i, 2] = static_cast<int>(flanks[static_cast<std::size_t>(i)].value);
         }
     }
     return events;

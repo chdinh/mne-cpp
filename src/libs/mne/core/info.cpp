@@ -29,12 +29,7 @@
 #include "constants.h"
 #include <mne/base/log.h>
 #include <mne/base/string_utils.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/LU>
+#include <mne/math/linalg_kernels.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -43,6 +38,10 @@
 #include <algorithm>
 #include <format>
 #include <memory>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
 #include <vector>
 #include <cstdint>
 
@@ -51,7 +50,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
@@ -128,35 +126,27 @@ std::int32_t Info::get_current_comp()
 
 bool Info::make_compensator(std::int32_t from, std::int32_t to, Compensation& ctf_comp, bool exclude_comp_chs) const
 {
-    MatrixXd C1, C2, comp_tmp;
-
-    //    if(ctf_comp.data)
-    //        delete ctf_comp.data;
     ctf_comp.data.clear();
-
+    const auto channels = static_cast<std::size_t>(this->nchan);
+    const Matrix<double> identity = identity_matrix<double>(channels);
     if (from == to) {
-        ctf_comp.data.data = MatrixXd::Identity(this->nchan, this->nchan);
+        ctf_comp.data.data = identity;
         return false;
     }
 
-    if (from == 0)
-        C1 = MatrixXd::Zero(this->nchan, this->nchan);
-    else {
-        if (!this->make_compensator(from, C1)) {
-            Log::warning("Cannot create compensator C1\n");
-            Log::warning("Desired compensation matrix (kind = {}) not found\n", from);
-            return false;
+    const auto find = [&](std::int32_t kind, std::string_view role) -> std::optional<Matrix<double>> {
+        Matrix<double> found(channels, channels);
+        if (kind != 0 && !this->make_compensator(kind, found)) {
+            Log::warning("Cannot create compensator {}\n", role);
+            Log::warning("Desired compensation matrix (kind = {}) not found\n", kind);
+            return std::nullopt;
         }
-    }
-
-    if (to == 0)
-        C2 = MatrixXd::Zero(this->nchan, this->nchan);
-    else {
-        if (!this->make_compensator(to, C2)) {
-            Log::warning("Cannot create compensator C2\n");
-            Log::warning("Desired compensation matrix (kind = {}) not found\n", to);
-            return false;
-        }
+        return found;
+    };
+    const auto C1 = find(from, "C1");
+    const auto C2 = C1 ? find(to, "C2") : std::nullopt;
+    if (!C2) {
+        return false;
     }
     //
     //   s_from = (I - C1)*s_orig  =>  s_orig = (I - C1)^-1 * s_from
@@ -164,29 +154,34 @@ bool Info::make_compensator(std::int32_t from, std::int32_t to, Compensation& ct
     //   (I + C1) is only the inverse when C1*C1 = 0, which fails as soon as
     //   reference channels are themselves compensated (e.g. CTF grade 1).
     //
-    const MatrixXd eye = MatrixXd::Identity(this->nchan, this->nchan);
-    comp_tmp = (eye - C2) * (eye - C1).partialPivLu().inverse();
+    const Matrix<double> compensate = identity - *C1;
+    Matrix<double> undo(channels, channels);
+    if (!linalg::solve<double>(compensate, identity, undo)) {
+        Log::warning("The compensation of grade {} cannot be undone: its matrix is singular.", from);
+        return false;
+    }
+    const Matrix<double> change = (identity - *C2) * undo;
 
-    std::int32_t k = 0;
     if (exclude_comp_chs) {
-        VectorXi pick = VectorXi::Zero(this->nchan);
-        std::int32_t npick = 0;
-        for (k = 0; k < this->nchan; ++k) {
+        std::vector<std::size_t> pick;
+        for (std::size_t k = 0; k < channels; ++k) {
             if (this->chs[k].kind != FIFFV_REF_MEG_CH) {
-                pick(npick) = k;
-                ++npick;
+                pick.push_back(k);
             }
         }
-        if (npick == 0) {
+        if (pick.empty()) {
             Log::warning("Nothing remains after excluding the compensation channels\n");
             return false;
         }
-
-        ctf_comp.data.data.resize(npick, this->nchan);
-        for (k = 0; k < npick; ++k)
-            ctf_comp.data.data.row(k) = comp_tmp.block(pick(k), 0, 1, this->nchan);
+        Matrix<double> kept(pick.size(), channels);
+        for (std::size_t c = 0; c < channels; ++c) {
+            for (std::size_t k = 0; k < pick.size(); ++k) {
+                kept[k, c] = change[pick[k], c];
+            }
+        }
+        ctf_comp.data.data = std::move(kept);
     } else {
-        ctf_comp.data.data = comp_tmp;
+        ctf_comp.data.data = change;
     }
     // Raw applies the compensator only when kind is set.
     ctf_comp.kind = to;
@@ -196,10 +191,10 @@ bool Info::make_compensator(std::int32_t from, std::int32_t to, Compensation& ct
 
 //=============================================================================================================
 
-bool Info::make_compensator(std::int32_t kind, MatrixXd& this_comp) const //private method
+bool Info::make_compensator(std::int32_t kind, Matrix<double>& this_comp) const
 {
     const NamedMatrix* this_data = nullptr;
-    MatrixXd presel, postsel;
+    Matrix<double> presel, postsel;
     std::int32_t k = 0, col = 0, c = 0, ch = 0, row = 0, row_ch = 0, channelAvailable = 0;
 
     for (k = 0; k < std::ssize(this->comps); ++k) {
@@ -209,7 +204,7 @@ bool Info::make_compensator(std::int32_t kind, MatrixXd& this_comp) const //priv
             //
             //   Create the preselector
             //
-            presel = MatrixXd::Zero(this_data->ncol, this->nchan);
+            presel = Matrix<double>(static_cast<std::size_t>(this_data->ncol), static_cast<std::size_t>(this->nchan));
 
             for (col = 0; col < this_data->ncol; ++col) {
                 channelAvailable = 0;
@@ -226,12 +221,12 @@ bool Info::make_compensator(std::int32_t kind, MatrixXd& this_comp) const //priv
                     Log::warning("Ambiguous channel {}", this_data->col_names.at(col));
                     return false;
                 }
-                presel(col, ch) = 1.0;
+                presel[col, ch] = 1.0;
             }
             //
             //   Create the postselector
             //
-            postsel = MatrixXd::Zero(this->nchan, this_data->nrow);
+            postsel = Matrix<double>(static_cast<std::size_t>(this->nchan), static_cast<std::size_t>(this_data->nrow));
 
             for (c = 0; c < this->nchan; ++c) {
                 channelAvailable = 0;
@@ -245,20 +240,21 @@ bool Info::make_compensator(std::int32_t kind, MatrixXd& this_comp) const //priv
                     Log::warning("Ambiguous channel {}", this->ch_names.at(c));
                     return false;
                 } else if (channelAvailable == 1) {
-                    postsel(c, row_ch) = 1.0;
+                    postsel[c, row_ch] = 1.0;
                 }
             }
             this_comp = postsel * this_data->data * presel;
             return true;
         }
     }
-    this_comp = MatrixXd::Constant(1, 1, -1);
+    this_comp = Matrix<double>(1, 1);
+    this_comp[0, 0] = -1.0;
     return false;
 }
 
 //=============================================================================================================
 
-Info Info::pick_info(const RowVectorXi& sel) const
+Info Info::pick_info(std::span<const int> sel) const
 {
     Info res = *this; //new Info(this);
     if (sel.size() == 0)
@@ -269,7 +265,7 @@ Info Info::pick_info(const RowVectorXi& sel) const
     res.ch_names.clear();
 
     std::int32_t idx = 0;
-    for (std::int32_t i = 0; i < sel.size(); ++i) {
+    for (std::int32_t i = 0; i < std::ssize(sel); ++i) {
         idx = sel[i];
         res.chs.push_back(this->chs[idx]);
         res.ch_names.push_back(this->ch_names[idx]);

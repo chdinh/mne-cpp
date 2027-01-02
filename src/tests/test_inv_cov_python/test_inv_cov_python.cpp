@@ -109,7 +109,7 @@ private:
     StringList m_names;
     VectorXf m_raw;
     VectorXf m_projected;
-    MatrixXd m_projector;
+    mne::Matrix<double> m_projector;
 };
 
 //=============================================================================================================
@@ -135,7 +135,7 @@ void TestMneCovPython::initTestCase()
     auto projs = detail::read_fit_projections({mne::utf8_from_path(aveFile)}, std::span(m_evoked.info.chs).first(m_names.size()));
     MNE_VERIFY(projs && !projs->empty());
     MNE_COMPARE(Projection::make_projector(*projs, m_names, m_projector), 3);
-    m_projected = (m_projector * m_raw.cast<double>()).cast<float>();
+    m_projected = (Eigen::Map<const Eigen::MatrixXd>(m_projector.data_handle(), static_cast<Eigen::Index>(m_projector.extent(0)), static_cast<Eigen::Index>(m_projector.extent(1))) * m_raw.cast<double>()).cast<float>();
     MNE_VERIFY(std::abs(m_projected.cast<double>().norm() - 8.34902414341237e-11) < 1e-6 * 8.34902414341237e-11);
 }
 
@@ -147,7 +147,7 @@ std::optional<Covariance> TestMneCovPython::projectedNoise() const
     if (!cov)
         return std::nullopt;
     auto picked = detail::pick_noise_cov(*cov, m_names, false, m_evoked.info.chs);
-    if (!picked || !detail::project_noise_cov(*picked, m_projector) || !detail::classify_noise_channels(*picked, std::span(m_evoked.info.chs).first(m_names.size())))
+    if (!picked || !detail::project_noise_cov(*picked, Eigen::Map<const Eigen::MatrixXd>(m_projector.data_handle(), static_cast<Eigen::Index>(m_projector.extent(0)), static_cast<Eigen::Index>(m_projector.extent(1)))) || !detail::classify_noise_channels(*picked, std::span(m_evoked.info.chs).first(m_names.size())))
         return std::nullopt;
     return picked;
 }

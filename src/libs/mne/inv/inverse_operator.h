@@ -332,7 +332,7 @@ public:
     mne::Transform mri_head_t;             /**< MRI-to-head coordinate transformation. */
     mne::fiff_int_t nave = -1;             /**< Number of averages (default 1). */
     std::vector<mne::Projection> projs;    /**< SSP projectors read from the file. */
-    Eigen::MatrixXd proj;                  /**< SSP projector matrix applied to data. */
+    Matrix<double> proj;                   /**< SSP projector matrix applied to data. */
     Eigen::MatrixXd whitener;              /**< Whitening matrix (derived from noise covariance). */
     Eigen::VectorXd reginv;                /**< Diagonal regularised inverse of the singular values. */
     Eigen::SparseMatrix<double> noisenorm; /**< Diagonal noise-normalisation matrix (dSPM / sLORETA). */

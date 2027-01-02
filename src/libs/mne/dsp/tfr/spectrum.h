@@ -51,6 +51,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -106,7 +107,7 @@ public:
                           int iNfft = 256,
                           double dOverlap = 0.5,
                           WindowType window = Hann,
-                          const Eigen::RowVectorXi& vecPicks = Eigen::RowVectorXi(),
+                          std::span<const int> vecPicks = {},
                           bool bRemoveDc = true);
 
     //=========================================================================================================

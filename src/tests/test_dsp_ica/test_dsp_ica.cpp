@@ -239,7 +239,7 @@ public:
     {
         Info info = identityIca().info;
         addChannel(info, "C", FIFFV_EEG_CH);
-        NamedMatrix average(1, 3, StringList(), info.ch_names, MatrixXd::Constant(1, 3, 1.0 / std::sqrt(3.0)));
+        NamedMatrix average(1, 3, StringList(), info.ch_names, mne::filled_matrix<double>(1, 3, 1.0 / std::sqrt(3.0)));
         info.projs.emplace_back(FIFFV_PROJ_ITEM_EEG_AVREF, true, "Average EEG reference", average);
         MatrixXd referenced(3, 400);
         for (Index t = 0; t < referenced.cols(); ++t) {

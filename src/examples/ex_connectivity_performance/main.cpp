@@ -42,6 +42,7 @@
 #include <format>
 #include <fstream>
 #include <map>
+#include <numeric>
 #include <print>
 #include <string>
 #include <string_view>
@@ -126,7 +127,9 @@ double timeMethod(ConnectivityData& settings, const Info& info, const MatrixXd& 
                   int repeats)
 {
     settings.clearAllData();
-    if (const auto placed = settings.setNodePositions(info, RowVectorXi::LinSpaced(channels, 0, channels - 1)); !placed) {
+    std::vector<int> all(static_cast<std::size_t>(channels));
+    std::iota(all.begin(), all.end(), 0);
+    if (const auto placed = settings.setNodePositions(info, all); !placed) {
         Log::warning("The network nodes have no positions: {}", placed.error().what());
     }
     const MatrixXd block = data.topLeftCorner(channels, samples);
@@ -297,7 +300,8 @@ int runFullSweep(const std::string& sRaw)
 
             matData = matInputData[lNumberChannels.at(k)][lNumberSamples.at(j)];
 
-            RowVectorXi picks = RowVectorXi::LinSpaced(lNumberChannels.at(k), 1, lNumberChannels.at(k) + 1);
+            std::vector<int> picks(static_cast<std::size_t>(lNumberChannels.at(k)));
+            std::iota(picks.begin(), picks.end(), 1);
             if (const auto placed = connectivitySettings.setNodePositions(raw.info, picks); !placed) {
                 Log::warning("The network nodes have no positions: {}", placed.error().what());
             }

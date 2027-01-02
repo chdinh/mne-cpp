@@ -99,7 +99,7 @@ std::vector<std::byte> serialize(const Info& info)
     auto memory = std::make_unique<mne::MemoryByteStream>();
     const mne::MemoryByteStream& written = *memory;
     Eigen::RowVectorXd cals;
-    auto stream = FIFFStream::start_writing_raw(std::move(memory), copy, cals, defaultMatrixXi, false);
+    auto stream = FIFFStream::start_writing_raw(std::move(memory), copy, cals, {}, false);
     stream->finish_writing_raw();
     return written.data();
 }

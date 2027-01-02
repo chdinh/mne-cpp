@@ -63,10 +63,11 @@ Expected<NoiseWhitener> NoiseWhitener::compute(const Forward& fwd, const Covaria
 Expected<Forward> NoiseWhitener::apply(const Forward& fwd) const
 {
     Forward whitened = fwd.pick_channels(m_channels);
-    if (whitened.sol.row_names != m_channels || whitened.sol.data.rows() != m_matrix.rows()) {
+    if (whitened.sol.row_names != m_channels || static_cast<Eigen::Index>(whitened.sol.data.extent(0)) != m_matrix.rows()) {
         return fail(ErrorCode::InvalidArgument, "the forward solution does not have the {} whitened channels in their order", m_channels.size());
     }
-    whitened.sol.data = m_matrix * whitened.sol.data;
+    const Eigen::MatrixXd product = m_matrix * Eigen::Map<const Eigen::MatrixXd>(whitened.sol.data.data_handle(), static_cast<Eigen::Index>(whitened.sol.data.extent(0)), static_cast<Eigen::Index>(whitened.sol.data.extent(1)));
+    whitened.sol.data = mne::to_matrix(mne::MatrixView<const double>(product.data(), static_cast<std::size_t>(product.rows()), static_cast<std::size_t>(product.cols())));
     return whitened;
 }
 

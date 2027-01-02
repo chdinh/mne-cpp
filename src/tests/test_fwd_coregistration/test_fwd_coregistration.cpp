@@ -267,9 +267,9 @@ void TestFwdCoregistration::digitizerDistances()
     }
     headDig.head_mri_t = mne::Transform::identity(FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
     const auto npoint = static_cast<Index>(headDig.points.size());
-    headDig.dist = VectorXf::Zero(npoint);
-    headDig.closest = VectorXi::Constant(npoint, -1);
-    headDig.closest_point.setZero(npoint, 3);
+    headDig.dist.assign(static_cast<std::size_t>(npoint), 0.0f);
+    headDig.closest.assign(static_cast<std::size_t>(npoint), -1);
+    headDig.closest_point.assign(static_cast<std::size_t>(npoint), {});
     headDig.dist_valid = false;
 
     coreg.calculate_digitizer_distances(headDig, 1, 0);

@@ -29,13 +29,9 @@
 //=============================================================================================================
 
 #include "core_global.h"
+
+#include <mne/math/matrix.h>
 #include <mne/base/error.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -84,7 +80,7 @@ public:
      *
      * @param[in] events   Events, one row [sample, before, after] each.
      */
-    explicit Events(Eigen::MatrixXi events)
+    explicit Events(Matrix<int> events)
     : events(std::move(events))
     {
     }
@@ -144,13 +140,13 @@ public:
     /** @return The number of events. */
     int num_events() const
     {
-        return static_cast<int>(events.rows());
+        return static_cast<int>(events.extent(0));
     }
 
     /** @return Whether there is no event. */
     bool empty() const
     {
-        return events.rows() == 0;
+        return events.extent(0) == 0;
     }
 
     //=========================================================================================================
@@ -163,7 +159,7 @@ public:
      *
      * @return Whether the event matches, including the category's conditions on the events around it.
      */
-    static bool match_event(const AverageCategory& cat, const Eigen::MatrixXi& events, int event_idx);
+    static bool match_event(const AverageCategory& cat, MatrixView<const int> events, int event_idx);
 
     //=========================================================================================================
     /**
@@ -223,7 +219,7 @@ public:
      *
      * @return Steps as [sample, value before, value after].
      */
-    static Events find_stim_steps(const Eigen::MatrixXi& stim_data,
+    static Events find_stim_steps(MatrixView<const int> stim_data,
                                   int first_samp,
                                   std::optional<int> pad_start = std::nullopt,
                                   std::optional<int> pad_stop = std::nullopt,
@@ -251,7 +247,7 @@ public:
                                     bool first_samp = true,
                                     double overlap = 0.0);
 
-    Eigen::MatrixXi events; /**< Event matrix (nEvents x 3): [sample, before, after]. */
+    Matrix<int> events; /**< Event matrix (nEvents x 3): [sample, before, after]. */
 };
 
 } // NAMESPACE

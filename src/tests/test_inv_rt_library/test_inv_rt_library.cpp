@@ -348,7 +348,7 @@ void TestInvRtLibrary::rtConnectivity_slidesOverTheNewestTrials()
     settings.setFFTSize(128);
     settings.setWindowType("hanning");
     settings.set_frequency_bins(8, 5);
-    settings.setNodePositions(PositionSet(MatrixX3f::Zero(3, 3), FIFFV_COORD_HEAD));
+    settings.setNodePositions(PositionSet(mne::MatrixView<const float>(std::vector<float>(9).data(), 3, 3), FIFFV_COORD_HEAD));
     settings.setConnectivityMethods(methods);
 
     // Each update gives what compute_connectivity gives for the five newest trials
@@ -682,11 +682,11 @@ void TestInvRtLibrary::hpiFit_constructWithSensorSet()
     HPISensorSetCreator creator;
     // Only MEG channels have coils: a list with EEG/stim channels gives no sensor set
     MNE_COMPARE(creator.updateSensorSet(raw.info.chs, CoilAccuracy::medium).ncoils(), 0);
-    RowVectorXi megPicks = raw.info.pick_types(true, false, false);
+    std::vector<int> megPicks = raw.info.pick_types(true, false, false);
     std::vector<ChannelInfo> megChs;
     megChs.reserve(static_cast<std::size_t>(megPicks.size()));
-    for (int i = 0; i < megPicks.size(); ++i)
-        megChs.push_back(raw.info.chs[megPicks(i)]);
+    for (int i = 0; i < std::ssize(megPicks); ++i)
+        megChs.push_back(raw.info.chs[megPicks[i]]);
     const HPISensorSet sensorSet = creator.updateSensorSet(megChs, CoilAccuracy::medium);
     MNE_COMPARE(sensorSet.ncoils(), static_cast<int>(megPicks.size()));
     MNE_VERIFY(sensorSet.np() > 0);
@@ -711,11 +711,11 @@ void TestInvRtLibrary::hpiFit_fitWithSyntheticData()
     if (!hasData())
         MNE_SKIP("No test data");
     Raw raw = read_raw_fif(rawPath()).value();
-    RowVectorXi megPicks = raw.info.pick_types(true, false, false);
+    std::vector<int> megPicks = raw.info.pick_types(true, false, false);
     std::vector<ChannelInfo> megChs;
     megChs.reserve(static_cast<std::size_t>(megPicks.size()));
-    for (int i = 0; i < megPicks.size(); ++i)
-        megChs.push_back(raw.info.chs[megPicks(i)]);
+    for (int i = 0; i < std::ssize(megPicks); ++i)
+        megChs.push_back(raw.info.chs[megPicks[i]]);
     HPISensorSetCreator creator;
     HPISensorSet sensorSet = creator.updateSensorSet(megChs, CoilAccuracy::medium);
     HPIFit hpiFit(sensorSet);
@@ -912,8 +912,8 @@ void TestInvRtLibrary::filter_applyWithChannelSelection()
 void TestInvRtLibrary::filterOverlapAdd_calculate()
 {
     MatrixXd data = MatrixXd::Random(2, 2048);
-    RowVectorXi picks(2);
-    picks << 0, 1;
+    std::vector<int> picks(2);
+    picks = {0, 1};
     mne::OverlapAddFilter filterOA;
     MatrixXd result = filterOA.calculate(data, 0, 40.0, 0.0, 5.0, 1000.0, 128, 0,
                                          picks, true, false, false);
@@ -925,8 +925,8 @@ void TestInvRtLibrary::filterOverlapAdd_calculate()
 void TestInvRtLibrary::filterData_paramOverload()
 {
     MatrixXd data = MatrixXd::Random(3, 1024);
-    RowVectorXi picks(3);
-    picks << 0, 1, 2;
+    std::vector<int> picks(3);
+    picks = {0, 1, 2};
     MatrixXd result = mne::filter_data(data, 0, 40.0, 0.0, 5.0, 1000.0, 128, 0,
                                        picks, false, false);
     MNE_VERIFY(result.rows() == data.rows());

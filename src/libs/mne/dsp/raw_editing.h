@@ -53,6 +53,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -88,7 +89,7 @@ namespace mne
  *
  * @since 3.0.0
  */
-DSPSHARED_EXPORT Expected<void> pick_raw(Info& info, Eigen::MatrixXd& data, const Eigen::RowVectorXi& sel);
+DSPSHARED_EXPORT Expected<void> pick_raw(Info& info, Eigen::MatrixXd& data, std::span<const int> sel);
 
 //=============================================================================================================
 /**

@@ -84,7 +84,7 @@ void Compensation::clear()
 
 bool Compensation::calibrate(const std::vector<ChannelInfo>& chs)
 {
-    const MatrixView<double> weights(data.data.data(), data.data.rows(), data.data.cols());
+    const MatrixView<double> weights = data.data;
     if (save_calibrated) {
         rowcals.assign(weights.extent(0), 1.0);
         colcals.assign(weights.extent(1), 1.0);

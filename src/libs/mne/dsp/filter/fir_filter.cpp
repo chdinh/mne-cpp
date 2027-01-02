@@ -143,7 +143,7 @@ RowVectorXd FIRFilter::applyZeroPhase(const RowVectorXd& vecData,
 
 MatrixXd FIRFilter::applyZeroPhaseMatrix(const MatrixXd& matData,
                                          FilterKernel& kernel,
-                                         const RowVectorXi& vecPicks)
+                                         std::span<const int> vecPicks)
 {
     MatrixXd result = matData;
 
@@ -154,8 +154,8 @@ MatrixXd FIRFilter::applyZeroPhaseMatrix(const MatrixXd& matData,
             result.row(i) = applyZeroPhase(row, kernel);
         }
     } else {
-        for (int k = 0; k < vecPicks.size(); ++k) {
-            int i = vecPicks(k);
+        for (int k = 0; k < std::ssize(vecPicks); ++k) {
+            int i = vecPicks[k];
             if (i < 0 || i >= result.rows())
                 continue;
             RowVectorXd row = result.row(i);

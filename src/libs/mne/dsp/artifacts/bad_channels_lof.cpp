@@ -25,6 +25,7 @@
 #include <format>
 #include <set>
 #include <string>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -53,13 +54,13 @@ Expected<mne::StringList> mne::find_bad_channels_lof(const MatrixXd& data,
     if (data.rows() != info.nchan) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("find_bad_channels_lof: {} rows of data for {} channels", data.rows(), info.nchan)));
     }
-    Expected<RowVectorXi> picks = info.pick(params.picks.empty() ? StringList{"data"} : params.picks, true);
+    Expected<std::vector<int>> picks = info.pick(params.picks.empty() ? StringList{"data"} : params.picks, true);
     if (!picks) {
         return std::unexpected(picks.error());
     }
     std::set<std::string> types;
-    for (Index k = 0; k < picks->size(); ++k) {
-        types.insert(info.channel_type((*picks)(k)));
+    for (Index k = 0; k < std::ssize(*picks); ++k) {
+        types.insert(info.channel_type((*picks)[k]));
     }
     if (types.size() != 1) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("find_bad_channels_lof: need exactly one channel type in picks, got {}", types.size())));
@@ -69,8 +70,8 @@ Expected<mne::StringList> mne::find_bad_channels_lof(const MatrixXd& data,
     }
 
     MatrixXd picked(picks->size(), data.cols());
-    for (Index k = 0; k < picks->size(); ++k) {
-        picked.row(k) = data.row((*picks)(k));
+    for (Index k = 0; k < std::ssize(*picks); ++k) {
+        picked.row(k) = data.row((*picks)[k]);
     }
     // The time courses are the features, as LocalOutlierFactor(n_neighbors, metric="euclidean").fit_predict(data)
     const VectorXd lof = compute_lof_scores(picked, params.iNNeighbors);
@@ -79,9 +80,9 @@ Expected<mne::StringList> mne::find_bad_channels_lof(const MatrixXd& data,
     }
 
     StringList bads;
-    for (Index k = 0; k < lof.size(); ++k) {
+    for (Index k = 0; k < std::ssize(lof); ++k) {
         if (lof(k) >= params.dThreshold) {
-            bads.push_back(info.ch_names[static_cast<std::size_t>((*picks)(k))]);
+            bads.push_back(info.ch_names[static_cast<std::size_t>((*picks)[k])]);
         }
     }
     return bads;

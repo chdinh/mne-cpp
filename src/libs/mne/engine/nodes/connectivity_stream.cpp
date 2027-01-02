@@ -40,8 +40,10 @@
 #include <exception>
 #include <format>
 #include <mutex>
+#include <span>
 #include <thread>
 #include <variant>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -68,15 +70,15 @@ std::vector<int> node_rows(const Info& info, const std::string& channels)
             exclude.push_back(name);
         }
     }
-    RowVectorXi picks;
+    std::vector<int> picks;
     if (channels == "grad") {
         // The first gradiometer of each pair (consecutive channels) whose first channel is not bad
-        const RowVectorXi grads = info.pick_types("grad", false, false);
+        const std::vector<int> grads = info.pick_types("grad", false, false);
         std::vector<int> rows;
         rows.reserve(static_cast<std::size_t>(grads.size() / 2 + 1));
-        for (Index i = 0; i + 1 < grads.size(); i += 2) {
-            if (!has_channel(info.bads, info.ch_names[static_cast<std::size_t>(grads(i))])) {
-                rows.push_back(grads(i));
+        for (Index i = 0; i + 1 < std::ssize(grads); i += 2) {
+            if (!has_channel(info.bads, info.ch_names[static_cast<std::size_t>(grads[i])])) {
+                rows.push_back(grads[i]);
             }
         }
         return rows;
@@ -244,7 +246,7 @@ EngineExpected<std::vector<SignalInfo>> ConnectivityStream::prepare(std::span<co
         if (m_picks.size() < 2) {
             return engine_error(EngineErrorCode::ShapeMismatch, std::format("the input has fewer than two {} channels for nodes", m_node.channels));
         }
-        RowVectorXi picks(std::ssize(m_picks));
+        std::vector<int> picks(std::ssize(m_picks));
         std::ranges::copy(m_picks, picks.begin());
         m_settings.clearAllData();
         // The 2.x plugin: the sampling rate as an integer, the spectral metrics on the first 100 bins

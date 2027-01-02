@@ -73,8 +73,8 @@ MatrixXi deriveStimEvents(const Raw& raw)
         return MatrixXi();
     }
 
-    RowVectorXi picks(1);
-    picks << stimIdx;
+    std::vector<int> picks(1);
+    picks = {stimIdx};
 
     MatrixXd stimData;
     MatrixXd stimTimes;
@@ -245,7 +245,7 @@ void TestCoreCovariance::computeFromEpochs_sampleRaw()
     MNE_VERIFY(!codes.empty());
 
     const Covariance cov = Covariance::compute_from_epochs(raw,
-                                                           events,
+                                                           mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())),
                                                            codes,
                                                            -0.2f,
                                                            0.0f,
@@ -313,7 +313,7 @@ void TestCoreCovariance::computeFromEpochs_matchesPython()
     RejectionParams rej; // 0 turns a limit off; only the EEG one is under test
     rej.megGradReject = rej.megMagReject = rej.eegReject = rej.eogReject = 0.0f;
     rej.eegReject = static_cast<float>(eegReject);
-    const Covariance cov = Covariance::compute_from_epochs(raw, events, codes, tmin, tmax, tmin, bmax, baseline, removeMean, 0, delay, eegReject > 0.0 ? &rej : nullptr);
+    const Covariance cov = Covariance::compute_from_epochs(raw, mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())), codes, tmin, tmax, tmin, bmax, baseline, removeMean, 0, delay, eegReject > 0.0 ? &rej : nullptr);
     MNE_COMPARE(cov.nfree, nfree);
     const int i = mne::index_of(cov.names, "MEG 0113");
     const int e = mne::index_of(cov.names, "EEG 001");
@@ -343,7 +343,7 @@ void TestCoreCovariance::computeFromDescription_matchesPython()
         const Vector3d ref = removed ? Vector3d(3.920175359593101e-23, 2.099009984156558e-09, 1.143528549410246e-16)
                                      : Vector3d(1.4655727680715256e-22, 1.9576187803228697e-09, 9.387243025224753e-17);
         std::string log;
-        const auto cov = Covariance::compute_from_description(raw, events, description, log);
+        const auto cov = Covariance::compute_from_description(raw, mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())), description, log);
         MNE_VERIFY2(cov, cov ? "" : cov.error().what());
         MNE_COMPARE(cov->nfree, 1097);
         MNE_VERIFY2(log.contains("Definition 1: 731") && log.contains("Definition 2: 365"), log.c_str());
@@ -357,10 +357,10 @@ void TestCoreCovariance::computeFromDescription_matchesPython()
     // A definition without data is an error, not a covariance of the others
     std::string log;
     description.defs[1].events = {99};
-    const auto missing = Covariance::compute_from_description(raw, events, description, log);
+    const auto missing = Covariance::compute_from_description(raw, mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())), description, log);
     MNE_VERIFY(!missing && std::string(missing.error().what()).contains("definition 2"));
     description.defs.clear();
-    MNE_VERIFY(!Covariance::compute_from_description(raw, events, description, log));
+    MNE_VERIFY(!Covariance::compute_from_description(raw, mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())), description, log));
 }
 
 //=============================================================================================================
@@ -380,7 +380,7 @@ void TestCoreCovariance::saveRoundTrip_computedCovariance()
     MNE_VERIFY(!codes.empty());
 
     const Covariance cov = Covariance::compute_from_epochs(raw,
-                                                           events,
+                                                           mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())),
                                                            codes,
                                                            -0.2f,
                                                            0.0f,

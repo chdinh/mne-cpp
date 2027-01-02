@@ -473,7 +473,7 @@ Expected<AnalyzeConnectivity> mne::analyze_spectral_connectivity(const std::vect
     }
     data.set_frequency_bins(first, count);
     if (positions.rows() == epochs.front().rows()) {
-        data.setNodePositions(PositionSet(positions, FIFFV_COORD_MRI));
+        data.setNodePositions(PositionSet(mne::MatrixView<const float>(positions.data(), static_cast<std::size_t>(positions.rows()), 3), FIFFV_COORD_MRI));
     }
     std::vector<ConnectivityNetwork> networks = compute_connectivity(data);
     if (networks.empty() || networks.front().nodes().empty()) {
@@ -512,7 +512,7 @@ Expected<AnalyzeConnectivity> mne::analyze_time_connectivity(const std::vector<E
     data.setConnectivityMethods({name->second});
     data.setSamplingFrequency(static_cast<int>(std::lround(sfreq)));
     if (positions.rows() == epochs.front().rows()) {
-        data.setNodePositions(PositionSet(positions, FIFFV_COORD_MRI));
+        data.setNodePositions(PositionSet(mne::MatrixView<const float>(positions.data(), static_cast<std::size_t>(positions.rows()), 3), FIFFV_COORD_MRI));
     }
     std::vector<ConnectivityNetwork> networks = compute_connectivity(data);
     if (networks.empty() || networks.front().nodes().empty()) {

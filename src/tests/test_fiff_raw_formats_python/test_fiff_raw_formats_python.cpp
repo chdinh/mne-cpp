@@ -232,7 +232,7 @@ void TestFiffRawFormatsPython::readsFormat()
     MNE_VERIFY(!raw.read_raw_segment(none, noneTimes, mult, raw.last_samp + 10, raw.last_samp + 20));
 
     // Without a projector the overload returns the calibration alone.
-    raw.proj = MatrixXd();
+    raw.proj = {};
     MNE_VERIFY(raw.read_raw_segment(multData, multTimes, mult, raw.first_samp + 20, raw.first_samp + 39, sel));
     MNE_COMPARE(multData, selData);
     MNE_VERIFY((MatrixXd(mult).diagonal() - Vector3d(raw.cals(10), raw.cals(0), raw.cals(6))).cwiseAbs().maxCoeff() == 0.0);
@@ -329,7 +329,9 @@ void TestFiffRawFormatsPython::projectsAcrossSkip()
     MNE_VERIFY(mne);
     const auto avref = detail::average_eeg_reference(mne->info.chs);
     MNE_VERIFY(avref);
-    MNE_COMPARE(Projection::make_projector({*avref}, mne->ch_names, mne->proj), 1);
+    Matrix<double> projector;
+    MNE_COMPARE(Projection::make_projector({*avref}, mne->ch_names, projector), 1);
+    mne->proj = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1)));
 
     // From 2 samples before the data to 3 past its end, across the skip.
     const int first = mne->first_samp - 2;

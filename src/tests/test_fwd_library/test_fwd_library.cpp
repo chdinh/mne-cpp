@@ -764,11 +764,11 @@ void TestFwdLibrary::coilSet_readDefs()
 
     // Electrodes are made from EEG channels only
     MNE_VERIFY(!SensorCoilSet::create_eeg_els(raw.info.chs, raw.info.nchan));
-    const RowVectorXi eegPicks = raw.info.pick_types(false, true, false);
+    const std::vector<int> eegPicks = raw.info.pick_types(false, true, false);
     std::vector<ChannelInfo> eegChs;
     eegChs.reserve(static_cast<std::size_t>(eegPicks.size()));
-    for (int i = 0; i < eegPicks.size(); ++i)
-        eegChs.push_back(raw.info.chs[eegPicks(i)]);
+    for (int i = 0; i < std::ssize(eegPicks); ++i)
+        eegChs.push_back(raw.info.chs[eegPicks[i]]);
     auto eegEls = SensorCoilSet::create_eeg_els(eegChs, static_cast<int>(eegChs.size()));
     MNE_VERIFY(eegEls);
     MNE_COMPARE(eegEls->ncoil(), static_cast<int>(eegChs.size()));

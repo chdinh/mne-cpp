@@ -150,7 +150,7 @@ void TestGeometryInfo::testBadChannelFiltering()
     for (int i = 0; i < std::ssize(megChannels); ++i) {
         matMegSensors.row(i) = Eigen::Map<const Eigen::Vector3f>(evoked.info.chs[static_cast<std::size_t>(megChannels[static_cast<std::size_t>(i)])].chpos.r0.data()).transpose();
     }
-    const PositionSet surface(realSurface.rr, realSurface.coord_frame);
+    const PositionSet surface(mne::MatrixView<const float>(realSurface.rr.data(), static_cast<std::size_t>(realSurface.rr.rows()), 3), realSurface.coord_frame);
     MNE_COMPARE(surface.frame(), FIFFV_COORD_MRI);
     const auto headMri = read_trans((mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/all-trans.fif"), FIFFV_COORD_HEAD, FIFFV_COORD_MRI);
     MNE_VERIFY(headMri.has_value());
@@ -158,7 +158,7 @@ void TestGeometryInfo::testBadChannelFiltering()
     MNE_VERIFY(sensorsInMri.has_value());
 
     // Sensors in device coordinates are not projected onto the MRI surface
-    const auto inDevice = GeometryInfo::projectSensors(surface, PositionSet(matMegSensors, FIFFV_COORD_DEVICE));
+    const auto inDevice = GeometryInfo::projectSensors(surface, PositionSet(mne::MatrixView<const float>(matMegSensors.data(), static_cast<std::size_t>(matMegSensors.rows()), 3), FIFFV_COORD_DEVICE));
     MNE_VERIFY(!inDevice && std::string_view(inDevice.error().what()).starts_with(placement_issue_tag(PlacementIssue::FrameMismatch)));
 
     // projecting with MEG:
@@ -187,7 +187,7 @@ void TestGeometryInfo::testEmptyInputsForProjecting()
 {
     // sensor projecting:
     MatrixX3f matEmptySensors(0, 3);
-    const auto vEmptyMapping = GeometryInfo::projectSensors(PositionSet(realSurface.rr, realSurface.coord_frame), PositionSet(matEmptySensors, realSurface.coord_frame));
+    const auto vEmptyMapping = GeometryInfo::projectSensors(PositionSet(mne::MatrixView<const float>(realSurface.rr.data(), static_cast<std::size_t>(realSurface.rr.rows()), 3), realSurface.coord_frame), PositionSet(mne::MatrixView<const float>(matEmptySensors.data(), static_cast<std::size_t>(matEmptySensors.rows()), 3), realSurface.coord_frame));
     MNE_VERIFY(vEmptyMapping.has_value() && vEmptyMapping->empty());
 }
 

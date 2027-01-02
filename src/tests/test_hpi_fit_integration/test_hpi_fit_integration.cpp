@@ -119,7 +119,7 @@ void TestHPIFitIntegration::initTestCase()
     std::shared_ptr<Info> pInfo = std::make_shared<Info>(raw.info);
 
     // Only filter MEG channels
-    RowVectorXi picks = raw.info.pick_types(true, false, false);
+    std::vector<int> picks = raw.info.pick_types(true, false, false);
     RowVectorXd cals;
 
     mne::Transform devHeadT = pInfo->dev_head_t;

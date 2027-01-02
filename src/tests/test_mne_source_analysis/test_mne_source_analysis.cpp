@@ -158,7 +158,7 @@ public:
         Eigen::MatrixXd epoch = Eigen::MatrixXd::Ones(3, 100);
         epoch.block(0, 0, 3, 20) *= 2.0;
 
-        EvokedSet::subtractBaseline(epoch, 0, 19);
+        EvokedSet::subtractBaseline(mne::MatrixView<double>(epoch.data(), static_cast<std::size_t>(epoch.rows()), static_cast<std::size_t>(epoch.cols())), 0, 19);
 
         // After baseline subtraction: baseline region (2.0) mean is subtracted.
         // Non-baseline samples: 1.0 - 2.0 = -1.0
@@ -174,12 +174,12 @@ public:
         Raw raw = read_raw_fif(m_sRawFile).value();
         Info& info = raw.info;
 
-        Eigen::RowVectorXi megSel = info.pick_types(true, false, false, {}, {});
+        std::vector<int> megSel = info.pick_types(true, false, false, {}, {});
         MNE_VERIFY(megSel.size() > 0);
 
-        Eigen::RowVectorXi eegSel = info.pick_types(false, true, false, {}, {});
+        std::vector<int> eegSel = info.pick_types(false, true, false, {}, {});
 
-        Eigen::RowVectorXi stimSel = info.pick_types(false, false, true, {}, {});
+        std::vector<int> stimSel = info.pick_types(false, false, true, {}, {});
         MNE_VERIFY(stimSel.size() > 0);
     }
 
@@ -188,12 +188,12 @@ public:
         Raw raw = read_raw_fif(m_sRawFile).value();
         Info& info = raw.info;
 
-        Eigen::MatrixXd proj;
+        mne::Matrix<double> proj;
         std::int32_t nproj = info.make_projector(proj);
         MNE_VERIFY(nproj >= 0);
         if (nproj > 0) {
-            MNE_COMPARE(proj.rows(), (Eigen::Index)info.nchan);
-            MNE_COMPARE(proj.cols(), (Eigen::Index)info.nchan);
+            MNE_COMPARE(static_cast<Eigen::Index>(proj.extent(0)), (Eigen::Index)info.nchan);
+            MNE_COMPARE(static_cast<Eigen::Index>(proj.extent(1)), (Eigen::Index)info.nchan);
         }
     }
 
@@ -202,7 +202,7 @@ public:
         Raw raw = read_raw_fif(m_sRawFile).value();
         Info& info = raw.info;
 
-        Eigen::RowVectorXi sel = info.pick_types(true, false, false, {}, {});
+        std::vector<int> sel = info.pick_types(true, false, false, {}, {});
         Info picked = info.pick_info(sel);
         MNE_COMPARE(picked.nchan, sel.size());
     }
@@ -226,7 +226,7 @@ public:
         StringList include;
         include.push_back("MEG 0111");
         include.push_back("MEG 0121");
-        Eigen::RowVectorXi sel = InfoBase::pick_channels(info.ch_names, include, {});
+        std::vector<int> sel = InfoBase::pick_channels(info.ch_names, include, {});
         MNE_COMPARE(sel.size(), 2);
     }
 
@@ -244,10 +244,10 @@ public:
         Raw raw = read_raw_fif(m_sRawFile).value();
         Info& info = raw.info;
 
-        Eigen::RowVectorXi magSel = info.pick_types("mag", false, false, {}, {});
+        std::vector<int> magSel = info.pick_types("mag", false, false, {}, {});
         MNE_VERIFY(magSel.size() > 0);
 
-        Eigen::RowVectorXi gradSel = info.pick_types("grad", false, false, {}, {});
+        std::vector<int> gradSel = info.pick_types("grad", false, false, {}, {});
         MNE_VERIFY(gradSel.size() > 0);
     }
 
@@ -313,10 +313,10 @@ public:
 
         // Use channel names that exist in both the cov and the raw info
 
-        Eigen::RowVectorXi sel = raw.info.pick_types(true, false, false, {}, {});
+        std::vector<int> sel = raw.info.pick_types(true, false, false, {}, {});
         StringList chNames;
-        for (int i = 0; i < sel.size(); ++i) {
-            const std::string& name = raw.info.ch_names[sel(i)];
+        for (int i = 0; i < std::ssize(sel); ++i) {
+            const std::string& name = raw.info.ch_names[sel[i]];
             if (std::ranges::contains(cov.names, name))
                 chNames.push_back(name);
         }

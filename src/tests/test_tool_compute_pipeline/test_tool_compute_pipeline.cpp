@@ -279,11 +279,11 @@ public:
         for (std::size_t channel = 0; channel < names.size(); ++channel) {
             const auto row = std::find(fwd->sol.row_names.begin(), fwd->sol.row_names.end(), names[channel]);
             MNE_VERIFY(row != fwd->sol.row_names.end());
-            fields.row(static_cast<Eigen::Index>(channel)) = fwd->sol.data.row(row - fwd->sol.row_names.begin()).head(10) * 50e-9;
+            fields.row(static_cast<Eigen::Index>(channel)) = Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).row(row - fwd->sol.row_names.begin()).head(10) * 50e-9;
         }
-        Eigen::MatrixXd projector;
+        mne::Matrix<double> projector;
         mne::Projection::make_projector(inv->projs, names, projector);
-        const Eigen::MatrixXd expected = projector * fields;
+        const Eigen::MatrixXd expected = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * fields;
 
         const mne::Expected<std::string> pred = mne::read_text_file(mne::path_from_utf8(predFile));
         MNE_VERIFY(pred.has_value());

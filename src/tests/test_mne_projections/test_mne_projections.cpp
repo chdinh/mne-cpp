@@ -41,7 +41,7 @@ namespace
 /** An active projection item over named channels. */
 Projection projectionItem(const StringList& cols, const Eigen::MatrixXd& data, int kind = FIFFV_PROJ_ITEM_FIELD, bool active = true)
 {
-    NamedMatrix vectors(static_cast<int>(data.rows()), static_cast<int>(data.cols()), StringList(), cols, data);
+    NamedMatrix vectors(static_cast<int>(data.rows()), static_cast<int>(data.cols()), StringList(), cols, mne::to_matrix(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols()))));
     return Projection(kind, active, "SSP", vectors);
 }
 
@@ -103,10 +103,10 @@ public:
         MNE_VERIFY(avref);
         MNE_COMPARE(avref->kind, FIFFV_MNE_PROJ_ITEM_EEG_AVREF);
         MNE_VERIFY(avref->active);
-        MNE_COMPARE(avref->data.data.rows(), Eigen::Index{1});
+        MNE_COMPARE(static_cast<Eigen::Index>(avref->data.data.extent(0)), Eigen::Index{1});
         MNE_COMPARE(avref->data.col_names.size(), std::size_t{5});
         // MNE-C's single-precision weight
-        MNE_COMPARE(avref->data.data(0, 4), static_cast<double>(static_cast<float>(1.0 / std::sqrt(5.0))));
+        MNE_COMPARE((avref->data.data[0, 4]), static_cast<double>(static_cast<float>(1.0 / std::sqrt(5.0))));
         MNE_VERIFY(detail::report_projections({*avref}, "").find(" chs EEG active") != std::string::npos);
     }
 
@@ -137,9 +137,9 @@ public:
         MNE_VERIFY(projs);
         MNE_COMPARE(projs->size(), raw.info.projs.size());
         MNE_VERIFY(std::ranges::all_of(*projs, [](const Projection& p) { return p.active; }));
-        Eigen::MatrixXd proj;
+        mne::Matrix<double> proj;
         MNE_COMPARE(Projection::make_projector(*projs, raw.info.ch_names, proj), 4);
-        MNE_VERIFY((proj * proj - proj).cwiseAbs().maxCoeff() < 1e-12);
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>((proj * proj - proj).data_handle(), static_cast<Eigen::Index>((proj * proj - proj).extent(0)), static_cast<Eigen::Index>((proj * proj - proj).extent(1))).cwiseAbs().maxCoeff() < 1e-12);
 
         // Projections that do not affect the channels are omitted
         auto unaffected = detail::read_fit_projections({rawPath}, std::vector<ChannelInfo>{channel("STI 014", FIFFV_STIM_CH)});
@@ -151,7 +151,7 @@ public:
         const float invSqrt3 = 1.0f / std::sqrt(3.0f);
         const StringList colNames = {"ch1", "ch2", "ch3"};
         const std::vector<Projection> projs = {projectionItem(colNames, Eigen::MatrixXd::Constant(1, 3, invSqrt3))};
-        Eigen::MatrixXd proj;
+        mne::Matrix<double> proj;
         MNE_COMPARE(Projection::make_projector(projs, colNames, proj), 1);
 
         // A unit diagonal covariance over the same channels
@@ -163,14 +163,14 @@ public:
         cov.data = Eigen::VectorXd::Ones(3);
 
         // (I - u u^T) I (I - u u^T) with u = (1, 1, 1) / sqrt(3) keeps 2/3 on the diagonal
-        MNE_VERIFY(detail::project_noise_cov(cov, proj));
+        MNE_VERIFY(detail::project_noise_cov(cov, Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1)))));
         MNE_VERIFY(cov.diag);
         MNE_VERIFY((cov.data.array() - 2.0 / 3.0).abs().maxCoeff() < 1e-6);
 
         Covariance other = cov;
         other.dim = 4;
         other.data = Eigen::VectorXd::Ones(4);
-        MNE_VERIFY(!detail::project_noise_cov(other, proj));
+        MNE_VERIFY(!detail::project_noise_cov(other, Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1)))));
     }
 
     void cleanupTestCase()

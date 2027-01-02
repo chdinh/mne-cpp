@@ -226,7 +226,7 @@ int main(int argc, char* argv[])
     float fThreshTrans = 0.005f;                     // in m
 
     // Set up the reading parameters
-    RowVectorXi vecPicks = pInfo->pick_types(true, false, false);
+    std::vector<int> vecPicks = pInfo->pick_types(true, false, false);
 
     MatrixXd matData, matTimes;
 
@@ -255,7 +255,7 @@ int main(int argc, char* argv[])
 
     // setup Projectors
     // Use SSP + SGM + calibration
-    MatrixXd matProjectors = MatrixXd::Identity(pInfo->chs.size(), pInfo->chs.size());
+    mne::Matrix<double> matProjectors;
 
     //Do a copy here because we are going to change the activity flags of the SSP's
     Info infoTemp = *(pInfo.get());

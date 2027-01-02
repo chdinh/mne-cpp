@@ -56,8 +56,8 @@ SNREstimate SNREstimate::compute(const InverseOperator& inv, const MatrixXd& dat
 
 void SNREstimate::computeRegularization(const InverseOperator& inv, const MatrixXd& data)
 {
-    const MatrixXd white = inv.whitener * inv.proj * data;
-    datap = inv.eigen_fields.data * white;
+    const MatrixXd white = inv.whitener * Eigen::Map<const Eigen::MatrixXd>(inv.proj.data_handle(), static_cast<Eigen::Index>(inv.proj.extent(0)), static_cast<Eigen::Index>(inv.proj.extent(1))) * data;
+    datap = Eigen::Map<const Eigen::MatrixXd>(inv.eigen_fields.data.data_handle(), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(1))) * white;
 
     // Projected-out channels give zero noise eigenvalues; only the others count.
     const int rank = inv.noise_cov.diag ? inv.noise_cov.dim : static_cast<int>((inv.noise_cov.eig.array() > 0).count());
@@ -105,7 +105,7 @@ void SNREstimate::computePredicted(const InverseOperator& inv)
     for (Index t = 0; t < datap.cols(); ++t) {
         weighted.col(t) = datap.col(t).array() * sing2 / (sing2 + lambda2(t));
     }
-    const MatrixXd white = inv.eigen_fields.data.transpose() * weighted;
+    const MatrixXd white = Eigen::Map<const Eigen::MatrixXd>(inv.eigen_fields.data.data_handle(), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(1))).transpose() * weighted;
     if (inv.noise_cov.diag) {
         predicted = inv.noise_cov.data.col(0).cwiseSqrt().asDiagonal() * white;
     } else {

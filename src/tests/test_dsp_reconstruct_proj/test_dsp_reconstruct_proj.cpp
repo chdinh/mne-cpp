@@ -287,7 +287,7 @@ public:
         Expected<Raw> opened = read_raw_fif(sample_dir() / "sample_audvis_trunc_raw.fif");
         MNE_VERIFY(opened.has_value());
         Raw& raw = *opened;
-        raw.proj = MatrixXd();
+        raw.proj = {};
 
         const JSONValue& r = m_oracle["cases"]["raw_all"];
         MNE_VERIFY(r["mne_python_raw_raises"].to_bool());

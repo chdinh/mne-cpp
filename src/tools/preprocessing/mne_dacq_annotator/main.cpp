@@ -272,8 +272,8 @@ int main(int argc, char* argv[])
         // Read all data for stimulus channel
         MatrixXd data;
         MatrixXd times;
-        RowVectorXi sel(1);
-        sel(0) = stimIdx;
+        std::vector<int> sel(1);
+        sel[0] = stimIdx;
 
         if (!raw.read_raw_segment(data, times, raw.first_samp, raw.last_samp, sel)) {
             return parser.fail("format", "Cannot read stimulus channel data.");

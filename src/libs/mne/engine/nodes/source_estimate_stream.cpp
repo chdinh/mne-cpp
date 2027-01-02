@@ -59,9 +59,11 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <thread>
 #include <utility>
 #include <variant>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -322,7 +324,7 @@ std::shared_ptr<const SourceEstimateStream::Operator> SourceEstimateStream::buil
             leads->picks[static_cast<std::size_t>(i)] = infoIdx[i] = channel_index(m_info.ch_names, name);
             fwdIdx[static_cast<std::size_t>(i)] = channel_index(forward.info.ch_names, name);
         }
-        leads->gain = forward.sol.data(fwdIdx, placeholders::all);
+        leads->gain = Eigen::Map<const Eigen::MatrixXd>(forward.sol.data.data_handle(), static_cast<Eigen::Index>(forward.sol.data.extent(0)), static_cast<Eigen::Index>(forward.sol.data.extent(1)))(fwdIdx, placeholders::all);
         if (m_settings.depth > 0) {
             leads->sourcePrior = Forward::compute_depth_prior(leads->gain, m_info.pick_info(infoIdx.transpose()), m_fixed, m_settings.depth, 10.0, MatrixXd(), true).data.col(0);
         } else {
@@ -363,10 +365,10 @@ std::shared_ptr<const SourceEstimateStream::Operator> SourceEstimateStream::buil
     }
     // Rows of eigvec are the eigenvectors
     const MatrixXd whitener = scale.asDiagonal() * cov.eigvec;
-    MatrixXd proj;
+    mne::Matrix<double> proj;
     Projection::make_projector(m_info.projs, cov.names, proj);
-    if (proj.rows() != whitener.cols()) {
-        proj = MatrixXd::Identity(whitener.cols(), whitener.cols());
+    if (static_cast<Eigen::Index>(proj.extent(0)) != whitener.cols()) {
+        proj = mne::identity_matrix<double>(static_cast<std::size_t>(whitener.cols()));
     }
 
     // Source prior scaled so that the trace of the whitened G·R·Gᵀ is the rank
@@ -379,7 +381,7 @@ std::shared_ptr<const SourceEstimateStream::Operator> SourceEstimateStream::buil
     const VectorXd& d = eig.eigenvalues();
 
     const MatrixXd ew = e.transpose() * whitener;
-    op->kernel = s * ew.transpose() * d.cwiseInverse().asDiagonal() * ew * proj;
+    op->kernel = s * ew.transpose() * d.cwiseInverse().asDiagonal() * ew * Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1)));
 
     if (method != InverseMethod::MNE) {
         const VectorXd f = method == InverseMethod::dSPM ? VectorXd(d.cwiseInverse()) : VectorXd(d.cwiseSqrt().cwiseInverse() / std::sqrt(m_settings.lambda2));
@@ -411,7 +413,7 @@ std::string SourceEstimateStream::missing_eeg_reference() const
     if (rows.empty()) {
         return {};
     }
-    const Info picked = m_info.pick_info(Map<const RowVectorXi>(rows.data(), std::ssize(rows)));
+    const Info picked = m_info.pick_info(rows);
     return needs_eeg_average_ref_proj(picked) ? std::string(kEegReference) : std::string();
 }
 
@@ -731,7 +733,7 @@ EngineExpected<std::vector<SignalInfo>> SourceEstimateStream::prepare(std::span<
     m_maxSamples = std::max<Index>(1, max_samples);
     m_workspace.picked.resize(std::ssize(m_info.chs), m_maxSamples);
     m_workspace.whitened.resize(std::ssize(m_info.chs), 1);
-    m_workspace.components.resize(m_fixed ? 0 : m_shared->forward.sol.data.cols(), 1);
+    m_workspace.components.resize(m_fixed ? 0 : static_cast<Eigen::Index>(m_shared->forward.sol.data.extent(1)), 1);
     m_timePoint = m_settings.time_point;
     m_rejectEog = m_settings.reject_eog;
     m_eogRows.clear();

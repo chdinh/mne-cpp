@@ -43,6 +43,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <numeric>
 #include <utility>
@@ -257,9 +258,9 @@ void EpochData::applyBaselineCorrection(const std::pair<float, float>& baseline)
 
 //=============================================================================================================
 
-void EpochData::pick_channels(const RowVectorXi& sel)
+void EpochData::pick_channels(std::span<const int> sel)
 {
-    if (sel.cols() == 0) {
+    if (std::ssize(sel) == 0) {
         Log::warning("EpochData::pick_channels - Warning : No channels were provided.\n");
         return;
     }
@@ -267,13 +268,13 @@ void EpochData::pick_channels(const RowVectorXi& sel)
     // Reduce data set
     MatrixXd selBlock(1, 1);
 
-    if (selBlock.rows() != sel.cols() || selBlock.cols() != data.cols()) {
-        selBlock.resize(sel.cols(), data.cols());
+    if (selBlock.rows() != std::ssize(sel) || selBlock.cols() != data.cols()) {
+        selBlock.resize(std::ssize(sel), data.cols());
     }
 
-    for (Eigen::Index l = 0; l < sel.cols(); ++l) {
-        if (sel(l) <= data.rows()) {
-            selBlock.row(l) = data.row(sel(0, l));
+    for (Eigen::Index l = 0; l < std::ssize(sel); ++l) {
+        if (sel[l] <= data.rows()) {
+            selBlock.row(l) = data.row(sel[l]);
         } else {
             Log::warning("Evoked::pick_channels - Warning : Selected channel index out of bound.\n");
         }
@@ -285,21 +286,21 @@ void EpochData::pick_channels(const RowVectorXi& sel)
 //=============================================================================================================
 
 Epochs Epochs::readEpochs(const Raw& raw,
-                          const MatrixXi& events,
+                          MatrixView<const int> events,
                           float tmin,
                           float tmax,
                           std::int32_t event,
                           const std::map<std::string, double>& mapReject,
                           const StringList& lExcludeChs,
-                          const RowVectorXi& picks)
+                          std::span<const int> picks)
 {
     Epochs data;
-    data.drop_log.assign(static_cast<std::size_t>(events.rows()), {});
+    data.drop_log.assign(static_cast<std::size_t>(static_cast<int>(events.extent(0))), {});
 
     // Select the desired events; as mne.Epochs, the others are ignored
     std::vector<std::int32_t> selected;
-    for (std::int32_t p = 0; p < events.rows(); ++p) {
-        if (events(p, 2) == event) {
+    for (std::int32_t p = 0; p < static_cast<int>(events.extent(0)); ++p) {
+        if (events[p, 2] == event) {
             selected.push_back(p);
         } else {
             data.drop_log[static_cast<std::size_t>(p)] = {"IGNORED"};
@@ -313,11 +314,11 @@ Epochs Epochs::readEpochs(const Raw& raw,
     }
 
     // If picks are empty, pick all
-    RowVectorXi picksNew = picks;
-    if (picks.cols() <= 0) {
+    std::vector<int> picksNew = {picks.begin(), picks.end()};
+    if (std::ssize(picks) <= 0) {
         picksNew.resize(raw.info.chs.size());
         for (int i = 0; i < std::ssize(raw.info.chs); ++i) {
-            picksNew(i) = i;
+            picksNew[i] = i;
         }
     }
 
@@ -327,7 +328,7 @@ Epochs Epochs::readEpochs(const Raw& raw,
     for (const std::int32_t p : selected) {
         std::vector<std::string>& log = data.drop_log[static_cast<std::size_t>(p)];
         // Read a data segment; like mne.Epochs: both ends rounded to the nearest sample
-        const std::int32_t event_samp = events(p, 0);
+        const std::int32_t event_samp = events[p, 0];
         const std::int32_t from = event_samp + static_cast<std::int32_t>(std::lround(tmin * raw.info.sfreq));
         const std::int32_t to = event_samp + static_cast<std::int32_t>(std::lround(tmax * raw.info.sfreq));
         // A window that begins before the data has no data, one that ends after it is too short
@@ -423,8 +424,8 @@ Evoked Epochs::average(const Info& info,
 
     p_evoked.comment = std::to_string(this->front()->event);
 
-    if (p_evoked.proj.rows() > 0) {
-        matAverage = p_evoked.proj * matAverage;
+    if (p_evoked.proj.extent(0) > 0) {
+        matAverage = Map<const MatrixXd>(p_evoked.proj.data_handle(), static_cast<Index>(p_evoked.proj.extent(0)), static_cast<Index>(p_evoked.proj.extent(1))) * matAverage;
         Log::info("[Epochs::average] SSP projectors applied to the evoked data");
     }
 
@@ -478,7 +479,7 @@ void Epochs::resetIndex()
 
 //=============================================================================================================
 
-void Epochs::pick_channels(const RowVectorXi& sel)
+void Epochs::pick_channels(std::span<const int> sel)
 {
     for (const std::shared_ptr<EpochData>& epoch : *this) {
         epoch->pick_channels(sel);
@@ -550,7 +551,7 @@ StringList Epochs::artifactChannels(const MatrixXd& data,
 //=============================================================================================================
 
 EvokedSet Epochs::averageCategories(const Raw& raw,
-                                    const MatrixXi& events,
+                                    MatrixView<const int> events,
                                     const std::vector<int>& eventCodes,
                                     const StringList& comments,
                                     float tmin,
@@ -617,7 +618,7 @@ EvokedSet Epochs::averageCategories(const Raw& raw,
 //=============================================================================================================
 
 Evoked Epochs::computeAverage(const Raw& raw,
-                              const MatrixXi& matEvents,
+                              MatrixView<const int> matEvents,
                               float fTMinS,
                               float fTMaxS,
                               std::int32_t eventType,
@@ -626,7 +627,7 @@ Evoked Epochs::computeAverage(const Raw& raw,
                               float fTBaselineToS,
                               const std::map<std::string, double>& mapReject,
                               const StringList& lExcludeChs,
-                              const RowVectorXi& picks)
+                              std::span<const int> picks)
 {
     Epochs lstEpochDataList = Epochs::readEpochs(raw,
                                                  matEvents,

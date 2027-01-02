@@ -41,6 +41,7 @@
 #include <format>
 #include <limits>
 #include <string_view>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -259,12 +260,12 @@ void for_each_epoch(const MatrixXd& data,
 }
 
 /** @return The event samples of @p events with id @p id, in their order. */
-std::vector<int> samples_of(const MatrixXi& events, int id)
+std::vector<int> samples_of(MatrixView<const int> events, int id)
 {
     std::vector<int> samples;
-    for (Index i = 0; i < events.rows(); ++i) {
-        if (events.cols() >= 3 && events(i, 2) == id) {
-            samples.push_back(events(i, 0));
+    for (Index i = 0; i < static_cast<Eigen::Index>(events.extent(0)); ++i) {
+        if (static_cast<Eigen::Index>(events.extent(1)) >= 3 && events[i, 2] == id) {
+            samples.push_back(events[i, 0]);
         }
     }
     return samples;
@@ -331,12 +332,12 @@ std::vector<int> mne::data_channel_picks(const Info& info, bool with_bads)
 
 MatrixXd mne::ssp_projector(const Info& info)
 {
-    MatrixXd projector;
+    mne::Matrix<double> projector;
     if (std::ranges::none_of(info.projs, [](const Projection& p) { return p.active; }) ||
-        Projection::make_projector(info.projs, info.ch_names, projector, info.bads) == 0 || projector.rows() != info.nchan) {
+        Projection::make_projector(info.projs, info.ch_names, projector, info.bads) == 0 || static_cast<Eigen::Index>(projector.extent(0)) != info.nchan) {
         return MatrixXd::Identity(info.nchan, info.nchan);
     }
-    return projector;
+    return Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1)));
 }
 
 //=============================================================================================================
@@ -344,7 +345,7 @@ MatrixXd mne::ssp_projector(const Info& info)
 EpochGroup mne::cut_epochs(const MatrixXd& data,
                            const Info& info,
                            int first_samp,
-                           const MatrixXi& events,
+                           MatrixView<const int> events,
                            int event_id,
                            const EpochParameters& parameters,
                            const MatrixXd& projector,
@@ -385,9 +386,9 @@ EpochGroup mne::cut_epochs(const MatrixXd& data,
 Evoked mne::average_epochs(const EpochGroup& epochs, const Info& info, const EpochParameters& parameters, const std::string& comment)
 {
     const std::vector<int> picks = data_channel_picks(info, true);
-    RowVectorXi sel(static_cast<Index>(picks.size()));
-    for (Index i = 0; i < sel.size(); ++i) {
-        sel(i) = picks[static_cast<std::size_t>(i)];
+    std::vector<int> sel(static_cast<Index>(picks.size()));
+    for (Index i = 0; i < std::ssize(sel); ++i) {
+        sel[i] = picks[static_cast<std::size_t>(i)];
     }
     Evoked evoked;
     evoked.info = info.pick_info(sel);
@@ -402,8 +403,8 @@ Evoked mne::average_epochs(const EpochGroup& epochs, const Info& info, const Epo
     evoked.times = epochs.times.cast<float>();
     evoked.data = MatrixXd::Zero(sel.size(), epochs.times.size());
     if (evoked.nave > 0) {
-        for (Index i = 0; i < sel.size(); ++i) {
-            evoked.data.row(i) = epochs.sum.row(sel(i)) / static_cast<double>(evoked.nave);
+        for (Index i = 0; i < std::ssize(sel); ++i) {
+            evoked.data.row(i) = epochs.sum.row(sel[i]) / static_cast<double>(evoked.nave);
         }
     }
     if (parameters.baseline && epochs.times.size() > 0) {
@@ -418,7 +419,7 @@ Evoked mne::average_epochs(const EpochGroup& epochs, const Info& info, const Epo
 Expected<Covariance> mne::epochs_covariance(const MatrixXd& data,
                                             const Info& info,
                                             int first_samp,
-                                            const MatrixXi& events,
+                                            MatrixView<const int> events,
                                             const std::vector<int>& event_ids,
                                             const EpochParameters& parameters,
                                             const MatrixXd& projector,
@@ -480,9 +481,9 @@ Expected<Covariance> mne::epochs_covariance(const MatrixXd& data,
     for (Projection& proj : projs) {
         proj.active = proj.active && parameters.proj;
     }
-    RowVectorXi sel(n);
+    std::vector<int> sel(n);
     for (Index i = 0; i < n; ++i) {
-        sel(i) = picks[static_cast<std::size_t>(i)];
+        sel[i] = picks[static_cast<std::size_t>(i)];
     }
     Info picked = info.pick_info(sel);
     picked.projs = projs;
@@ -517,7 +518,7 @@ Expected<Covariance> mne::raw_covariance(const MatrixXd& data,
     const int last_samp = first_samp + static_cast<int>(data.cols()) - 1;
     // mne.compute_raw_covariance: tmax defaults to the end of the data, segments of tstep - 1/sfreq inclusive
     const double end = tmax.value_or(static_cast<double>(data.cols()) / sfreq);
-    const MatrixXi events = fixed_length_events(first_samp, last_samp, sfreq, 1, tmin, end, tstep);
+    const auto events = fixed_length_events(first_samp, last_samp, sfreq, 1, tmin, end, tstep);
     const int n_times = round_samples((tstep - 1.0 / sfreq) * sfreq) + 1;
     EpochParameters parameters;
     parameters.tmin = 0.0;
@@ -582,9 +583,9 @@ Expected<Covariance> mne::raw_covariance(const MatrixXd& data,
         all.middleCols(static_cast<Index>(s) * n_times, n_times) = kept[s].colwise() - mean;
     }
     kept.clear();
-    RowVectorXi sel(n);
+    std::vector<int> sel(n);
     for (Index i = 0; i < n; ++i) {
-        sel(i) = picks[static_cast<std::size_t>(i)];
+        sel[i] = picks[static_cast<std::size_t>(i)];
     }
     Info picked = info.pick_info(sel);
     for (Projection& proj : picked.projs) {
@@ -621,7 +622,7 @@ std::optional<std::vector<Projection>> mne::raw_projectors(const MatrixXd& data,
     const int last_samp = first_samp + static_cast<int>(data.cols()) - 1;
     // mne.compute_proj_raw: the duration rounded to samples, segments of duration - 1/sfreq inclusive
     duration = std::nearbyint(duration * sfreq) / sfreq;
-    const MatrixXi events = fixed_length_events(first_samp, last_samp, sfreq, 999, start, stop, duration);
+    const auto events = fixed_length_events(first_samp, last_samp, sfreq, 999, start, stop, duration);
     const int n_times = round_samples((duration - 1.0 / sfreq) * sfreq) + 1;
     // pick_types(meg=True, eeg=True, eog=True, ecg=True, emg=True, exclude="bads")
     std::vector<int> rows;
@@ -682,7 +683,11 @@ std::optional<std::vector<Projection>> mne::raw_projectors(const MatrixXd& data,
             names.push_back(info.ch_names[static_cast<std::size_t>(rows[static_cast<std::size_t>(i)])]);
         }
         for (int k = 0; k < std::min<int>(count, static_cast<int>(m)); ++k) {
-            NamedMatrix vector(1, static_cast<std::int32_t>(m), StringList(), names, svd.matrixU().col(k).transpose());
+            mne::Matrix<double> component(1, static_cast<std::size_t>(m));
+            for (Index i = 0; i < m; ++i) {
+                component[0, static_cast<std::size_t>(i)] = svd.matrixU()(i, k);
+            }
+            NamedMatrix vector(1, static_cast<std::int32_t>(m), StringList(), names, std::move(component));
             projs.emplace_back(FIFFV_PROJ_ITEM_FIELD, false, std::format("{}-{}-PCA-{:02d}", kind, prefix, k + 1), vector);
         }
     }
@@ -708,7 +713,7 @@ std::string mne::default_stim_channel(const Info& info)
 
 //=============================================================================================================
 
-MatrixXi mne::fixed_length_events(int first_samp, int last_samp, double sfreq, int id, double start, std::optional<double> stop, double duration)
+mne::Matrix<int> mne::fixed_length_events(int first_samp, int last_samp, double sfreq, int id, double start, std::optional<double> stop, double duration)
 {
     // mne.make_fixed_length_events(raw, id, start, stop, duration, first_samp=True)
     const long long startSample = round_samples(start * sfreq) + static_cast<long long>(first_samp);
@@ -719,21 +724,21 @@ MatrixXi mne::fixed_length_events(int first_samp, int last_samp, double sfreq, i
     stopSample -= round_samples(sfreq * duration);
     const double step = sfreq * duration;
     if (step <= 0.0 || stopSample + 1 <= startSample) {
-        return MatrixXi(0, 3);
+        return mne::Matrix<int>(0, 3);
     }
     // numpy.arange(start, stop + 1, step).astype(int)
     const auto count = static_cast<Index>(std::ceil(static_cast<double>(stopSample + 1 - startSample) / step));
-    MatrixXi events = MatrixXi::Zero(count, 3);
+    Matrix<int> events(static_cast<std::size_t>(count), 3);
     for (Index k = 0; k < count; ++k) {
-        events(k, 0) = static_cast<int>(static_cast<double>(startSample) + static_cast<double>(k) * step);
-        events(k, 2) = id;
+        events[k, 0] = static_cast<int>(static_cast<double>(startSample) + static_cast<double>(k) * step);
+        events[k, 2] = id;
     }
     return events;
 }
 
 //=============================================================================================================
 
-Expected<void> mne::resample_raw(Info& info, MatrixXd& data, int& first_samp, double sfreq, MatrixXi* events, const std::string& method)
+Expected<void> mne::resample_raw(Info& info, MatrixXd& data, int& first_samp, double sfreq, Matrix<int>* events, const std::string& method)
 {
     if (!(sfreq > 0.0) || !(info.sfreq > 0.0)) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("resample_raw: from {} Hz to {} Hz", info.sfreq, sfreq)));
@@ -781,8 +786,8 @@ Expected<void> mne::resample_raw(Info& info, MatrixXd& data, int& first_samp, do
     info.sfreq = static_cast<float>(sfreq);
     if (events) {
         const int last = static_cast<int>(nNew) + first_samp - 1;
-        for (Index e = 0; e < events->rows(); ++e) {
-            (*events)(e, 0) = std::min(static_cast<int>(std::nearbyint((*events)(e, 0) * ratio)), last);
+        for (Index e = 0; e < static_cast<Eigen::Index>(events->extent(0)); ++e) {
+            (*events)[e, 0] = std::min(static_cast<int>(std::nearbyint((*events)[e, 0] * ratio)), last);
         }
     }
     return {};

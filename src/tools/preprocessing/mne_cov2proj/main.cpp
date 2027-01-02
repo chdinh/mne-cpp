@@ -134,8 +134,8 @@ int main(int argc, char* argv[])
         proj.data.nrow = 1;
         proj.data.ncol = cov.dim;
         proj.data.col_names = chNames;
-        proj.data.data.resize(1, cov.dim);
-        std::copy_n(eigenvectors.data_handle() + idx * n, n, proj.data.data.data());
+        proj.data.data = mne::Matrix<double>(1, cov.dim);
+        std::copy_n(eigenvectors.data_handle() + idx * n, n, proj.data.data.data_handle());
 
         projs.push_back(proj);
 

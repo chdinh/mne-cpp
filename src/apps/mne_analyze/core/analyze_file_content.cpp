@@ -693,7 +693,7 @@ Expected<void> read_kind(AnalyzeFileContent& content)
                 report.facts.emplace_back(std::format("Event {}", id), std::to_string(count));
             }
             if (events->num_events() > 0) {
-                report.facts.emplace_back("Samples", std::format("{} to {}", events->events.col(0).minCoeff(), events->events.col(0).maxCoeff()));
+                report.facts.emplace_back("Samples", std::format("{} to {}", Eigen::Map<const Eigen::MatrixXi>(events->events.data_handle(), static_cast<Eigen::Index>(events->events.extent(0)), static_cast<Eigen::Index>(events->events.extent(1))).col(0).minCoeff(), Eigen::Map<const Eigen::MatrixXi>(events->events.data_handle(), static_cast<Eigen::Index>(events->events.extent(0)), static_cast<Eigen::Index>(events->events.extent(1))).col(0).maxCoeff()));
             }
             content.events = std::make_shared<const Events>(std::move(*events));
             return {};

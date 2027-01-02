@@ -148,7 +148,7 @@ void keep_channels(EpochsFile& epochs, const std::vector<bool>& keep)
             rows.push_back(static_cast<int>(i));
         }
     }
-    const Eigen::RowVectorXi sel = Eigen::Map<const Eigen::RowVectorXi>(rows.data(), static_cast<Eigen::Index>(rows.size()));
+    const std::vector<int> sel = rows;
     epochs.epochs.pick_channels(sel);
     std::vector<ChannelInfo> chs;
     StringList names;

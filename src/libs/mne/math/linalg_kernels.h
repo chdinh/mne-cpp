@@ -172,6 +172,18 @@ template<ArithmeticScalar T>
  */
 template<ArithmeticScalar T>
 [[nodiscard]] MATHSHARED_EXPORT bool cholesky(std::type_identity_t<MatrixView<const T>> a, MatrixView<T> l);
+
+/**
+ * Solves A X = B for a general square A, by LU factors with partial pivoting. With B the identity, X is the inverse.
+ *
+ * @param[in] a Finite, nonempty square matrix.
+ * @param[in] b Right-hand sides in columns, one row per row of a.
+ * @param[out] x Solutions, the same shape as b.
+ * @return False on invalid input, mismatched storage or a singular matrix; true on success.
+ * @since 3.0.0
+ */
+template<ArithmeticScalar T>
+[[nodiscard]] MATHSHARED_EXPORT bool solve(std::type_identity_t<MatrixView<const T>> a, std::type_identity_t<MatrixView<const T>> b, MatrixView<T> x);
 } // namespace mne::linalg
 
 #endif // MATH_LINALG_KERNELS_H

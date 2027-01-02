@@ -212,7 +212,7 @@ MatrixXd ResolutionMatrix::compute(const Forward& fwd,
         return MatrixXd();
     }
 
-    if (fwd.sol.data.rows() == 0) {
+    if (static_cast<Eigen::Index>(fwd.sol.data.extent(0)) == 0) {
         mne::Log::warning("[ResolutionMatrix::compute] Forward solution is empty.");
         return MatrixXd();
     }
@@ -225,7 +225,7 @@ MatrixXd ResolutionMatrix::compute(const Forward& fwd,
 
     // The kernel's columns are the inverse operator's channels; pick those rows of the gain by name, as
     // mne-python's make_inverse_resolution_matrix does.
-    MatrixXd gain = matched.sol.data;
+    MatrixXd gain = Eigen::Map<const Eigen::MatrixXd>(matched.sol.data.data_handle(), static_cast<Eigen::Index>(matched.sol.data.extent(0)), static_cast<Eigen::Index>(matched.sol.data.extent(1)));
     const StringList& invChannels = inv.eigen_fields.col_names;
     if (static_cast<int>(invChannels.size()) == kernel.cols() && static_cast<int>(matched.sol.row_names.size()) == gain.rows()) {
         MatrixXd picked(kernel.cols(), gain.cols());

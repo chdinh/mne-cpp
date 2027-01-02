@@ -1027,7 +1027,7 @@ void AnalyzeCommands::register_cleaning_commands()
             stream->end_file();
             JSONArray described;
             for (const Projection& proj : projs) {
-                described.append(JSONObject{{"desc", proj.desc}, {"peak", peak_channels(proj.data.data.row(0).transpose(), proj.data.col_names, 1)[0]}});
+                described.append(JSONObject{{"desc", proj.desc}, {"peak", peak_channels(Eigen::Map<const Eigen::MatrixXd>(proj.data.data.data_handle(), static_cast<Eigen::Index>(proj.data.data.extent(0)), static_cast<Eigen::Index>(proj.data.data.extent(1))).row(0).transpose(), proj.data.col_names, 1)[0]}});
             }
             return JSONValue(JSONObject{{"file", utf8_from_path(out)}, {"kind", kind}, {"events", static_cast<std::int64_t>(events.size())}, {"projectors", described}});
         };

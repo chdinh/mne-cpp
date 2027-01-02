@@ -44,7 +44,10 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numeric>
+#include <span>
 #include <utility>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
@@ -66,7 +69,7 @@ bool mne::filter_file(const std::filesystem::path& path,
                       double dSFreq,
                       int iOrder,
                       int designMethod,
-                      const RowVectorXi& vecPicks,
+                      std::span<const int> vecPicks,
                       bool bUseThreads)
 {
     // Normalize cut off frequencies to nyquist
@@ -96,7 +99,7 @@ bool mne::filter_file(const std::filesystem::path& path,
 bool mne::filter_file(const std::filesystem::path& path,
                       const std::shared_ptr<Raw>& pRaw,
                       const FilterKernel& filterKernel,
-                      const RowVectorXi& vecPicks,
+                      std::span<const int> vecPicks,
                       bool bUseThreads)
 {
     const int iOrder = filterKernel.filter_order();
@@ -166,7 +169,7 @@ MatrixXd mne::filter_data(const MatrixXd& matData,
                           double dSFreq,
                           int iOrder,
                           int designMethod,
-                          const RowVectorXi& vecPicks,
+                          std::span<const int> vecPicks,
                           bool bUseThreads,
                           bool bKeepOverhead)
 {
@@ -202,7 +205,7 @@ MatrixXd mne::filter_data(const MatrixXd& matData,
 
 MatrixXd mne::filter_data(const MatrixXd& matData,
                           const FilterKernel& filterKernel,
-                          const RowVectorXi& vecPicks,
+                          std::span<const int> vecPicks,
                           bool bUseThreads,
                           bool bKeepOverhead)
 {
@@ -276,7 +279,7 @@ MatrixXd mne::filter_data(const MatrixXd& matData,
 //=============================================================================================================
 
 MatrixXd mne::filter_data_block(const MatrixXd& matData,
-                                const RowVectorXi& vecPicks,
+                                std::span<const int> vecPicks,
                                 const FilterKernel& filterKernel,
                                 bool bUseThreads)
 {
@@ -292,16 +295,17 @@ MatrixXd mne::filter_data_block(const MatrixXd& matData,
     FilterKernel filterKernelSetup = filterKernel;
     filterKernelSetup.prepare_filter(matData.cols());
 
-    RowVectorXi vecPicksNew = vecPicks;
-    if (vecPicksNew.cols() == 0) {
-        vecPicksNew = RowVectorXi::LinSpaced(matData.rows(), 0, matData.rows() - 1);
+    std::vector<int> vecPicksNew = {vecPicks.begin(), vecPicks.end()};
+    if (std::ssize(vecPicksNew) == 0) {
+        vecPicksNew.resize(static_cast<std::size_t>(matData.rows()));
+        std::iota(vecPicksNew.begin(), vecPicksNew.end(), 0);
     }
 
     // Channels that are not filtered are delayed by half the filter order like the filtered ones
     MatrixXd matDataOut = MatrixXd::Zero(matData.rows(), matData.cols() + iOrder);
     matDataOut.middleCols(iOrder / 2, matData.cols()) = matData;
 
-    const Index channels = vecPicksNew.cols();
+    const Index channels = std::ssize(vecPicksNew);
     ThreadPool& pool = ThreadPool::global();
     const Index chunks = bUseThreads ? std::min<Index>(channels, static_cast<Index>(pool.thread_count()) + 1) : 1;
     auto filterChunk = [&](std::size_t chunk) {
@@ -335,7 +339,7 @@ MatrixXd OverlapAddFilter::calculate(const MatrixXd& matData,
                                      double dSFreq,
                                      int iOrder,
                                      int designMethod,
-                                     const RowVectorXi& vecPicks,
+                                     std::span<const int> vecPicks,
                                      bool bFilterEnd,
                                      bool bUseThreads,
                                      bool bKeepOverhead)
@@ -373,7 +377,7 @@ MatrixXd OverlapAddFilter::calculate(const MatrixXd& matData,
 
 MatrixXd OverlapAddFilter::calculate(const MatrixXd& matData,
                                      const FilterKernel& filterKernel,
-                                     const RowVectorXi& vecPicks,
+                                     std::span<const int> vecPicks,
                                      bool bFilterEnd,
                                      bool bUseThreads,
                                      bool bKeepOverhead)
@@ -483,7 +487,7 @@ void OverlapAddFilter::reset()
 //=============================================================================================================
 
 Evoked mne::compute_filtered_average(const Raw& raw,
-                                     const MatrixXi& matEvents,
+                                     MatrixView<const int> matEvents,
                                      float fTMinS,
                                      float fTMaxS,
                                      int eventType,
@@ -493,10 +497,10 @@ Evoked mne::compute_filtered_average(const Raw& raw,
                                      const std::map<std::string, double>& mapReject,
                                      const FilterKernel& filterKernel,
                                      const StringList& lExcludeChs,
-                                     const RowVectorXi& picks)
+                                     std::span<const int> picks)
 {
     Epochs lstEpochDataList;
-    if (matEvents.cols() != 3 || !(raw.info.sfreq > 0) || !std::isfinite(raw.info.sfreq) || fTMinS > fTMaxS || filterKernel.filter_order() <= 0) {
+    if (static_cast<Eigen::Index>(matEvents.extent(1)) != 3 || !(raw.info.sfreq > 0) || !std::isfinite(raw.info.sfreq) || fTMinS > fTMaxS || filterKernel.filter_order() <= 0) {
         return {};
     }
     // Round half-samples to the even index, as in mne.Epochs, before deriving the baseline and output clock.
@@ -510,9 +514,9 @@ Evoked mne::compute_filtered_average(const Raw& raw,
 
     // Select the desired events
     int count = 0;
-    MatrixXi selected = MatrixXi::Zero(1, matEvents.rows());
-    for (int p = 0; p < matEvents.rows(); ++p) {
-        if (matEvents(p, 1) == 0 && matEvents(p, 2) == eventType) {
+    MatrixXi selected = MatrixXi::Zero(1, static_cast<Eigen::Index>(matEvents.extent(0)));
+    for (int p = 0; p < static_cast<Eigen::Index>(matEvents.extent(0)); ++p) {
+        if (matEvents[p, 1] == 0 && matEvents[p, 2] == eventType) {
             selected(0, count) = p;
             ++count;
         }
@@ -523,15 +527,15 @@ Evoked mne::compute_filtered_average(const Raw& raw,
     }
 
     // If picks are empty, pick all
-    RowVectorXi picksNew = picks;
-    if (picks.cols() <= 0) {
+    std::vector<int> picksNew = {picks.begin(), picks.end()};
+    if (std::ssize(picks) <= 0) {
         picksNew.resize(raw.info.chs.size());
         for (int i = 0; i < std::ssize(raw.info.chs); ++i) {
-            picksNew(i) = i;
+            picksNew[i] = i;
         }
     }
 
-    if (picksNew.size() == 0 || picksNew.minCoeff() < 0 || picksNew.maxCoeff() >= std::ssize(raw.info.chs)) {
+    if (picksNew.size() == 0 || std::ranges::min(picksNew) < 0 || std::ranges::max(picksNew) >= std::ssize(raw.info.chs)) {
         return {};
     }
     const Info selectedInfo = raw.info.pick_info(picksNew);
@@ -540,7 +544,7 @@ Evoked mne::compute_filtered_average(const Raw& raw,
     MatrixXd timesDummy;
 
     for (int p = 0; p < count; ++p) {
-        const auto event_samp = matEvents(selected(p), 0);
+        const auto event_samp = matEvents[selected(p), 0];
         const std::int64_t from = static_cast<std::int64_t>(event_samp) + first;
         const std::int64_t to = static_cast<std::int64_t>(event_samp) + last;
         if (from < raw.first_samp || to > raw.last_samp || from > to) {
@@ -549,7 +553,7 @@ Evoked mne::compute_filtered_average(const Raw& raw,
         const auto readFrom = static_cast<fiff_int_t>(std::max<std::int64_t>(raw.first_samp, from - delay));
         const auto readTo = static_cast<fiff_int_t>(std::min<std::int64_t>(raw.last_samp, to + delay));
         auto epoch = std::make_shared<EpochData>();
-        if (!raw.read_raw_segment(epoch->data, timesDummy, readFrom, readTo, picksNew) || epoch->data.rows() != picksNew.size() ||
+        if (!raw.read_raw_segment(epoch->data, timesDummy, readFrom, readTo, picksNew) || epoch->data.rows() != std::ssize(picksNew) ||
             epoch->data.cols() != static_cast<std::int64_t>(readTo) - readFrom + 1) {
             Log::warning("[mne::compute_filtered_average] Could not read samples {} through {}.", readFrom, readTo);
             continue;

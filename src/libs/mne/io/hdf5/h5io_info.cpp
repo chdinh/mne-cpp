@@ -290,10 +290,13 @@ Expected<Projection> projection_from_h5io(const H5ioValue& dict)
     proj.data.ncol = static_cast<std::int32_t>(integer_of(*data, "ncol", values->cols()));
     proj.data.row_names = strings_of(member(*data, "row_names"));
     proj.data.col_names = strings_of(member(*data, "col_names"));
-    proj.data.data = *std::move(values);
+    {
+        const Eigen::MatrixXd value = *std::move(values);
+        proj.data.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     // A one-row projector stored as a vector comes back as a column
-    if (proj.data.data.cols() == 1 && proj.data.nrow == 1 && proj.data.ncol > 1) {
-        proj.data.data.transposeInPlace();
+    if (static_cast<Eigen::Index>(proj.data.data.extent(1)) == 1 && proj.data.nrow == 1 && proj.data.ncol > 1) {
+        Eigen::Map<const Eigen::MatrixXd>(proj.data.data.data_handle(), static_cast<Eigen::Index>(proj.data.data.extent(0)), static_cast<Eigen::Index>(proj.data.data.extent(1))).transposeInPlace();
     }
     return proj;
 }
@@ -331,7 +334,7 @@ H5ioValue mne::h5io_from_projections(const std::vector<Projection>& projs)
     for (const Projection& proj : projs) {
         H5ioValue data = H5ioValue::dict();
         data.insert("col_names", string_list(proj.data.col_names));
-        data.insert("data", H5ioValue::matrix(proj.data.data));
+        data.insert("data", H5ioValue::matrix(Eigen::Map<const Eigen::MatrixXd>(proj.data.data.data_handle(), static_cast<Eigen::Index>(proj.data.data.extent(0)), static_cast<Eigen::Index>(proj.data.data.extent(1)))));
         data.insert("ncol", H5ioValue::integer(proj.data.ncol));
         data.insert("nrow", H5ioValue::integer(proj.data.nrow));
         data.insert("row_names", proj.data.row_names.empty() ? H5ioValue::none() : string_list(proj.data.row_names));

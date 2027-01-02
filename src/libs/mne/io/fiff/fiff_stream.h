@@ -593,7 +593,7 @@ public:
     static std::unique_ptr<FIFFStream> start_writing_raw(const std::filesystem::path& path,
                                                          const Info& info,
                                                          Eigen::RowVectorXd& cals,
-                                                         Eigen::MatrixXi sel = defaultMatrixXi,
+                                                         std::span<const int> sel = {},
                                                          bool bResetRange = true,
                                                          fiff_int_t dataType = FIFFT_FLOAT);
 
@@ -613,7 +613,7 @@ public:
     static std::unique_ptr<FIFFStream> start_writing_raw(std::unique_ptr<mne::ByteStream> bytes,
                                                          const Info& info,
                                                          Eigen::RowVectorXd& cals,
-                                                         Eigen::MatrixXi sel = defaultMatrixXi,
+                                                         std::span<const int> sel = {},
                                                          bool bResetRange = true,
                                                          fiff_int_t dataType = FIFFT_FLOAT);
 
@@ -965,7 +965,7 @@ private:
     static std::unique_ptr<FIFFStream> start_writing_raw(std::unique_ptr<FIFFStream> stream,
                                                          const Info& info,
                                                          Eigen::RowVectorXd& cals,
-                                                         Eigen::MatrixXi sel,
+                                                         std::span<const int> sel,
                                                          bool bResetRange,
                                                          fiff_int_t dataType);
 

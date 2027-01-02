@@ -96,20 +96,20 @@ void Covariance::clear()
 
 Covariance Covariance::pick_channels(const StringList& p_include, const StringList& p_exclude)
 {
-    RowVectorXi sel = InfoBase::pick_channels(this->names, p_include, p_exclude);
+    std::vector<int> sel = InfoBase::pick_channels(this->names, p_include, p_exclude);
     Covariance res; //No deep copy here - since almost everything else is adapted anyway
 
     res.kind = this->kind;
     res.diag = this->diag;
     res.dim = sel.size();
 
-    for (std::int32_t k = 0; k < sel.size(); ++k)
-        res.names.push_back(this->names[sel(k)]);
+    for (std::int32_t k = 0; k < std::ssize(sel); ++k)
+        res.names.push_back(this->names[sel[k]]);
 
     res.data.resize(res.dim, res.dim);
     for (std::int32_t i = 0; i < res.dim; ++i)
         for (std::int32_t j = 0; j < res.dim; ++j)
-            res.data(i, j) = this->data(sel(i), sel(j));
+            res.data(i, j) = this->data(sel[i], sel[j]);
     res.projs = this->projs;
 
     for (std::int32_t k = 0; k < static_cast<int>(this->bads.size()); ++k)
@@ -150,23 +150,24 @@ Covariance Covariance::prepare_noise_cov(const Info& p_Info, const StringList& p
             C.diagonal()[i] = p_NoiseCov.data(C_ch_idx(i), 0);
     }
 
-    MatrixXd proj;
+    mne::Matrix<double> proj;
     std::int32_t ncomp = p_Info.make_projector(proj, p_ChNames);
 
     //Create the projection operator
-    if (ncomp > 0 && proj.rows() == count) {
+    if (ncomp > 0 && std::cmp_equal(proj.extent(0), count)) {
         Log::info("Created an SSP operator (subspace dimension = {})\n", ncomp);
-        C = proj * (C * proj.transpose());
+        const Map<const MatrixXd> P(proj.data_handle(), count, count);
+        C = P * (C * P.transpose());
     } else {
         Log::warning("Warning in Covariance::prepare_noise_cov: No projections applied since no projectors specified or projector dimensions do not match!");
     }
 
-    RowVectorXi pick_meg = p_Info.pick_types(true, false, false, {}, p_Info.bads);
-    RowVectorXi pick_eeg = p_Info.pick_types(false, true, false, {}, p_Info.bads);
+    std::vector<int> pick_meg = p_Info.pick_types(true, false, false, {}, p_Info.bads);
+    std::vector<int> pick_eeg = p_Info.pick_types(false, true, false, {}, p_Info.bads);
 
     StringList meg_names, eeg_names;
 
-    for (std::int32_t i = 0; i < pick_meg.size(); ++i)
+    for (std::int32_t i = 0; i < std::ssize(pick_meg); ++i)
         meg_names.push_back(p_Info.chs[pick_meg[i]].ch_name);
     VectorXi C_meg_idx = VectorXi::Zero(p_NoiseCov.names.size());
     count = 0;
@@ -182,8 +183,8 @@ Covariance Covariance::prepare_noise_cov(const Info& p_Info, const StringList& p
         C_meg_idx = VectorXi();
 
     //
-    for (std::int32_t i = 0; i < pick_eeg.size(); ++i)
-        eeg_names.push_back(p_Info.chs[pick_eeg(0, i)].ch_name);
+    for (std::int32_t i = 0; i < std::ssize(pick_eeg); ++i)
+        eeg_names.push_back(p_Info.chs[pick_eeg[i]].ch_name);
     VectorXi C_eeg_idx = VectorXi::Zero(p_NoiseCov.names.size());
     count = 0;
     for (std::int32_t k = 0; k < C.rows(); ++k) {
@@ -257,18 +258,18 @@ Covariance Covariance::regularize(const Info& p_info, double p_fRegMag, double p
         }
     }
 
-    RowVectorXi sel_eeg = p_info.pick_types(false, true, false, {}, p_exclude);
-    RowVectorXi sel_mag = p_info.pick_types(std::string("mag"), false, false, {}, p_exclude);
-    RowVectorXi sel_grad = p_info.pick_types(std::string("grad"), false, false, {}, p_exclude);
+    std::vector<int> sel_eeg = p_info.pick_types(false, true, false, {}, p_exclude);
+    std::vector<int> sel_mag = p_info.pick_types(std::string("mag"), false, false, {}, p_exclude);
+    std::vector<int> sel_grad = p_info.pick_types(std::string("grad"), false, false, {}, p_exclude);
 
     StringList info_ch_names = p_info.ch_names;
     StringList ch_names_eeg, ch_names_mag, ch_names_grad;
-    for (std::int32_t i = 0; i < sel_eeg.size(); ++i)
-        ch_names_eeg.push_back(info_ch_names[sel_eeg(i)]);
-    for (std::int32_t i = 0; i < sel_mag.size(); ++i)
-        ch_names_mag.push_back(info_ch_names[sel_mag(i)]);
-    for (std::int32_t i = 0; i < sel_grad.size(); ++i)
-        ch_names_grad.push_back(info_ch_names[sel_grad(i)]);
+    for (std::int32_t i = 0; i < std::ssize(sel_eeg); ++i)
+        ch_names_eeg.push_back(info_ch_names[sel_eeg[i]]);
+    for (std::int32_t i = 0; i < std::ssize(sel_mag); ++i)
+        ch_names_mag.push_back(info_ch_names[sel_mag[i]]);
+    for (std::int32_t i = 0; i < std::ssize(sel_grad); ++i)
+        ch_names_grad.push_back(info_ch_names[sel_grad[i]]);
 
     // This actually removes bad channels from the cov, which is not backward
     // compatible, so let's leave all channels in
@@ -328,9 +329,10 @@ Covariance Covariance::regularize(const Info& p_info, double p_fRegMag, double p
                 for (std::uint32_t k = 0; k < idx.size(); ++k)
                     this_ch_names.push_back(ch_names[idx[k]]);
 
-                MatrixXd P;
-                ncomp = Projection::make_projector(t_listProjs, this_ch_names, P); //ToDo: Synchronize with mne-python and debug
+                mne::Matrix<double> projector;
+                ncomp = Projection::make_projector(t_listProjs, this_ch_names, projector); //ToDo: Synchronize with mne-python and debug
 
+                const Map<const MatrixXd> P(projector.data_handle(), static_cast<Index>(projector.extent(0)), static_cast<Index>(projector.extent(1)));
                 JacobiSVD<MatrixXd> svd(P, ComputeFullU);
                 //Sort singular values and singular vectors
                 VectorXd t_s = svd.singularValues();
@@ -364,9 +366,9 @@ Covariance Covariance::regularize(const Info& p_info, double p_fRegMag, double p
     }
 
     // Put data back in correct locations
-    RowVectorXi idx = Info::pick_channels(cov.names, info_ch_names, p_exclude);
-    for (std::int32_t i = 0; i < idx.size(); ++i)
-        for (std::int32_t j = 0; j < idx.size(); ++j)
+    std::vector<int> idx = Info::pick_channels(cov.names, info_ch_names, p_exclude);
+    for (std::int32_t i = 0; i < std::ssize(idx); ++i)
+        for (std::int32_t j = 0; j < std::ssize(idx); ++j)
             cov.data(idx[i], idx[j]) = C(i, j);
 
     return cov;
@@ -429,7 +431,7 @@ struct EpochScatter
 };
 
 /** @return The accepted epochs of @p def, grouped by event code. */
-std::vector<std::vector<MatrixXd>> accepted_epochs(const Raw& raw, const MatrixXi& events, const CovDefinition& def, const RejectionParams* rej)
+std::vector<std::vector<MatrixXd>> accepted_epochs(const Raw& raw, MatrixView<const int> events, const CovDefinition& def, const RejectionParams* rej)
 {
     const float sfreq = raw.info.sfreq;
     const int minSamp = static_cast<int>(std::round(def.tmin * sfreq));
@@ -442,16 +444,16 @@ std::vector<std::vector<MatrixXd>> accepted_epochs(const Raw& raw, const MatrixX
         return epochs;
     }
 
-    for (int k = 0; k < events.rows(); ++k) {
-        int evFrom = events(k, 1) & ~static_cast<int>(def.ignore);
-        int evTo = events(k, 2) & ~static_cast<int>(def.ignore);
+    for (int k = 0; k < static_cast<int>(events.extent(0)); ++k) {
+        int evFrom = events[k, 1] & ~static_cast<int>(def.ignore);
+        int evTo = events[k, 2] & ~static_cast<int>(def.ignore);
 
         const auto codeIt = std::ranges::find(def.events, static_cast<unsigned int>(evTo));
         const int iCode = evFrom == 0 && codeIt != def.events.end() ? static_cast<int>(codeIt - def.events.begin()) : -1;
         if (iCode < 0)
             continue;
 
-        int evSample = events(k, 0);
+        int evSample = events[k, 0];
         int epochStart = evSample + delaySamp + minSamp;
         int epochEnd = evSample + delaySamp + maxSamp;
 
@@ -492,7 +494,7 @@ std::vector<std::vector<MatrixXd>> accepted_epochs(const Raw& raw, const MatrixX
 //=============================================================================================================
 
 Covariance Covariance::compute_from_epochs(const Raw& raw,
-                                           const MatrixXi& events,
+                                           MatrixView<const int> events,
                                            const std::vector<int>& eventCodes,
                                            float tmin,
                                            float tmax,
@@ -521,7 +523,7 @@ Covariance Covariance::compute_from_epochs(const std::vector<std::vector<MatrixX
 
 //=============================================================================================================
 
-Expected<Covariance> Covariance::compute_from_description(const Raw& raw, const MatrixXi& events, const CovDescription& description, std::string& log)
+Expected<Covariance> Covariance::compute_from_description(const Raw& raw, MatrixView<const int> events, const CovDescription& description, std::string& log)
 {
     if (description.defs.empty()) {
         return fail(ErrorCode::InvalidArgument, "The covariance description has no definition.");

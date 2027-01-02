@@ -346,7 +346,7 @@ Expected<void> BrowseSession::open(const std::filesystem::path& path)
     if (!eventsRead && !default_stim_channel().empty()) {
         if (const std::string channel = default_stim_channel(); !channel.empty()) {
             if (Expected<Events> found = Events::find_events(*m_raw, channel)) {
-                m_events = sorted_events(found->events);
+                m_events = sorted_events(Eigen::Map<const Eigen::MatrixXi>(found->events.data_handle(), static_cast<Eigen::Index>(found->events.extent(0)), static_cast<Eigen::Index>(found->events.extent(1))));
             }
         }
     }
@@ -491,11 +491,11 @@ JSONArray mne::browse_projector_state(const std::vector<Projection>& projectors)
     for (const Projection& proj : projectors) {
         const auto& data = proj.data;
         JSONArray vectors;
-        for (Index row = 0; row < data.data.rows(); ++row) {
+        for (Index row = 0; row < static_cast<Eigen::Index>(data.data.extent(0)); ++row) {
             JSONArray coefficients;
-            coefficients.reserve(static_cast<std::size_t>(data.data.cols()));
-            for (Index column = 0; column < data.data.cols(); ++column) {
-                coefficients.append(data.data(row, column));
+            coefficients.reserve(static_cast<std::size_t>(static_cast<Eigen::Index>(data.data.extent(1))));
+            for (Index column = 0; column < static_cast<Eigen::Index>(data.data.extent(1)); ++column) {
+                coefficients.append(data.data[row, column]);
             }
             vectors.append(std::move(coefficients));
         }
@@ -562,7 +562,7 @@ Expected<std::vector<Projection>> mne::browse_projectors_from_state(const JSONAr
                 coefficients(r, c) = value.to_double();
             }
         }
-        NamedMatrix data(nrow, ncol, rows, columns, coefficients);
+        NamedMatrix data(nrow, ncol, rows, columns, mne::to_matrix(mne::MatrixView<const double>(coefficients.data(), static_cast<std::size_t>(coefficients.rows()), static_cast<std::size_t>(coefficients.cols()))));
         result.emplace_back(static_cast<int>(kind), active, description, data);
     }
     return result;
@@ -1194,7 +1194,7 @@ Expected<int> BrowseSession::find_events(const std::string& stim_channel)
     if (!found) {
         return std::unexpected(found.error());
     }
-    set_events(found->events);
+    set_events(Eigen::Map<const Eigen::MatrixXi>(found->events.data_handle(), static_cast<Eigen::Index>(found->events.extent(0)), static_cast<Eigen::Index>(found->events.extent(1))));
     return static_cast<int>(m_events.rows());
 }
 
@@ -1252,7 +1252,7 @@ Expected<void> BrowseSession::write_events(const std::filesystem::path& path) co
     if (const auto ready = check_export_destination(path); !ready) {
         return std::unexpected(ready.error());
     }
-    Expected<void> written = mne::write_events(path, Events(m_events), static_cast<float>(sfreq()));
+    Expected<void> written = mne::write_events(path, Events(mne::to_matrix(mne::MatrixView<const int>(m_events.data(), static_cast<std::size_t>(m_events.rows()), static_cast<std::size_t>(m_events.cols())))), static_cast<float>(sfreq()));
     if (written) {
         set_saved({Change::Events});
     }
@@ -1443,7 +1443,7 @@ std::optional<Projection> BrowseSession::eeg_reference_projector() const
         return std::nullopt;
     }
     const auto n = static_cast<std::int32_t>(names.size());
-    NamedMatrix vector(1, n, StringList(), names, MatrixXd::Constant(1, n, 1.0 / std::sqrt(static_cast<double>(n))));
+    NamedMatrix vector(1, n, StringList(), names, mne::filled_matrix<double>(1, n, 1.0 / std::sqrt(static_cast<double>(n))));
     return Projection(FIFFV_PROJ_ITEM_EEG_AVREF, false, "Average EEG reference", vector);
 }
 
@@ -1686,7 +1686,7 @@ Expected<int> BrowseSession::average(const std::vector<BrowseCondition>& conditi
                 events(i, 2) = firstId;
             }
         }
-        const EpochGroup epochs = cut_epochs(*m_data, m_info, first_sample(), events, firstId, m_epochParameters, projector(), spans, false, reader);
+        const EpochGroup epochs = cut_epochs(*m_data, m_info, first_sample(), mne::MatrixView<const int>(events.data(), events.rows(), events.cols()), firstId, m_epochParameters, projector(), spans, false, reader);
         if (epochs.events.empty()) {
             // As mne.Epochs.average(), which refuses empty epochs: say why they were dropped
             std::map<std::string, int> reasons;
@@ -1781,7 +1781,7 @@ Expected<void> BrowseSession::compute_epochs_covariance(const std::vector<int>& 
         }
     }
     int epochs = 0;
-    Expected<Covariance> cov = epochs_covariance(*m_data, m_info, first_sample(), m_events, event_ids, m_epochParameters, projector(), bad_spans(),
+    Expected<Covariance> cov = epochs_covariance(*m_data, m_info, first_sample(), mne::MatrixView<const int>(m_events.data(), m_events.rows(), m_events.cols()), event_ids, m_epochParameters, projector(), bad_spans(),
                                                  tmin, tmax, nullptr, &epochs, nullptr, epoch_reader());
     if (!cov) {
         return fail(ErrorCode::NotFound, "no good epoch of the events to compute a covariance from ({})", cov.error().what());
@@ -1942,7 +1942,7 @@ Expected<BrowseRawExport> BrowseSession::write_raw(const std::filesystem::path& 
         }
     }
     RowVectorXd cals;
-    std::unique_ptr<FIFFStream> stream = FIFFStream::start_writing_raw(path, info, cals, Eigen::MatrixXi(), true, double_precision ? FIFFT_DOUBLE : FIFFT_FLOAT);
+    std::unique_ptr<FIFFStream> stream = FIFFStream::start_writing_raw(path, info, cals, {}, true, double_precision ? FIFFT_DOUBLE : FIFFT_FLOAT);
     if (!stream) {
         return fail(ErrorCode::Io, "cannot write {}", utf8_from_path(path));
     }

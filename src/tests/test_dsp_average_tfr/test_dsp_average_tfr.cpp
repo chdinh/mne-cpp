@@ -260,8 +260,8 @@ void TestAverageTFR::testMultiChannelPicks()
     MatrixXd mat = MatrixXd::Random(nCh, 2000);
     RowVectorXd freqs = RowVectorXd::LinSpaced(4, 4.0, 20.0);
 
-    RowVectorXi picks(3);
-    picks << 1, 3, 7;
+    std::vector<int> picks(3);
+    picks = {1, 3, 7};
     auto results = AverageTFR::morlet(mat, 300.0, freqs, 7.0, picks);
     MNE_COMPARE(results.tfrData.size(), std::size_t(3));
 }

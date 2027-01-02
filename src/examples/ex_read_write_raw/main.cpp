@@ -237,11 +237,11 @@ int main(int argc, char* argv[])
     bool want_stim = true;
     StringList include{"STI 014"};
 
-    RowVectorXi picks = raw.info.pick_types(want_meg, want_eeg, want_stim, include, raw.info.bads);
-    if (picks.cols() == 0) {
+    std::vector<int> picks = raw.info.pick_types(want_meg, want_eeg, want_stim, include, raw.info.bads);
+    if (std::ssize(picks) == 0) {
         include = {"STI 101", "STI 201", "STI 301"};
         picks = raw.info.pick_types(want_meg, want_eeg, want_stim, include, raw.info.bads);
-        if (picks.cols() == 0) {
+        if (std::ssize(picks) == 0) {
             printf("channel list may need modification\n");
             return -1;
         }

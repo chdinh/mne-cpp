@@ -164,10 +164,8 @@ Expected<PositionSet> mne::Transform::apply(const PositionSet& positions, bool d
     if (positions.frame() != from) {
         return frame_mismatch("Transform::apply", positions.frame(), from);
     }
-    auto moved = positions.rr();
-    const Matrix<float> mapped = apply_trans(MatrixView<const float>(moved.data(), static_cast<std::size_t>(moved.rows()), 3), do_move);
-    std::copy_n(mapped.data_handle(), mapped.size(), moved.data());
-    return PositionSet(std::move(moved), to);
+    const Matrix<float> moved = apply_trans(positions.rr(), do_move);
+    return PositionSet(moved, to);
 }
 
 //=============================================================================================================
@@ -177,9 +175,7 @@ Expected<Position> mne::Transform::apply(const Position& position, bool do_move)
     if (position.frame() != from) {
         return frame_mismatch("Transform::apply", position.frame(), from);
     }
-    const Vec3<float> r{position.r().x(), position.r().y(), position.r().z()};
-    const Vec3<float> moved = do_move ? transform_point(trans, r) : transform_direction(trans, r);
-    return Position({moved[0], moved[1], moved[2]}, to);
+    return Position(do_move ? transform_point(trans, position.r()) : transform_direction(trans, position.r()), to);
 }
 
 //=============================================================================================================

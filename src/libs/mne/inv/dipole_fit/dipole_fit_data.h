@@ -391,7 +391,7 @@ public:
     Eigen::MatrixXd whitener;                  /**< Whitener of @ref noise (one row per component, one column per fit channel); since 3.0.0. */
     int nave;                                  /**< How many averages does this correspond to? */
     std::vector<mne::Projection> projs;        /**< The SSP projection items of the fit, all active; since 3.0.0. */
-    Eigen::MatrixXd proj;                      /**< The SSP projector over the fit channels, made by Projection::make_projector as the proj of Raw; empty if none. */
+    mne::Matrix<double> proj;                  /**< The SSP projector over the fit channels, made by Projection::make_projector as the proj of Raw; empty if none. */
     int nproj = 0;                             /**< Number of projection vectors in @ref proj; since 3.0.0. */
     int column_norm;                           /**< What kind of column normalization to apply to the forward solution. */
     int fit_mag_dipoles;                       /**< Fit magnetic dipoles? */

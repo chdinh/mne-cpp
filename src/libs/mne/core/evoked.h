@@ -250,7 +250,7 @@ public:
     std::string comment;              /**< Comment on dataset. Can be the condition. */
     Eigen::RowVectorXf times;         /**< Vector of time instants in seconds. */
     Eigen::MatrixXd data;             /**< 2D array of shape [n_channels x n_times]; Evoked response. */
-    Eigen::MatrixXd proj;             /**< SSP projection. */
+    Matrix<double> proj;              /**< SSP projection. */
     std::pair<float, float> baseline; /**< Baseline information in seconds form where the seconds are seen relative to the trigger, meaning they can also be negative [from to]*/
 };
 

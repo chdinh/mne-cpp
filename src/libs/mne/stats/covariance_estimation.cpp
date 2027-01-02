@@ -128,7 +128,7 @@ MatrixXd submatrix(const MatrixXd& matrix, const std::vector<Index>& picks)
 }
 
 /** @return The columns @p picks of @p matrix (with repeats). */
-MatrixXd columns(const MatrixXd& matrix, const std::vector<Index>& picks)
+MatrixXd picked_columns(const MatrixXd& matrix, const std::vector<Index>& picks)
 {
     MatrixXd out(matrix.rows(), static_cast<Index>(picks.size()));
     for (Index j = 0; j < out.cols(); ++j) {
@@ -144,12 +144,12 @@ MatrixXd projector_of(const std::vector<Projection>& projs, const StringList& na
     for (Projection& proj : all) {
         proj.active = true;
     }
-    MatrixXd proj;
+    mne::Matrix<double> proj;
     count = names.empty() ? 0 : Projection::make_projector(all, names, proj, {});
     if (names.empty()) {
-        proj.resize(0, 0);
+        proj = mne::Matrix<double>(0, 0);
     }
-    return proj;
+    return Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1)));
 }
 
 /** @return The pseudo-inverse of a symmetric matrix, as scipy.linalg.pinvh: eigenvalues above max|s| * n * eps inverted. */
@@ -798,7 +798,7 @@ Expected<std::vector<CovarianceEstimate>> mne::estimate_covariance(const MatrixX
         std::vector<TypeShrinkage> shrinkages;
         const auto per_type = [&](const std::function<double(const MatrixXd&)>& shrinkage_of) {
             for (const TypePicks& block : subPicks) {
-                shrinkages.push_back(TypeShrinkage{block.type, shrinkage_of(columns(x, block.picks)), block.picks});
+                shrinkages.push_back(TypeShrinkage{block.type, shrinkage_of(picked_columns(x, block.picks)), block.picks});
             }
         };
         switch (method) {
