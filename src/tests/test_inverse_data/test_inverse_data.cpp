@@ -119,7 +119,7 @@ static InverseOperator makeSmallInverseOp(const Info& info,
     }
 
     // 3. Subsample gain matrix columns
-    const int nChan = static_cast<Eigen::Index>(fwd.sol.data.extent(0));
+    const int nChan = static_cast<int>(fwd.sol.data.extent(0));
     const int nKeep = static_cast<int>(keepIdx.size());
     MatrixXd G(nChan, nKeep * orient);
     for (int i = 0; i < nKeep; ++i)

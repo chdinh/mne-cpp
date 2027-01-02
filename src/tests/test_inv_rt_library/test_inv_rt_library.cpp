@@ -721,7 +721,7 @@ void TestInvRtLibrary::hpiFit_fitWithSyntheticData()
     HPIFit hpiFit(sensorSet);
     std::vector<int> hpiFreqs = {154, 158, 162, 166};
     HPIModelParameters modelParams(hpiFreqs, static_cast<int>(raw.info.sfreq), 60, false);
-    const int nMeg = megPicks.size();
+    const int nMeg = static_cast<int>(megPicks.size());
     MNE_COMPARE(nMeg, sensorSet.ncoils());
     const int nSamples = static_cast<int>(raw.info.sfreq);
 

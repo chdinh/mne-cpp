@@ -20,6 +20,7 @@ if(NOT BUILD_SHARED_LIBS)
 endif()
 
 target_link_libraries(test_fiff_fs_library PRIVATE
+    mne_math
     mne_base
     mne_core
     mne_fs

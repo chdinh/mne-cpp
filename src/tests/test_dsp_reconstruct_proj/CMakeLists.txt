@@ -18,7 +18,7 @@ if(MNE_TEST_SKIPPED)
 endif()
 
 add_executable(${PROJECT_NAME} test_dsp_reconstruct_proj.cpp)
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_dsp mne_fwd mne_io mne_core mne_base Eigen3::Eigen)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_dsp mne_math mne_fwd mne_io mne_core mne_base Eigen3::Eigen)
 target_compile_definitions(${PROJECT_NAME} PRIVATE RECONSTRUCT_PROJ_ORACLE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/data/reconstruct_proj_oracle.json")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

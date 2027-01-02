@@ -159,7 +159,7 @@ private slots:
         sensors << 0.1f, 0.1f, 0.5f,
             0.9f, 0.9f, 0.5f;
 
-        const std::vector<mne::VertexIndex> projected = GeometryInfo::projectSensors(mne::PositionSet(verts, FIFFV_COORD_MRI), mne::PositionSet(sensors, FIFFV_COORD_MRI)).value();
+        const std::vector<mne::VertexIndex> projected = GeometryInfo::projectSensors(mne::PositionSet(mne::MatrixView<const float>(verts.data(), static_cast<std::size_t>(verts.rows()), static_cast<std::size_t>(verts.cols())), FIFFV_COORD_MRI), mne::PositionSet(mne::MatrixView<const float>(sensors.data(), static_cast<std::size_t>(sensors.rows()), static_cast<std::size_t>(sensors.cols())), FIFFV_COORD_MRI)).value();
         QCOMPARE(projected.size(), std::size_t(2));
         // Nearest to (0.1, 0.1, 0.5) should be vertex 0
         QCOMPARE(projected[0].value(), 0);

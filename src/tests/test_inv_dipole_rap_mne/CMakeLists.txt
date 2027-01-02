@@ -10,6 +10,7 @@ set(SOURCES test_inv_dipole_rap_mne.cpp)
 add_executable(${PROJECT_NAME} ${SOURCES})
 
 set(MNE_LIBS_REQUIRED
+    mne_math
     mne_base
     mne_core
     mne_fs

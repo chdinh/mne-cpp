@@ -163,7 +163,7 @@ void TestCrossvalCovariance::computeCppCovariance()
     std::vector<int> picks = raw.info.pick_types(true /*meg*/,
                                                  false /*eeg*/,
                                                  false /*stim*/);
-    m_nChannels = picks.size();
+    m_nChannels = static_cast<int>(picks.size());
     MNE_VERIFY2(m_nChannels > 0, "No MEG channels found in raw file");
 
     // 3. Read ~1 second of data (enough for stable covariance, fast in CI)

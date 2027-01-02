@@ -270,8 +270,10 @@ int main(int argc, char* argv[])
 
     //set columns of matrix to zero depending on bad channels indexes
     for (int j = 0; j < static_cast<int>(infoTemp.bads.size()); ++j) {
-        matProjectors.col(mne::index_of(infoTemp.ch_names, infoTemp.bads.at(j))).setZero();
+        std::ranges::fill(mne::column(matProjectors, static_cast<std::size_t>(mne::index_of(infoTemp.ch_names, infoTemp.bads.at(j)))), 0.0);
     }
+
+    const Eigen::Map<const MatrixXd> projectors(matProjectors.data_handle(), static_cast<Index>(matProjectors.extent(0)), static_cast<Index>(matProjectors.extent(1)));
 
     HPIDataUpdater hpiDataUpdater = HPIDataUpdater(pInfo);
     HPIFit HPI = HPIFit(hpiDataUpdater.getSensors());
@@ -289,7 +291,7 @@ int main(int argc, char* argv[])
 
     // order frequencies
     timer = Clock::now();
-    hpiDataUpdater.prepareDataAndProjectors(matData, matProjectors);
+    hpiDataUpdater.prepareDataAndProjectors(matData, projectors);
     const auto& matProjectedData = hpiDataUpdater.getProjectedData();
     const auto& matPreparedProjectors = hpiDataUpdater.getProjectors();
     const auto& matCoilsHead = hpiDataUpdater.getHpiDigitizer();
@@ -321,7 +323,7 @@ int main(int argc, char* argv[])
         }
 
         timer = Clock::now();
-        hpiDataUpdater.prepareDataAndProjectors(matData, matProjectors);
+        hpiDataUpdater.prepareDataAndProjectors(matData, projectors);
         const auto& matProjectedDataLoop = hpiDataUpdater.getProjectedData();
         const auto& matPreparedProjectorsLoop = hpiDataUpdater.getProjectors();
         HPI.fit(matProjectedDataLoop,

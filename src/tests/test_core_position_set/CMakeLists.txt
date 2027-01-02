@@ -9,6 +9,7 @@ project(test_core_position_set LANGUAGES CXX)
 add_executable(${PROJECT_NAME} test_core_position_set.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
+  mne_math
   mne_core
   mne_base
   Eigen3::Eigen

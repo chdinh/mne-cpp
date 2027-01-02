@@ -445,7 +445,7 @@ public:
         MNE_VERIFY(stiPicks.size() > 0);
 
         // All combined should cover more
-        int totalPicked = magPicks.size() + gradPicks.size() + eegPicks.size() + stiPicks.size();
+        const std::size_t totalPicked = magPicks.size() + gradPicks.size() + eegPicks.size() + stiPicks.size();
         MNE_VERIFY(totalPicked > 0);
         MNE_VERIFY(totalPicked <= raw.info.nchan);
     }

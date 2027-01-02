@@ -10,6 +10,7 @@ add_executable(${PROJECT_NAME} test_rt_server_fiff_replay.cpp)
 target_link_libraries(${PROJECT_NAME} PRIVATE
     mne_acq
     mne_acq_fiff
+    mne_math
     mne_base
     mne_core
     mne_io

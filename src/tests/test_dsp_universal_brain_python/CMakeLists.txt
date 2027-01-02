@@ -25,6 +25,7 @@ add_executable(${PROJECT_NAME} test_dsp_universal_brain_python.cpp)
 target_link_libraries(${PROJECT_NAME} PRIVATE
   mne_dsp
   mne_ml
+  mne_math
   mne_fwd
   mne_io
   mne_core

@@ -10,6 +10,7 @@ set(SOURCES test_core_transform_ops.cpp)
 add_executable(${PROJECT_NAME} ${SOURCES})
 
 set(MNE_LIBS_REQUIRED mne_base
+ mne_math
  mne_core
  mne_io)
 

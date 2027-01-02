@@ -22,6 +22,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
     Eigen3::Eigen
+    mne_math
     mne_base
     mne_channels
     mne_core
