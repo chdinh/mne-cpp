@@ -62,28 +62,6 @@ void detail::validate_csc(std::size_t rows, std::size_t count, std::span<const i
 
 template<typename Scalar>
 requires(ArithmeticScalar<Scalar> || std::same_as<Scalar, int>)
-    Matrix<Scalar>::Matrix(std::size_t rows, std::size_t columns)
-: m_rows(rows)
-, m_columns(columns)
-{
-    if (rows != 0 && columns > m_values.max_size() / rows) {
-        throw std::length_error("Matrix dimensions exceed the storage limit");
-    }
-    m_values.resize(rows * columns);
-}
-
-template<typename Scalar>
-requires(ArithmeticScalar<Scalar> || std::same_as<Scalar, int>)
-    Matrix<Scalar>& Matrix<Scalar>::operator=(Matrix other) noexcept
-{
-    m_values.swap(other.m_values);
-    std::swap(m_rows, other.m_rows);
-    std::swap(m_columns, other.m_columns);
-    return *this;
-}
-
-template<typename Scalar>
-requires(ArithmeticScalar<Scalar> || std::same_as<Scalar, int>)
     Matrix<Scalar> Matrix<Scalar>::transpose() const requires ArithmeticScalar<Scalar>
 {
     Matrix result(m_columns, m_rows);

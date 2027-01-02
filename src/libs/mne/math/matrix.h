@@ -132,8 +132,17 @@ template<typename Scalar>
 requires(ArithmeticScalar<Scalar> || std::same_as<Scalar, int>) class Matrix
 {
 public:
+    // Creating, copying and assigning are inline: whoever holds an Info or a PositionSet need not link mne_math
     Matrix() = default;
-    MATHSHARED_EXPORT Matrix(std::size_t rows, std::size_t columns);
+    Matrix(std::size_t rows, std::size_t columns)
+    : m_rows(rows)
+    , m_columns(columns)
+    {
+        if (rows != 0 && columns > m_values.max_size() / rows) {
+            throw std::length_error("Matrix dimensions exceed the storage limit");
+        }
+        m_values.resize(rows * columns);
+    }
 
     /**
      * Writes a matrix row by row, as numpy.array([[...], [...]]): `Matrix<int>{{10, 0, 1}, {20, 1, 0}}`.
@@ -164,7 +173,13 @@ public:
     , m_columns(std::exchange(other.m_columns, 0))
     {
     }
-    MATHSHARED_EXPORT Matrix& operator=(Matrix other) noexcept;
+    Matrix& operator=(Matrix other) noexcept
+    {
+        m_values.swap(other.m_values);
+        std::swap(m_rows, other.m_rows);
+        std::swap(m_columns, other.m_columns);
+        return *this;
+    }
 
     [[nodiscard]] MatrixView<Scalar> view() & noexcept
     {
