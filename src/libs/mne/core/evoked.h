@@ -130,6 +130,8 @@ public:
      * @param[in] exclude   - Channels to exclude (if empty, do not exclude any).
      *
      * @return the desired fiff evoked data.
+     *
+     * @throws std::out_of_range if the info names a channel that the data do not have.
      */
     Evoked pick_channels(const StringList& include = {},
                          const StringList& exclude = {}) const;

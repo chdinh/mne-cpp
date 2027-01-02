@@ -217,7 +217,7 @@ public:
         MNE_COMPARE(picked.info.nchan, 2);
 
         // Single evoked: picks rows by name; no selection or no match keeps everything; a name past the data
-        // rows (info and data out of step) gives a zero row instead of reading past the data
+        // rows (info and data out of step) is refused, as MNE-Python raises IndexError
         Evoked evoked = es.evoked.front();
         const Evoked one = evoked.pick_channels({include[1]});
         MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(one.data.data_handle(), static_cast<Eigen::Index>(one.data.extent(0)), static_cast<Eigen::Index>(one.data.extent(1))), Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(1));
@@ -228,8 +228,7 @@ public:
             evoked.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
         }
         const std::string third = evoked.info.ch_names[2];
-        const mne::Matrix<double> flat = evoked.pick_channels({third}).data;
-        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(flat.data_handle(), static_cast<Eigen::Index>(flat.extent(0)), static_cast<Eigen::Index>(flat.extent(1))).isZero(0.0));
+        MNE_VERIFY_THROWS_EXCEPTION(std::out_of_range, evoked.pick_channels({third}));
     }
 
     //=========================================================================

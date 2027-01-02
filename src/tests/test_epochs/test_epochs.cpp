@@ -343,6 +343,8 @@ void TestEpochs::testStandardError()
     category.doStdErr = true;
     AverageDescription description;
     description.categories = {category};
+    description.rej.eegReject = 0.0f; // the sines of the recording exceed the limits
+    description.rej.eogReject = 0.0f;
     std::string log;
     EvokedSet set = EvokedSet::computeAverages(raw, description, events.view(), log);
     MNE_COMPARE(set.evoked.size(), std::size_t{2});
