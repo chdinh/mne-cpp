@@ -272,7 +272,7 @@ Replaces a node, keeping its connections, policy and clock; how a parameter that
 
 The engine: one replay -&gt; filter -&gt; average graph, offline and in real time, swapped while it runs.
 
-````cpp title="src/examples/ex_engine/main.cpp, line 326"
+````cpp title="src/examples/ex_engine/main.cpp, line 319"
     NodeGraph graph;
     graph.add("source", std::move(source)).add("filter", std::move(filter)).add("average", std::move(average));
     graph.connect("source", "filter").connect("filter", "average");

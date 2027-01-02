@@ -417,15 +417,15 @@ int main(int argc, char* argv[])
             Log::critical("{}", raw.error().what());
             return 1;
         }
-        Eigen::MatrixXd data;
-        Eigen::MatrixXd times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         if (!raw->read_raw_segment(data, times)) {
             Log::critical("Cannot read the data of {}", parser.value("raw"));
             return 1;
         }
         starts = {event_after(*raw, 1, 20.0, 22.0) - 2.0, event_after(*raw, 4, 120.0, 122.0) - 2.0};
         const UniversalBrainPreprocessor preprocessor(modality == "eeg" ? UniversalBrainDevice::Eeg : UniversalBrainDevice::Meg);
-        auto prepared = preprocessor.prepare(raw->info, data);
+        auto prepared = preprocessor.prepare(raw->info, Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))));
         if (!prepared) {
             Log::critical("{}", prepared.error().what());
             return 1;

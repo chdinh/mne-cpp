@@ -148,10 +148,10 @@ void write_grad_amp_figure(const EvokedSet& set, const MatrixXi& pairs, int npai
     // The peak: the largest amplitude of any good pair after the stimulus
     Index peak = 0;
     double peakValue = -1.0;
-    for (Index t = 0; t < evoked.data.cols(); ++t) {
+    for (Index t = 0; t < static_cast<Eigen::Index>(evoked.data.extent(1)); ++t) {
         for (const int p : good) {
-            if (evoked.times(t) > 0.0f && evoked.data(pairs(p, 0), t) > peakValue) {
-                peakValue = evoked.data(pairs(p, 0), t);
+            if (evoked.times[t] > 0.0f && evoked.data[pairs(p, 0), t] > peakValue) {
+                peakValue = evoked.data[pairs(p, 0), t];
                 peak = t;
             }
         }
@@ -169,7 +169,7 @@ void write_grad_amp_figure(const EvokedSet& set, const MatrixXi& pairs, int npai
     values.reserve(good.size());
     // Where the figure puts the gradiometer pairs, on the map relative to its centre, and the strongest one
     viz::FigurePlacement placement;
-    placement.set_time(evoked.times(peak));
+    placement.set_time(evoked.times[peak]);
     for (const int p : good) {
         const Vector3d r = Eigen::Map<const Eigen::Vector3f>(info.chs[static_cast<std::size_t>(pairs(p, 0))].chpos.r0.data()).cast<double>() - center;
         const double polar = std::acos(r.z() / r.norm());
@@ -178,7 +178,7 @@ void write_grad_amp_figure(const EvokedSet& set, const MatrixXi& pairs, int npai
         std::string name = info.ch_names[static_cast<std::size_t>(pairs(p, 0))];
         name.back() = 'x';
         sensors.push_back({name, {center.x() + distance * std::cos(azimuth), center.y() + distance * std::sin(azimuth)}});
-        values.push_back(std::sqrt(evoked.data(pairs(p, 0), peak)) * 1e13); // T/m -> fT/cm
+        values.push_back(std::sqrt(evoked.data[pairs(p, 0), peak]) * 1e13); // T/m -> fT/cm
         placement.add("sensor").at_channel(info.ch_names[static_cast<std::size_t>(pairs(p, 0))]).on_layout(distance * std::cos(azimuth), distance * std::sin(azimuth)).with_value(values.back());
     }
 
@@ -199,12 +199,12 @@ void write_grad_amp_figure(const EvokedSet& set, const MatrixXi& pairs, int npai
     map.set_resolution(128);
     map.set_colormap("viridis");
     map.set_colorbar_label("fT/cm");
-    map.set_title(std::format("{}: tangential gradient amplitude at {:.0f} ms", evoked.comment, 1000.0 * evoked.times(peak)));
+    map.set_title(std::format("{}: tangential gradient amplitude at {:.0f} ms", evoked.comment, 1000.0 * evoked.times[peak]));
     const viz::FontTextMetrics metrics(viz::FontLibrary::shared());
     const std::filesystem::path figure = viz::FigureWriter::save(map.picture(800, 640, metrics, viz::Font{"", 0.0, 13.0}), "grad_amp",
                                                                  std::format("Tangential gradient amplitude sqrt(b1^2 + b2^2) of the {} good gradiometer pairs in the '{}' response "
                                                                              "{:.0f} ms after the stimulus, when it peaks: {:.0f} fT/cm at {} over the {} hemisphere.",
-                                                                             good.size(), evoked.comment, 1000.0 * evoked.times(peak), strongestValue, strongestName, side));
+                                                                             good.size(), evoked.comment, 1000.0 * evoked.times[peak], strongestValue, strongestName, side));
     placement.save(figure);
 }
 
@@ -290,8 +290,8 @@ int main(int argc, char* argv[])
             b2 = (p_EvokedSet.info.sfreq * bmax) - p_EvokedSet.evoked[i].last;
             if (b1 < 1)
                 b1 = 1;
-            if (b2 > p_EvokedSet.evoked[i].data.cols())
-                b2 = p_EvokedSet.evoked[i].data.cols();
+            if (b2 > static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(1)))
+                b2 = static_cast<fiff_int_t>(p_EvokedSet.evoked[i].data.extent(1));
         } else {
             b1 = 1;
             b2 = 1;
@@ -309,16 +309,16 @@ int main(int argc, char* argv[])
                 RowVectorXd tmpbase1;
                 RowVectorXd tmpbase2;
 
-                tmpbase1 = p_EvokedSet.evoked[i].data.block(pairs(p, 0), (b2 - b1), 1, p_EvokedSet.evoked[i].data.cols());
+                tmpbase1 = Eigen::Map<const Eigen::MatrixXd>(p_EvokedSet.evoked[i].data.data_handle(), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(0)), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(1))).block(pairs(p, 0), (b2 - b1), 1, static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(1)));
                 base1 = tmpbase1.sum() / tmpbase1.rows();
-                tmpbase2 = p_EvokedSet.evoked[i].data.block(pairs(p, 1), (b2 - b1), 1, p_EvokedSet.evoked[i].data.cols());
+                tmpbase2 = Eigen::Map<const Eigen::MatrixXd>(p_EvokedSet.evoked[i].data.data_handle(), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(0)), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(1))).block(pairs(p, 1), (b2 - b1), 1, static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(1)));
                 base2 = tmpbase2.sum() / tmpbase2.rows();
 
-                tmparray = ((p_EvokedSet.evoked[i].data.row(p0).array() - base1).square()) + ((p_EvokedSet.evoked[i].data.row(p1).array() - base2).square()).square();
-                p_EvokedSet.evoked[i].data.row(p0) = tmparray.matrix();
+                tmparray = ((Eigen::Map<const Eigen::MatrixXd>(p_EvokedSet.evoked[i].data.data_handle(), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(0)), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(1))).row(p0).array() - base1).square()) + ((Eigen::Map<const Eigen::MatrixXd>(p_EvokedSet.evoked[i].data.data_handle(), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(0)), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(1))).row(p1).array() - base2).square()).square();
+                Eigen::Map<Eigen::MatrixXd>(p_EvokedSet.evoked[i].data.data_handle(), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(0)), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(1))).row(p0) = tmparray.matrix();
             } else {
-                tmparray = ((p_EvokedSet.evoked[i].data.row(p0).array()).square()) + ((p_EvokedSet.evoked[i].data.row(p1).array()).square());
-                p_EvokedSet.evoked[i].data.row(p0) = tmparray.matrix();
+                tmparray = ((Eigen::Map<const Eigen::MatrixXd>(p_EvokedSet.evoked[i].data.data_handle(), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(0)), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(1))).row(p0).array()).square()) + ((Eigen::Map<const Eigen::MatrixXd>(p_EvokedSet.evoked[i].data.data_handle(), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(0)), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(1))).row(p1).array()).square());
+                Eigen::Map<Eigen::MatrixXd>(p_EvokedSet.evoked[i].data.data_handle(), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(0)), static_cast<Eigen::Index>(p_EvokedSet.evoked[i].data.extent(1))).row(p0) = tmparray.matrix();
             }
         }
         printf(".");

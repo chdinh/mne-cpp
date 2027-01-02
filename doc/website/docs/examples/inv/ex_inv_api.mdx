@@ -392,7 +392,8 @@ int main(int argc, char* argv[])
     const SNREstimate perTime = dspm.estimateSNR(evoked);     // lambda2 estimated per time point (MNE-C mne_analyze)
     const SNREstimate atSnr3 = dspm.estimateSNR(evoked, 9.0); // power SNR 9: lambda2 = mean(sing^2) / 9
     const VectorXd amplitudeSnr = perTime.SNR.cwiseSqrt();    // == mne.minimum_norm.estimate_snr's snr
-    const MatrixXd residual = evoked.pick_channels(inverse.noise_cov.names).data - atSnr3.predicted;
+    const Evoked picked = evoked.pick_channels(inverse.noise_cov.names);
+    const MatrixXd residual = Eigen::Map<const Eigen::MatrixXd>(picked.data.data_handle(), static_cast<Eigen::Index>(picked.data.extent(0)), static_cast<Eigen::Index>(picked.data.extent(1))) - atSnr3.predicted;
     //! [snr_estimate_usage]
     // SNR = sum(whitened^2) / rank, the lambda2 search = MNE-C noise_regularization (both in numpy);
     // predicted = data - apply_inverse(evoked, inv, mean(sing**2) / 9, "MNE", return_residual=True)[1]
@@ -467,7 +468,7 @@ int main(int argc, char* argv[])
 
     //! [inv_vector_source_estimate_usage]
     // The MNE kernel keeps x, y and z per source: an apply_inverse(..., pick_ori="vector") estimate.
-    const MatrixXd goodData = evoked.pick_channels(inverse.noise_cov.names).data;
+    const MatrixXd goodData = Eigen::Map<const Eigen::MatrixXd>(picked.data.data_handle(), static_cast<Eigen::Index>(picked.data.extent(0)), static_cast<Eigen::Index>(picked.data.extent(1)));
     const VectorSourceEstimate vectorStc(kernel * goodData, stc.vertices, stc.tmin, stc.tstep);
     const SourceEstimate magnitude = vectorStc.magnitude(); // 70 x 421 vector lengths
     //! [inv_vector_source_estimate_usage]
@@ -512,7 +513,7 @@ int main(int argc, char* argv[])
     const auto [whitener, rank] = compute_whitener(inverse.noise_cov); // rank 360: 364 channels minus 4 projectors
     const Forward fixedFwd = Forward(fwdPath, {.force_fixed = true, .surf_ori = true}).pick_regions({v1}).pick_channels(inverse.noise_cov.names);
     const MatrixXd gain = whitener * Eigen::Map<const Eigen::MatrixXd>(fixedFwd.sol.data.data_handle(), static_cast<Eigen::Index>(fixedFwd.sol.data.extent(0)), static_cast<Eigen::Index>(fixedFwd.sol.data.extent(1))) * 1e-9;
-    const MatrixXd measured = whitener * evoked.pick_channels(inverse.noise_cov.names).data.middleCols(170, 40); // 83-148 ms
+    const MatrixXd measured = whitener * Eigen::Map<const Eigen::MatrixXd>(picked.data.data_handle(), static_cast<Eigen::Index>(picked.data.extent(0)), static_cast<Eigen::Index>(picked.data.extent(1))).middleCols(170, 40); // 83-148 ms
     const double alphaMax = (gain.transpose() * measured).rowwise().norm().maxCoeff();
     const MxNE mxne = MxNE::compute(gain, measured, 0.5 * alphaMax, 1000, 1e-10);
     //! [inv_sparse_usage]

@@ -276,20 +276,20 @@ int main(int argc, char* argv[])
     const std::vector<int> shown(picks.begin(), picks.begin() + std::min<Index>(6, picks.size()));
     const int offset = static_cast<int>(std::lround(20.0 * sfreq));
     const int length = static_cast<int>(std::lround(3.0 * sfreq));
-    MatrixXd before;
-    MatrixXd after;
-    MatrixXd times;
+    mne::Matrix<double> before;
+    mne::Matrix<double> after;
+    std::vector<double> times;
     if (filtered.info.nchan > 0 && pRaw->read_raw_segment(before, times, pRaw->first_samp + offset, pRaw->first_samp + offset + length - 1, shown) &&
         filtered.read_raw_segment(after, times, filtered.first_samp + offset, filtered.first_samp + offset + length - 1, shown)) {
         std::vector<viz::TraceBuffer::ChannelSpec> channels;
         channels.reserve(static_cast<std::size_t>(shown.size()));
         for (Index row = 0; row < std::ssize(shown); ++row) {
-            const RowVectorXd centred = before.row(row).array() - before.row(row).mean();
+            const RowVectorXd centred = Eigen::Map<const Eigen::MatrixXd>(before.data_handle(), static_cast<Eigen::Index>(before.extent(0)), static_cast<Eigen::Index>(before.extent(1))).row(row).array() - Eigen::Map<const Eigen::MatrixXd>(before.data_handle(), static_cast<Eigen::Index>(before.extent(0)), static_cast<Eigen::Index>(before.extent(1))).row(row).mean();
             const double deviation = std::sqrt(centred.squaredNorm() / static_cast<double>(centred.size()));
             channels.push_back({.name = pRaw->info.ch_names[shown[row]], .type_label = {}, .color = viz::Color{20, 90, 180}, .scale_keys = {}, .default_scale = static_cast<float>(4.0 * deviation)});
         }
-        viz::DisplayList traces = trace_panel("Input", before, sfreq, channels, {}, viz::TraceMarkers{}, 1000, 360, metrics, font);
-        place(traces, trace_panel("Band-pass 5-15 Hz, read back from the written file", after, sfreq, channels, {}, viz::TraceMarkers{}, 1000, 360, metrics, font), 0.0, 360.0);
+        viz::DisplayList traces = trace_panel("Input", Eigen::Map<const Eigen::MatrixXd>(before.data_handle(), static_cast<Eigen::Index>(before.extent(0)), static_cast<Eigen::Index>(before.extent(1))), sfreq, channels, {}, viz::TraceMarkers{}, 1000, 360, metrics, font);
+        place(traces, trace_panel("Band-pass 5-15 Hz, read back from the written file", Eigen::Map<const Eigen::MatrixXd>(after.data_handle(), static_cast<Eigen::Index>(after.extent(0)), static_cast<Eigen::Index>(after.extent(1))), sfreq, channels, {}, viz::TraceMarkers{}, 1000, 360, metrics, font), 0.0, 360.0);
         traces.height = 720;
         viz::FigureWriter::save(traces, "filtered_raw",
                                 std::format("Three seconds of six MEG channels of {} before (top) and after (bottom) the 5-15 Hz band-pass, each channel on the "

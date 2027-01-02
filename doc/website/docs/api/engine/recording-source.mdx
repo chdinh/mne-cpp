@@ -228,7 +228,7 @@ Opens a raw FIFF file.
 
 The engine: one replay -&gt; filter -&gt; average graph, offline and in real time, swapped while it runs.
 
-````cpp title="src/examples/ex_engine/main.cpp, line 332"
+````cpp title="src/examples/ex_engine/main.cpp, line 325"
 // Offline: the file read block by block as fast as the nodes compute
 auto offlineAverage = make_average();
 auto offline = CompiledGraph::compile(make_graph(*RecordingSource::open(path), make_filter(), offlineAverage), {.block_size = 64});
@@ -239,7 +239,7 @@ if (!offline) {
 const auto t0 = std::chrono::steady_clock::now();
 const auto offlineStats = BlockExecutor(*offline).run();
 const double offlineSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-ok &= expect(offlineStats && offlineStats->samples == static_cast<std::uint64_t>(data.cols()) && (*offline)->allocation_free(),
+ok &= expect(offlineStats && offlineStats->samples == static_cast<std::uint64_t>(static_cast<Eigen::Index>(data.extent(1))) && (*offline)->allocation_free(),
              std::format("Offline: {} blocks of 64 samples in {:.3f} s; every node allocation-free per block", offlineStats ? offlineStats->blocks : 0,
                          offlineSeconds));
 ````

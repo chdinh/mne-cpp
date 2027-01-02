@@ -30,10 +30,10 @@ for (int t = 0; t < nSamples; ++t)
     measured.col(t) = g1 * std::sin(0.21 * t) + g2 * std::sin(0.53 * t + 0.4);
 std::vector<MUSICDipolePair<double>> pairs;
 RAPMUSIC rap(fwd, false, 1, 0.5); // one correlated pair, subspace correlation >= 0.5
-rap.calculateInverse(measured, pairs);
+rap.calculateInverse(mne::MatrixView<const double>(measured.data(), static_cast<std::size_t>(measured.rows()), static_cast<std::size_t>(measured.cols())), pairs);
 std::vector<MUSICDipolePair<double>> powellPairs;
 PowellRAPMUSIC pwlRap(fwd, false, 1, 0.5); // Powell coordinate search: far fewer pairs, may stop at a local optimum
-pwlRap.calculateInverse(measured, powellPairs);
+pwlRap.calculateInverse(mne::MatrixView<const double>(measured.data(), static_cast<std::size_t>(measured.rows()), static_cast<std::size_t>(measured.cols())), powellPairs);
 ```
 
 ---
@@ -51,7 +51,7 @@ pwlRap.calculateInverse(measured, powellPairs);
 
 Restrict the forward solution to selected parcellation labels and localize dipole pairs with Powell RAP-MUSIC, on simulated EEG data whose sources are known.
 
-````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 257"
+````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 258"
  *
  * @return Whether the figure was written.
  */
@@ -72,7 +72,7 @@ bool writeDipolePairFigure(const std::vector<MUSICDipolePair<double>>& pairs, co
 
 Localize dipole pairs window by window with Powell RAP-MUSIC on a clustered forward solution, on simulated MEG data whose sources are known.
 
-````cpp title="src/examples/ex_st_clustered_inverse_pwl_rap_music/main.cpp, line 260"
+````cpp title="src/examples/ex_st_clustered_inverse_pwl_rap_music/main.cpp, line 261"
  *
  * @return Whether the figure was written.
  */

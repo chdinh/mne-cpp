@@ -51,7 +51,7 @@ if (const Expected<EpochsFile> saved = read_epochs(path_from_utf8(parser.value("
 if (kept.empty()) {
     return 0;
 }
-const Index nSamples = kept.front()->data.cols();
+const Index nSamples = static_cast<Eigen::Index>(kept.front()->data.extent(1));
 ````
 
 ## Authors of this file

@@ -198,7 +198,7 @@ while ((*source)->acquire(5s) && (*source)->process({}, outputs)) {
 The processing of MNE Scan as engine nodes: noise reduction, averaging, covariance, a dSPM operator that follows them, head position, a forward solution that follows the head and connectivity.
 
 ````cpp title="src/examples/ex_engine_scan/main.cpp, line 158"
-    const auto in = samples.middleCols(start, 100);
+    const auto in = Eigen::Map<const Eigen::MatrixXd>(samples.data_handle(), static_cast<Eigen::Index>(samples.extent(0)), static_cast<Eigen::Index>(samples.extent(1))).middleCols(start, 100);
     auto out = cleaned.middleCols(start, 100);
     const std::array inputs{BlockView(in.data(), in.rows(), 100, static_cast<std::uint64_t>(start), info->sfreq)};
     const std::array outputs{BlockWriteView(out.data(), out.rows(), 100, static_cast<std::uint64_t>(start), info->sfreq)};
@@ -210,7 +210,7 @@ const Eigen::Index delay = 64; // half the order of 128: the filtered channels l
 const auto roughness = [](const Eigen::RowVectorXd& trace) {
     return (trace.tail(trace.size() - 1) - trace.head(trace.size() - 1)).norm() / std::sqrt(static_cast<double>(trace.size() - 1));
 };
-const double before = roughness(samples.row(eeg).segment(600, 400));
+const double before = roughness(Eigen::Map<const Eigen::MatrixXd>(samples.data_handle(), static_cast<Eigen::Index>(samples.extent(0)), static_cast<Eigen::Index>(samples.extent(1))).row(eeg).segment(600, 400));
 ````
 
 ## Authors of this file

@@ -54,7 +54,7 @@ const EvokedSet averages = EvokedSet::computeAverages(raw, averaging, events.eve
 
 BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
 
-````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 470"
+````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 471"
 leftCategory.bmax = 0.0f;
 leftCategory.doBaseline = true;
 averaging.categories.push_back(leftCategory);
@@ -64,7 +64,7 @@ const EvokedSet averages = EvokedSet::computeAverages(raw, averaging, events.eve
 // mne.Epochs(event_id=1, tmin=-0.1, tmax=0.3, baseline=(-0.1, 0)).average(): 6 epochs, |MEG| 6.59483e-10, EEG 001 at 0 s 2.54684e-06
 // (no epoch exceeds the MNE-C defaults: largest magnetometer peak-to-peak 2.97 pT of 3 pT)
 const bool averaged = averaging.categories.size() == 1 && rejection.eegReject == 100e-6f && averages.evoked.size() == 1;
-ok &= expect(averaged && averages.evoked[0].nave == 6 && averages.evoked[0].data.cols() == 121 && near(averages.evoked[0].data.topRows(306).norm(), 6.594826869001341e-10, 1e-5) && near(averages.evoked[0].data(315, 30), 2.546838729260386e-06, 1e-5),
+ok &= expect(averaged && averages.evoked[0].nave == 6 && static_cast<Eigen::Index>(averages.evoked[0].data.extent(1)) == 121 && near(Eigen::Map<const Eigen::MatrixXd>(averages.evoked[0].data.data_handle(), static_cast<Eigen::Index>(averages.evoked[0].data.extent(0)), static_cast<Eigen::Index>(averages.evoked[0].data.extent(1))).topRows(306).norm(), 6.594826869001341e-10, 1e-5) && near(averages.evoked[0].data[315, 30], 2.546838729260386e-06, 1e-5),
              "AverageDescription: one category averages like mne.Epochs with a baseline");
 ````
 

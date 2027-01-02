@@ -167,7 +167,7 @@ None.
 
 **Returns:**
 
-- *[Expected](/docs/api/base/expected)&lt; Eigen::MatrixXd &gt;* — A numeric array of one or two dimensions (or a scalar) as a matrix.
+- *[Expected](/docs/api/base/expected)&lt; [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt;* — A numeric array of one or two dimensions (or a scalar) as a matrix.
 
 ---
 
@@ -175,7 +175,7 @@ None.
 
 **Returns:**
 
-- *[Expected](/docs/api/base/expected)&lt; Eigen::VectorXd &gt;* — A numeric array of one dimension (or a scalar) as a vector.
+- *[Expected](/docs/api/base/expected)&lt; std::vector&lt; double &gt; &gt;* — A numeric array of one dimension (or a scalar) as a vector.
 
 ---
 
@@ -183,7 +183,7 @@ None.
 
 **Returns:**
 
-- *[Expected](/docs/api/base/expected)&lt; Eigen::[SparseMatrix](/docs/api/math/sparse-matrix)&lt; double &gt; &gt;* — A real sparse matrix.
+- *[Expected](/docs/api/base/expected)&lt; [SparseMatrix](/docs/api/math/sparse-matrix)&lt; double &gt; &gt;* — A real sparse matrix, compressed by columns; repeated entries are summed, as scipy does.
 
 ---
 
@@ -382,7 +382,7 @@ None.
 
 **Parameters:**
 
-- **matrix** : *const Eigen::MatrixXd &*
+- **matrix** : *mne::MatrixView&lt; const double &gt;*
   The matrix.
 
 **Returns:**
@@ -395,8 +395,8 @@ None.
 
 **Parameters:**
 
-- **vector** : *const Eigen::VectorXd &*
-  The vector.
+- **vector** : *std::span&lt; const double &gt;*
+  The numbers.
 
 **Returns:**
 

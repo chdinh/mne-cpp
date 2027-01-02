@@ -191,8 +191,8 @@ int main(int argc, char* argv[])
     //   times output argument is optional
     //
     bool readSuccessful = false;
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (in_samples)
         readSuccessful = raw.read_raw_segment(data, times, (int)from, (int)to, picks);
     else
@@ -203,18 +203,18 @@ int main(int argc, char* argv[])
         return -1;
     }
 
-    printf("Read %d samples.\n", (int)data.cols());
+    printf("Read %d samples.\n", (int)static_cast<Eigen::Index>(data.extent(1)));
 
     //ImagePlot example: one row per gradiometer, one column per sample, in fT/cm
     std::vector<int> grads;
-    for (int c = 0; c < data.rows(); ++c) {
+    for (int c = 0; c < static_cast<Eigen::Index>(data.extent(0)); ++c) {
         if (raw.info.chs[picks[c]].unit == FIFF_UNIT_T_M) {
             grads.push_back(c);
         }
     }
-    MatrixXd gradData(std::ssize(grads), data.cols());
+    MatrixXd gradData(std::ssize(grads), static_cast<Eigen::Index>(data.extent(1)));
     for (int i = 0; i < std::ssize(grads); ++i) {
-        gradData.row(i) = 1e13 * data.row(grads[i]);
+        gradData.row(i) = 1e13 * Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(grads[i]);
     }
     const double limit = gradData.cwiseAbs().maxCoeff();
     ImagePlot imagesc;
@@ -225,10 +225,10 @@ int main(int argc, char* argv[])
     imagesc.set_colorbar_label("fT/cm");
     imagesc.set_colormap("red_blue"); // also "jet", "hot", "bone", "viridis"
     imagesc.set_color_range(-limit, limit);
-    imagesc.set_extent(times(0, 0), times(0, times.cols() - 1), grads.size(), 1);
+    imagesc.set_extent(times[0], times[std::ssize(times) - 1], grads.size(), 1);
 
     //VectorPlot example: the first channel over time
-    VectorXd dataCol = data.row(0).transpose();
+    VectorXd dataCol = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(0).transpose();
     VectorXd dataColFtCm = 1e13 * dataCol;
     VectorPlot plot; // the counterpart of MATLAB's plot(v)
     plot.set_data(std::vector<double>(dataColFtCm.data(), dataColFtCm.data() + dataColFtCm.size()));
@@ -240,9 +240,9 @@ int main(int argc, char* argv[])
     MatrixXd dataSpectrum = Spectrogram::make_spectrogram(dataCol, raw.info.sfreq * 0.2);
     ImagePlot tfplot;
     tfplot.set_colormap("jet");
-    tfplot.set_time_frequency(dataSpectrum, raw.info.sfreq, 0.0, 100.0, times(0, 0));
+    tfplot.set_time_frequency(dataSpectrum, raw.info.sfreq, 0.0, 100.0, times[0]);
 
-    FigureWriter::save(imagesc.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "image_sc", std::format("ImagePlot of {} MEG channels from {} s to {} s.", data.rows(), from, to));
+    FigureWriter::save(imagesc.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "image_sc", std::format("ImagePlot of {} MEG channels from {} s to {} s.", static_cast<Eigen::Index>(data.extent(0)), from, to));
     FigureWriter::save(plot.render(800, 450, FontTextMetrics(FontLibrary::shared())), "plot", std::format("Plot of {} over the same segment.", raw.info.ch_names[picks[0]]));
     FigureWriter::save(tfplot.render(800, 450, FontTextMetrics(FontLibrary::shared()), Font{}), "tf_plot", std::format("ImagePlot::set_time_frequency: spectrogram (0-100 Hz) of {}.", raw.info.ch_names[picks[0]]));
     if (!FigureWriter::directory().empty()) {

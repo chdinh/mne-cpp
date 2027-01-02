@@ -205,22 +205,22 @@ int main(int argc, char* argv[])
                                            {},
                                            picks);
 
-    Log::info("Averaged {} epochs of event {} over {} channels and {} samples.", evoked.nave, event, evoked.data.rows(), evoked.data.cols());
+    Log::info("Averaged {} epochs of event {} over {} channels and {} samples.", evoked.nave, event, static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1)));
 
     // Butterfly plot of the gradiometers in fT/cm against time in ms
     std::vector<double> times(evoked.times.size());
     for (int s = 0; s < std::ssize(times); ++s) {
-        times[s] = 1000.0 * evoked.times(s);
+        times[s] = 1000.0 * evoked.times[s];
     }
     LineChart butterfly;
     butterfly.set_title(std::format("Evoked response to event {} ({} epochs)", event, evoked.nave));
     butterfly.set_x_label("Time [ms]");
     butterfly.set_y_label("Gradiometers [fT/cm]");
-    for (int c = 0; c < evoked.data.rows(); ++c) {
+    for (int c = 0; c < static_cast<Eigen::Index>(evoked.data.extent(0)); ++c) {
         if (evoked.info.chs[c].unit == FIFF_UNIT_T_M && !std::ranges::contains(evoked.info.bads, evoked.info.ch_names[c])) {
             std::vector<double> values(times.size());
             for (int s = 0; s < std::ssize(times); ++s) {
-                values[s] = 1e13 * evoked.data(c, s);
+                values[s] = 1e13 * evoked.data[c, s];
             }
             butterfly.add_series(times, values, {}, Color{30, 60, 110, 70});
         }

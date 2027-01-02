@@ -180,13 +180,10 @@ stop, picks, mode, average, strict): the first sample of the window with the lar
 - **deface_mri** `[fn]` in [mne](/docs/api/core/) — Blacks out the voxels in front of a nearly vertical plane through the nasion, as mne_bids.deface_mri(image,
 landmarks, offset, theta): in the RAS axes of the image (mm), centred on the nasion moved by `offset` mm along the anterior axis, the voxels in front of the plane tilted by `theta` degrees from the vertical are set to zero, so that a surface made of the MRI has no face.
 - **default_stim_channel** `[fn]` in [mne](/docs/api/core/)
-- **defaultConstMatrixXd** `[fn]` in [mne](/docs/api/core/)
 - **defaultCov** `[var]` in [mne](/docs/api/core/)
 - **defaultD** `[var]` in [mne](/docs/api/core/)
 - **defaultInfo** `[var]` in [mne](/docs/api/core/)
-- **defaultMatrixXd** `[var]` in [mne](/docs/api/core/)
 - **defaultTris** `[fn]` in [mne](/docs/api/core/)
-- **defaultVectorXi** `[var]` in [mne](/docs/api/core/)
 - **deflate_compress** `[fn]` in [mne](/docs/api/core/) — Compresses bytes into a zlib stream (RFC 1950: deflate with the zlib header and Adler-32 trailer), as HDF5's deflate filter and PNG store them.
 - **deflate_decompress** `[fn]` in [mne](/docs/api/core/) — Decompresses a zlib stream (RFC 1950).
 - **del_proj** `[fn]` in [mne](/docs/api/core/) — Removes projectors as raw.del_proj(idx): the one at `index`, or every one without an index.
@@ -402,6 +399,7 @@ h_freq): the QRS detector of find_ecg_events on the source band-passed `l_freq` 
 - **is_approx** `[fn]` in [mne](/docs/api/core/) — Compares two vectors or fixed matrices relative to their size: \|a - b\| &lt;= tolerance * min(\|a\|, \|b\|).
 - **is_approx** `[fn]` in [mne](/docs/api/core/) — Compares two matrices relative to their size: \|a - b\| &lt;= tolerance * min(\|a\|, \|b\|) in the Frobenius norm.
 - **is_approx** `[fn]` in [mne](/docs/api/core/) — Compares two matrices relative to their size: \|a - b\| &lt;= tolerance * min(\|a\|, \|b\|) in the Frobenius norm.
+- **is_approx** `[fn]` in [mne](/docs/api/core/) — Compares two sparse matrices relative to their size: \|a - b\| &lt;= tolerance * min(\|a\|, \|b\|) in the Frobenius norm, without writing them out.
 - **is_complex** `[fn]` in [mne](/docs/api/core/)
 - **is_finite** `[fn]` in [mne](/docs/api/core/)
 - **is_iir** `[fn]` in [mne](/docs/api/core/)
@@ -467,8 +465,6 @@ h_freq): the QRS detector of find_ecg_events on the source band-passed `l_freq` 
 - **matrix_view** `[fn]` in [mne](/docs/api/core/) — Borrows a fixed matrix as a view, for access by row and column: matrix_view(transform)[0, 3].
 - **matrix_view** `[fn]` in [mne](/docs/api/core/) — A view of a temporary would dangle.
 - **matrix_view** `[fn]` in [mne](/docs/api/core/) — A view of a temporary would dangle.
-- **MatrixDau16** `[type]` in [mne](/docs/api/core/)
-- **MatrixShort** `[type]` in [mne](/docs/api/core/)
 - **MatrixView** `[type]` in [mne](/docs/api/core/) — Borrowed contiguous columns.
 - **maxwell_filter** `[fn]` in [mne](/docs/api/core/) — Maxwell-filters a recording as mne.preprocessing.maxwell_filter(raw, origin, int_order, ext_order, calibration,
 cross_talk, st_duration, st_correlation, ...): SSS, or tSSS with st_duration, at the head position of the info.
@@ -554,7 +550,7 @@ cross_talk, st_duration, st_correlation, ...): SSS, or tSSS with st_duration, at
 - **operator*** `[fn]` in [mne](/docs/api/core/)
 - **operator/** `[fn]` in [mne](/docs/api/core/)
 - **operator/** `[fn]` in [mne](/docs/api/core/)
-- **operator&lt;&lt;** `[fn]` in [mne](/docs/api/core/)
+- **operator&lt;&lt;** `[fn]` in [mne](/docs/api/core/) — Prints a short description: the kind, the names and corners of the matrices, the projectors and the bad channels.
 - **operator&lt;&lt;** `[fn]` in [mne](/docs/api/core/)
 - **operator&lt;&lt;** `[fn]` in [mne](/docs/api/core/)
 - **operator&lt;&lt;** `[fn]` in [mne](/docs/api/core/)
@@ -766,6 +762,7 @@ cross_talk, st_duration, st_correlation, ...): SSS, or tSSS with st_duration, at
 - **SampleScaling** `[enum]` in [mne](/docs/api/core/) — Whether converters apply the per-channel scale and offset.
 - **save_raw** `[fn]` in [mne](/docs/api/core/) — Writes a recording held in memory to a FIFF file as raw.save(fname, fmt="single") of a preloaded [`Raw`](/docs/api/core/raw): the measurement info (its projectors as they are), FIFF_FIRST_SAMPLE and the data in buffers of 2000 samples, in single precision divided by each channel's calibration, and the annotations as raw.save writes raw.annotations.
 - **savgol_filter** `[fn]` in [mne](/docs/api/core/) — Low-passes every row with a Savitzky-Golay filter as raw.savgol_filter(h_freq): scipy.signal.savgol_filter with polyorder 5 and a window of round(sfreq / h_freq) rounded down to an even number plus one samples (mode "interp": the samples within half a window of the ends from a polynomial fitted to the first and last window).
+- **scaled** `[fn]` in [mne](/docs/api/core/)
 - **SessionEegFormat** `[enum]` in [mne](/docs/api/core/) — The file format for EEG recordings in a session.
 - **SessionGrant** `[enum]` in [mne](/docs/api/core/) — The operator's grant for this session: none yet, granted or revoked (which also suspends a remembered grant).
 - **set_annotations** `[fn]` in [mne](/docs/api/core/) — The annotations of a recording as raw.set_annotations(annotations) keeps them: those that overlap the recording (0 to n_times / sfreq s from its first sample) clipped to it.
@@ -787,6 +784,8 @@ cross_talk, st_duration, st_correlation, ...): SSS, or tSSS with st_duration, at
 - **SourceOrientation** `[enum]` in [mne](/docs/api/core/) — Enumerates the orientation constraint used during source estimation.
 - **SourceSpaceType** `[enum]` in [mne](/docs/api/core/) — Enumerates the kind of a source space, as src['type'] in MNE-Python; a source estimate carries the kind of the source space it lives on.
 - **SourceTokenId** `[enum]` in [mne](/docs/api/core/) — Token vocabulary for the [`SourceEstimate`](/docs/api/inv/source-estimate) tokenization format.
+- **sparse_entries** `[fn]` in [mne](/docs/api/core/) — Lists the stored numbers of a sparse matrix, column by column and by ascending rows within a column.
+- **sparse_from_entries** `[fn]` in [mne](/docs/api/core/) — Builds a sparse matrix from entries in any order, as scipy.sparse.coo_array(...).tocsc().
 - **SpectrumOrEpochs** `[type]` in [mne](/docs/api/core/) — A spectrum of a file: of continuous or averaged data, or per epoch.
 - **split** `[fn]` in [mne](/docs/api/core/)
 - **split_whitespace** `[fn]` in [mne](/docs/api/core/)
@@ -837,6 +836,7 @@ cross_talk, st_duration, st_correlation, ...): SSS, or tSSS with st_duration, at
 - **to_little_endian** `[fn]` in [mne](/docs/api/core/)
 - **to_lower** `[fn]` in [mne](/docs/api/core/)
 - **to_matrix** `[fn]` in [mne](/docs/api/core/) — Copies a view into a matrix of its own, e.g.
+- **to_matrix** `[fn]` in [mne](/docs/api/core/) — Writes a sparse matrix out, as scipy's toarray().
 - **to_string** `[fn]` in [mne](/docs/api/core/)
 - **to_string** `[fn]` in [mne](/docs/api/core/)
 - **to_string** `[fn]` in [mne](/docs/api/core/)

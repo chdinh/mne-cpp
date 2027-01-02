@@ -668,10 +668,10 @@ int main(int argc, char* argv[])
         vDataIndices = VectorXi::LinSpaced(iNumberRows, 0, iNumberRows);
 
         for (int i = 0; i < std::ssize(data); ++i) {
-            matData.resize(iNumberRows, data.at(i)->data.cols());
+            matData.resize(iNumberRows, static_cast<Eigen::Index>(data.at(i)->data.extent(1)));
 
             for (int j = 0; j < iNumberRows; ++j) {
-                matData.row(j) = data.at(i)->data.row(picks[j]);
+                matData.row(j) = Eigen::Map<const Eigen::MatrixXd>(data.at(i)->data.data_handle(), static_cast<Eigen::Index>(data.at(i)->data.extent(0)), static_cast<Eigen::Index>(data.at(i)->data.extent(1))).row(picks[j]);
             }
             matDataList.push_back(matData);
         }
@@ -733,7 +733,7 @@ int main(int argc, char* argv[])
 
         MinimumNorm minimumNormEvoked(inverse_operator, lambda2, method);
         sourceEstimateEvoked = minimumNormEvoked.calculateInverse(evoked, false);
-        pConnectivitySettingsManager->m_matEvoked = evoked.data;
+        pConnectivitySettingsManager->m_matEvoked = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1)));
         pConnectivitySettingsManager->m_matEvokedSource = sourceEstimateEvoked.data;
 
         //Generate network nodes and define ROIs

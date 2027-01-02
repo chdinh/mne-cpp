@@ -116,10 +116,11 @@ const auto third = std::ranges::find_if(ctfComps, [](const Compensation& c) { re
 const int storedGrade = ctfRaw.info.get_current_comp();
 ctfRaw.activate_projections();
 const bool switched = ctfRaw.apply_gradient_compensation(0).has_value();
-MatrixXd ctf, ctfTimes;
+mne::Matrix<double> ctf;
+std::vector<double> ctfTimes;
 const bool readCtf = ctfRaw.read_raw_segment(ctf, ctfTimes);
 // raw.apply_gradient_compensation(0): sum |MEG| over the 7 MEG channels 2.45885e-10 (1.47942e-11 as stored)
-ok &= expect(ctfComps.size() == 5 && storedGrade == 3 && switched && readCtf && third != ctfComps.end() && static_cast<Eigen::Index>(third->data.data.extent(0)) == 7 && near(ctf.topRows(7).cwiseAbs().sum(), 2.4588499274586883e-10, 1e-5),
+ok &= expect(ctfComps.size() == 5 && storedGrade == 3 && switched && readCtf && third != ctfComps.end() && static_cast<Eigen::Index>(third->data.data.extent(0)) == 7 && near(Eigen::Map<const Eigen::MatrixXd>(ctf.data_handle(), static_cast<Eigen::Index>(ctf.extent(0)), static_cast<Eigen::Index>(ctf.extent(1))).topRows(7).cwiseAbs().sum(), 2.4588499274586883e-10, 1e-5),
              "Compensation: grade 3 -> 0 like raw.apply_gradient_compensation");
 ````
 

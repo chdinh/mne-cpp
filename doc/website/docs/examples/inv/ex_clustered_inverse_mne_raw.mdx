@@ -501,7 +501,7 @@ int main(int argc, char* argv[])
     }
 
     fiff_int_t event_samp, from, to;
-    MatrixXd timesDummy;
+    std::vector<double> timesDummy;
 
     Epochs data;
 
@@ -542,11 +542,11 @@ int main(int argc, char* argv[])
     if (data.size() > 0) {
         printf("Read %lld epochs, %d samples each.\n",
                static_cast<long long>(data.size()),
-               static_cast<int>(data[0]->data.cols()));
+               static_cast<int>(static_cast<Eigen::Index>(data[0]->data.extent(1))));
 
         //DEBUG
-        std::cout << data[0]->data.block(0, 0, 10, 10) << std::endl;
-        Log::debug("{} x {}", data[0]->data.rows(), data[0]->data.cols());
+        std::cout << Eigen::Map<Eigen::MatrixXd>(data[0]->data.data_handle(), static_cast<Eigen::Index>(data[0]->data.extent(0)), static_cast<Eigen::Index>(data[0]->data.extent(1))).block(0, 0, 10, 10) << std::endl;
+        Log::debug("{} x {}", static_cast<Eigen::Index>(data[0]->data.extent(0)), static_cast<Eigen::Index>(data[0]->data.extent(1)));
 
         std::cout << times.block(0, 0, 1, 10) << std::endl;
         Log::debug("{} x {}", times.rows(), times.cols());

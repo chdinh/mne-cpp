@@ -37,7 +37,7 @@ It is exercised by:
 
 ````cpp title="src/examples/ex_inv_hpi/main.cpp"
 HPIDataUpdater updater(info); // good MEG channels, their sensors and the digitised coil positions
-updater.prepareDataAndProjectors(segment, MatrixXd::Identity(info->nchan, info->nchan));
+updater.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(segment.data_handle(), static_cast<Eigen::Index>(segment.extent(0)), static_cast<Eigen::Index>(segment.extent(1))), MatrixXd::Identity(info->nchan, info->nchan));
 // The coil frequencies are known but not their order; the first fit with bOrderFrequencies finds it.
 const HPIModelParameters model(std::vector<int>({154, 158, 161, 166}), info->sfreq, info->linefreq, true);
 HPIFit hpi(updater.getSensors());

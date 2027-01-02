@@ -196,7 +196,7 @@ for (int t = 50; t < n - 50; ++t) {
 
 The engine: one replay -&gt; filter -&gt; average graph, offline and in real time, swapped while it runs.
 
-````cpp title="src/examples/ex_engine/main.cpp, line 315"
+````cpp title="src/examples/ex_engine/main.cpp, line 308"
     return std::make_shared<FilterStream>(FilterStream::Settings{.type = IIRFilter::BandPass, .order = 4, .l_freq = 1.0, .h_freq = 40.0});
 };
 const auto make_average = [&] {

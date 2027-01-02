@@ -31,7 +31,7 @@ Typical workflow:
 
 ```cpp title="src/examples/ex_inv_beamformer/main.cpp"
 Covariance dataCov = noiseCov; // noise plus the two sources
-dataCov.data += g1 * g1.transpose() + g2 * g2.transpose();
+Eigen::Map<Eigen::MatrixXd>(dataCov.data.data_handle(), static_cast<Eigen::Index>(dataCov.data.extent(0)), static_cast<Eigen::Index>(dataCov.data.extent(1))) += g1 * g1.transpose() + g2 * g2.transpose();
 const Beamformer lcmv = LCMV::makeLCMV(info, fwd, dataCov, 0.05, noiseCov,
                                        BeamformerPickOri::MaxPower, BeamformerWeightNorm::UnitNoiseGain);
 const VectorXd lcmvPower = LCMV::applyLCMVCov(dataCov, lcmv).data.col(0); // one value per source
@@ -106,7 +106,7 @@ Apply [`LCMV`](/docs/api/inv/lcmv) beamformer to raw data matrix.
 
 **Parameters:**
 
-- **data** : *const Eigen::MatrixXd &*
+- **data** : *mne::MatrixView&lt; const double &gt;*
   Data matrix (n_channels, n_times).
 
 - **tmin** : *float*
@@ -150,7 +150,7 @@ Apply [`LCMV`](/docs/api/inv/lcmv) beamformer to a list of epochs.
 
 **Parameters:**
 
-- **epochs** : *const std::vector&lt; Eigen::MatrixXd &gt; &*
+- **epochs** : *const std::vector&lt; [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt; &*
   List of epoch data matrices (n_channels x n_times each).
 
 - **tmin** : *float*
@@ -212,7 +212,7 @@ Inverse library: LCMV and DICS beamformers and the RAP-MUSIC family of dipole sc
 
 ````cpp title="src/examples/ex_inv_beamformer/main.cpp, line 263"
 Covariance dataCov = noiseCov; // noise plus the two sources
-dataCov.data += g1 * g1.transpose() + g2 * g2.transpose();
+Eigen::Map<Eigen::MatrixXd>(dataCov.data.data_handle(), static_cast<Eigen::Index>(dataCov.data.extent(0)), static_cast<Eigen::Index>(dataCov.data.extent(1))) += g1 * g1.transpose() + g2 * g2.transpose();
 const Beamformer lcmv = LCMV::makeLCMV(info, fwd, dataCov, 0.05, noiseCov,
                                        BeamformerPickOri::MaxPower, BeamformerWeightNorm::UnitNoiseGain);
 const VectorXd lcmvPower = LCMV::applyLCMVCov(dataCov, lcmv).data.col(0); // one value per source

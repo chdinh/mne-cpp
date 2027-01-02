@@ -49,7 +49,7 @@ if (music) {
 
 Inverse library: LCMV and DICS beamformers and the RAP-MUSIC family of dipole scanners.
 
-````cpp title="src/examples/ex_inv_beamformer/main.cpp, line 310"
+````cpp title="src/examples/ex_inv_beamformer/main.cpp, line 316"
 const Expected<MusicDipoles> trap = fit_music_dipoles(fwd, field, noiseCov, 2, MusicScan::Trap); // the dipoles one at a time
 std::vector<int> found;
 for (const MusicDipole& dipole : trap ? trap->dipoles : std::vector<MusicDipole>{}) {

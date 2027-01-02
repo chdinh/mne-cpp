@@ -154,15 +154,15 @@ int main(int argc, char* argv[])
 
     //! [fiff_epochs_usage]
     Raw raw = read_raw_fif(rawPath).value();
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     ok &= raw.read_raw_segment(data, times); // all 6007 samples
     const double sfreq = raw.info.sfreq;
     const std::vector<EpochData> epochs = Epochs::makeFixedLengthEpochs(data, sfreq, 2.0, 0.5); // 2 s, 0.5 s overlap
     const Evoked average = Epochs::averageEpochs(epochs, sfreq);
     //! [fiff_epochs_usage]
     // mne.make_fixed_length_epochs(raw, duration=2, overlap=0.5): 13 epochs of 601 samples, 450 samples apart
-    ok &= expect(epochs.size() == 13 && epochs[0].data.cols() == 601 && std::lround((epochs[1].tmin - epochs[0].tmin) * sfreq) == 450 && average.nave == 13,
+    ok &= expect(epochs.size() == 13 && static_cast<Eigen::Index>(epochs[0].data.extent(1)) == 601 && std::lround((epochs[1].tmin - epochs[0].tmin) * sfreq) == 450 && average.nave == 13,
                  "Epochs/EpochData: 13 fixed-length epochs like mne.make_fixed_length_epochs, averaged over 13");
 
     //! [fiff_raw_dir_usage]
@@ -228,17 +228,17 @@ int main(int argc, char* argv[])
     const double toFtPerCm = 1e13; // T/m -> fT/cm
     viz::LineChart epochChart;
     for (const EpochData& epoch : epochs) {
-        std::vector<double> t(static_cast<std::size_t>(epoch.data.cols()));
+        std::vector<double> t(static_cast<std::size_t>(static_cast<Eigen::Index>(epoch.data.extent(1))));
         std::vector<double> y(t.size());
         for (std::size_t i = 0; i < t.size(); ++i) {
             t[i] = static_cast<double>(i) / sfreq;
-            y[i] = epoch.data(channel, static_cast<Eigen::Index>(i)) * toFtPerCm;
+            y[i] = epoch.data[channel, static_cast<Eigen::Index>(i)] * toFtPerCm;
         }
         epochChart.add_series(t, y, &epoch == &epochs.front() ? std::format("{} epochs", epochs.size()) : std::string(), viz::Color{190, 190, 190});
     }
-    std::vector<double> averageY(static_cast<std::size_t>(average.data.cols()));
+    std::vector<double> averageY(static_cast<std::size_t>(static_cast<Eigen::Index>(average.data.extent(1))));
     for (std::size_t i = 0; i < averageY.size(); ++i) {
-        averageY[i] = average.data(channel, static_cast<Eigen::Index>(i)) * toFtPerCm;
+        averageY[i] = average.data[channel, static_cast<Eigen::Index>(i)] * toFtPerCm;
     }
     epochChart.add_series(epochChart.series().front().x, averageY, "average", viz::Color{20, 90, 180});
     epochChart.set_title(std::format("{}: fixed-length epochs of 2 s and their average", raw.info.ch_names.front()));
@@ -249,16 +249,16 @@ int main(int argc, char* argv[])
                                         "to events, so most of their activity averages out.",
                                         epochs.size(), raw.info.ch_names.front()));
 
-    MatrixXd ctfData;
-    MatrixXd ctfTimes;
-    if (ctf.read_raw_segment(ctfData, ctfTimes) && compensator.cols() == ctfData.rows()) {
-        const MatrixXd compensated = compensator * ctfData;
-        std::vector<double> t(static_cast<std::size_t>(ctfData.cols()));
+    mne::Matrix<double> ctfData;
+    std::vector<double> ctfTimes;
+    if (ctf.read_raw_segment(ctfData, ctfTimes) && compensator.cols() == static_cast<Eigen::Index>(ctfData.extent(0))) {
+        const MatrixXd compensated = compensator * Eigen::Map<const Eigen::MatrixXd>(ctfData.data_handle(), static_cast<Eigen::Index>(ctfData.extent(0)), static_cast<Eigen::Index>(ctfData.extent(1)));
+        std::vector<double> t(static_cast<std::size_t>(static_cast<Eigen::Index>(ctfData.extent(1))));
         std::vector<double> before(t.size());
         std::vector<double> after(t.size());
         for (std::size_t i = 0; i < t.size(); ++i) {
-            t[i] = 1000.0 * ctfTimes(0, static_cast<Eigen::Index>(i));
-            before[i] = 1e12 * ctfData(channel, static_cast<Eigen::Index>(i)); // T -> pT
+            t[i] = 1000.0 * ctfTimes[static_cast<Eigen::Index>(i)];
+            before[i] = 1e12 * ctfData[channel, static_cast<Eigen::Index>(i)]; // T -> pT
             after[i] = 1e12 * compensated(channel, static_cast<Eigen::Index>(i));
         }
         viz::LineChart ctfChart;

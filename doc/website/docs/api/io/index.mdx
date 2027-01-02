@@ -185,14 +185,15 @@ Raw raw = read_raw("sample_audvis_raw.fif").value();
 std::println("Sample rate: {}", raw.info.sfreq);
 std::println("Channels: {}", raw.info.nchan);
 
-// Read a time window [0 s, 10 s]
-Eigen::MatrixXd data;
-Eigen::MatrixXd times;
-raw.read_raw_segment_times(data, times, 0.0f, 10.0f);
+// Read the first 10 s. Times are acquisition times: this recording starts at first_samp / sfreq = 42.96 s
+const double start = raw.first_samp / static_cast<double>(raw.info.sfreq);
+Matrix<double> data; // channels x samples, in SI units
+std::vector<double> times;
+raw.read_raw_segment_times(data, times, start, start + 10.0);
 
-// Apply SSP projectors
+// Apply the SSP projectors
 Projection::activate_projs(raw.info.projs);
-Eigen::MatrixXd proj;
+Matrix<double> proj;
 const int nproj = Projection::make_projector(raw.info.projs, raw.info.ch_names, proj, raw.info.bads);
 data = proj * data;
 

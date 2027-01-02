@@ -353,8 +353,8 @@ int main(int argc, char* argv[])
 
     Raw raw = read_raw_fif(data + "/MEG/sample/test_hpiFit_raw.fif").value();
     const std::shared_ptr<Info> info = std::make_shared<Info>(raw.info);
-    MatrixXd segment;
-    MatrixXd times;
+    mne::Matrix<double> segment;
+    std::vector<double> times;
     ok &= raw.read_raw_segment(segment, times, raw.first_samp, raw.first_samp + static_cast<int>(std::ceil(0.2 * info->sfreq)));
 
     //! [inv_sensor_set_usage]
@@ -370,7 +370,7 @@ int main(int argc, char* argv[])
 
     //! [inv_hpi_usage]
     HPIDataUpdater updater(info); // good MEG channels, their sensors and the digitised coil positions
-    updater.prepareDataAndProjectors(segment, MatrixXd::Identity(info->nchan, info->nchan));
+    updater.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(segment.data_handle(), static_cast<Eigen::Index>(segment.extent(0)), static_cast<Eigen::Index>(segment.extent(1))), MatrixXd::Identity(info->nchan, info->nchan));
     // The coil frequencies are known but not their order; the first fit with bOrderFrequencies finds it.
     const HPIModelParameters model(std::vector<int>({154, 158, 161, 166}), info->sfreq, info->linefreq, true);
     HPIFit hpi(updater.getSensors());

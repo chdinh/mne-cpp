@@ -29,8 +29,8 @@ Reads BCI2000 .dat recordings.
 
 ```cpp title="src/examples/ex_read_raw/main.cpp"
 const Expected<Raw> bci = read_raw(bci2000File); // read_raw_bci2k() for .dat: EEG in volts and STI 014
-MatrixXd bciData;
-MatrixXd bciTimes;
+mne::Matrix<double> bciData;
+std::vector<double> bciTimes;
 const bool bciRead = bci && bci->read_raw_segment(bciData, bciTimes, bci->first_samp, bci->last_samp);
 ```
 
@@ -81,19 +81,19 @@ Must be called before reading data.
 
 ### read_raw_segment(first, last)
 
-Read a segment of raw data.
+Read a segment of raw data in double precision, as MNE-Python does.
 
 **Parameters:**
 
-- **first** : *long*
+- **first** : *std::int64_t*
   First sample index (0-based, inclusive).
 
-- **last** : *long*
+- **last** : *std::int64_t*
   Last sample index (0-based, exclusive).
 
 **Returns:**
 
-- *Eigen::MatrixXf* — [`Matrix`](/docs/api/math/matrix) of shape (n_channels x n_samples) in SI units; empty for an invalid range.
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — [`Matrix`](/docs/api/math/matrix) of shape (n_channels x n_samples) in SI units; empty for an invalid range.
 
 ---
 
@@ -101,7 +101,7 @@ Read a segment of raw data.
 
 **Returns:**
 
-- *long* — Number of samples per channel in the whole recording.
+- *std::int64_t* — Number of samples per channel in the whole recording.
 
 ---
 
@@ -157,10 +157,10 @@ Read a segment of raw data.
 - **name** : *std::string_view*
   A state of the header, e.g. "StimulusCode".
 
-- **first** : *long*
+- **first** : *std::int64_t*
   First sample (0-based, inclusive).
 
-- **last** : *long*
+- **last** : *std::int64_t*
   Last sample (0-based, exclusive).
 
 **Returns:**

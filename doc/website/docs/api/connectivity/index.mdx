@@ -64,21 +64,20 @@ The example below computes all-to-all Phase Lag Index (PLI) and Imaginary Cohere
 
 ```cpp
 // Prepare input data
-Raw raw("sample_audvis_raw.fif");
-RowVectorXi picks = raw.info.pick_types("grad");
-Eigen::MatrixXi events;
-MNE::read_events("sample_audvis_raw-eve.fif", events);
+const Raw raw = read_raw("sample_audvis_raw.fif").value();
+const std::vector<int> picks = raw.info.pick_types("grad");
+const Events events = read_events("sample_audvis_raw-eve.fif").value();
 
 // Read epochs: -100 ms to 400 ms relative to event type 3
-Epochs data = Epochs::readEpochs(raw, events, -0.1f, 0.4f, 3, {}, {}, picks);
+const Epochs epochs = Epochs::readEpochs(raw, events.events, -0.1f, 0.4f, 3, {}, {}, picks);
 
 // Configure connectivity
 ConnectivityData settings;
-settings.setNodePositions(raw.info, picks);
-settings.setConnectivityMethods(QStringList() << "pli" << "imagcohy");
+settings.setNodePositions(raw.info, picks).value();
+settings.setConnectivityMethods({"PLI", "IMAGCOH"});
 settings.setSamplingFrequency(raw.info.sfreq);
-for (const std::shared_ptr<EpochData>& pItem : data)
-    settings.append(pItem->data);
+for (const auto& epoch : epochs)
+    settings.append(Eigen::Map<const Eigen::MatrixXd>(epoch->data.data_handle(), epoch->data.extent(0), epoch->data.extent(1)));
 
 // Compute — returns one ConnectivityNetwork per metric
 std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);

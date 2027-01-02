@@ -32,7 +32,7 @@ if (!xdawn.bValid) {
     return EXIT_FAILURE;
 }
 const auto& samples = epochs.front().data;
-const MatrixView<const double> trial(samples.data(), static_cast<std::size_t>(samples.rows()), static_cast<std::size_t>(samples.cols()));
+const MatrixView<const double> trial(samples.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(samples.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(samples.extent(1))));
 const auto component = xdawn.apply(trial);
 ```
 
@@ -162,14 +162,14 @@ The generalized eigenvectors have unit variance in the regularized noise covaria
 
 Preprocessing tools of the dsp library on synthetic data with a known ground truth.
 
-````cpp title="src/examples/ex_dsp_preprocessing/main.cpp, line 218"
+````cpp title="src/examples/ex_dsp_preprocessing/main.cpp, line 219"
 const Xdawn xdawn = Xdawn::fit(epochs, 1, 1); // enhance the response to event code 1
 if (!xdawn.bValid) {
     std::println("xDAWN requires repeated, aligned trials of the target event.");
     return EXIT_FAILURE;
 }
 const auto& samples = epochs.front().data;
-const MatrixView<const double> trial(samples.data(), static_cast<std::size_t>(samples.rows()), static_cast<std::size_t>(samples.cols()));
+const MatrixView<const double> trial(samples.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(samples.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(samples.extent(1))));
 const auto component = xdawn.apply(trial);
 std::vector<double> pattern(xdawn.matPatterns.extent(0));
 double peak = 0.0;

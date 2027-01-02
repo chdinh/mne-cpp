@@ -862,7 +862,7 @@ Writes a integer matrix tag
 - **kind** : *fiff_int_t*
   The tag kind.
 
-- **mat** : *const Eigen::MatrixXi &*
+- **mat** : *MatrixView&lt; const int &gt;*
   The data matrix.
 
 **Returns:**
@@ -901,7 +901,7 @@ Writes a single-precision floating-point matrix tag.
 - **kind** : *fiff_int_t*
   The tag kind.
 
-- **mat** : *const Eigen::MatrixXf &*
+- **mat** : *MatrixView&lt; const float &gt;*
   The data matrix.
 
 **Returns:**
@@ -921,7 +921,7 @@ Writes a single-precision sparse (ccs) floating-point matrix tag
 - **kind** : *fiff_int_t*
   The tag kind.
 
-- **mat** : *const Eigen::[SparseMatrix](/docs/api/math/sparse-matrix)&lt; float &gt; &*
+- **mat** : *const [SparseMatrix](/docs/api/math/sparse-matrix)&lt; float &gt; &*
   The data matrix.
 
 **Returns:**
@@ -941,7 +941,7 @@ Writes a single-precision sparse (RCS) floating-point matrix tag
 - **kind** : *fiff_int_t*
   The tag kind.
 
-- **mat** : *const Eigen::[SparseMatrix](/docs/api/math/sparse-matrix)&lt; float &gt; &*
+- **mat** : *const [SparseMatrix](/docs/api/math/sparse-matrix)&lt; float &gt; &*
   The data matrix.
 
 **Returns:**
@@ -1032,31 +1032,11 @@ Writes a raw buffer.
 
 **Parameters:**
 
-- **buf** : *const Eigen::MatrixXd &*
+- **buf** : *MatrixView&lt; const double &gt;*
   Physical values in SI units (channels x samples).
 
-- **cals** : *const Eigen::RowVectorXd &*
+- **cals** : *std::span&lt; const double &gt;*
   Stored-to-SI factors from `start_writing_raw()`, one per channel.
-
-**Returns:**
-
-- *bool* — true if succeeded, false otherwise.
-
----
-
-### write_raw_buffer(buf, mult)
-
-fiff_write_raw_buffer
-
-Writes a raw buffer.
-
-**Parameters:**
-
-- **buf** : *const Eigen::MatrixXd &*
-  the buffer to write.
-
-- **mult** : *const Eigen::[SparseMatrix](/docs/api/math/sparse-matrix)&lt; double &gt; &*
-  the used multiplication matrix consisting out of projection,calibration and compensation.
 
 **Returns:**
 
@@ -1072,7 +1052,7 @@ Writes a raw buffer without calibrations.
 
 **Parameters:**
 
-- **buf** : *const Eigen::MatrixXd &*
+- **buf** : *MatrixView&lt; const double &gt;*
   the buffer to write.
 
 **Returns:**
@@ -1208,7 +1188,7 @@ function [fid,cals] = fiff_start_writing_raw(name,info,sel)
 - **info** : *const [Info](/docs/api/core/info) &*
   The measurement info block of the source file.
 
-- **cals** : *Eigen::RowVectorXd &*
+- **cals** : *std::vector&lt; double &gt; &*
   Stored-to-SI factors (range times cal) in output channel order, after any range reset.
 
 - **sel** : *std::span&lt; const int &gt;*
@@ -1240,7 +1220,7 @@ in memory.
 - **info** : *const [Info](/docs/api/core/info) &*
   The measurement info block of the source file.
 
-- **cals** : *Eigen::RowVectorXd &*
+- **cals** : *std::vector&lt; double &gt; &*
   Stored-to-SI factors (range times cal) in output channel order, after any range reset.
 
 - **sel** : *std::span&lt; const int &gt;*

@@ -24,7 +24,7 @@ Info unmarked = info;
 unmarked.bads.clear();              // search all MEG channels, as the MNE-Python tutorial
 BadChannelsMaxwellParams badParams; // 40 Hz low-pass, 5 s chunks, z-score limit 7
 badParams.min_count = 1;            // the recording is shorter than five chunks
-const Expected<BadChannelsMaxwell> bads = BadChannelsMaxwell::find(recording, unmarked, badParams);
+const Expected<BadChannelsMaxwell> bads = BadChannelsMaxwell::find(Eigen::Map<const Eigen::MatrixXd>(recording.data_handle(), static_cast<Eigen::Index>(recording.extent(0)), static_cast<Eigen::Index>(recording.extent(1))), unmarked, badParams);
 ```
 
 ---
@@ -47,7 +47,7 @@ Info unmarked = info;
 unmarked.bads.clear();              // search all MEG channels, as the MNE-Python tutorial
 BadChannelsMaxwellParams badParams; // 40 Hz low-pass, 5 s chunks, z-score limit 7
 badParams.min_count = 1;            // the recording is shorter than five chunks
-const Expected<BadChannelsMaxwell> bads = BadChannelsMaxwell::find(recording, unmarked, badParams);
+const Expected<BadChannelsMaxwell> bads = BadChannelsMaxwell::find(Eigen::Map<const Eigen::MatrixXd>(recording.data_handle(), static_cast<Eigen::Index>(recording.extent(0)), static_cast<Eigen::Index>(recording.extent(1))), unmarked, badParams);
 ok &= expect(bads && std::ranges::contains(bads->noisy, std::string("MEG 2443")),
              bads ? std::format("find_bad_channels_maxwell: noisy {}, flat {}", mne::join(bads->noisy, ", "), mne::join(bads->flat, ", ")) : std::string(bads.error().what()));
 ````

@@ -258,8 +258,8 @@ for (int start = 0; start < covData.cols(); start += 1000) {
 }
 const Covariance cov = rtCov.covariance().value_or(Covariance());
 // The sample covariance as mne.compute_raw_covariance gives it: numpy.cov, nfree = samples - 1
-ok &= expect(cov.dim == 2 && cov.names == StringList{"MEG 0111", "MEG 0121"} && cov.nfree == 3999 && (cov.data - numpyCov).cwiseAbs().maxCoeff() < 1e-9 * numpyCov.cwiseAbs().maxCoeff(),
-             std::format("CovarianceStream: covariance of 4000 samples matches numpy.cov ({:.6g})", cov.data(0, 1)));
+ok &= expect(cov.dim == 2 && cov.names == StringList{"MEG 0111", "MEG 0121"} && cov.nfree == 3999 && (Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))) - numpyCov).cwiseAbs().maxCoeff() < 1e-9 * numpyCov.cwiseAbs().maxCoeff(),
+             std::format("CovarianceStream: covariance of 4000 samples matches numpy.cov ({:.6g})", cov.data[0, 1]));
 ````
 
 ## Authors of this file

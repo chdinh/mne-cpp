@@ -369,7 +369,7 @@ imagesc.set_y_label("Gradiometer");
 imagesc.set_colorbar_label("fT/cm");
 imagesc.set_colormap("red_blue"); // also "jet", "hot", "bone", "viridis"
 imagesc.set_color_range(-limit, limit);
-imagesc.set_extent(times(0, 0), times(0, times.cols() - 1), grads.size(), 1);
+imagesc.set_extent(times[0], times[std::ssize(times) - 1], grads.size(), 1);
 ````
 
 ### [ex_connectivity](../../examples/connectivity/ex_connectivity.mdx)

@@ -238,11 +238,11 @@ int runShortSweep(const std::string& sRaw)
     constexpr int kRepeats = 5;
 
     Raw raw = read_raw_fif(sRaw).value();
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     const int maxSamples = std::ranges::max(sampleCounts);
-    if (!raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + maxSamples - 1) || data.rows() < std::ranges::max(channelCounts) ||
-        data.cols() < maxSamples) {
+    if (!raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + maxSamples - 1) || static_cast<Eigen::Index>(data.extent(0)) < std::ranges::max(channelCounts) ||
+        static_cast<Eigen::Index>(data.extent(1)) < maxSamples) {
         Log::critical("Cannot read {} samples of {} channels from {}", maxSamples, std::ranges::max(channelCounts), sRaw);
         return 1;
     }
@@ -256,11 +256,11 @@ int runShortSweep(const std::string& sRaw)
     std::vector<std::vector<double>> bySamples(methods.size());
     for (std::size_t m = 0; m < methods.size(); ++m) {
         for (const int channels : channelCounts) {
-            byChannels[m].push_back(timeMethod(settings, raw.info, data, methods[m], channels, kFixedSamples, kTrials, kRepeats));
+            byChannels[m].push_back(timeMethod(settings, raw.info, Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), methods[m], channels, kFixedSamples, kTrials, kRepeats));
             std::println("{:8} {:4} channels {:5} samples {:3} trials: {:9.2f} ms", methods[m], channels, kFixedSamples, kTrials, byChannels[m].back());
         }
         for (const int samples : sampleCounts) {
-            bySamples[m].push_back(timeMethod(settings, raw.info, data, methods[m], kFixedChannels, samples, kTrials, kRepeats));
+            bySamples[m].push_back(timeMethod(settings, raw.info, Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), methods[m], kFixedChannels, samples, kTrials, kRepeats));
             std::println("{:8} {:4} channels {:5} samples {:3} trials: {:9.2f} ms", methods[m], kFixedChannels, samples, kTrials, bySamples[m].back());
         }
     }
@@ -321,8 +321,9 @@ int runFullSweep(const std::string& sRaw)
     // Create sensor level data
     std::chrono::steady_clock::time_point timer = std::chrono::steady_clock::now();
 
-    MatrixXd matDataOrig, matData;
-    MatrixXd times;
+    MatrixXd matData;
+    mne::Matrix<double> matDataOrig;
+    std::vector<double> times;
     Raw raw = read_raw_fif(sRaw).value();
 
     bool readSuccessful = false;
@@ -346,7 +347,7 @@ int runFullSweep(const std::string& sRaw)
         std::map<int, MatrixXd> mapChannelsSamples;
 
         for (std::size_t i = 0; i < lNumberSamples.size(); ++i) {
-            mapChannelsSamples[lNumberSamples.at(i)] = matDataOrig.block(0, 0, lNumberChannels.at(j), lNumberSamples.at(i));
+            mapChannelsSamples[lNumberSamples.at(i)] = Eigen::Map<const Eigen::MatrixXd>(matDataOrig.data_handle(), static_cast<Eigen::Index>(matDataOrig.extent(0)), static_cast<Eigen::Index>(matDataOrig.extent(1))).block(0, 0, lNumberChannels.at(j), lNumberSamples.at(i));
         }
 
         matInputData[lNumberChannels.at(j)] = mapChannelsSamples;

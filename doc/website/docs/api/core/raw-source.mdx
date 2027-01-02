@@ -39,7 +39,7 @@ classDiagram
 
 ---
 
-### read_segment(raw, data, times, multSegment, from, to, sel, do_debug)
+### read_segment(raw, data, times, from, to, sel)
 
 Reads a segment of the recording, calibrated, compensated and projected as the raw data prescribes.
 
@@ -48,14 +48,11 @@ Reads a segment of the recording, calibrated, compensated and projected as the r
 - **raw** : *const [Raw](/docs/api/core/raw) &*
   The raw data: its measurement info, sample range, calibrations, projector and compensator.
 
-- **data** : *Eigen::MatrixXd &*
+- **data** : *[Matrix](/docs/api/math/matrix)&lt; double &gt; &*
   The data matrix (channels x samples).
 
-- **times** : *Eigen::MatrixXd &*
+- **times** : *std::vector&lt; double &gt; &*
   The time values corresponding to the samples.
-
-- **multSegment** : *Eigen::[SparseMatrix](/docs/api/math/sparse-matrix)&lt; double &gt; &*
-  The multiplication matrix used (compensator, projection, calibration).
 
 - **from** : *std::int32_t*
   First sample to include; -1 for the first sample of the data.
@@ -65,9 +62,6 @@ Reads a segment of the recording, calibrated, compensated and projected as the r
 
 - **sel** : *std::span&lt; const int &gt;*
   Channel selection; empty for all channels.
-
-- **do_debug** : *bool*
-  Print diagnostic output while reading.
 
 **Returns:**
 
@@ -87,8 +81,8 @@ It is exercised by:
 //   times output argument is optional
 //
 bool readSuccessful = false;
-MatrixXd data;
-MatrixXd times;
+mne::Matrix<double> data;
+std::vector<double> times;
 if (in_samples)
     readSuccessful = raw.read_raw_segment(data, times, (int)from, (int)to, picks);
 else

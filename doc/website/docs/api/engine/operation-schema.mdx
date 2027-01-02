@@ -61,7 +61,7 @@ Checks a node against this schema: op type, required ports with their data kinds
 
 The engine: one replay -&gt; filter -&gt; average graph, offline and in real time, swapped while it runs.
 
-````cpp title="src/examples/ex_engine/main.cpp, line 431"
+````cpp title="src/examples/ex_engine/main.cpp, line 424"
 // The Engine API: data by name, commands from the operation registry, a history that is an MNA graph
 OperationSchema peakSchema;
 peakSchema.op_type = "ex_evoked_peak";
@@ -70,7 +70,7 @@ peakSchema.output_ports = {{"peak", PortDataKind::Custom, true, "Largest absolut
 OperationRegistry::instance().register_op(peakSchema);
 OperationRegistry::instance().register_op_func("ex_evoked_peak", [](const PortValues& inputs, const JSONObject&) -> PortValues {
     const auto& evoked = std::any_cast<const std::shared_ptr<const Evoked>&>(inputs.at("evoked"));
-    return {{"peak", evoked->data.cwiseAbs().maxCoeff()}};
+    return {{"peak", Eigen::Map<const Eigen::MatrixXd>(evoked->data.data_handle(), static_cast<Eigen::Index>(evoked->data.extent(0)), static_cast<Eigen::Index>(evoked->data.extent(1))).cwiseAbs().maxCoeff()}};
 });
 const DataHandle response = engine.put("first_event", std::make_shared<const Evoked>(liveAverage->evoked().evoked.front()));
 const auto peak = engine.dispatch({.command = "ex_evoked_peak", .inputs = {{"evoked", response}}, .id = "peak"});

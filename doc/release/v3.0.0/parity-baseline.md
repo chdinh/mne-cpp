@@ -79,7 +79,7 @@ Tolerance is the range of comparison thresholds the test asserts (`exact` when i
 | `mne.Annotations` | `TimedAnnotations` | equivalent | `test_io_annotations_python` | exact |
 | `mne.Covariance` | `Covariance` | equivalent | `test_core_covariance_python` | 1e-09 |
 | `mne.Dipole` | `ECD (mne)` | equivalent | `test_dipole_fit_python` | 1e-12 to 0.02 |
-| `mne.Epochs` | `Epochs` | equivalent | `test_epochs` | 1e-10 |
+| `mne.Epochs` | `Epochs` | equivalent | `test_epochs` | 1e-12 to 1e-10 |
 | `mne.Evoked` | `Evoked` | equivalent | `test_fiff_io_evoked_info` | 1e-06 to 0.01 |
 | `mne.Forward` | `Forward` | equivalent | `test_mne_forward_ops` | 1e-12 to 0.001 |
 | `mne.HEDAnnotations` | `HEDAnnotations (HEDSchema, HEDString)` | equivalent | `test_core_hed_python` | exact |
@@ -112,7 +112,7 @@ Tolerance is the range of comparison thresholds the test asserts (`exact` when i
 | `mne.combine_evoked` | `Evoked::combine` | equivalent | `test_fiff_io_evoked_info` | 1e-06 to 0.01 |
 | `mne.compute_proj_epochs` | `Projection::compute_from_raw` | equivalent | `test_fiff_core_python` | 1e-12 to 1e-09 |
 | `mne.compute_proj_evoked` | `Projection::compute_from_evoked` | equivalent | `test_fiff_core_python` | 1e-12 to 1e-09 |
-| `mne.concatenate_epochs` | `mne::Epochs::concatenateEpochs` | equivalent | `test_epochs` | 1e-10 |
+| `mne.concatenate_epochs` | `mne::Epochs::concatenateEpochs` | equivalent | `test_epochs` | 1e-12 to 1e-10 |
 | `mne.concatenate_events` | `Events::concatenate` | equivalent | `test_fiff_core_python` | 1e-12 to 1e-09 |
 | `mne.convert_forward_solution` | `Forward` | equivalent | `test_fwd_python` | 1e-06 to 0.001 |
 | `mne.count_events` | `Events::count` | equivalent | `test_fiff_core_python` | 1e-12 to 1e-09 |
@@ -139,10 +139,10 @@ Tolerance is the range of comparison thresholds the test asserts (`exact` when i
 | `mne.inverse_sparse.mixed_norm` | `MxNE` | equivalent | `test_inv_sparse` | exact |
 | `mne.io.Raw` | `Raw` | equivalent | `test_fiff_raw_formats_python` | 1e-14 to 1e-06 |
 | `mne.io.fiff.FIFFStream` | `FIFFStream` | equivalent | `test_fiff_raw_io` | exact |
-| `mne.io.read_info` | `read_info` | equivalent | `test_io_read_raw` | 1e-15 to 1e-06 |
+| `mne.io.read_info` | `read_info` | equivalent | `test_io_read_raw` | 1e-12 to 1e-06 |
 | `mne.io.read_raw_bci2k` | `read_raw_bci2k, BCI2000Reader` | equivalent | `test_io_bci2000` | 1e-09 to 0.0002 |
-| `mne.io.read_raw_bdf` | `read_raw_bdf (EDFReader) / mne_edf2fiff (CLI)` | equivalent | `test_io_read_raw` | 1e-15 to 1e-06 |
-| `mne.io.read_raw_brainvision` | `read_raw_brainvision (BrainVisionReader) / mne_brain_vision2fiff (CLI)` | equivalent | `test_io_read_raw` | 1e-15 to 1e-06 |
+| `mne.io.read_raw_bdf` | `read_raw_bdf (EDFReader) / mne_edf2fiff (CLI)` | equivalent | `test_io_read_raw` | 1e-12 to 1e-06 |
+| `mne.io.read_raw_brainvision` | `read_raw_brainvision (BrainVisionReader) / mne_brain_vision2fiff (CLI)` | equivalent | `test_io_read_raw` | 1e-12 to 1e-06 |
 | `mne.io.read_raw_edf` | `read_raw_edf (EDFReader) / mne_edf2fiff (CLI)` | equivalent | `test_io_edf_python` | 1e-16 to 1e-09 |
 | `mne.io.read_raw_eeglab` | `read_raw_eeglab(), EEGLABReader` | equivalent | `test_io_eeglab_python` | 1e-15 |
 | `mne.io.read_raw_eximia` | `mne_eximia2fiff (CLI)` | equivalent | `test_tool_data_pipeline` | 1e-19 to 5.1e-05 |
@@ -152,7 +152,7 @@ Tolerance is the range of comparison thresholds the test asserts (`exact` when i
 | `mne.label_adjacency` | `label_adjacency` | equivalent | `test_fwd_label_adjacency` | exact |
 | `mne.label_sign_flip` | `LabelTimeCourse::signFlip` | equivalent | `test_inv_sample_results` | 1e-06 to 0.0001 |
 | `mne.make_bem_solution` | `mne_setup_forward_model (CLI)` | equivalent | `test_fwd_bem_driver_python` | 1e-06 to 0.02 |
-| `mne.make_fixed_length_epochs` | `mne::Epochs::makeFixedLengthEpochs` | equivalent | `test_epochs` | 1e-10 |
+| `mne.make_fixed_length_epochs` | `mne::Epochs::makeFixedLengthEpochs` | equivalent | `test_epochs` | 1e-12 to 1e-10 |
 | `mne.make_fixed_length_events` | `Events::make_fixed_length` | equivalent | `test_fiff_core_python` | 1e-12 to 1e-09 |
 | `mne.make_forward_solution` | `ForwardSolver` | equivalent | `test_fwd_python` | 1e-06 to 0.001 |
 | `mne.make_forward_solution` | `mne_forward_solution (CLI) / ForwardSolver` | equivalent | `test_fwd_python` | 1e-06 to 0.001 |

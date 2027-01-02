@@ -2086,6 +2086,7 @@
         "fs",
         "io",
         "core",
+        "math",
         "base"
       ],
       "tasks": [
@@ -2152,6 +2153,7 @@
         "fs",
         "io",
         "core",
+        "math",
         "base"
       ],
       "tasks": [
@@ -2424,7 +2426,7 @@
           "methods": [
             {
               "name": "read_raw_segment",
-              "url": "/docs/api/core/raw/#read_raw_segmentdata-times-from-to-sel-do_debug"
+              "url": "/docs/api/core/raw/#read_raw_segmentdata-times-from-to-sel"
             }
           ]
         },

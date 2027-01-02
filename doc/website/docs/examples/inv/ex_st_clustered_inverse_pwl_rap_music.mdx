@@ -12,7 +12,7 @@ Localize dipole pairs window by window with Powell RAP-MUSIC on a clustered forw
 
 <ExampleFacts name="ex_st_clustered_inverse_pwl_rap_music" />
 
-**Libraries:** [Inverse](../../api/inv/index.mdx), [Forward](../../api/fwd/index.mdx), [Visualization](../../api/viz/index.mdx), [Signal Processing](../../api/dsp/index.mdx), [FreeSurfer](../../api/fs/index.mdx), [File I/O](../../api/io/index.mdx), [Data Model](../../api/core/index.mdx), [Base](../../api/base/index.mdx)
+**Libraries:** [Inverse](../../api/inv/index.mdx), [Forward](../../api/fwd/index.mdx), [Visualization](../../api/viz/index.mdx), [Signal Processing](../../api/dsp/index.mdx), [FreeSurfer](../../api/fs/index.mdx), [File I/O](../../api/io/index.mdx), [Data Model](../../api/core/index.mdx), [Math](../../api/math/index.mdx), [Base](../../api/base/index.mdx)
 
 ## What it demonstrates
 
@@ -75,7 +75,7 @@ The documented classes this example uses most:
 | [`Forward`](../../api/fwd/forward.mdx) | Forward |
 | [`SourceIndex`](../../api/base/source-index.mdx) | Base |
 | [`Rect`](../../api/viz/rect.mdx) | Visualization |
-| [`SourceLocation`](../../api/fwd/source-location.mdx) | Forward |
+| [`Matrix`](../../api/math/matrix.mdx) | Math |
 
 ## Used in the API reference
 
@@ -160,6 +160,7 @@ The documented classes this example uses most:
 #include <mne/fwd/fwd.h>
 #include <mne/inv/inv.h>
 #include <mne/io/io.h>
+#include <mne/math/math.h>
 #include <mne/viz/viz.h>
 
 #include <brain_scene_window.h>
@@ -651,13 +652,13 @@ int main(int argc, char* argv[])
     const Covariance rawCov = read_cov(parser.value("cov")).value();
     const Evoked signal = simulate_evoked_noiseless(t_Fwd, simulated, raw.info);
     Evoked measured = simulate_evoked(t_Fwd, simulated, raw.info, rawCov, 1, seed);
-    if (signal.data.size() == 0 || measured.data.rows() != signal.data.rows()) {
+    if (signal.data.size() == 0 || static_cast<Eigen::Index>(measured.data.extent(0)) != static_cast<Eigen::Index>(signal.data.extent(0))) {
         Log::critical("Cannot simulate the data.");
         return 1;
     }
 
     std::cout << std::format("Simulated {} s of MEG data ({} channels, {} windows of {} samples), noise drawn from {} (seed {}):\n",
-                             static_cast<double>(nSamples) * tstep, measured.data.rows(), nWindows, kWindow, path_from_utf8(parser.value("cov")).filename().string(), seed);
+                             static_cast<double>(nSamples) * tstep, static_cast<Eigen::Index>(measured.data.extent(0)), nWindows, kWindow, path_from_utf8(parser.value("cov")).filename().string(), seed);
     std::string truth;
     for (const SimulatedSource& source : kSources) {
         const Eigen::Vector3f mm = mri_mm(t_Fwd, source_position(t_Fwd, source));
@@ -713,9 +714,9 @@ int main(int argc, char* argv[])
         return 1;
     }
     t_clusteredFwd = whitener->apply(t_clusteredFwd).value();
-    const MatrixXd data = whitener->apply(measured.data, measured.info.ch_names).value();
-    const MatrixXd whiteSignal = whitener->apply(signal.data, signal.info.ch_names).value();
-    const MatrixXd whiteNoise = data - whiteSignal;
+    const mne::Matrix<double> data = whitener->apply(measured.data, measured.info.ch_names).value();
+    const mne::Matrix<double> whiteSignal = whitener->apply(signal.data, signal.info.ch_names).value();
+    const mne::Matrix<double> whiteNoise = data - whiteSignal;
 
     // The SNR of each source in its windows: power of its whitened field over that of the whitened noise; and how far
     // the energy of its field in a window stands above the largest eigenvalue of the noise of the window, which a
@@ -724,18 +725,22 @@ int main(int argc, char* argv[])
         std::vector<std::vector<VertexIndex>> active(2);
         active[static_cast<std::size_t>(kSources[s].hemi)] = {kSources[s].vertex};
         const SourceEstimate alone = simulate_stc_from_waveforms(waveforms.row(static_cast<Eigen::Index>(s)), active, t_Fwd.src.get_vertno(), 0.0f, tstep);
-        const MatrixXd field = whitener->apply(simulate_evoked_noiseless(t_Fwd, alone, raw.info).data, signal.info.ch_names).value();
+        const Evoked fieldOfSource = simulate_evoked_noiseless(t_Fwd, alone, raw.info);
+        const mne::Matrix<double> field = whitener->apply(fieldOfSource.data, signal.info.ch_names).value();
         double fieldPower = 0.0;
         double noisePower = 0.0;
         double ratio = 0.0;
         int windows = 0;
         for (Eigen::Index w = 0; w < nWindows; ++w) {
             if (source_on(s, w)) {
-                const MatrixXd noise = whiteNoise.middleCols(w * kWindow, kWindow);
-                const double energy = field.middleCols(w * kWindow, kWindow).squaredNorm();
-                fieldPower += energy;
-                noisePower += noise.squaredNorm();
-                ratio += energy / Eigen::SelfAdjointEigenSolver<MatrixXd>(noise.transpose() * noise, Eigen::EigenvaluesOnly).eigenvalues().maxCoeff();
+                const auto first = static_cast<std::size_t>(w * kWindow);
+                const auto samples = static_cast<std::size_t>(kWindow);
+                const auto noise = mne::to_matrix(mne::columns(whiteNoise, first, samples));
+                const double amplitude = mne::to_matrix(mne::columns(field, first, samples)).norm();
+                fieldPower += amplitude * amplitude;
+                noisePower += noise.norm() * noise.norm();
+                const double largest = mne::Linalg::thin_svd(noise).singularValues[0]; // its square is the largest eigenvalue
+                ratio += amplitude * amplitude / (largest * largest);
                 ++windows;
             }
         }
@@ -753,7 +758,7 @@ int main(int argc, char* argv[])
     std::vector<double> centres;
     for (Eigen::Index w = 0; w < nWindows; ++w) {
         std::vector<MUSICDipolePair<double>> pairs;
-        t_pwlRapMusic.calculateInverse(data.middleCols(w * kWindow, kWindow), pairs);
+        t_pwlRapMusic.calculateInverse(mne::columns(data, static_cast<std::size_t>(w * kWindow), static_cast<std::size_t>(kWindow)), pairs);
         for (const MUSICDipolePair<double>& pair : pairs) {
             for (const auto& [index, dipole] : {std::pair{pair.m_iIdx1, &pair.m_Dipole1}, std::pair{pair.m_iIdx2, &pair.m_Dipole2}}) {
                 const double amplitude = std::sqrt(dipole->phi_x() * dipole->phi_x() + dipole->phi_y() * dipole->phi_y() + dipole->phi_z() * dipole->phi_z()) * pair.m_vCorrelation;

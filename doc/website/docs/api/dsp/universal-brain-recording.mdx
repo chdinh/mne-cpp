@@ -24,8 +24,8 @@ A recording prepared for the Universal Brain Model.
 ```cpp title="src/examples/ex_ubm_preprocessing/main.cpp"
 const UniversalBrainPreprocessor eegPreprocessor(UniversalBrainDevice::Eeg);
 const UniversalBrainPreprocessor megPreprocessor(UniversalBrainDevice::Meg);
-auto eeg = eegPreprocessor.prepare(raw->info, data); // head -> MNI305 by fsaverage-trans.fif, as in pretraining
-auto meg = megPreprocessor.prepare(raw->info, data); // device -> head (dev_head_t) -> MNI305
+auto eeg = eegPreprocessor.prepare(raw->info, Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)))); // head -> MNI305 by fsaverage-trans.fif, as in pretraining
+auto meg = megPreprocessor.prepare(raw->info, Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)))); // device -> head (dev_head_t) -> MNI305
 if (!eeg || !meg) {
     Log::critical("{}", (eeg ? meg.error() : eeg.error()).what());
     return 1;
@@ -115,8 +115,8 @@ if (runs == 0) {
         Log::critical("{}", raw.error().what());
         return 1;
     }
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (!raw->read_raw_segment(data, times)) {
         Log::critical("Cannot read the data of {}", parser.value("raw"));
 ````

@@ -21,8 +21,8 @@ The source of raw data read by a [`RawReader`](/docs/api/io/raw-reader); `Raw::r
 
 ```cpp title="src/examples/ex_bids/main.cpp"
 const mne::Expected<mne::Raw> edfRaw = mne::read_raw(BIDSPath(root, "02", "01", "rest", "eeg", "eeg", ".edf").file_path()); // reader chosen from the extension
-MatrixXd edfSamples;
-MatrixXd edfSampleTimes;
+mne::Matrix<double> edfSamples;
+std::vector<double> edfSampleTimes;
 const bool edfRead = edfRaw && edfRaw->read_raw_segment(edfSamples, edfSampleTimes, 0, 200); // samples 0..200, in volts
 ```
 
@@ -55,7 +55,7 @@ classDiagram
 
 ---
 
-### read_segment(raw, data, times, multSegment, from, to, sel, do_debug)
+### read_segment(raw, data, times, from, to, sel)
 
 Reads a segment from the reader.
 
@@ -66,14 +66,11 @@ The reader returns physical units, so the multiplication matrix holds only the c
 - **raw** : *const [Raw](/docs/api/core/raw) &*
   The raw data the source belongs to.
 
-- **data** : *Eigen::MatrixXd &*
+- **data** : *[Matrix](/docs/api/math/matrix)&lt; double &gt; &*
   The data matrix (channels x samples).
 
-- **times** : *Eigen::MatrixXd &*
+- **times** : *std::vector&lt; double &gt; &*
   The time values corresponding to the samples.
-
-- **multSegment** : *Eigen::[SparseMatrix](/docs/api/math/sparse-matrix)&lt; double &gt; &*
-  The multiplication matrix used (compensator and projection).
 
 - **from** : *std::int32_t*
   First sample to include; -1 for the first sample of the data.
@@ -83,9 +80,6 @@ The reader returns physical units, so the multiplication matrix holds only the c
 
 - **sel** : *std::span&lt; const int &gt;*
   Channel selection; empty for all channels.
-
-- **do_debug** : *bool*
-  Unused; the readers have no diagnostic output.
 
 **Returns:**
 

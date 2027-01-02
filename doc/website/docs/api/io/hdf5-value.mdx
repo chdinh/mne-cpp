@@ -169,7 +169,7 @@ if (filters) {
 
 **Returns:**
 
-- *[Expected](/docs/api/base/expected)&lt; Eigen::MatrixXd &gt;* — A one- or two-dimensional numeric value as a matrix (a one-dimensional one as one column).
+- *[Expected](/docs/api/base/expected)&lt; [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt;* — A one- or two-dimensional numeric value as a matrix (a one-dimensional one as one column).
 
 ---
 
@@ -177,7 +177,7 @@ if (filters) {
 
 **Returns:**
 
-- *[Expected](/docs/api/base/expected)&lt; Eigen::VectorXd &gt;* — A one-dimensional (or scalar) numeric value as a vector.
+- *[Expected](/docs/api/base/expected)&lt; std::vector&lt; double &gt; &gt;* — A one-dimensional (or scalar) numeric value as a vector.
 
 ---
 
@@ -343,7 +343,7 @@ if (filters) {
 
 **Parameters:**
 
-- **matrix** : *const Eigen::MatrixXd &*
+- **matrix** : *mne::MatrixView&lt; const double &gt;*
   The matrix.
 
 **Returns:**
@@ -356,8 +356,8 @@ if (filters) {
 
 **Parameters:**
 
-- **vector** : *const Eigen::VectorXd &*
-  The vector.
+- **vector** : *std::span&lt; const double &gt;*
+  The numbers.
 
 **Returns:**
 

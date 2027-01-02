@@ -33,8 +33,8 @@ Head position of a streaming MEG recording, fitted from its HPI coils over a sli
 // Fit the newest 400 samples every 200 samples, each fit starting from the last good head position
 HeadPositionStream rtHpi(hpiInfo, {.coil_frequencies = {166, 154, 161, 158}, .window = 400, .hop = 200});
 std::optional<HPIFit> fit;
-for (Index start = 0; start < hpiData.cols(); start += 100) {
-    if (auto latest = rtHpi.update(hpiData.middleCols(start, 100))) { // a fit once a hop has arrived
+for (Index start = 0; start < static_cast<Eigen::Index>(hpiData.extent(1)); start += 100) {
+    if (auto latest = rtHpi.update(Eigen::Map<const Eigen::MatrixXd>(hpiData.data_handle(), static_cast<Eigen::Index>(hpiData.extent(0)), static_cast<Eigen::Index>(hpiData.extent(1))).middleCols(start, 100))) { // a fit once a hop has arrived
         fit = std::move(latest);
     }
 }
@@ -429,8 +429,8 @@ Engine stream nodes: averaging, covariance, noise spectrum, connectivity, HPI fi
 // Fit the newest 400 samples every 200 samples, each fit starting from the last good head position
 HeadPositionStream rtHpi(hpiInfo, {.coil_frequencies = {166, 154, 161, 158}, .window = 400, .hop = 200});
 std::optional<HPIFit> fit;
-for (Index start = 0; start < hpiData.cols(); start += 100) {
-    if (auto latest = rtHpi.update(hpiData.middleCols(start, 100))) { // a fit once a hop has arrived
+for (Index start = 0; start < static_cast<Eigen::Index>(hpiData.extent(1)); start += 100) {
+    if (auto latest = rtHpi.update(Eigen::Map<const Eigen::MatrixXd>(hpiData.data_handle(), static_cast<Eigen::Index>(hpiData.extent(0)), static_cast<Eigen::Index>(hpiData.extent(1))).middleCols(start, 100))) { // a fit once a hop has arrived
         fit = std::move(latest);
     }
 }

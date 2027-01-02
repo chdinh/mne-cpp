@@ -85,7 +85,7 @@ Evoked pickedEvoked = whitener->apply(scanned).value();        // the same chann
 
 **Parameters:**
 
-- **data** : *const Eigen::MatrixXd &*
+- **data** : *mne::MatrixView&lt; const double &gt;*
   Data, one row per channel of `rowNames`.
 
 - **rowNames** : *const StringList &*
@@ -93,7 +93,7 @@ Evoked pickedEvoked = whitener->apply(scanned).value();        // the same chann
 
 **Returns:**
 
-- *[Expected](/docs/api/base/expected)&lt; Eigen::MatrixXd &gt;* — The rows of the `channels()`, whitened; `ErrorCode::InvalidArgument` if one of them is missing.
+- *[Expected](/docs/api/base/expected)&lt; [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt;* — The rows of the `channels()`, whitened; `ErrorCode::InvalidArgument` if one of them is missing.
 
 ---
 

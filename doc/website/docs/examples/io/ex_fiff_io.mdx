@@ -294,7 +294,8 @@ int main()
     bool readSuccessful = false;
 
     //Read raw data samples
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     readSuccessful = p_fiffIO.raw[0]->read_raw_segment_times(data, times, 100, 102);
 
     //! [temporary_directory_usage]
@@ -316,9 +317,9 @@ int main()
     if (written && viz::FigureWriter::enabled()) {
         const Raw& raw = *p_fiffIO.raw[0];
         Raw copy = read_raw_fif(out.parent_path() / "sample_out_raw-0.fif").value();
-        MatrixXd copied;
-        MatrixXd copiedTimes;
-        if (copy.read_raw_segment_times(copied, copiedTimes, 100, 102) && copied.rows() == data.rows()) {
+        mne::Matrix<double> copied;
+        std::vector<double> copiedTimes;
+        if (copy.read_raw_segment_times(copied, copiedTimes, 100, 102) && static_cast<Eigen::Index>(copied.extent(0)) == static_cast<Eigen::Index>(data.extent(0))) {
             const std::array<const char*, 10> names{"MEG 0113", "MEG 0112", "MEG 0111", "MEG 1332", "MEG 1333", "MEG 1331", "EEG 001", "EEG 002", "EOG 061", "STI 014"};
             std::vector<viz::TraceBuffer::ChannelSpec> channels;
             std::vector<Index> rows;
@@ -332,8 +333,8 @@ int main()
                     channels.push_back(trace_channel(raw.info.chs[row], std::ranges::contains(raw.info.bads, name)));
                 }
             }
-            const MatrixXd sourceRows = data(rows, Eigen::placeholders::all);
-            const MatrixXd copiedRows = copied(rows, Eigen::placeholders::all);
+            const MatrixXd sourceRows = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)))(rows, Eigen::placeholders::all);
+            const MatrixXd copiedRows = Eigen::Map<const Eigen::MatrixXd>(copied.data_handle(), static_cast<Eigen::Index>(copied.extent(0)), static_cast<Eigen::Index>(copied.extent(1)))(rows, Eigen::placeholders::all);
             const double difference = (sourceRows - copiedRows).cwiseAbs().maxCoeff() / std::max(sourceRows.cwiseAbs().maxCoeff(), 1e-30);
             // read_raw_segment_times counts seconds from the start of the acquisition, sample 0, not from first_samp
             const auto first = static_cast<int>(std::floor(100.0 * raw.info.sfreq));

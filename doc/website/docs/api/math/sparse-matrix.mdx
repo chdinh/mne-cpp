@@ -38,6 +38,12 @@ for (std::size_t col = 0; col < sparseMontage.extent(1); ++col) {
 
 ## Public Methods
 
+### SparseMatrix()
+
+An empty matrix without rows and columns.
+
+---
+
 ### SparseMatrix(rows, values, inner_indices, outer_starts)
 
 The number of columns is outer_starts.size() - 1.
@@ -87,6 +93,17 @@ Throws std::invalid_argument for invalid CSC.
 - Build target: `ex_math` (runs under CTest)
 
 ## Used in examples
+
+### [ex_core_api](../../examples/core/ex_core_api.mdx)
+
+The data model (core) read from FIFF (io): measurement info, channels, digitizer, transforms, projectors, covariance, events, annotations, evoked sets and the low-level file structure.
+
+````cpp title="src/examples/ex_core_api/main.cpp, line 403"
+// 2 in row 0, column 1 and -1.5 in row 2, column 3 of a 3 x 4 matrix
+const mne::SparseMatrix<float> sparse = mne::sparse_from_entries<float>(3, 4, {{0, 1, 2.0f}, {2, 3, -1.5f}});
+const FIFFSparseMatrix fiffSparse(sparse); // to be stored by rows
+ok &= expect(fiffSparse.nonZeros() == 2 && mne::to_matrix(fiffSparse.matrix())[2, 3] == -1.5f, "FIFFSparseMatrix holds a sparse matrix and how FIFF stores it");
+````
 
 ### [ex_math](../../examples/math/ex_math.mdx)
 

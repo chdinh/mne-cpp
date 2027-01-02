@@ -144,9 +144,9 @@ void place(viz::DisplayList& figure, const viz::DisplayList& part, double x, dou
 void cancel_ctf_noise(const std::string& path)
 {
     const Raw raw = read_raw_fif(path).value();
-    MatrixXd data;
-    MatrixXd times;
-    if (raw.info.nchan == 0 || !raw.read_raw_segment(data, times) || data.cols() < 2) {
+    mne::Matrix<double> data;
+    std::vector<double> times;
+    if (raw.info.nchan == 0 || !raw.read_raw_segment(data, times) || static_cast<Eigen::Index>(data.extent(1)) < 2) {
         Log::warning("Cannot read the CTF recording {}", path);
         return;
     }
@@ -157,9 +157,15 @@ void cancel_ctf_noise(const std::string& path)
     response.comment = "CTF recording";
     response.nave = 1;
     response.first = 0;
-    response.last = static_cast<int>(data.cols()) - 1;
-    response.times = times.row(0).cast<float>();
-    response.data = data;
+    response.last = static_cast<int>(static_cast<Eigen::Index>(data.extent(1))) - 1;
+    {
+        const Eigen::RowVectorXf value = Eigen::Map<const RowVectorXd>(times.data(), std::ssize(times)).cast<float>();
+        response.times.assign(value.data(), value.data() + value.size());
+    }
+    {
+        const Eigen::MatrixXd value = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
+        response.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     EvokedSet ctf;
     ctf.info = raw.info;
     ctf.evoked.push_back(response);
@@ -167,7 +173,7 @@ void cancel_ctf_noise(const std::string& path)
     if (!ctf.compensate_to(3)) {
         return;
     }
-    const MatrixXd& compensated = ctf.evoked.front().data;
+    const Eigen::Map<const Eigen::MatrixXd> compensated(ctf.evoked.front().data.data_handle(), static_cast<Eigen::Index>(ctf.evoked.front().data.extent(0)), static_cast<Eigen::Index>(ctf.evoked.front().data.extent(1)));
 
     std::vector<Index> meg;
     meg.reserve(raw.info.chs.size());
@@ -182,37 +188,37 @@ void cancel_ctf_noise(const std::string& path)
     double before = 0.0;
     double after = 0.0;
     for (const Index c : meg) {
-        before += data.row(c).squaredNorm();
+        before += Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(c).squaredNorm();
         after += compensated.row(c).squaredNorm();
     }
-    const auto values = static_cast<double>(meg.size() * static_cast<std::size_t>(data.cols()));
+    const auto values = static_cast<double>(meg.size() * static_cast<std::size_t>(static_cast<Eigen::Index>(data.extent(1))));
     before = 1e15 * std::sqrt(before / values); // T -> fT
     after = 1e15 * std::sqrt(after / values);
     printf("CTF recording: compensation grade %d -> 3 lowers the RMS of the %d MEG channels from %.0f fT to %.0f fT.\n", grade, static_cast<int>(meg.size()), before, after);
 
     // One line per MEG channel at both grades; an invisible line spans the range of both, so they share a scale
-    std::vector<double> t(static_cast<std::size_t>(data.cols()));
+    std::vector<double> t(static_cast<std::size_t>(static_cast<Eigen::Index>(data.extent(1))));
     for (std::size_t i = 0; i < t.size(); ++i) {
-        t[i] = 1000.0 * times(0, static_cast<Index>(i));
+        t[i] = 1000.0 * times[static_cast<Index>(i)];
     }
     double low = 0.0;
     double high = 0.0;
     for (const Index c : meg) {
-        low = std::min({low, data.row(c).minCoeff(), compensated.row(c).minCoeff()});
-        high = std::max({high, data.row(c).maxCoeff(), compensated.row(c).maxCoeff()});
+        low = std::min({low, Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(c).minCoeff(), compensated.row(c).minCoeff()});
+        high = std::max({high, Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(c).maxCoeff(), compensated.row(c).maxCoeff()});
     }
     const viz::FontTextMetrics metrics(viz::FontLibrary::shared());
     const viz::Font font{"", 0.0, 13.0};
     constexpr double kWidth = 480.0;
     constexpr double kHeight = 460.0;
     viz::DisplayList figure{2.0 * kWidth, kHeight, viz::Color::white(), {}};
-    const std::array<std::pair<const MatrixXd*, std::string>, 2> panels{{{&data, std::format("grade {} (as recorded)", grade)}, {&compensated, "grade 3 (third-order gradient)"}}};
+    const std::array<std::pair<Eigen::Map<const MatrixXd>, std::string>, 2> panels{{{Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), std::format("grade {} (as recorded)", grade)}, {Eigen::Map<const MatrixXd>(compensated.data(), compensated.rows(), compensated.cols()), "grade 3 (third-order gradient)"}}};
     for (std::size_t p = 0; p < panels.size(); ++p) {
         viz::LineChart chart;
         for (const Index c : meg) {
             std::vector<double> y(t.size());
             for (std::size_t i = 0; i < y.size(); ++i) {
-                y[i] = 1e15 * (*panels[p].first)(c, static_cast<Index>(i));
+                y[i] = 1e15 * panels[p].first(c, static_cast<Index>(i));
             }
             chart.add_series(t, y);
         }

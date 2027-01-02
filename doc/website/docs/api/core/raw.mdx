@@ -25,7 +25,7 @@ class mne::Raw
 
 Continuous raw recording: [`Info`](/docs/api/core/info) plus a [`RawSource`](/docs/api/core/raw-source) that reads sample segments on demand.
 
-The source of the file format jumps straight to the samples covering the requested window, decodes them through the channel cals, the compensator and the active projectors and returns a contiguous channel × sample Eigen matrix without rescanning the file.
+The source of the file format jumps straight to the samples covering the requested window, decodes them through the channel cals, the compensator and the active projectors and returns a contiguous channel × sample matrix without rescanning the file.
 
 Open a recording and pick the MEG channels plus the trigger channel:
 
@@ -54,8 +54,8 @@ Read a window of the picked channels, in seconds or in samples:
 //   times output argument is optional
 //
 bool readSuccessful = false;
-MatrixXd data;
-MatrixXd times;
+mne::Matrix<double> data;
+std::vector<double> times;
 if (in_samples)
     readSuccessful = raw.read_raw_segment(data, times, (int)from, (int)to, picks);
 else
@@ -134,16 +134,16 @@ Like Raw.get_data in MNE-Python, start is relative to the beginning of the recor
 
 ---
 
-### read_raw_segment(data, times, from, to, sel, do_debug)
+### read_raw_segment(data, times, from, to, sel)
 
 Read a specific raw data segment.
 
 **Parameters:**
 
-- **data** : *Eigen::MatrixXd &*
+- **data** : *[Matrix](/docs/api/math/matrix)&lt; double &gt; &*
   returns the data matrix (channels x samples).
 
-- **times** : *Eigen::MatrixXd &*
+- **times** : *std::vector&lt; double &gt; &*
   returns the time values corresponding to the samples.
 
 - **from** : *std::int32_t*
@@ -154,42 +154,6 @@ Read a specific raw data segment.
 
 - **sel** : *std::span&lt; const int &gt;*
   channel selection vector (optional).
-
-- **do_debug** : *bool*
-  Print diagnostic output while reading.
-
-**Returns:**
-
-- *bool* — true if succeeded, false otherwise.
-
----
-
-### read_raw_segment(data, times, multSegment, from, to, sel, do_debug)
-
-Read a specific raw data segment.
-
-**Parameters:**
-
-- **data** : *Eigen::MatrixXd &*
-  returns the data matrix (channels x samples).
-
-- **times** : *Eigen::MatrixXd &*
-  returns the time values corresponding to the samples.
-
-- **multSegment** : *Eigen::[SparseMatrix](/docs/api/math/sparse-matrix)&lt; double &gt; &*
-  used multiplication matrix (compensator,projection,calibration).
-
-- **from** : *std::int32_t*
-  first sample to include. If omitted, defaults to the first sample in data (optional).
-
-- **to** : *std::int32_t*
-  last sample to include. If omitted, defaults to the last sample in data (optional).
-
-- **sel** : *std::span&lt; const int &gt;*
-  channel selection vector (optional).
-
-- **do_debug** : *bool*
-  Print diagnostic output while reading.
 
 **Returns:**
 
@@ -205,10 +169,10 @@ The times are acquisition times, which include first_samp / sfreq, as the return
 
 **Parameters:**
 
-- **data** : *Eigen::MatrixXd &*
+- **data** : *[Matrix](/docs/api/math/matrix)&lt; double &gt; &*
   returns the data matrix (channels x samples).
 
-- **times** : *Eigen::MatrixXd &*
+- **times** : *std::vector&lt; double &gt; &*
   returns the time values corresponding to the samples.
 
 - **from** : *double*
@@ -257,7 +221,38 @@ The spans of the annotations from the first sample, as mne.io.Raw.get_annotation
 
 **Returns:**
 
-- *std::pair&lt; Eigen::VectorXd, Eigen::VectorXd &gt;* — The onsets and the ends of the annotations in s from the first sample.
+- *std::pair&lt; std::vector&lt; double &gt;, std::vector&lt; double &gt; &gt;* — The onsets and the ends of the annotations in s from the first sample.
+
+---
+
+### read_operator(picks)
+
+The matrix that reading applies to the calibrated samples of all channels: the projector `proj` times the compensator `comp`.
+
+**Parameters:**
+
+- **picks** : *std::span&lt; const int &gt;*
+  The channels wanted, one row each; empty for all channels.
+
+**Returns:**
+
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — The operator (picks x channels), or an empty matrix if neither a projector nor a compensator is set.
+
+---
+
+### sample_times(first, count)
+
+**Parameters:**
+
+- **first** : *std::int32_t*
+  A sample number, counted as first_samp is.
+
+- **count** : *std::size_t*
+  How many samples.
+
+**Returns:**
+
+- *std::vector&lt; double &gt;* — The acquisition times of these samples in seconds, sample number / sfreq.
 
 ---
 

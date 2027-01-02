@@ -70,39 +70,19 @@ Must be called before reading data.
 
 ### read_raw_segment(first, last)
 
-Read a segment of raw data.
+Read a segment of raw data in double precision, as MNE-Python does.
 
 **Parameters:**
 
-- **first** : *long*
+- **first** : *std::int64_t*
   First sample index (0-based, inclusive).
 
-- **last** : *long*
+- **last** : *std::int64_t*
   Last sample index (0-based, exclusive).
 
 **Returns:**
 
-- *Eigen::MatrixXf* — [`Matrix`](/docs/api/math/matrix) of shape (n_channels x n_samples) in SI units; empty for an invalid range.
-
----
-
-### read_raw_segment_double(first, last)
-
-Read a segment of raw data in double precision, which [`RawReaderSource`](/docs/api/io/raw-reader-source) gives its callers.
-
-Formats that store doubles, or whose scaling to SI units MNE-Python does in double precision (EEGLAB, SNIRF), override it so the values are MNE-Python's; the default widens `read_raw_segment()`.
-
-**Parameters:**
-
-- **first** : *long*
-  First sample index (0-based, inclusive).
-
-- **last** : *long*
-  Last sample index (0-based, exclusive).
-
-**Returns:**
-
-- *Eigen::MatrixXd* — [`Matrix`](/docs/api/math/matrix) of shape (n_channels x n_samples) in SI units; empty for an invalid range.
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — [`Matrix`](/docs/api/math/matrix) of shape (n_channels x n_samples) in SI units; empty for an invalid range.
 
 ---
 
@@ -110,7 +90,7 @@ Formats that store doubles, or whose scaling to SI units MNE-Python does in doub
 
 **Returns:**
 
-- *long* — Number of samples per channel in the whole recording.
+- *std::int64_t* — Number of samples per channel in the whole recording.
 
 ---
 

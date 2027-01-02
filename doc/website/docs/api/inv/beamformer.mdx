@@ -27,7 +27,7 @@ Computed beamformer spatial filter container.
 
 ```cpp title="src/examples/ex_inv_beamformer/main.cpp"
 Covariance dataCov = noiseCov; // noise plus the two sources
-dataCov.data += g1 * g1.transpose() + g2 * g2.transpose();
+Eigen::Map<Eigen::MatrixXd>(dataCov.data.data_handle(), static_cast<Eigen::Index>(dataCov.data.extent(0)), static_cast<Eigen::Index>(dataCov.data.extent(1))) += g1 * g1.transpose() + g2 * g2.transpose();
 const Beamformer lcmv = LCMV::makeLCMV(info, fwd, dataCov, 0.05, noiseCov,
                                        BeamformerPickOri::MaxPower, BeamformerWeightNorm::UnitNoiseGain);
 const VectorXd lcmvPower = LCMV::applyLCMVCov(dataCov, lcmv).data.col(0); // one value per source
@@ -108,7 +108,7 @@ Inverse library: LCMV and DICS beamformers and the RAP-MUSIC family of dipole sc
 
 ````cpp title="src/examples/ex_inv_beamformer/main.cpp, line 263"
 Covariance dataCov = noiseCov; // noise plus the two sources
-dataCov.data += g1 * g1.transpose() + g2 * g2.transpose();
+Eigen::Map<Eigen::MatrixXd>(dataCov.data.data_handle(), static_cast<Eigen::Index>(dataCov.data.extent(0)), static_cast<Eigen::Index>(dataCov.data.extent(1))) += g1 * g1.transpose() + g2 * g2.transpose();
 const Beamformer lcmv = LCMV::makeLCMV(info, fwd, dataCov, 0.05, noiseCov,
                                        BeamformerPickOri::MaxPower, BeamformerWeightNorm::UnitNoiseGain);
 const VectorXd lcmvPower = LCMV::applyLCMVCov(dataCov, lcmv).data.col(0); // one value per source

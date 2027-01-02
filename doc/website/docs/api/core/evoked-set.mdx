@@ -173,7 +173,7 @@ For each category in the description, matching events are epoched from the raw d
 
 **Returns:**
 
-- *[EvokedSet](/docs/api/core/evoked-set)* — [`EvokedSet`](/docs/api/core/evoked-set) containing one [`Evoked`](/docs/api/core/evoked) per category, or empty set on failure.
+- *[EvokedSet](/docs/api/core/evoked-set)* — The average of each category, followed by its standard error (s / sqrt(n), with the unbiased standard deviation s of the epochs) where `AverageCategory::doStdErr` asks for it, with the aspect kind FIFFV_ASPECT_STD_ERR and the same comment; an empty set on failure.
 
 ---
 
@@ -257,15 +257,16 @@ Inverse library: equivalent current dipole fitting in a sphere model.
 EvokedSet evokedSet = read_evokeds(path_from_utf8(sampleAve)).value();
 Evoked evoked = evokedSet.evoked[0].pick_channels(StringList(fitData->ch_names.begin() + 0, fitData->ch_names.begin() + 0 + fitData->nmeg));
 evoked.info.bads.clear();
-evoked.data = field.cast<double>().replicate(1, 2);
+{
+    const Eigen::MatrixXd value = field.cast<double>().replicate(1, 2);
+    evoked.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+}
 evoked.first = 0;
 evoked.last = 1;
-evoked.times = RowVectorXf::LinSpaced(2, 0.0f, 1.0f / static_cast<float>(evoked.info.sfreq));
-evoked.nave = 1;
-EvokedSet synthetic;
-synthetic.info = evoked.info;
-synthetic.evoked.push_back(evoked);
-ok &= expect(write_evokeds(tmp.file_path("synthetic-ave.fif"), synthetic).has_value(), "EvokedSet writes the synthetic field");
+{
+    const Eigen::RowVectorXf value = RowVectorXf::LinSpaced(2, 0.0f, 1.0f / static_cast<float>(evoked.info.sfreq));
+    evoked.times.assign(value.data(), value.data() + value.size());
+}
 ````
 
 ### [ex_core_api](../../examples/core/ex_core_api.mdx)
@@ -276,7 +277,7 @@ The data model (core) read from FIFF (io): measurement info, channels, digitizer
 EvokedSet evokedSet = read_evokeds(path_from_utf8(dir + "/sample_audvis-ave.fif")).value(); // all conditions of an -ave.fif file
 const Evoked& leftAuditory = evokedSet.evoked[0];
 // mne.read_evokeds: 4 conditions, "Left Auditory" nave 55, 376 x 421 samples starting at -0.1998 s
-ok &= expect(evokedSet.evoked.size() == 4 && leftAuditory.comment == "Left Auditory" && leftAuditory.nave == 55 && leftAuditory.data.cols() == 421 && std::fabs(leftAuditory.times(0) + 0.19979521f) < 1e-6f,
+ok &= expect(evokedSet.evoked.size() == 4 && leftAuditory.comment == "Left Auditory" && leftAuditory.nave == 55 && static_cast<Eigen::Index>(leftAuditory.data.extent(1)) == 421 && std::fabs(leftAuditory.times[0] + 0.19979521f) < 1e-6f,
              "EvokedSet/Evoked: 4 conditions; Left Auditory averages 55 epochs over 421 samples");
 ````
 

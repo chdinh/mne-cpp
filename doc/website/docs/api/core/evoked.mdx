@@ -42,40 +42,6 @@ Constructs a fiff evoked data.
 
 ---
 
-### Evoked(p_Evoked)
-
-Copy constructor.
-
-**Parameters:**
-
-- **p_Evoked** : *const Evoked &*
-  Fiff evoked data which should be copied.
-
----
-
-### operator=(other)
-
-Copy assignment.
-
-Every member has value semantics, so the compiler-generated member-wise assignment is correct. It is declared explicitly because declaring a copy constructor and/or a destructor deprecates the implicitly generated one.
-
-**Parameters:**
-
-- **other** : *const [Evoked](/docs/api/core/evoked) &*
-  Object to assign from.
-
-**Returns:**
-
-- *[Evoked](/docs/api/core/evoked) &* — reference to this object.
-
----
-
-### ~Evoked()
-
-Destroys the [`Evoked`](/docs/api/core/evoked).
-
----
-
 ### ch_names()
 
 Returns list of channel names stored in fiff info -&gt; this is to stay consistent with python.
@@ -174,12 +140,12 @@ This function also iterates the nave parameter by one.
 
 **Parameters:**
 
-- **newData** : *const Eigen::MatrixXd &*
+- **newData** : *MatrixView&lt; const double &gt;*
   the new data set which is to be added to the current average.
 
 **Returns:**
 
-- *[Evoked](/docs/api/core/evoked) &* — the updated [`Evoked`](/docs/api/core/evoked).
+- *[Evoked](/docs/api/core/evoked) &* — the updated [`Evoked`](/docs/api/core/evoked); throws std::invalid_argument if the new data has another size than the average.
 
 ---
 
@@ -200,14 +166,14 @@ Applies baseline correction to the evoked data.
 
 Merges evoked data by weighted addition or subtraction (mne.combine_evoked).
 
-All data sets must have the same channels and time instants. The result carries the union of the bad channels, the weighted sum of the data, a comment such as "0.474 × A + 0.526 × B" and nave = 1 / sum(w_i^2 / nave_i), rounded to an integer as required by the FIFF format.
+All data sets must have the same channels and time instants. The result carries the union of the bad channels, the weighted sum of the data, a comment such as "0.474 × A + 0.526 × B" and nave = 1 / sum(w_i^2 / nave_i), rounded to an integer as required by the FIFF format. Standard errors of independent averages combine to the standard error of the combined average, sqrt(sum(w_i^2 * error_i^2)); averages and standard errors cannot be mixed.
 
 **Parameters:**
 
 - **evokeds** : *const std::vector&lt; [Evoked](/docs/api/core/evoked) &gt; &*
   The evoked data sets.
 
-- **weights** : *const Eigen::VectorXd &*
+- **weights** : *std::span&lt; const double &gt;*
   One weight per data set.
 
 **Returns:**
@@ -247,7 +213,7 @@ Merges evoked data with a predefined weighting strategy (weights="nave" or "equa
 
 The engine: one replay -&gt; filter -&gt; average graph, offline and in real time, swapped while it runs.
 
-````cpp title="src/examples/ex_engine/main.cpp, line 257"
+````cpp title="src/examples/ex_engine/main.cpp, line 250"
         const Evoked& x = a.evoked[i];
         const Evoked& y = b.evoked[i];
         if (x.nave != y.nave || x.data.size() != y.data.size() ||
@@ -299,7 +265,7 @@ const Info info = evoked.info;
 const Covariance noiseCov = read_cov(data + "/MEG/sample/sample_audvis-cov.fif").value().pick_channels(good).prepare_noise_cov(info, good);
 ````
 
-Also used in [ex_inverse_pwl_rap_music](../../examples/inv/ex_inverse_pwl_rap_music.mdx), [ex_inverse_rap_music](../../examples/inv/ex_inverse_rap_music.mdx), [ex_averaging](../../examples/core/ex_averaging.mdx), [ex_clustered_inverse_pwl_rap_music_raw](../../examples/inv/ex_clustered_inverse_pwl_rap_music_raw.mdx), [ex_clustered_inverse_rap_music_raw](../../examples/inv/ex_clustered_inverse_rap_music_raw.mdx), [ex_core_api](../../examples/core/ex_core_api.mdx), [ex_plot_source_estimate](../../examples/viz/ex_plot_source_estimate.mdx), [ex_roi_clustered_inverse_pwl_rap_music](../../examples/inv/ex_roi_clustered_inverse_pwl_rap_music.mdx), [ex_st_clustered_inverse_pwl_rap_music](../../examples/inv/ex_st_clustered_inverse_pwl_rap_music.mdx), [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx), [ex_bem_source_spaces](../../examples/fwd/ex_bem_source_spaces.mdx), [ex_clustered_inverse_mne](../../examples/inv/ex_clustered_inverse_mne.mdx), [ex_clustered_inverse_mne_raw](../../examples/inv/ex_clustered_inverse_mne_raw.mdx), [ex_connectivity](../../examples/connectivity/ex_connectivity.mdx), [ex_connectivity_comparison](../../examples/connectivity/ex_connectivity_comparison.mdx), [ex_engine_streams](../../examples/engine/ex_engine_streams.mdx), [ex_fiff_sniffer](../../examples/io/ex_fiff_sniffer.mdx), [ex_fiff_structure](../../examples/io/ex_fiff_structure.mdx), [ex_histogram](../../examples/inv/ex_histogram.mdx), [ex_inv_api](../../examples/inv/ex_inv_api.mdx), [ex_inv_dipole_fit](../../examples/inv/ex_inv_dipole_fit.mdx), [ex_inverse_cmne](../../examples/inv/ex_inverse_cmne.mdx), [ex_inverse_mne](../../examples/inv/ex_inverse_mne.mdx), [ex_inverse_mne_raw](../../examples/inv/ex_inverse_mne_raw.mdx), [ex_make_inverse_operator](../../examples/inv/ex_make_inverse_operator.mdx), [ex_stats](../../examples/stats/ex_stats.mdx).
+Also used in [ex_inverse_pwl_rap_music](../../examples/inv/ex_inverse_pwl_rap_music.mdx), [ex_inverse_rap_music](../../examples/inv/ex_inverse_rap_music.mdx), [ex_roi_clustered_inverse_pwl_rap_music](../../examples/inv/ex_roi_clustered_inverse_pwl_rap_music.mdx), [ex_st_clustered_inverse_pwl_rap_music](../../examples/inv/ex_st_clustered_inverse_pwl_rap_music.mdx), [ex_averaging](../../examples/core/ex_averaging.mdx), [ex_clustered_inverse_pwl_rap_music_raw](../../examples/inv/ex_clustered_inverse_pwl_rap_music_raw.mdx), [ex_clustered_inverse_rap_music_raw](../../examples/inv/ex_clustered_inverse_rap_music_raw.mdx), [ex_core_api](../../examples/core/ex_core_api.mdx), [ex_inv_api](../../examples/inv/ex_inv_api.mdx), [ex_plot_source_estimate](../../examples/viz/ex_plot_source_estimate.mdx), [ex_viz_workbench](../../examples/viz/ex_viz_workbench.mdx), [ex_bem_source_spaces](../../examples/fwd/ex_bem_source_spaces.mdx), [ex_clustered_inverse_mne](../../examples/inv/ex_clustered_inverse_mne.mdx), [ex_clustered_inverse_mne_raw](../../examples/inv/ex_clustered_inverse_mne_raw.mdx), [ex_connectivity](../../examples/connectivity/ex_connectivity.mdx), [ex_connectivity_comparison](../../examples/connectivity/ex_connectivity_comparison.mdx), [ex_engine_streams](../../examples/engine/ex_engine_streams.mdx), [ex_fiff_sniffer](../../examples/io/ex_fiff_sniffer.mdx), [ex_fiff_structure](../../examples/io/ex_fiff_structure.mdx), [ex_histogram](../../examples/inv/ex_histogram.mdx), [ex_inv_dipole_fit](../../examples/inv/ex_inv_dipole_fit.mdx), [ex_inverse_cmne](../../examples/inv/ex_inverse_cmne.mdx), [ex_inverse_mne](../../examples/inv/ex_inverse_mne.mdx), [ex_inverse_mne_raw](../../examples/inv/ex_inverse_mne_raw.mdx), [ex_make_inverse_operator](../../examples/inv/ex_make_inverse_operator.mdx), [ex_stats](../../examples/stats/ex_stats.mdx).
 
 ## Authors of this file
 

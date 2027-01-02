@@ -31,7 +31,7 @@ Drives one HPI fit (per-coil dipole localisation, coil ordering, dewar-to-head t
 
 ```cpp title="src/examples/ex_inv_hpi/main.cpp"
 HPIDataUpdater updater(info); // good MEG channels, their sensors and the digitised coil positions
-updater.prepareDataAndProjectors(segment, MatrixXd::Identity(info->nchan, info->nchan));
+updater.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(segment.data_handle(), static_cast<Eigen::Index>(segment.extent(0)), static_cast<Eigen::Index>(segment.extent(1))), MatrixXd::Identity(info->nchan, info->nchan));
 // The coil frequencies are known but not their order; the first fit with bOrderFrequencies finds it.
 const HPIModelParameters model(std::vector<int>({154, 158, 161, 166}), info->sfreq, info->linefreq, true);
 HPIFit hpi(updater.getSensors());
@@ -159,7 +159,7 @@ Compares two 4x4 transformation matrices by evaluating their rotation and transl
 
 Fit continuous HPI coils on raw data with SSP and write the head positions for comparison with MaxFilter.
 
-````cpp title="src/examples/ex_hpiFit/main.cpp, line 278"
+````cpp title="src/examples/ex_hpiFit/main.cpp, line 279"
 HPIDataUpdater hpiDataUpdater = HPIDataUpdater(pInfo);
 HPIFit HPI = HPIFit(hpiDataUpdater.getSensors());
 ````
@@ -193,8 +193,8 @@ Engine stream nodes: averaging, covariance, noise spectrum, connectivity, HPI fi
 // Fit the newest 400 samples every 200 samples, each fit starting from the last good head position
 HeadPositionStream rtHpi(hpiInfo, {.coil_frequencies = {166, 154, 161, 158}, .window = 400, .hop = 200});
 std::optional<HPIFit> fit;
-for (Index start = 0; start < hpiData.cols(); start += 100) {
-    if (auto latest = rtHpi.update(hpiData.middleCols(start, 100))) { // a fit once a hop has arrived
+for (Index start = 0; start < static_cast<Eigen::Index>(hpiData.extent(1)); start += 100) {
+    if (auto latest = rtHpi.update(Eigen::Map<const Eigen::MatrixXd>(hpiData.data_handle(), static_cast<Eigen::Index>(hpiData.extent(0)), static_cast<Eigen::Index>(hpiData.extent(1))).middleCols(start, 100))) { // a fit once a hop has arrived
         fit = std::move(latest);
     }
 }

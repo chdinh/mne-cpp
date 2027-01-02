@@ -31,8 +31,8 @@ Minimum-norm source estimates of streaming data with an operator that follows th
 CovarianceStream rtNoise(*rawInfo, 2.0);                                         // noise covariance with a 2 s half-life
 SourceEstimateStream rtInvOp(*rawInfo, megFwd, {.method = InverseMethod::dSPM}); // forward-only work happens on the first update
 MatrixXd sources;
-for (Index start = 0; start + 600 <= rawData.cols(); start += 600) { // 1 s blocks
-    const MatrixXd block = rawData.middleCols(start, 600);
+for (Index start = 0; start + 600 <= static_cast<Eigen::Index>(rawData.extent(1)); start += 600) { // 1 s blocks
+    const MatrixXd block = Eigen::Map<const Eigen::MatrixXd>(rawData.data_handle(), static_cast<Eigen::Index>(rawData.extent(0)), static_cast<Eigen::Index>(rawData.extent(1))).middleCols(start, 600);
     rtNoise.update(block);
     if (const auto noiseCov = rtNoise.covariance(); noiseCov && rtInvOp.update(*noiseCov)) {
         sources = rtInvOp.apply(block); // dSPM of the normal component, one row per source
@@ -420,8 +420,8 @@ Engine stream nodes: averaging, covariance, noise spectrum, connectivity, HPI fi
 CovarianceStream rtNoise(*rawInfo, 2.0);                                         // noise covariance with a 2 s half-life
 SourceEstimateStream rtInvOp(*rawInfo, megFwd, {.method = InverseMethod::dSPM}); // forward-only work happens on the first update
 MatrixXd sources;
-for (Index start = 0; start + 600 <= rawData.cols(); start += 600) { // 1 s blocks
-    const MatrixXd block = rawData.middleCols(start, 600);
+for (Index start = 0; start + 600 <= static_cast<Eigen::Index>(rawData.extent(1)); start += 600) { // 1 s blocks
+    const MatrixXd block = Eigen::Map<const Eigen::MatrixXd>(rawData.data_handle(), static_cast<Eigen::Index>(rawData.extent(0)), static_cast<Eigen::Index>(rawData.extent(1))).middleCols(start, 600);
     rtNoise.update(block);
     if (const auto noiseCov = rtNoise.covariance(); noiseCov && rtInvOp.update(*noiseCov)) {
         sources = rtInvOp.apply(block); // dSPM of the normal component, one row per source

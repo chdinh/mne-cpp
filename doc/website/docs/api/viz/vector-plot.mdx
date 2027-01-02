@@ -195,7 +195,7 @@ Qt widgets of viz_qt: image map, line plot and time-frequency plot of raw data.
 
 ````cpp title="src/examples/ex_plot_raw/main.cpp, line 161"
 //VectorPlot example: the first channel over time
-VectorXd dataCol = data.row(0).transpose();
+VectorXd dataCol = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(0).transpose();
 VectorXd dataColFtCm = 1e13 * dataCol;
 VectorPlot plot; // the counterpart of MATLAB's plot(v)
 plot.set_data(std::vector<double>(dataColFtCm.data(), dataColFtCm.data() + dataColFtCm.size()));

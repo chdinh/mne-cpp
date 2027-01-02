@@ -30,8 +30,7 @@ erp.info.sfreq = 100.0;
 erp.info.ch_names = {"Cz"};
 erp.first = 0;
 erp.last = 10;
-erp.data.resize(1, 11);
-erp.data << 0, 1, 2, 3, 2, 1, 0, -1, -2, -1, 0;
+erp.data = mne::Matrix<double>{{0, 1, 2, 3, 2, 1, 0, -1, -2, -1, 0}};
 ErpWindow early;
 early.stop = 0.06; // 0 to 60 ms
 const ErpPeak n1 = compute_erp_peak(erp, {}, ErpPeakMode::Negative).value().front();
@@ -54,7 +53,7 @@ const ErpFractionalArea p1Median = compute_erp_fractional_area_latency(erp, 0.5,
 
 Statistics library on small literal data sets with known answers.
 
-````cpp title="src/examples/ex_stats/main.cpp, line 241"
+````cpp title="src/examples/ex_stats/main.cpp, line 240"
 early.stop = 0.06; // 0 to 60 ms
 const ErpPeak n1 = compute_erp_peak(erp, {}, ErpPeakMode::Negative).value().front();
 const ErpArea p1Area = compute_erp_area(erp, early, ErpAreaMode::Positive).value().front();

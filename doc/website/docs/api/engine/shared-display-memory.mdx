@@ -26,9 +26,9 @@ The memory of a display ring in a named shared-memory segment: created by the pr
 // by its name and reads it, without the samples passing the control channel
 auto sharedMemory = std::make_shared<SharedDisplayMemoryProvider>();
 DisplayOutput sharedView(DisplayOutput::Settings{.decimation = 1, .picks = {eeg}, .seconds = 1.0, .name = "service/eeg", .memory = sharedMemory});
-const std::vector<SignalInfo> sharedInput{{.channels = data.rows(), .sfreq = sfreq, .info = nullptr, .geometry = {}}};
+const std::vector<SignalInfo> sharedInput{{.channels = static_cast<Eigen::Index>(data.extent(0)), .sfreq = sfreq, .info = nullptr, .geometry = {}}};
 const bool sharedPrepared = sharedView.prepare(sharedInput, 64).has_value();
-const std::vector<BlockView> sharedBlock{BlockView(data.data(), data.rows(), 64, 0, sfreq)};
+const std::vector<BlockView> sharedBlock{BlockView(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), 64, 0, sfreq)};
 const bool sharedWritten = sharedPrepared && sharedView.process(sharedBlock, {}).has_value();
 const std::string segmentName = sharedPrepared ? std::string(sharedView.ring()->memory()->name()) : std::string();
 Eigen::MatrixXd windowFrames;
@@ -148,7 +148,7 @@ if (auto windowMemory = SharedDisplayMemory::attach(segmentName)) { // in the wi
         windowRead = (*windowRing)->read(windowFrames, windowSamples);
     }
 }
-ok &= expect(sharedWritten && windowRead == 64 && windowFrames(0, 63) == data(eeg, 63),
+ok &= expect(sharedWritten && windowRead == 64 && windowFrames(0, 63) == data[eeg, 63],
              std::format("A reader attached to the shared ring '{}' by its name and read {} frames", segmentName, windowRead));
 ````
 

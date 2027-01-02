@@ -56,7 +56,7 @@ ok &= expect(summary.count == 1000 && within(summary.p50, 500e3) && within(summa
 
 The engine: one replay -&gt; filter -&gt; average graph, offline and in real time, swapped while it runs.
 
-````cpp title="src/examples/ex_engine/main.cpp, line 579"
+````cpp title="src/examples/ex_engine/main.cpp, line 572"
 const DurationSummary endToEnd = latency.summary();
 // The block has to fill and the device's output FIFO holds one block: typically at least 5.5 ms. A loaded machine
 // misses a few, and a pulse delayed past the next trigger is measured from that trigger, so only the median is bound

@@ -171,10 +171,10 @@ bool bit_identical(const EvokedSet& a, const EvokedSet& b)
         return false;
     }
     for (std::size_t i = 0; i < a.evoked.size(); ++i) {
-        const Eigen::MatrixXd& x = a.evoked[i].data;
-        const Eigen::MatrixXd& y = b.evoked[i].data;
+        const mne::Matrix<double>& x = a.evoked[i].data;
+        const mne::Matrix<double>& y = b.evoked[i].data;
         if (a.evoked[i].nave != b.evoked[i].nave || x.size() != y.size() ||
-            !std::equal(x.data(), x.data() + x.size(), y.data(), [](double u, double v) { return std::bit_cast<std::uint64_t>(u) == std::bit_cast<std::uint64_t>(v); })) {
+            !std::equal(x.data_handle(), x.data_handle() + x.size(), y.data_handle(), [](double u, double v) { return std::bit_cast<std::uint64_t>(u) == std::bit_cast<std::uint64_t>(v); })) {
             return false;
         }
     }
@@ -232,11 +232,11 @@ int main(int argc, char* argv[])
         std::println(stderr, "Cannot read {}: {}", path, raw.error().what());
         return EXIT_FAILURE;
     }
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     ok &= raw->read_raw_segment(data, times);
     const auto trigger = static_cast<int>(std::distance(raw->info.ch_names.begin(), std::ranges::find(raw->info.ch_names, "STI 014")));
-    const std::vector<int> codes = event_codes(data, trigger);
+    const std::vector<int> codes = event_codes(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), trigger);
     const double sfreq = raw->info.sfreq;
 
     //! [engine_setup_sources]
@@ -336,7 +336,7 @@ int main(int argc, char* argv[])
         const bool isParallel = name == setup.name;
         seconds[isParallel ? 1 : 0] = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         const SourceStats second = compiled->graph->source_stats("aux");
-        ok &= expect(stats && stats->samples == static_cast<std::uint64_t>(data.cols()) && stats->errors == 0 && second.samples > 0,
+        ok &= expect(stats && stats->samples == static_cast<std::uint64_t>(static_cast<Eigen::Index>(data.extent(1))) && stats->errors == 0 && second.samples > 0,
                      std::format("{}: {} blocks on {} lane(s), filters in teams of {}; the 250 Hz stream delivered {} samples ({} aligned)", name,
                                  stats ? stats->blocks : 0, compiled->graph->lanes(), compiled->graph->team("alpha"), second.samples,
                                  second.exact ? "exactly" : "nominally"));
@@ -368,9 +368,9 @@ int main(int argc, char* argv[])
     Eigen::Index channel = 0;
     double largest = 0.0;
     const Evoked& alpha = parallel->node_as<EvokedStream>("alpha_average")->evoked().evoked.front();
-    for (Eigen::Index row = 0; row < alpha.data.rows(); ++row) {
-        if (raw->info.chs[static_cast<std::size_t>(row)].kind == FIFFV_EEG_CH && alpha.data.row(row).cwiseAbs().maxCoeff() > largest) {
-            largest = alpha.data.row(row).cwiseAbs().maxCoeff();
+    for (Eigen::Index row = 0; row < static_cast<Eigen::Index>(alpha.data.extent(0)); ++row) {
+        if (raw->info.chs[static_cast<std::size_t>(row)].kind == FIFFV_EEG_CH && Eigen::Map<const Eigen::MatrixXd>(alpha.data.data_handle(), static_cast<Eigen::Index>(alpha.data.extent(0)), static_cast<Eigen::Index>(alpha.data.extent(1))).row(row).cwiseAbs().maxCoeff() > largest) {
+            largest = Eigen::Map<const Eigen::MatrixXd>(alpha.data.data_handle(), static_cast<Eigen::Index>(alpha.data.extent(0)), static_cast<Eigen::Index>(alpha.data.extent(1))).row(row).cwiseAbs().maxCoeff();
             channel = row;
         }
     }
@@ -387,8 +387,8 @@ int main(int argc, char* argv[])
         std::vector<double> ms(static_cast<std::size_t>(evoked.times.size()));
         std::vector<double> trace(ms.size());
         for (std::size_t i = 0; i < ms.size(); ++i) {
-            ms[i] = 1000.0 * evoked.times(static_cast<Eigen::Index>(i));
-            trace[i] = scale * evoked.data(channel, static_cast<Eigen::Index>(i));
+            ms[i] = 1000.0 * evoked.times[static_cast<Eigen::Index>(i)];
+            trace[i] = scale * evoked.data[channel, static_cast<Eigen::Index>(i)];
         }
         chart.add_series(ms, trace, std::format("{} {}-{} Hz", kBands[b].first, kBands[b].second.first, kBands[b].second.second), colors[b]);
     }

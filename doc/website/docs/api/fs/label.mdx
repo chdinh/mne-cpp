@@ -203,7 +203,7 @@ const Evoked evoked = read_evoked(path_from_utf8(data + "/MEG/sample/sample_audv
 
 Restrict the forward solution to selected parcellation labels and localize dipole pairs with Powell RAP-MUSIC, on simulated EEG data whose sources are known.
 
-````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 539"
+````cpp title="src/examples/ex_roi_clustered_inverse_pwl_rap_music/main.cpp, line 540"
 // The forward solution cut to four aparc.a2009s labels per hemisphere
 std::vector<Label> t_qListLabels;
 std::vector<RowVector4i> t_qListRGBAs;

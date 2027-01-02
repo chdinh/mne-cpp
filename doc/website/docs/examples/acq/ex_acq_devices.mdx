@@ -887,27 +887,27 @@ int recordSyntheticFigure(const std::filesystem::path& folder)
     const FIFFRecorderStats stats = recorder->stats();
 
     mne::Raw raw = read_raw_fif(path).value();
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
-    if (raw.empty() || !raw.read_raw_segment(data, times) || data.rows() != raw.info.nchan || data.cols() == 0) {
+    mne::Matrix<double> data;
+    std::vector<double> times;
+    if (raw.empty() || !raw.read_raw_segment(data, times) || static_cast<Eigen::Index>(data.extent(0)) != raw.info.nchan || static_cast<Eigen::Index>(data.extent(1)) == 0) {
         std::fprintf(stderr, "cannot read %s back\n", path.string().c_str());
         return 1;
     }
     std::printf("recorded %llu samples and %llu events of synthetic:// into %s, read back %lld x %lld\n",
                 static_cast<unsigned long long>(stats.samples), static_cast<unsigned long long>(stats.events), path.filename().string().c_str(),
-                static_cast<long long>(data.rows()), static_cast<long long>(data.cols()));
+                static_cast<long long>(static_cast<Eigen::Index>(data.extent(0))), static_cast<long long>(static_cast<Eigen::Index>(data.extent(1))));
 
     std::vector<TraceBuffer::ChannelSpec> channels;
-    channels.reserve(static_cast<std::size_t>(data.rows()));
-    for (Eigen::Index row = 0; row < data.rows(); ++row) {
-        const Eigen::RowVectorXd centred = data.row(row).array() - data.row(row).mean();
+    channels.reserve(static_cast<std::size_t>(static_cast<Eigen::Index>(data.extent(0))));
+    for (Eigen::Index row = 0; row < static_cast<Eigen::Index>(data.extent(0)); ++row) {
+        const Eigen::RowVectorXd centred = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(row).array() - Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(row).mean();
         const double spread = std::max(1e-30, std::sqrt(centred.squaredNorm() / static_cast<double>(centred.size())));
         const bool stim = raw.info.ch_names[static_cast<std::size_t>(row)].starts_with("STI");
         channels.push_back({.name = raw.info.ch_names[static_cast<std::size_t>(row)],
                             .type_label = {},
                             .color = stim ? Color{200, 60, 40} : Color{20, 90, 180},
                             .scale_keys = {},
-                            .default_scale = static_cast<float>(stim ? std::max(1.0, data.row(row).cwiseAbs().maxCoeff()) : 4.0 * spread)});
+                            .default_scale = static_cast<float>(stim ? std::max(1.0, Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(row).cwiseAbs().maxCoeff()) : 4.0 * spread)});
     }
     std::vector<TraceMarkers::Event> markerEvents;
     markerEvents.reserve(events.size());
@@ -917,12 +917,12 @@ int recordSyntheticFigure(const std::filesystem::path& folder)
     TraceMarkers markers;
     markers.set_events(std::move(markerEvents));
     const FontTextMetrics metrics(FontLibrary::shared());
-    FigureWriter::save(trace_panel("synthetic:// recorded with FIFFRecorder, read back from FIFF", data, raw.info.sfreq, channels, markers, 1000, 560, metrics,
+    FigureWriter::save(trace_panel("synthetic:// recorded with FIFFRecorder, read back from FIFF", Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), raw.info.sfreq, channels, markers, 1000, 560, metrics,
                                    Font{"", 0.0, 13.0}),
                        "recording",
                        std::format("{:g} s of the synthetic oddball session recorded to FIFF and read back: 8 EEG channels with the alpha "
                                    "rhythm and evoked responses after each trigger in STI 014 ({} events).",
-                                   static_cast<double>(data.cols()) / raw.info.sfreq, events.size()));
+                                   static_cast<double>(static_cast<Eigen::Index>(data.extent(1))) / raw.info.sfreq, events.size()));
     std::filesystem::remove(path);
     return 0;
 }

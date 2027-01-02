@@ -188,7 +188,7 @@ filtered ones.
 
 **Parameters:**
 
-- **epochs** : *const std::vector&lt; std::vector&lt; Eigen::MatrixXd &gt; &gt; &*
+- **epochs** : *const std::vector&lt; std::vector&lt; [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt; &gt; &*
   The epochs (channels x samples), grouped by event code.
 
 - **info** : *const [Info](/docs/api/core/info) &*
@@ -261,7 +261,7 @@ The data model (core) read from FIFF (io): measurement info, channels, digitizer
 Covariance cov = read_cov(dir + "/sample_audvis-cov.fif").value();
 const Covariance megCov = cov.pick_channels(StringList(info.ch_names.begin() + 0, info.ch_names.begin() + 0 + 306), cov.bads); // good MEG channels only
 // mne.read_cov: dim 366, nfree 15972, 2 bads, 4 projectors, C[0, 0] = 2.272355891906954e-23
-ok &= expect(cov.dim == 366 && cov.nfree == 15972 && cov.bads.size() == 2 && cov.projs.size() == 4 && near(cov.data(0, 0), 2.272355891906954e-23) && megCov.dim == 305,
+ok &= expect(cov.dim == 366 && cov.nfree == 15972 && cov.bads.size() == 2 && cov.projs.size() == 4 && near(cov.data[0, 0], 2.272355891906954e-23) && megCov.dim == 305,
              "Covariance: 366 channels, 15972 degrees of freedom, C[0,0] matches mne.read_cov");
 ````
 
@@ -272,8 +272,8 @@ Engine stream nodes: averaging, covariance, noise spectrum, connectivity, HPI fi
 ````cpp title="src/examples/ex_engine_streams/main.cpp, line 158"
 const Covariance cov = rtCov.covariance().value_or(Covariance());
 // The sample covariance as mne.compute_raw_covariance gives it: numpy.cov, nfree = samples - 1
-ok &= expect(cov.dim == 2 && cov.names == StringList{"MEG 0111", "MEG 0121"} && cov.nfree == 3999 && (cov.data - numpyCov).cwiseAbs().maxCoeff() < 1e-9 * numpyCov.cwiseAbs().maxCoeff(),
-             std::format("CovarianceStream: covariance of 4000 samples matches numpy.cov ({:.6g})", cov.data(0, 1)));
+ok &= expect(cov.dim == 2 && cov.names == StringList{"MEG 0111", "MEG 0121"} && cov.nfree == 3999 && (Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))) - numpyCov).cwiseAbs().maxCoeff() < 1e-9 * numpyCov.cwiseAbs().maxCoeff(),
+             std::format("CovarianceStream: covariance of 4000 samples matches numpy.cov ({:.6g})", cov.data[0, 1]));
 ````
 
 ### [ex_inv_api](../../examples/inv/ex_inv_api.mdx)

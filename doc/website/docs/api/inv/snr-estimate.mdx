@@ -29,7 +29,8 @@ SNR, lambda2 and predicted data of a minimum-norm estimate.
 const SNREstimate perTime = dspm.estimateSNR(evoked);     // lambda2 estimated per time point (MNE-C mne_analyze)
 const SNREstimate atSnr3 = dspm.estimateSNR(evoked, 9.0); // power SNR 9: lambda2 = mean(sing^2) / 9
 const VectorXd amplitudeSnr = perTime.SNR.cwiseSqrt();    // == mne.minimum_norm.estimate_snr's snr
-const MatrixXd residual = evoked.pick_channels(inverse.noise_cov.names).data - atSnr3.predicted;
+const Evoked picked = evoked.pick_channels(inverse.noise_cov.names);
+const MatrixXd residual = Eigen::Map<const Eigen::MatrixXd>(picked.data.data_handle(), static_cast<Eigen::Index>(picked.data.extent(0)), static_cast<Eigen::Index>(picked.data.extent(1))) - atSnr3.predicted;
 ```
 
 ---
@@ -131,7 +132,8 @@ Inverse library: minimum-norm estimates, resolution matrices, label time courses
 const SNREstimate perTime = dspm.estimateSNR(evoked);     // lambda2 estimated per time point (MNE-C mne_analyze)
 const SNREstimate atSnr3 = dspm.estimateSNR(evoked, 9.0); // power SNR 9: lambda2 = mean(sing^2) / 9
 const VectorXd amplitudeSnr = perTime.SNR.cwiseSqrt();    // == mne.minimum_norm.estimate_snr's snr
-const MatrixXd residual = evoked.pick_channels(inverse.noise_cov.names).data - atSnr3.predicted;
+const Evoked picked = evoked.pick_channels(inverse.noise_cov.names);
+const MatrixXd residual = Eigen::Map<const Eigen::MatrixXd>(picked.data.data_handle(), static_cast<Eigen::Index>(picked.data.extent(0)), static_cast<Eigen::Index>(picked.data.extent(1))) - atSnr3.predicted;
 // SNR = sum(whitened^2) / rank, the lambda2 search = MNE-C noise_regularization (both in numpy);
 // predicted = data - apply_inverse(evoked, inv, mean(sing**2) / 9, "MNE", return_residual=True)[1]
 ok &= expect(near(perTime.SNR.sum(), 146652.3428555677, 1e-6) && near(amplitudeSnr(100), std::sqrt(354.67510619465145), 1e-6) && near(perTime.lambda2.sum(), 3.26430206181887e-11, 1e-6) && near(atSnr3.lambda2(0), 0.19047619047619055, 1e-9) && near(atSnr3.predicted.cwiseAbs().sum(), 0.047335931752795365, 1e-6) && residual.rows() == 364,

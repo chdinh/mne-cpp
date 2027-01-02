@@ -501,10 +501,10 @@ int main(int argc, char* argv[])
         int iNumberRows = static_cast<int>(picks.size()); //picks.cols() 32
 
         for (int i = 0; i < std::ssize(data); ++i) {
-            matData.resize(iNumberRows, data.at(i)->data.cols());
+            matData.resize(iNumberRows, static_cast<Eigen::Index>(data.at(i)->data.extent(1)));
 
             for (int j = 0; j < iNumberRows; ++j) {
-                matData.row(j) = data.at(i)->data.row(picks[j]);
+                matData.row(j) = Eigen::Map<const Eigen::MatrixXd>(data.at(i)->data.data_handle(), static_cast<Eigen::Index>(data.at(i)->data.extent(0)), static_cast<Eigen::Index>(data.at(i)->data.extent(1))).row(picks[j]);
             }
             matDataList.push_back(matData);
         }

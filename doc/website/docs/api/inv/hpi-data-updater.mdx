@@ -23,7 +23,7 @@ Preprocesses raw HPI coil data (SSP projection, compensation, sinusoidal model f
 
 ```cpp title="src/examples/ex_inv_hpi/main.cpp"
 HPIDataUpdater updater(info); // good MEG channels, their sensors and the digitised coil positions
-updater.prepareDataAndProjectors(segment, MatrixXd::Identity(info->nchan, info->nchan));
+updater.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(segment.data_handle(), static_cast<Eigen::Index>(segment.extent(0)), static_cast<Eigen::Index>(segment.extent(1))), MatrixXd::Identity(info->nchan, info->nchan));
 // The coil frequencies are known but not their order; the first fit with bOrderFrequencies finds it.
 const HPIModelParameters model(std::vector<int>({154, 158, 161, 166}), info->sfreq, info->linefreq, true);
 HPIFit hpi(updater.getSensors());
@@ -115,7 +115,7 @@ Inverse library: continuous head position (HPI) fitting.
 
 ````cpp title="src/examples/ex_inv_hpi/main.cpp, line 296"
 HPIDataUpdater updater(info); // good MEG channels, their sensors and the digitised coil positions
-updater.prepareDataAndProjectors(segment, MatrixXd::Identity(info->nchan, info->nchan));
+updater.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(segment.data_handle(), static_cast<Eigen::Index>(segment.extent(0)), static_cast<Eigen::Index>(segment.extent(1))), MatrixXd::Identity(info->nchan, info->nchan));
 // The coil frequencies are known but not their order; the first fit with bOrderFrequencies finds it.
 const HPIModelParameters model(std::vector<int>({154, 158, 161, 166}), info->sfreq, info->linefreq, true);
 HPIFit hpi(updater.getSensors());
@@ -133,7 +133,7 @@ if (!mne::read_matrix(maxfilter, data + "/Result/ref_hpiFit_pos.txt") || maxfilt
 
 Fit continuous HPI coils on raw data with SSP and write the head positions for comparison with MaxFilter.
 
-````cpp title="src/examples/ex_hpiFit/main.cpp, line 278"
+````cpp title="src/examples/ex_hpiFit/main.cpp, line 279"
 HPIDataUpdater hpiDataUpdater = HPIDataUpdater(pInfo);
 HPIFit HPI = HPIFit(hpiDataUpdater.getSensors());
 ````

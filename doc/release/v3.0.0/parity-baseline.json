@@ -408,7 +408,7 @@
       "equivalence": "equivalent",
       "test": "test_epochs",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-10"
+      "tolerance": "1e-12 to 1e-10"
     },
     {
       "source": "classes",
@@ -2493,7 +2493,7 @@
       "equivalence": "equivalent",
       "test": "test_epochs",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-10"
+      "tolerance": "1e-12 to 1e-10"
     },
     {
       "source": "parity",
@@ -3000,7 +3000,7 @@
       "equivalence": "equivalent",
       "test": "test_io_read_raw",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-15 to 1e-06"
+      "tolerance": "1e-12 to 1e-06"
     },
     {
       "source": "parity",
@@ -3010,7 +3010,7 @@
       "equivalence": null,
       "test": "test_io_read_raw",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-15 to 1e-06"
+      "tolerance": "1e-12 to 1e-06"
     },
     {
       "source": "parity",
@@ -3030,7 +3030,7 @@
       "equivalence": "equivalent",
       "test": "test_io_read_raw",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-15 to 1e-06"
+      "tolerance": "1e-12 to 1e-06"
     },
     {
       "source": "parity",
@@ -3040,7 +3040,7 @@
       "equivalence": "equivalent",
       "test": "test_io_read_raw",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-15 to 1e-06"
+      "tolerance": "1e-12 to 1e-06"
     },
     {
       "source": "parity",
@@ -3223,7 +3223,7 @@
       "equivalence": "equivalent",
       "test": "test_epochs",
       "evidence": "cross-validated-static",
-      "tolerance": "1e-10"
+      "tolerance": "1e-12 to 1e-10"
     },
     {
       "source": "parity",

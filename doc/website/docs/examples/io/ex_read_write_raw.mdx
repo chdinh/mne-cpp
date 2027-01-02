@@ -315,7 +315,7 @@ int main(int argc, char* argv[])
         }
     }
 
-    RowVectorXd cals;
+    std::vector<double> cals;
     auto outfid = FIFFStream::start_writing_raw(parser.value("fileOut"), raw.info, cals /*, picks*/);
     if (!outfid) {
         printf("Cannot write %s\n", parser.value("fileOut").c_str());
@@ -334,8 +334,8 @@ int main(int argc, char* argv[])
     bool first_buffer = true;
 
     fiff_int_t first, last;
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
 
     for (first = from; first <= to; first += quantum) {
         last = first + quantum - 1;
@@ -357,7 +357,7 @@ int main(int argc, char* argv[])
             first_buffer = false;
         }
 
-        outfid->write_raw_buffer(data, cals);
+        outfid->write_raw_buffer(data.view(), cals);
         printf("[done]\n");
     }
 
@@ -371,8 +371,8 @@ int main(int argc, char* argv[])
         Raw copy = read_raw_fif(parser.value("fileOut")).value();
         const fiff_int_t segmentFirst = std::min(raw.first_samp + static_cast<fiff_int_t>(std::lround(30.0 * raw.info.sfreq)), raw.last_samp);
         const fiff_int_t segmentLast = std::min(segmentFirst + static_cast<fiff_int_t>(std::lround(5.0 * raw.info.sfreq)), raw.last_samp);
-        MatrixXd source;
-        MatrixXd copied;
+        mne::Matrix<double> source;
+        mne::Matrix<double> copied;
         if (raw.read_raw_segment(source, times, segmentFirst, segmentLast) && copy.read_raw_segment(copied, times, segmentFirst, segmentLast)) {
             const std::array<const char*, 10> names{"MEG 0113", "MEG 0112", "MEG 0111", "MEG 1332", "MEG 1333", "MEG 1331", "EEG 001", "EEG 002", "EOG 061", "STI 014"};
             std::vector<viz::TraceBuffer::ChannelSpec> channels;
@@ -387,8 +387,8 @@ int main(int argc, char* argv[])
                     channels.push_back(trace_channel(raw.info.chs[row], std::ranges::contains(raw.info.bads, name)));
                 }
             }
-            const MatrixXd sourceRows = source(rows, Eigen::placeholders::all);
-            const MatrixXd copiedRows = copied(rows, Eigen::placeholders::all);
+            const MatrixXd sourceRows = Eigen::Map<const Eigen::MatrixXd>(source.data_handle(), static_cast<Eigen::Index>(source.extent(0)), static_cast<Eigen::Index>(source.extent(1)))(rows, Eigen::placeholders::all);
+            const MatrixXd copiedRows = Eigen::Map<const Eigen::MatrixXd>(copied.data_handle(), static_cast<Eigen::Index>(copied.extent(0)), static_cast<Eigen::Index>(copied.extent(1)))(rows, Eigen::placeholders::all);
             const double difference = (sourceRows - copiedRows).cwiseAbs().maxCoeff() / std::max(sourceRows.cwiseAbs().maxCoeff(), 1e-30);
             viz::DisplayList figure = viz::Canvas(980, 520, viz::Color::white()).take();
             place(figure, raw_panel("Source: " + utf8_from_path(path_from_utf8(parser.value("fileIn")).filename()), channels, sourceRows, segmentFirst, raw.first_samp, raw.info.sfreq, 490, 520), 0, 0);

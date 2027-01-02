@@ -7,7 +7,7 @@ sidebar_position: 5
 
 # Class Members
 
-Index of 10511 public class members (functions, variables, typedefs, enums) across all documented classes.
+Index of 10498 public class members (functions, variables, typedefs, enums) across all documented classes.
 
 **Jump to:** [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [J](#j) · [K](#k) · [L](#l) · [M](#m) · [N](#n) · [O](#o) · [P](#p) · [Q](#q) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [V](#v) · [W](#w) · [X](#x) · [Y](#y) · [Z](#z)
 
@@ -860,7 +860,7 @@ Index of 10511 public class members (functions, variables, typedefs, enums) acro
 - **callbacks** `[fn]` in [TileWorkspace](/docs/api/viz/tile-workspace)
 - **calling_client** `[fn]` in [ControlServer](/docs/api/engine/control-server)
 - **calls** `[var]` in [NodeStats](/docs/api/engine/node-stats) — Calls of process() or of a team's process_partition() round.
-- **cals** `[var]` in [Raw](/docs/api/core/raw) — Calibration values.
+- **cals** `[var]` in [Raw](/docs/api/core/raw) — Stored-to-SI factor of each channel.
 - **camera** `[var]` in [BrainScenePane](/docs/api/viz/brain-scene-pane) — Camera of the pane.
 - **camera** `[fn]` in [BrainSnapshot](/docs/api/viz/brain-snapshot)
 - **camera_pos** `[var]` in [BrainInstanceUniforms](/docs/api/viz/brain-instance-uniforms) — Offset 64: camera position.
@@ -1709,7 +1709,6 @@ Index of 10511 public class members (functions, variables, typedefs, enums) acro
 - **create_pipeline** `[fn]` in [GPUResources](/docs/api/viz/gpu-resources) — Adds a pipeline.
 - **create_reader** `[fn]` in [BIDSRawData](/docs/api/io/bids-raw-data) — Create the appropriate format reader for a given file extension.
 - **create_source_space** `[fn]` in [SourceSpace](/docs/api/fwd/source-space) — Create a new source space with np vertices and all associated data initialized to defaults.
-- **create_sparse_rcs** `[fn]` in [FIFFSparseMatrix](/docs/api/io/fiff-sparse-matrix) — Create a sparse RCS matrix from row-based data.
 - **create_texture** `[fn]` in [GPUResources](/docs/api/viz/gpu-resources) — Adds a texture.
 - **createBarbell** `[fn]` in [MeshFactory](/docs/api/viz/mesh-factory) — Create a barbell shape (two spheres connected by a thin rod), used for MEG gradiometers.
 - **createBatchedSpheres** `[fn]` in [MeshFactory](/docs/api/viz/mesh-factory) — Create a batched mesh of identical spheres at multiple positions (used for source space points, digitizer points, etc.).
@@ -2208,7 +2207,7 @@ Index of 10511 public class members (functions, variables, typedefs, enums) acro
 - **domain** `[var]` in [StreamTimebase](/docs/api/acq/stream-timebase) — clock_domain_id(name); 0 = free-running.
 - **done** `[var]` in [InstallProgress](/docs/api/ml/install-progress) — Bytes in the partial file.
 - **done** `[var]` in [LauncherProgress](/docs/api/engine/launcher-progress) — Bytes done (download, unpack).
-- **doStdErr** `[var]` in [AverageCategory](/docs/api/core/average-category) — Compute std error of mean?
+- **doStdErr** `[var]` in [AverageCategory](/docs/api/core/average-category) — Also give the standard error of the mean, as an evoked data set of its own after the average.
 - **double_click** `[fn]` in [ButterflyFigure](/docs/api/viz/butterfly-figure) — The left button was clicked twice.
 - **double_click** `[fn]` in [SceneFigure](/docs/api/viz/scene-figure) — The left button was clicked twice.
 - **double_click** `[fn]` in [SpectrumFigure](/docs/api/viz/spectrum-figure) — The left button was clicked twice.
@@ -2386,8 +2385,6 @@ Index of 10511 public class members (functions, variables, typedefs, enums) acro
 - **effects** `[var]` in [ControlChange](/docs/api/engine/control-change) — Bits of `CommandEffect` of the entry.
 - **effects** `[var]` in [RegistryCommand](/docs/api/viz/registry-command) — E.g.
 - **eig** `[var]` in [Covariance](/docs/api/core/covariance) — [`Vector`](/docs/api/math/vector) of eigenvalues.
-- **eigen** `[fn]` in [FIFFSparseMatrix](/docs/api/io/fiff-sparse-matrix) — Mutable access to the underlying Eigen sparse matrix.
-- **eigen** `[fn]` in [FIFFSparseMatrix](/docs/api/io/fiff-sparse-matrix) — Const access to the underlying Eigen sparse matrix.
 - **eigen_fields** `[var]` in [InverseOperator](/docs/api/inv/inverse-operator) — Left singular vectors (eigenfields), channels x components.
 - **eigen_leads** `[var]` in [InverseOperator](/docs/api/inv/inverse-operator) — Right singular vectors (eigenleads), sources x components.
 - **eigen_leads_weighted** `[var]` in [InverseOperator](/docs/api/inv/inverse-operator) — True if eigenleads already include R^\{0.5\} weighting.
@@ -2618,7 +2615,6 @@ absolute).combine("mean"): `envelopeCorrelation()` of each epoch, averaged over 
 - **eventsLost** `[var]` in [StreamReaderStats](/docs/api/acq/stream-reader-stats) — [`Events`](/docs/api/core/events) this reader did not receive: overwritten, attached to lost or overrun samples, or pushed after it had acquired their sample.
 - **eventStream** `[var]` in [RecordingSessionOptions](/docs/api/acq/recording-session-options) — The stream whose events every modality gets.
 - **Evoked** `[fn]` in [Evoked](/docs/api/core/evoked) — Constructs a fiff evoked data.
-- **Evoked** `[fn]` in [Evoked](/docs/api/core/evoked) — Copy constructor.
 - **evoked** `[var]` in [EvokedSet](/docs/api/core/evoked-set) — The evoked data sets.
 - **evoked** `[fn]` in [EvokedStream](/docs/api/engine/evoked-stream)
 - **evoked** `[var]` in [FIFFFile](/docs/api/io/fiff-file) — [`Evoked`](/docs/api/core/evoked) data sets.
@@ -2795,7 +2791,7 @@ reject)` does for one data matrix.
 - **FIFFRecorder** `[fn]` in [FIFFRecorder](/docs/api/acq/fiff-recorder)
 - **FIFFRecorder** `[fn]` in [FIFFRecorder](/docs/api/acq/fiff-recorder)
 - **FIFFSparseMatrix** `[fn]` in [FIFFSparseMatrix](/docs/api/io/fiff-sparse-matrix) — Constructs an empty [`FIFFSparseMatrix`](/docs/api/io/fiff-sparse-matrix).
-- **FIFFSparseMatrix** `[fn]` in [FIFFSparseMatrix](/docs/api/io/fiff-sparse-matrix) — Constructs a [`FIFFSparseMatrix`](/docs/api/io/fiff-sparse-matrix) wrapping an existing Eigen sparse matrix.
+- **FIFFSparseMatrix** `[fn]` in [FIFFSparseMatrix](/docs/api/io/fiff-sparse-matrix) — Takes a sparse matrix over for writing it.
 - **FIFFSparseMatrix** `[fn]` in [FIFFSparseMatrix](/docs/api/io/fiff-sparse-matrix) — Default copy constructor.
 - **FIFFSparseMatrix** `[fn]` in [FIFFSparseMatrix](/docs/api/io/fiff-sparse-matrix) — Default move constructor.
 - **FIFFStream** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — Constructs a fiff stream that reads a file; `open()` opens it and reads its directory.
@@ -3295,8 +3291,6 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **fromDecomposition** `[fn]` in [SPoC](/docs/api/ml/s-po-c) — A [`SPoC`](/docs/api/ml/s-po-c) fitted elsewhere, e.g.
 - **fromDecomposition** `[fn]` in [SSD](/docs/api/ml/ssd) — An [`SSD`](/docs/api/ml/ssd) fitted elsewhere, e.g.
 - **fromDialog** `[fn]` in [HumanConsent](/docs/api/ml/human-consent)
-- **fromEigenSparse** `[fn]` in [FIFFSparseMatrix](/docs/api/io/fiff-sparse-matrix) — Create a [`FIFFSparseMatrix`](/docs/api/io/fiff-sparse-matrix) from an Eigen::SparseMatrix&lt;double&gt;.
-- **fromEigenSparse** `[fn]` in [FIFFSparseMatrix](/docs/api/io/fiff-sparse-matrix) — Create a [`FIFFSparseMatrix`](/docs/api/io/fiff-sparse-matrix) from an Eigen::SparseMatrix&lt;float&gt;.
 - **fromFloats** `[fn]` in [HDF5Value](/docs/api/io/hdf5-value)
 - **fromIntegers** `[fn]` in [HDF5Value](/docs/api/io/hdf5-value)
 - **fromMatrix** `[fn]` in [HDF5Value](/docs/api/io/hdf5-value)
@@ -4921,6 +4915,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **matPsd** `[var]` in [Spectrum](/docs/api/dsp/spectrum) — n_channels × n_freqs; one-sided PSD in unit²/Hz
 - **matPval** `[var]` in [FTest](/docs/api/stats/f-test) — p-values.
 - **matPval** `[var]` in [TTest](/docs/api/stats/t-test) — p-values.
+- **matrix** `[fn]` in [FIFFSparseMatrix](/docs/api/io/fiff-sparse-matrix)
 - **matrix** `[fn]` in [H5ioValue](/docs/api/io/h5io-value)
 - **matrix** `[fn]` in [InferenceTensor](/docs/api/ml/inference-tensor) — Borrow the row-major buffer of a 2-D tensor.
 - **matrix** `[fn]` in [InferenceTensor](/docs/api/ml/inference-tensor)
@@ -4930,7 +4925,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **matrix** `[fn]` in [SourceMorph](/docs/api/inv/source-morph)
 - **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix)
 - **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix)
-- **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix) — Writes a matrix row by row, as numpy.array([[...], [...]]): `[`Matrix`](/docs/api/math/matrix)&lt;int&gt;\{\{10, 0, 1\}, \{20, 1, 0\}\}`.
+- **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix) — Writes a matrix row by row, as numpy.array([[...], [...]]): `\{\{10, 0, 1\}, \{20, 1, 0\}\}` has two rows.
 - **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix)
 - **Matrix** `[fn]` in [Matrix](/docs/api/math/matrix)
 - **Matrix** `[type]` in [SweepBuffer](/docs/api/viz/sweep-buffer) — A layer: channels x window samples, row-major so that a channel's samples are contiguous.
@@ -5657,7 +5652,6 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **openWindow** `[fn]` in [WorkbenchWindow](/docs/api/viz-qt/workbench-window) — Opens a top-level window showing `client`, e.g.
 - **operations** `[fn]` in [Engine](/docs/api/engine/engine-class)
 - **operator bool** `[fn]` in [StreamExpected](/docs/api/acq/stream-expected)
-- **operator const Eigen::SparseMatrix&lt; float &gt; &** `[fn]` in [FIFFSparseMatrix](/docs/api/io/fiff-sparse-matrix) — Implicit conversion to const Eigen::SparseMatrix&lt;float&gt;&.
 - **operator MatrixView&lt; const Scalar &gt;** `[fn]` in [Matrix](/docs/api/math/matrix)
 - **operator MatrixView&lt; const Scalar &gt;** `[fn]` in [Matrix](/docs/api/math/matrix)
 - **operator MatrixView&lt; Scalar &gt;** `[fn]` in [Matrix](/docs/api/math/matrix)
@@ -5742,7 +5736,6 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **operator=** `[fn]` in [EDFWriter](/docs/api/io/edf-writer)
 - **operator=** `[fn]` in [EEGSphereModelSet](/docs/api/fwd/eeg-sphere-model-set)
 - **operator=** `[fn]` in [EEGSphereModelSet](/docs/api/fwd/eeg-sphere-model-set)
-- **operator=** `[fn]` in [Evoked](/docs/api/core/evoked) — Copy assignment.
 - **operator=** `[fn]` in [EvokedSet](/docs/api/core/evoked-set) — Copy assignment.
 - **operator=** `[fn]` in [FIFFId](/docs/api/io/fiff-id) — Copy assignment.
 - **operator=** `[fn]` in [FIFFRawWriter](/docs/api/io/fiff-raw-writer)
@@ -6871,24 +6864,18 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **read_meas_info_base** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — python read_forward_meas_info
 - **read_mon** `[fn]` in [ChannelSelectionFile](/docs/api/channels/channel-selection-file) — Reads a Brainstorm .mon file: the group name, then one `"channel : expression"` line per channel.
 - **read_named_matrix** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — fiff_read_named_matrix
+- **read_operator** `[fn]` in [Raw](/docs/api/core/raw) — The matrix that reading applies to the calibrated samples of all channels: the projector `proj` times the compensator `comp`.
 - **read_outputs** `[var]` in [CompileOptions](/docs/api/engine/compile-options) — The outputs read from outside the graph, each a node id and its port (empty: its only output), e.g.
 - **read_proj** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — Read the SSP data under a given directory node.
-- **read_raw_segment** `[fn]` in [BCI2000Reader](/docs/api/io/bci2000-reader) — Read a segment of raw data.
-- **read_raw_segment** `[fn]` in [BrainVisionReader](/docs/api/io/brain-vision-reader) — Read a segment of raw data.
-- **read_raw_segment** `[fn]` in [EDFReader](/docs/api/io/edf-reader) — Read a segment of raw data.
-- **read_raw_segment** `[fn]` in [EEGLABReader](/docs/api/io/eeglab-reader) — Read a segment of raw data.
-- **read_raw_segment** `[fn]` in [MEFReader](/docs/api/io/mef-reader) — Read a segment of raw data.
+- **read_raw_segment** `[fn]` in [BCI2000Reader](/docs/api/io/bci2000-reader) — Read a segment of raw data in double precision, as MNE-Python does.
+- **read_raw_segment** `[fn]` in [BrainVisionReader](/docs/api/io/brain-vision-reader) — Read a segment of raw data in double precision, as MNE-Python does.
+- **read_raw_segment** `[fn]` in [EDFReader](/docs/api/io/edf-reader) — Read a segment of raw data in double precision, as MNE-Python does.
+- **read_raw_segment** `[fn]` in [EEGLABReader](/docs/api/io/eeglab-reader) — Read a segment of raw data in double precision, as MNE-Python does.
+- **read_raw_segment** `[fn]` in [MEFReader](/docs/api/io/mef-reader) — Read a segment of raw data in double precision, as MNE-Python does.
 - **read_raw_segment** `[fn]` in [Raw](/docs/api/core/raw) — Read a specific raw data segment.
-- **read_raw_segment** `[fn]` in [Raw](/docs/api/core/raw) — Read a specific raw data segment.
-- **read_raw_segment** `[fn]` in [RawReader](/docs/api/io/raw-reader) — Read a segment of raw data.
-- **read_raw_segment** `[fn]` in [SNIRFReader](/docs/api/io/snirf-reader) — Read a segment of raw data.
-- **read_raw_segment** `[fn]` in [XDFReader](/docs/api/io/xdf-reader) — Read a segment of raw data.
-- **read_raw_segment_double** `[fn]` in [EDFReader](/docs/api/io/edf-reader) — Read a segment of raw data in double precision, which [`RawReaderSource`](/docs/api/io/raw-reader-source) gives its callers.
-- **read_raw_segment_double** `[fn]` in [EEGLABReader](/docs/api/io/eeglab-reader) — Read a segment of raw data in double precision, which [`RawReaderSource`](/docs/api/io/raw-reader-source) gives its callers.
-- **read_raw_segment_double** `[fn]` in [MEFReader](/docs/api/io/mef-reader) — Read a segment of raw data in double precision, which [`RawReaderSource`](/docs/api/io/raw-reader-source) gives its callers.
-- **read_raw_segment_double** `[fn]` in [RawReader](/docs/api/io/raw-reader) — Read a segment of raw data in double precision, which [`RawReaderSource`](/docs/api/io/raw-reader-source) gives its callers.
-- **read_raw_segment_double** `[fn]` in [SNIRFReader](/docs/api/io/snirf-reader) — Read a segment of raw data in double precision, which [`RawReaderSource`](/docs/api/io/raw-reader-source) gives its callers.
-- **read_raw_segment_double** `[fn]` in [XDFReader](/docs/api/io/xdf-reader) — Read a segment of raw data in double precision, which [`RawReaderSource`](/docs/api/io/raw-reader-source) gives its callers.
+- **read_raw_segment** `[fn]` in [RawReader](/docs/api/io/raw-reader) — Read a segment of raw data in double precision, as MNE-Python does.
+- **read_raw_segment** `[fn]` in [SNIRFReader](/docs/api/io/snirf-reader) — Read a segment of raw data in double precision, as MNE-Python does.
+- **read_raw_segment** `[fn]` in [XDFReader](/docs/api/io/xdf-reader) — Read a segment of raw data in double precision, as MNE-Python does.
 - **read_raw_segment_times** `[fn]` in [Raw](/docs/api/core/raw) — Reads the samples of a time window.
 - **read_recording** `[fn]` in [BIDSDataset](/docs/api/io/bids-dataset) — Reads what the sidecars of one data file say.
 - **read_samples** `[fn]` in [Raw](/docs/api/core/raw) — Read a calibrated sample window into a channels-by-samples matrix.
@@ -7443,6 +7430,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **sample_level** `[fn]` in [SoftwareBindings](/docs/api/viz/software-bindings) — Samples a mip level of a texture, as GLSL's textureLod(): the levels halve the size (at least one texel), each texel the mean of the base texels it covers; a fractional level blends the two levels around it.
 - **sample_rate** `[fn]` in [TraceBuffer](/docs/api/viz/trace-buffer)
 - **sample_stride** `[fn]` in [RawBlockView](/docs/api/io/raw-block-view)
+- **sample_times** `[fn]` in [Raw](/docs/api/core/raw)
 - **sample_to_x** `[fn]` in [TraceBrowserClient](/docs/api/viz/trace-browser-client)
 - **sampleAlignment** `[var]` in [StreamTimebase](/docs/api/acq/stream-timebase) — Step in samples on which this stream can schedule.
 - **sampleAt** `[fn]` in [ClockModel](/docs/api/acq/clock-model)
@@ -8892,6 +8880,7 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **sparse** `[fn]` in [H5ioValue](/docs/api/io/h5io-value)
 - **sparseIndices** `[fn]` in [H5ioValue](/docs/api/io/h5io-value)
 - **sparseIndptr** `[fn]` in [H5ioValue](/docs/api/io/h5io-value)
+- **SparseMatrix** `[fn]` in [SparseMatrix](/docs/api/math/sparse-matrix) — An empty matrix without rows and columns.
 - **SparseMatrix** `[fn]` in [SparseMatrix](/docs/api/math/sparse-matrix) — The number of columns is outer_starts.size() - 1.
 - **sparseShape** `[fn]` in [H5ioValue](/docs/api/io/h5io-value)
 - **spatialDispersion** `[fn]` in [ResolutionMatrix](/docs/api/inv/resolution-matrix) — Spatial dispersion of one estimate: the amplitude-weighted mean distance from the peak, SD = sum_k \|a_k\| * d(k, peak) / sum_k \|a_k\|.
@@ -9646,7 +9635,6 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **toDoubleMatrix** `[fn]` in [InferenceTensor](/docs/api/ml/inference-tensor)
 - **toDoubles** `[fn]` in [HDF5Value](/docs/api/io/hdf5-value)
 - **toEigen** `[fn]` in [MorphMap](/docs/api/fwd/morph-map) — Returns the map as a matrix that takes source vertex values to destination vertices.
-- **toEigenSparse** `[fn]` in [FIFFSparseMatrix](/docs/api/io/fiff-sparse-matrix) — Convert to Eigen::SparseMatrix&lt;double&gt; (cast from float).
 - **toFloatMatrix** `[fn]` in [InferenceTensor](/docs/api/ml/inference-tensor)
 - **toggle** `[fn]` in [ItemTree](/docs/api/viz/item-tree) — Expands a collapsed node and collapses an expanded one, as a click on its marker does.
 - **Toggle** `[enum]` in [TraceBrowserClient](/docs/api/viz/trace-browser-client) — A display setting the keyboard or the scroll-mode button toggles.
@@ -10494,7 +10482,6 @@ h_freq, measure): the sources correlated with each EOG channel (band-pass `l_fre
 - **write_position** `[fn]` in [SweepBuffer](/docs/api/viz/sweep-buffer)
 - **write_proj** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — fiff_write_proj
 - **write_raw** `[fn]` in [FIFFFile](/docs/api/io/fiff-file) — Writes one raw data set to a FIFF file.
-- **write_raw_buffer** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — fiff_write_raw_buffer
 - **write_raw_buffer** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — fiff_write_raw_buffer
 - **write_raw_buffer** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — fiff_write_raw_buffer
 - **write_rt_command** `[fn]` in [FIFFStream](/docs/api/io/fiff-stream) — Writes a real-time command.

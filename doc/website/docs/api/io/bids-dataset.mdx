@@ -180,7 +180,7 @@ Reads what the sidecars of one data file say.
 
 BIDS in io (io/bids): paths, sidecar TSVs, BrainVision/EDF readers and a raw-data round trip.
 
-````cpp title="src/examples/ex_bids/main.cpp, line 260"
+````cpp title="src/examples/ex_bids/main.cpp, line 256"
 // The written dataset as a whole, from its sidecars alone: its subjects and each recording's metadata
 const Expected<BIDSDataset> dataset = BIDSDataset::read(out.path());
 const std::vector<std::string> subjects = BIDSDataset::entity_values(out.path(), "subject");

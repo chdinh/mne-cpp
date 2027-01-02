@@ -33,7 +33,7 @@ classDiagram
 
 ## Public Methods
 
-### read_segment(raw, data, times, multSegment, from, to, sel, do_debug)
+### read_segment(raw, data, times, from, to, sel)
 
 Reads a segment from the data buffers of the file, calibrated, compensated and projected as the raw data prescribes.
 
@@ -42,26 +42,20 @@ Reads a segment from the data buffers of the file, calibrated, compensated and p
 - **raw** : *const [Raw](/docs/api/core/raw) &*
   The raw data.
 
-- **data** : *Eigen::MatrixXd &*
+- **data** : *[Matrix](/docs/api/math/matrix)&lt; double &gt; &*
   The data matrix (channels x samples).
 
-- **times** : *Eigen::MatrixXd &*
-  Acquisition time in seconds (1 x samples), absolute sample number divided by sfreq.
+- **times** : *std::vector&lt; double &gt; &*
+  Acquisition time in seconds, absolute sample number divided by sfreq.
 
-- **multSegment** : *Eigen::[SparseMatrix](/docs/api/math/sparse-matrix)&lt; double &gt; &*
-  The multiplication matrix used (compensator, projection, calibration).
-
-- **from** : *fiff_int_t*
+- **from** : *std::int32_t*
   First sample to include; -1 for the first sample of the data.
 
-- **to** : *fiff_int_t*
+- **to** : *std::int32_t*
   Last sample to include; -1 for the last sample of the data.
 
 - **sel** : *std::span&lt; const int &gt;*
   Channel selection; empty for all channels.
-
-- **do_debug** : *bool*
-  Print diagnostic output while reading.
 
 **Returns:**
 

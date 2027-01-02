@@ -28,7 +28,7 @@ Spatiotemporal LSTM Networks" (2021), [https://doi.org/10.3389/fnins.2021.552666
 
 ```cpp title="src/examples/ex_inverse_cmne/main.cpp"
 const MatrixXd sourceCov; // Implicit identity prior, scaled to the retained noise rank.
-CMNE cmne = CMNE::compute(Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * evoked.data, Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))), projectedNoise, sourceCov, settings);
+CMNE cmne = CMNE::compute(Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))), Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))), projectedNoise, sourceCov, settings);
 if (cmne.stcDspm.empty()) {
     std::println(stderr, "Cannot whiten the projected sample data. Check the noise covariance and sensor units.");
     return 1;
@@ -40,7 +40,7 @@ if (cmne.stcCmne.empty()) {
 for (SourceEstimate* stc : {&cmne.stcDspm, &cmne.stcSensing, &cmne.stcCmne}) {
     stc->vertices = vertices; // compute() knows neither the source space nor the sampling
     stc->nVerticesLh = nLh;
-    stc->tmin = evoked.times(0);
+    stc->tmin = evoked.times[0];
     stc->tstep = 1.0f / evoked.info.sfreq;
 }
 ```

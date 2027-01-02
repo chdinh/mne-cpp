@@ -122,7 +122,6 @@ The documented classes this example uses most:
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE GLOBAL METHODS
@@ -165,17 +164,16 @@ void place(viz::DisplayList& figure, const viz::DisplayList& panel, double x, do
  * One channel of a round trip: row @p row of the original segment as a solid line and of the segment read back
  * from the written copy dashed on top, scaled by @p scale into the unit of @p yLabel.
  */
-viz::DisplayList overlay(const std::string& title, const MatrixXf& original, const MatrixXf& readBack, Index row, double sfreq,
+viz::DisplayList overlay(const std::string& title, const mne::Matrix<double>& original, const mne::Matrix<double>& readBack, std::size_t row, double sfreq,
                          double scale, const std::string& yLabel, const viz::TextMetrics& metrics, const viz::Font& font)
 {
-    std::vector<double> t(static_cast<std::size_t>(original.cols()));
+    std::vector<double> t(static_cast<std::size_t>(original.extent(1)));
     std::vector<double> before(t.size());
     std::vector<double> after(t.size());
-    for (Index i = 0; i < original.cols(); ++i) {
-        const auto k = static_cast<std::size_t>(i);
-        t[k] = static_cast<double>(i) / sfreq;
-        before[k] = scale * original(row, i);
-        after[k] = i < readBack.cols() && row < readBack.rows() ? scale * readBack(row, i) : 0.0;
+    for (std::size_t k = 0; k < original.extent(1); ++k) {
+        t[k] = static_cast<double>(k) / sfreq;
+        before[k] = scale * original[row, k];
+        after[k] = k < readBack.extent(1) && row < readBack.extent(0) ? scale * readBack[row, k] : 0.0;
     }
     viz::LineChart chart;
     chart.set_title(title);
@@ -230,11 +228,11 @@ int main(int argc, char* argv[])
     //! [brain_vision_reader_usage]
     BrainVisionReader brainVision;
     const bool bvOpen = brainVision.open(vhdr);
-    const MatrixXf bvHead = brainVision.read_raw_segment(0, 200); // calibrated, volts
+    const mne::Matrix<double> bvHead = brainVision.read_raw_segment(0, 200); // calibrated, volts
     //! [brain_vision_reader_usage]
     // mne.io.read_raw_brainvision: 32 channels at 1000 Hz, 7900 samples; data[0, 0] = -23.5 uV, data[5, 100] = 38.5 uV
-    ok &= expect(bvOpen && brainVision.channel_count() == 32 && brainVision.sample_count() == 7900 && brainVision.sfreq() == 1000.0f && near(bvHead(0, 0), -2.35e-5, 1e-4) && near(bvHead(5, 100), 3.85e-5, 1e-4),
-                 std::format("BrainVision: {} x {} samples, (0,0) = {:g} V match mne", brainVision.channel_count(), brainVision.sample_count(), bvHead(0, 0)));
+    ok &= expect(bvOpen && brainVision.channel_count() == 32 && brainVision.sample_count() == 7900 && brainVision.sfreq() == 1000.0f && near(bvHead[0, 0], -2.35e-5, 1e-4) && near(bvHead[5, 100], 3.85e-5, 1e-4),
+                 std::format("BrainVision: {} x {} samples, (0,0) = {:g} V match mne", brainVision.channel_count(), brainVision.sample_count(), bvHead[0, 0]));
 
     //! [brain_vision_metadata]
     const std::vector<BrainVisionChannelInfo>& bvChannels = brainVision.channel_infos(); // name, resolution, unit per Ch<n>= line
@@ -248,11 +246,11 @@ int main(int argc, char* argv[])
     std::unique_ptr<RawReader> edf = BIDSRawData::create_reader(".edf"); // or construct EDFReader directly
     const bool edfOpen = edf->open(BIDSPath(root, "02", "01", "rest", "eeg", "eeg", ".edf").file_path());
     const mne::Info edfInfo = edf->info();
-    const MatrixXf edfHead = edf->read_raw_segment(0, 201);
+    const mne::Matrix<double> edfHead = edf->read_raw_segment(0, 201);
     //! [edf_reader_usage]
     // mne.io.read_raw_edf: 25 channels at 128 Hz, 1228 samples, first channel "EEG Fp1"; data[3, 200] = 0.1757724
-    ok &= expect(edfOpen && dynamic_cast<EDFReader*>(edf.get()) != nullptr && edf->format_name() == "EDF" && edfInfo.nchan == 25 && edfInfo.ch_names.front() == "EEG Fp1" && edf->sample_count() == 1228 && near(edfHead(0, 0), 0.17594066, 1e-5) && near(edfHead(3, 200), 0.17577240650034331, 1e-5),
-                 std::format("EDF: {} channels, {} samples, (3,200) = {:.8g} V match mne", edfInfo.nchan, edf->sample_count(), edfHead(3, 200)));
+    ok &= expect(edfOpen && dynamic_cast<EDFReader*>(edf.get()) != nullptr && edf->format_name() == "EDF" && edfInfo.nchan == 25 && edfInfo.ch_names.front() == "EEG Fp1" && edf->sample_count() == 1228 && near(edfHead[0, 0], 0.17594066, 1e-5) && near(edfHead[3, 200], 0.17577240650034331, 1e-5),
+                 std::format("EDF: {} channels, {} samples, (3,200) = {:.8g} V match mne", edfInfo.nchan, edf->sample_count(), edfHead[3, 200]));
 
     //! [edf_channel_info]
     const std::vector<EDFChannelInfo>& edfChannels = static_cast<EDFReader*>(edf.get())->measurement_channel_infos(); // header fields per signal
@@ -263,13 +261,13 @@ int main(int argc, char* argv[])
 
     //! [read_raw_usage]
     const mne::Expected<mne::Raw> edfRaw = mne::read_raw(BIDSPath(root, "02", "01", "rest", "eeg", "eeg", ".edf").file_path()); // reader chosen from the extension
-    MatrixXd edfSamples;
-    MatrixXd edfSampleTimes;
+    mne::Matrix<double> edfSamples;
+    std::vector<double> edfSampleTimes;
     const bool edfRead = edfRaw && edfRaw->read_raw_segment(edfSamples, edfSampleTimes, 0, 200); // samples 0..200, in volts
     //! [read_raw_usage]
     // mne.io.read_raw(...).get_data(stop=201): the same samples as the reader, data[3, 200] = 0.1757724
-    ok &= expect(edfRead && edfRaw->info.nchan == 25 && edfSamples.cols() == 201 && near(edfSamples(3, 200), 0.17577240650034331, 1e-5) && edfSampleTimes(0, 200) == 200.0 / 128.0,
-                 std::format("read_raw: {} channels, (3,200) = {:.8g} V match mne", edfRaw ? edfRaw->info.nchan : 0, edfRead ? edfSamples(3, 200) : 0.0));
+    ok &= expect(edfRead && edfRaw->info.nchan == 25 && edfSamples.extent(1) == 201 && near(edfSamples[3, 200], 0.17577240650034331, 1e-5) && edfSampleTimes[200] == 200.0 / 128.0,
+                 std::format("read_raw: {} channels, (3,200) = {:.8g} V match mne", edfRaw ? edfRaw->info.nchan : 0, edfRead ? edfSamples[3, 200] : 0.0));
 
     //! [bids_raw_data_read]
     BIDSRawData data = BIDSRawData::read(ieeg); // raw data plus channels, events, electrodes and sidecar metadata
@@ -299,34 +297,32 @@ int main(int argc, char* argv[])
     const BIDSPath edfWritten = edfData.write(BIDSPath(out.path(), "02", "01", "rest", "eeg", "eeg", ".edf"),
                                               BIDSPath(root, "02", "01", "rest", "eeg", "eeg", ".edf").file_path(), options);
     const BIDSRawData edfReadBack = BIDSRawData::read(edfWritten);
-    const MatrixXf bvOriginal = brainVision.read_raw_segment(0, 2000); // 2 s
-    const MatrixXf bvCopy = readBack.reader ? readBack.reader->read_raw_segment(0, 2000) : MatrixXf();
-    const MatrixXf edfOriginal = edf->read_raw_segment(0, 512); // 4 s
-    const MatrixXf edfCopy = edfReadBack.reader ? edfReadBack.reader->read_raw_segment(0, 512) : MatrixXf();
-    const bool sameShape = bvCopy.rows() == bvOriginal.rows() && bvCopy.cols() == bvOriginal.cols() && edfCopy.rows() == edfOriginal.rows() &&
-        edfCopy.cols() == edfOriginal.cols();
-    const float bvDiff = sameShape ? (bvCopy - bvOriginal).cwiseAbs().maxCoeff() : -1.0f;
-    const float edfDiff = sameShape ? (edfCopy - edfOriginal).cwiseAbs().maxCoeff() : -1.0f;
-    ok &= expect(edfReadBack.is_valid() && sameShape && bvDiff == 0.0f && edfDiff == 0.0f,
-                 std::format("BrainVision and EDF copies read back the original samples (max difference {:g} and {:g})", bvDiff, edfDiff));
+    const mne::Matrix<double> bvOriginal = brainVision.read_raw_segment(0, 2000); // 2 s
+    const mne::Matrix<double> bvCopy = readBack.reader ? readBack.reader->read_raw_segment(0, 2000) : mne::Matrix<double>();
+    const mne::Matrix<double> edfOriginal = edf->read_raw_segment(0, 512); // 4 s
+    const mne::Matrix<double> edfCopy = edfReadBack.reader ? edfReadBack.reader->read_raw_segment(0, 512) : mne::Matrix<double>();
+    const bool sameBrainVision = bvCopy == bvOriginal;
+    const bool sameEdf = edfCopy == edfOriginal;
+    ok &= expect(edfReadBack.is_valid() && sameBrainVision && sameEdf,
+                 std::format("BrainVision copy: {}, EDF copy: {}", sameBrainVision ? "the original samples" : "other samples", sameEdf ? "the original samples" : "other samples"));
 
     //! [bids_round_trip_figure]
     // Three channels of each recording: the original and the copy read back from the written dataset on top
-    if (sameShape) {
+    if (sameBrainVision && sameEdf) {
         const viz::FontTextMetrics metrics(viz::FontLibrary::shared());
         const viz::Font font{"", 0.0, 13.0};
         viz::DisplayList figure;
-        const std::vector<Index> bvRows = {0, 5, 12};
-        const std::vector<Index> edfRows = {0, 3, 10};
+        const std::vector<std::size_t> bvRows = {0, 5, 12};
+        const std::vector<std::size_t> edfRows = {0, 3, 10};
         for (std::size_t k = 0; k < bvRows.size(); ++k) {
-            const Index bvRow = std::min<Index>(bvRows[k], bvOriginal.rows() - 1);
-            const Index edfRow = std::min<Index>(edfRows[k], edfOriginal.rows() - 1);
+            const std::size_t bvRow = std::min(bvRows[k], bvOriginal.extent(0) - 1);
+            const std::size_t edfRow = std::min(edfRows[k], edfOriginal.extent(0) - 1);
             place(figure,
-                  overlay(std::format("BrainVision {}", bvChannels[static_cast<std::size_t>(bvRow)].name), bvOriginal, bvCopy, bvRow,
+                  overlay(std::format("BrainVision {}", bvChannels[bvRow].name), bvOriginal, bvCopy, bvRow,
                           brainVision.sfreq(), 1e6, "\xC2\xB5V", metrics, font),
                   0.0, 230.0 * static_cast<double>(k));
             place(figure,
-                  overlay(std::format("EDF {}", edfInfo.ch_names[static_cast<std::size_t>(edfRow)]), edfOriginal, edfCopy, edfRow, edf->sfreq(),
+                  overlay(std::format("EDF {}", edfInfo.ch_names[edfRow]), edfOriginal, edfCopy, edfRow, edf->sfreq(),
                           1.0, "V", metrics, font),
                   560.0, 230.0 * static_cast<double>(k));
         }

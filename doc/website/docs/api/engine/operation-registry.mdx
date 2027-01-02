@@ -164,14 +164,14 @@ Checks every node of a graph against the schema of its op type: the op type is r
 
 The engine: one replay -&gt; filter -&gt; average graph, offline and in real time, swapped while it runs.
 
-````cpp title="src/examples/ex_engine/main.cpp, line 433"
+````cpp title="src/examples/ex_engine/main.cpp, line 426"
 peakSchema.op_type = "ex_evoked_peak";
 peakSchema.input_ports = {{"evoked", PortDataKind::Evoked, true, "Evoked response"}};
 peakSchema.output_ports = {{"peak", PortDataKind::Custom, true, "Largest absolute value"}};
 OperationRegistry::instance().register_op(peakSchema);
 OperationRegistry::instance().register_op_func("ex_evoked_peak", [](const PortValues& inputs, const JSONObject&) -> PortValues {
     const auto& evoked = std::any_cast<const std::shared_ptr<const Evoked>&>(inputs.at("evoked"));
-    return {{"peak", evoked->data.cwiseAbs().maxCoeff()}};
+    return {{"peak", Eigen::Map<const Eigen::MatrixXd>(evoked->data.data_handle(), static_cast<Eigen::Index>(evoked->data.extent(0)), static_cast<Eigen::Index>(evoked->data.extent(1))).cwiseAbs().maxCoeff()}};
 });
 const DataHandle response = engine.put("first_event", std::make_shared<const Evoked>(liveAverage->evoked().evoked.front()));
 const auto peak = engine.dispatch({.command = "ex_evoked_peak", .inputs = {{"evoked", response}}, .id = "peak"});

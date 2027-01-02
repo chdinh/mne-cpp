@@ -53,7 +53,7 @@ Compute [`DICS`](/docs/api/inv/dics) beamformer spatial filters for one or more 
 - **forward** : *const [Forward](/docs/api/fwd/forward) &*
   [`Forward`](/docs/api/fwd/forward) solution containing the leadfield.
 
-- **csdMatrices** : *const std::vector&lt; Eigen::MatrixXd &gt; &*
+- **csdMatrices** : *const std::vector&lt; [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt; &*
   Cross-spectral density matrices, one per frequency bin. Each is (n_channels, n_channels), may be complex.
 
 - **frequencies** : *const Eigen::VectorXd &*
@@ -94,7 +94,7 @@ power_i(f) = trace(W_f_i @ CSD_f @ W_f_i^T)
 
 **Parameters:**
 
-- **csdMatrices** : *const std::vector&lt; Eigen::MatrixXd &gt; &*
+- **csdMatrices** : *const std::vector&lt; [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt; &*
   CSD matrices (one per frequency).
 
 - **frequencies** : *const Eigen::VectorXd &*
@@ -117,7 +117,7 @@ This is an approximate application — for accurate frequency-domain source esti
 
 **Parameters:**
 
-- **data** : *const Eigen::MatrixXd &*
+- **data** : *mne::MatrixView&lt; const double &gt;*
   Data matrix (n_channels, n_times).
 
 - **tmin** : *float*
@@ -144,7 +144,7 @@ Apply [`DICS`](/docs/api/inv/dics) beamformer to each epoch in a list.
 
 **Parameters:**
 
-- **epochs** : *const std::vector&lt; Eigen::MatrixXd &gt; &*
+- **epochs** : *const std::vector&lt; [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt; &*
   List of epoch data matrices (n_channels x n_times each).
 
 - **tmin** : *float*

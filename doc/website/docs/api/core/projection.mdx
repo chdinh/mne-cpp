@@ -245,10 +245,10 @@ For each of gradiometers, magnetometers and EEG (bad channels excluded) the lead
 
 BEM surfaces, surface projection, ICP and source spaces (fwd), and epochs (core).
 
-````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 509"
-const std::filesystem::path eveName = tmp.file_path("audvis-eve.fif");
+````cpp title="src/examples/ex_bem_source_spaces/main.cpp, line 511"
 const bool eventsWritten = write_events_fif(eveName, events).has_value();
-const MatrixXi eventsBack = Eigen::Map<const Eigen::MatrixXi>(read_events(eveName).value().events.data_handle(), static_cast<Eigen::Index>(read_events(eveName).value().events.extent(0)), static_cast<Eigen::Index>(read_events(eveName).value().events.extent(1)));
+const mne::Matrix<int> stored = read_events(eveName).value().events;
+const MatrixXi eventsBack = Eigen::Map<const Eigen::MatrixXi>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1)));
 std::vector<Projection> projs = raw.info.projs; // stored inactive in the raw file
 Projection::activate_projs(projs);
 mne::Matrix<double> ssp; // like mne._fiff.proj.make_projector(info['projs'], ch_names, bads)

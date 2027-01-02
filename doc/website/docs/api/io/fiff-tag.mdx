@@ -314,7 +314,7 @@ to fiff FIFFT INT MATRIX
 
 **Returns:**
 
-- *Eigen::MatrixXi* — Integer matrix.
+- *[Matrix](/docs/api/math/matrix)&lt; int &gt;* — Integer matrix.
 
 ---
 
@@ -326,7 +326,7 @@ parses a fiff float matrix
 
 **Returns:**
 
-- *Eigen::MatrixXf* — the parsed float matrix.
+- *[Matrix](/docs/api/math/matrix)&lt; float &gt;* — the parsed float matrix.
 
 ---
 
@@ -338,7 +338,7 @@ parses a sparse fiff float matrix and returns a double sparse matrix to make sur
 
 **Returns:**
 
-- *Eigen::[SparseMatrix](/docs/api/math/sparse-matrix)&lt; double &gt;* — a sparse double matrix which is newly created from the parsed float; empty if the tag is no valid sparse float matrix (see `FIFFSparseMatrix::fiff_get_float_sparse_matrix`).
+- *[SparseMatrix](/docs/api/math/sparse-matrix)&lt; double &gt;* — a sparse double matrix which is newly created from the parsed float; empty if the tag is no valid sparse float matrix (see `FIFFSparseMatrix::fiff_get_float_sparse_matrix`).
 
 ---
 

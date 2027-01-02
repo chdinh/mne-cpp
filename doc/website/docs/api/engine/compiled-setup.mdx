@@ -36,7 +36,7 @@ for (const std::string& name : {sequential.name, setup.name}) {
     const bool isParallel = name == setup.name;
     seconds[isParallel ? 1 : 0] = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     const SourceStats second = compiled->graph->source_stats("aux");
-    ok &= expect(stats && stats->samples == static_cast<std::uint64_t>(data.cols()) && stats->errors == 0 && second.samples > 0,
+    ok &= expect(stats && stats->samples == static_cast<std::uint64_t>(static_cast<Eigen::Index>(data.extent(1))) && stats->errors == 0 && second.samples > 0,
                  std::format("{}: {} blocks on {} lane(s), filters in teams of {}; the 250 Hz stream delivered {} samples ({} aligned)", name,
                              stats ? stats->blocks : 0, compiled->graph->lanes(), compiled->graph->team("alpha"), second.samples,
                              second.exact ? "exactly" : "nominally"));

@@ -36,7 +36,7 @@ std::vector<RowVectorXd> running; // MEG0111 of the average after each block
 for (const MatrixXd& block : blocks) {
     for (const int code : averaging.update(block)) {
         std::println("event {}: {} epochs averaged", code, averaging.evoked().evoked.front().nave);
-        running.push_back(averaging.evoked().evoked.front().data.row(0));
+        running.push_back(Eigen::Map<const Eigen::MatrixXd>(averaging.evoked().evoked.front().data.data_handle(), static_cast<Eigen::Index>(averaging.evoked().evoked.front().data.extent(0)), static_cast<Eigen::Index>(averaging.evoked().evoked.front().data.extent(1))).row(0));
     }
 }
 ```
@@ -323,7 +323,7 @@ for (const std::string& name : {sequential.name, setup.name}) {
 
 The engine: one replay -&gt; filter -&gt; average graph, offline and in real time, swapped while it runs.
 
-````cpp title="src/examples/ex_engine/main.cpp, line 318"
+````cpp title="src/examples/ex_engine/main.cpp, line 311"
     return std::make_shared<EvokedStream>(EvokedStream::Settings{.pre_stim = static_cast<int>(std::lround(0.1 * sfreq)),
                                                                  .post_stim = static_cast<int>(std::lround(0.5 * sfreq)),
                                                                  .trigger_channel = trigger,

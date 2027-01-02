@@ -40,19 +40,19 @@ const Expected<MaxwellFilter::Basis> basis = MaxwellFilter::computeBasis(info, p
 DSP Maxwell filtering: SSS, bad-channel detection, movement compensation, fine calibration and cHPI removal.
 
 ````cpp title="src/examples/ex_dsp_maxwell/main.cpp, line 350"
-const Expected<MatrixXd> sss = maxwell_filter(marked, recording, MaxwellFilterParams());
+const Expected<MatrixXd> sss = maxwell_filter(marked, Eigen::Map<const Eigen::MatrixXd>(recording.data_handle(), static_cast<Eigen::Index>(recording.extent(0)), static_cast<Eigen::Index>(recording.extent(1))), MaxwellFilterParams());
 ok &= expect(sss.has_value(), "maxwell_filter of the recording");
 if (!sss) {
     return EXIT_FAILURE;
 }
-const Index samples = std::min<Index>(recording.cols(), static_cast<Index>(2.0 * info.sfreq));
+const Index samples = std::min<Index>(static_cast<Eigen::Index>(recording.extent(1)), static_cast<Index>(2.0 * info.sfreq));
 const std::vector<std::string> shown{"MEG 0113", "MEG 0112", "MEG 0111", "MEG 1331", "MEG 2442", "MEG 2443", "MEG 2441", "MEG 1711"};
 MatrixXd shownRecording(static_cast<Index>(shown.size()), samples);
 MatrixXd shownSss(static_cast<Index>(shown.size()), samples);
 std::vector<viz::TraceBuffer::ChannelSpec> channels;
 for (std::size_t row = 0; row < shown.size(); ++row) {
     const int channel = info.channelIndex(shown[row]);
-    shownRecording.row(static_cast<Index>(row)) = recording.row(channel).head(samples);
+    shownRecording.row(static_cast<Index>(row)) = Eigen::Map<const Eigen::MatrixXd>(recording.data_handle(), static_cast<Eigen::Index>(recording.extent(0)), static_cast<Eigen::Index>(recording.extent(1))).row(channel).head(samples);
     shownSss.row(static_cast<Index>(row)) = sss->row(channel).head(samples);
 ````
 

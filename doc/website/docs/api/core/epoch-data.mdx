@@ -23,8 +23,8 @@ tmin and tmax are the times of the first and the last sample relative to the eve
 
 ```cpp title="src/examples/ex_fiff_structure/main.cpp"
 Raw raw = read_raw_fif(rawPath).value();
-MatrixXd data;
-MatrixXd times;
+mne::Matrix<double> data;
+std::vector<double> times;
 ok &= raw.read_raw_segment(data, times); // all 6007 samples
 const double sfreq = raw.info.sfreq;
 const std::vector<EpochData> epochs = Epochs::makeFixedLengthEpochs(data, sfreq, 2.0, 0.5); // 2 s, 0.5 s overlap

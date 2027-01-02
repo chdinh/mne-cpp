@@ -39,16 +39,16 @@ if (!raw) {
     return EXIT_FAILURE;
 }
 const auto info = std::make_shared<Info>(raw->info);
-Eigen::MatrixXd samples;
-Eigen::MatrixXd times;
+mne::Matrix<double> samples;
+std::vector<double> times;
 ok &= raw->read_raw_segment(samples, times, raw->first_samp, raw->first_samp + 1199);
 auto created = NodeRegistry::instance().create("noise_reduction_stream", JSONObject{{"ssp", true}, {"filter", true}, {"l_freq", 1.0}, {"h_freq", 40.0}});
 auto clean = std::dynamic_pointer_cast<NoiseReductionStream>(*created);
 const std::array signal{SignalInfo{.channels = info->nchan, .sfreq = info->sfreq, .info = info, .geometry = {}}};
 ok &= clean->prepare(signal, 100).has_value();
-Eigen::MatrixXd cleaned(samples.rows(), samples.cols());
-for (Eigen::Index start = 0; start < samples.cols(); start += 100) {
-    const auto in = samples.middleCols(start, 100);
+Eigen::MatrixXd cleaned(static_cast<Eigen::Index>(samples.extent(0)), static_cast<Eigen::Index>(samples.extent(1)));
+for (Eigen::Index start = 0; start < static_cast<Eigen::Index>(samples.extent(1)); start += 100) {
+    const auto in = Eigen::Map<const Eigen::MatrixXd>(samples.data_handle(), static_cast<Eigen::Index>(samples.extent(0)), static_cast<Eigen::Index>(samples.extent(1))).middleCols(start, 100);
     auto out = cleaned.middleCols(start, 100);
     const std::array inputs{BlockView(in.data(), in.rows(), 100, static_cast<std::uint64_t>(start), info->sfreq)};
     const std::array outputs{BlockWriteView(out.data(), out.rows(), 100, static_cast<std::uint64_t>(start), info->sfreq)};
@@ -228,15 +228,15 @@ Builds the operators of the changed step for the measurement info of `prepare()`
 The processing of MNE Scan as engine nodes: noise reduction, averaging, covariance, a dSPM operator that follows them, head position, a forward solution that follows the head and connectivity.
 
 ````cpp title="src/examples/ex_engine_scan/main.cpp, line 150"
-Eigen::MatrixXd times;
+std::vector<double> times;
 ok &= raw->read_raw_segment(samples, times, raw->first_samp, raw->first_samp + 1199);
 auto created = NodeRegistry::instance().create("noise_reduction_stream", JSONObject{{"ssp", true}, {"filter", true}, {"l_freq", 1.0}, {"h_freq", 40.0}});
 auto clean = std::dynamic_pointer_cast<NoiseReductionStream>(*created);
 const std::array signal{SignalInfo{.channels = info->nchan, .sfreq = info->sfreq, .info = info, .geometry = {}}};
 ok &= clean->prepare(signal, 100).has_value();
-Eigen::MatrixXd cleaned(samples.rows(), samples.cols());
-for (Eigen::Index start = 0; start < samples.cols(); start += 100) {
-    const auto in = samples.middleCols(start, 100);
+Eigen::MatrixXd cleaned(static_cast<Eigen::Index>(samples.extent(0)), static_cast<Eigen::Index>(samples.extent(1)));
+for (Eigen::Index start = 0; start < static_cast<Eigen::Index>(samples.extent(1)); start += 100) {
+    const auto in = Eigen::Map<const Eigen::MatrixXd>(samples.data_handle(), static_cast<Eigen::Index>(samples.extent(0)), static_cast<Eigen::Index>(samples.extent(1))).middleCols(start, 100);
     auto out = cleaned.middleCols(start, 100);
     const std::array inputs{BlockView(in.data(), in.rows(), 100, static_cast<std::uint64_t>(start), info->sfreq)};
     const std::array outputs{BlockWriteView(out.data(), out.rows(), 100, static_cast<std::uint64_t>(start), info->sfreq)};

@@ -51,8 +51,8 @@ const bool firstIsClean = !Epochs::checkForArtifact(firstEpoch.data, raw.info, r
 
 ```cpp title="src/examples/ex_fiff_structure/main.cpp"
 Raw raw = read_raw_fif(rawPath).value();
-MatrixXd data;
-MatrixXd times;
+mne::Matrix<double> data;
+std::vector<double> times;
 ok &= raw.read_raw_segment(data, times); // all 6007 samples
 const double sfreq = raw.info.sfreq;
 const std::vector<EpochData> epochs = Epochs::makeFixedLengthEpochs(data, sfreq, 2.0, 0.5); // 2 s, 0.5 s overlap
@@ -87,7 +87,7 @@ Note that no baseline correction performed.
 - **last** : *std::int32_t*
   Last time sample.
 
-- **sel** : *Eigen::VectorXi*
+- **sel** : *std::span&lt; const int &gt;*
   Which epochs should be averaged (optional).
 
 - **proj** : *bool*
@@ -179,7 +179,7 @@ Checks the given matrix for artifacts beyond a threshold value.
 
 **Parameters:**
 
-- **data** : *const Eigen::MatrixXd &*
+- **data** : *MatrixView&lt; const double &gt;*
   The data matrix.
 
 - **pInfo** : *const [Info](/docs/api/core/info) &*
@@ -203,7 +203,7 @@ The channels whose peak-to-peak range exceeds their limit, as the reasons of an 
 
 **Parameters:**
 
-- **data** : *const Eigen::MatrixXd &*
+- **data** : *MatrixView&lt; const double &gt;*
   The epoch (the channels of `pInfo` x times).
 
 - **pInfo** : *const [Info](/docs/api/core/info) &*
@@ -315,7 +315,7 @@ Segments the data matrix into non-overlapping (or overlapping) epochs of the spe
 
 **Parameters:**
 
-- **matData** : *const Eigen::MatrixXd &*
+- **matData** : *MatrixView&lt; const double &gt;*
   Continuous data (n_channels × n_times).
 
 - **dSFreq** : *double*
@@ -369,7 +369,7 @@ Marks the epoch for rejection if any channel has peak-to-peak &gt; dReject (and 
 
 **Parameters:**
 
-- **matData** : *const Eigen::MatrixXd &*
+- **matData** : *MatrixView&lt; const double &gt;*
   Continuous raw data (n_channels × n_samples), calibrated (SI units).
 
 - **eventSamples** : *const std::vector&lt; int &gt; &*
@@ -410,7 +410,7 @@ The grand average (ERP/ERF) data of all epochs not marked for rejection.
 
 **Returns:**
 
-- *Eigen::MatrixXd* — Mean data matrix (n_channels × n_epoch_samples), or an empty matrix if there are no good epochs.
+- *[Matrix](/docs/api/math/matrix)&lt; double &gt;* — Mean data matrix (n_channels × n_epoch_samples), or an empty matrix if there are no good epochs.
 
 ---
 
@@ -465,7 +465,7 @@ Convenience method to get a list of data matrices from epoch structures, suitabl
 
 **Returns:**
 
-- *std::vector&lt; Eigen::MatrixXd &gt;* — List of data matrices (n_channels × n_times).
+- *std::vector&lt; [Matrix](/docs/api/math/matrix)&lt; double &gt; &gt;* — List of data matrices (n_channels × n_times).
 
 ---
 
@@ -490,10 +490,10 @@ Epochs epochs = Epochs::readEpochs(raw, events.events, -0.1f, 0.3f, 1, {});
 const EpochData& firstEpoch = *epochs.front();
 Evoked evoked = epochs.average(raw.info, raw.first_samp, raw.last_samp);
 // mne.Epochs(event_id=1, tmin=-0.1, tmax=0.3, baseline=None, proj=False): 6 epochs of 376 x 121, MEG 0113 first sample -2.4857e-11 T/m
-ok &= expect(epochs.size() == 6 && firstEpoch.eventSample == 14385 && firstEpoch.data.rows() == 376 && firstEpoch.data.cols() == 121 && near(firstEpoch.data(0, 0), -2.4856977661053185e-11, 1e-6) && near(firstEpoch.data.topRows(306).norm(), 2.312112435473983e-09, 1e-6),
+ok &= expect(epochs.size() == 6 && firstEpoch.eventSample == 14385 && static_cast<Eigen::Index>(firstEpoch.data.extent(0)) == 376 && static_cast<Eigen::Index>(firstEpoch.data.extent(1)) == 121 && near(firstEpoch.data[0, 0], -2.4856977661053185e-11, 1e-6) && near(Eigen::Map<const Eigen::MatrixXd>(firstEpoch.data.data_handle(), static_cast<Eigen::Index>(firstEpoch.data.extent(0)), static_cast<Eigen::Index>(firstEpoch.data.extent(1))).topRows(306).norm(), 2.312112435473983e-09, 1e-6),
              "Epochs/EpochData: 6 epochs of event 1 match mne.Epochs");
 // mne Epochs.average(): |MEG| = 1.9923e-09 over 6 epochs, times from -99.898 to 299.693 ms with 0 at sample 30
-ok &= expect(evoked.nave == 6 && near(evoked.data.topRows(306).norm(), 1.992333437051348e-09, 1e-6) && evoked.times.size() == 121 && near(evoked.times[0], -0.09989760657919393, 1e-6) && near(evoked.times[120], 0.2996928197375818, 1e-6) && evoked.times[30] == 0.0f,
+ok &= expect(evoked.nave == 6 && near(Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).topRows(306).norm(), 1.992333437051348e-09, 1e-6) && evoked.times.size() == 121 && near(evoked.times[0], -0.09989760657919393, 1e-6) && near(evoked.times[120], 0.2996928197375818, 1e-6) && evoked.times[30] == 0.0f,
              "Epochs::average matches mne Epochs.average");
 ````
 
@@ -503,14 +503,15 @@ Preprocessing tools of the dsp library on synthetic data with a known ground tru
 
 ````cpp title="src/examples/ex_dsp_preprocessing/main.cpp, line 203"
 constexpr double kTmin = -0.1;
-const std::vector<EpochData> epochs = Epochs::extractEpochs(raw, events, kSFreq, kTmin, 0.4, std::pair(kTmin, 0.0), 0.0, codes);
+const std::vector<EpochData> epochs = Epochs::extractEpochs(mne::MatrixView<const double>(raw.data(), static_cast<std::size_t>(raw.rows()), static_cast<std::size_t>(raw.cols())), events, kSFreq, kTmin, 0.4, std::pair(kTmin, 0.0), 0.0, codes);
 std::vector<EpochData> targets;
 for (const EpochData& epoch : epochs) {
     if (epoch.event == 1) {
         targets.push_back(epoch);
     }
 }
-const MatrixXd evoked = Epochs::averageData(Epochs::rejectMarked(targets));
+const mne::Matrix<double> targetAverage = Epochs::averageData(Epochs::rejectMarked(targets));
+const MatrixXd evoked = Eigen::Map<const Eigen::MatrixXd>(targetAverage.data_handle(), static_cast<Eigen::Index>(targetAverage.extent(0)), static_cast<Eigen::Index>(targetAverage.extent(1)));
 // Samples 25 + 25 after the event, i.e. 50 samples after the epoch start at -0.1 s (25 samples)
 ok &= expect(epochs.size() == 40 && evoked.cols() == 126 && std::fabs(evoked(0, 25 + 50) - 2.0) < 0.15 && std::fabs(evoked(3, 25 + 50)) < 0.15,
              std::format("40 epochs of 126 samples; evoked peak {:g} on channel 0 (2.0), {:g} on channel 3 (0)", evoked(0, 75), evoked(3, 75)));
@@ -521,13 +522,13 @@ ok &= expect(epochs.size() == 40 && evoked.cols() == 126 && std::fabs(evoked(0, 
 FIFF (io/fiff) and the data model (core): fixed-length epochs, CTF compensation, the file directory and raw buffers, and handing recordings to another application.
 
 ````cpp title="src/examples/ex_fiff_structure/main.cpp, line 82"
-MatrixXd times;
+std::vector<double> times;
 ok &= raw.read_raw_segment(data, times); // all 6007 samples
 const double sfreq = raw.info.sfreq;
 const std::vector<EpochData> epochs = Epochs::makeFixedLengthEpochs(data, sfreq, 2.0, 0.5); // 2 s, 0.5 s overlap
 const Evoked average = Epochs::averageEpochs(epochs, sfreq);
 // mne.make_fixed_length_epochs(raw, duration=2, overlap=0.5): 13 epochs of 601 samples, 450 samples apart
-ok &= expect(epochs.size() == 13 && epochs[0].data.cols() == 601 && std::lround((epochs[1].tmin - epochs[0].tmin) * sfreq) == 450 && average.nave == 13,
+ok &= expect(epochs.size() == 13 && static_cast<Eigen::Index>(epochs[0].data.extent(1)) == 601 && std::lround((epochs[1].tmin - epochs[0].tmin) * sfreq) == 450 && average.nave == 13,
              "Epochs/EpochData: 13 fixed-length epochs like mne.make_fixed_length_epochs, averaged over 13");
 ````
 

@@ -46,7 +46,7 @@ const Expected<BIDSSidecars> sidecars = BIDSDataset::sidecars(out.path(), edfWri
 
 BIDS in io (io/bids): paths, sidecar TSVs, BrainVision/EDF readers and a raw-data round trip.
 
-````cpp title="src/examples/ex_bids/main.cpp, line 261"
+````cpp title="src/examples/ex_bids/main.cpp, line 257"
 const Expected<BIDSDataset> dataset = BIDSDataset::read(out.path());
 const std::vector<std::string> subjects = BIDSDataset::entity_values(out.path(), "subject");
 // Resolve metadata paths without opening the signals. Later JSON files override earlier keys.

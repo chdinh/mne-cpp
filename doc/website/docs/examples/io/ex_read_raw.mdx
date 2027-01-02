@@ -189,8 +189,8 @@ int main(int argc, char* argv[])
     //   times output argument is optional
     //
     bool readSuccessful = false;
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (in_samples)
         readSuccessful = raw.read_raw_segment(data, times, (int)from, (int)to, picks);
     else
@@ -202,20 +202,20 @@ int main(int argc, char* argv[])
     }
     //! [fiff_raw_data_read_segment]
 
-    Log::info("Read {} samples.\n", (int)data.cols());
+    Log::info("Read {} samples.\n", (int)static_cast<Eigen::Index>(data.extent(1)));
 
-    std::cout << data.block(0, 0, 10, 10) << std::endl;
+    std::cout << Eigen::Map<Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).block(0, 0, 10, 10) << std::endl;
 
     // Six gradiometers in fT/cm, stacked six standard deviations apart
     std::vector<int> grads;
-    for (int c = 0; c < data.rows() && grads.size() < 6; ++c) {
+    for (int c = 0; c < static_cast<Eigen::Index>(data.extent(0)) && grads.size() < 6; ++c) {
         if (raw.info.chs[picks[c]].unit == FIFF_UNIT_T_M) {
             grads.push_back(c);
         }
     }
     double spread = 0.0;
     for (int c : grads) {
-        const RowVectorXd row = 1e13 * data.row(c);
+        const RowVectorXd row = 1e13 * Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(c);
         spread = std::max(spread, std::sqrt((row.array() - row.mean()).square().mean()));
     }
     LineChart traces;
@@ -225,10 +225,10 @@ int main(int argc, char* argv[])
     const std::vector<double> seconds(times.data(), times.data() + times.size());
     for (int i = 0; i < std::ssize(grads); ++i) {
         const int c = grads[i];
-        const double mean = 1e13 * data.row(c).mean();
-        std::vector<double> values(data.cols());
-        for (int s = 0; s < data.cols(); ++s) {
-            values[s] = 1e13 * data(c, s) - mean - 6.0 * spread * i;
+        const double mean = 1e13 * Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(c).mean();
+        std::vector<double> values(static_cast<Eigen::Index>(data.extent(1)));
+        for (int s = 0; s < static_cast<Eigen::Index>(data.extent(1)); ++s) {
+            values[s] = 1e13 * data[c, s] - mean - 6.0 * spread * i;
         }
         traces.add_series(seconds, values, raw.info.ch_names[picks[c]]);
     }
@@ -254,16 +254,16 @@ int main(int argc, char* argv[])
     }
     //! [bci2000_reader_usage]
     const Expected<Raw> bci = read_raw(bci2000File); // read_raw_bci2k() for .dat: EEG in volts and STI 014
-    MatrixXd bciData;
-    MatrixXd bciTimes;
+    mne::Matrix<double> bciData;
+    std::vector<double> bciTimes;
     const bool bciRead = bci && bci->read_raw_segment(bciData, bciTimes, bci->first_samp, bci->last_samp);
     //! [bci2000_reader_usage]
     // (110 - 10) x 0.5 muV = 50 muV; (10 - 10) = 0; frame 2: (266 - 10) x 0.5 = 128 muV, StimulusCode 7
-    if (!bciRead || bciData.rows() != 3 || std::abs(bciData(0, 0) - 50e-6) > 1e-10 || std::abs(bciData(0, 1) - 128e-6) > 1e-10 || bciData(2, 1) != 7.0) {
+    if (!bciRead || static_cast<Eigen::Index>(bciData.extent(0)) != 3 || std::abs(bciData[0, 0] - 50e-6) > 1e-10 || std::abs(bciData[0, 1] - 128e-6) > 1e-10 || bciData[2, 1] != 7.0) {
         printf("The BCI2000 recording was not read as written.\n");
         return 1;
     }
-    Log::info("BCI2000: {} channels, first EEG sample {} V\n", (int)bciData.rows(), bciData(0, 0));
+    Log::info("BCI2000: {} channels, first EEG sample {} V\n", (int)static_cast<Eigen::Index>(bciData.extent(0)), bciData[0, 0]);
 
     return 0;
 }
