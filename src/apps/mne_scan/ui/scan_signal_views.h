@@ -26,6 +26,8 @@
 //=============================================================================================================
 
 #include <cstdint>
+#include <functional>
+#include <utility>
 #include <optional>
 #include <string>
 #include <vector>
@@ -84,6 +86,12 @@ public:
      * @since 3.0.0
      */
     void set_channels(std::vector<int> channels);
+
+    /** Have the host confirm label clicks instead of applying them locally. Indices are display stream rows. @since 3.0.0 */
+    void set_mark_request(std::function<void(int, bool)> request) { m_browser.set_mark_request(std::move(request)); }
+
+    /** Synchronize the authoritative bad rows without clearing the sweep or changing selection. @since 3.0.0 */
+    void set_bad_rows(std::vector<int> rows);
 
     /** @return The shown channels. @since 3.0.0 */
     [[nodiscard]] const std::vector<int>& channels() const
@@ -162,6 +170,7 @@ private:
     std::uint64_t m_legendRevision = 0;
     Eigen::VectorXd m_offsets;
     std::vector<int> m_rows;
+    std::optional<std::vector<int>> m_badRows;
     bool m_defaultRows = true;
     bool m_configured = false;
     bool m_appliedDark = false;

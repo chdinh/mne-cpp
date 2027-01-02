@@ -37,6 +37,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -97,6 +98,9 @@ public:
      * @since 3.0.0
      */
     void set_callbacks(Callbacks callbacks);
+
+    /** Delegate a label click to the host instead of changing local bads. Apply confirmed changes with set_channel_bad(). @since 3.0.0 */
+    void set_mark_request(std::function<void(int, bool)> request) { m_markRequest = std::move(request); }
 
     //=========================================================================================================
     /**
@@ -431,6 +435,7 @@ private:
     SweepTraceSource m_source;
     TraceBrowserClient m_client;
     Callbacks m_callbacks;
+    std::function<void(int, bool)> m_markRequest;
     std::map<double, Color> m_triggerColors;
     double m_zoom = 16.0;
     int m_spacerMs = 1000;

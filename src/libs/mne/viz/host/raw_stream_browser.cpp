@@ -50,7 +50,11 @@ RawStreamBrowser::RawStreamBrowser()
         }
     };
     callbacks.channel_bad_toggled = [this](int channel, bool bad) {
-        set_channel_bad(channel, bad);
+        if (m_markRequest) {
+            m_markRequest(channel, bad);
+        } else {
+            set_channel_bad(channel, bad);
+        }
     };
     // The zoom of the channel rows and the amplitude goes to the host, which keeps them with its own controls
     callbacks.rows_requested = [this](int rows) {

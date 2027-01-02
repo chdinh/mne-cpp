@@ -834,6 +834,12 @@ void TestScanWindow::scalesDepthAndHaemoglobinTraces()
     MNE_COMPARE(view.scale_text(), std::string("2.0 µM"));
     view.set_channels({3, 0});
     MNE_VERIFY((view.traces().channels().rows() == std::vector<int>{3, 0}));
+    view.set_bad_rows({3});
+    MNE_VERIFY(sweep.channel(3)->bad && !sweep.channel(0)->bad);
+    MNE_VERIFY((view.traces().channels().rows() == std::vector<int>{3, 0}));
+    view.set_bad_rows({});
+    MNE_VERIFY(!sweep.channel(3)->bad);
+    MNE_COMPARE(view.pull(), std::int64_t{0});
 }
 
 //=============================================================================================================

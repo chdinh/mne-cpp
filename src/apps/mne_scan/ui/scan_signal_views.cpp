@@ -257,7 +257,7 @@ void ScanTraceView::configure()
                 ch.kind = FIFFV_MISC_CH;
                 break;
         }
-        if (channel.bad) {
+        if (m_badRows ? std::ranges::find(*m_badRows, static_cast<int>(info->chs.size())) != m_badRows->end() : channel.bad) {
             info->bads.push_back(channel.name);
         }
         info->ch_names.push_back(channel.name);
@@ -433,6 +433,22 @@ void ScanTraceView::set_channels(std::vector<int> channels)
     if (m_configured) {
         apply_rows();
     }
+    changed();
+}
+
+//=============================================================================================================
+
+void ScanTraceView::set_bad_rows(std::vector<int> rows)
+{
+    if (m_badRows && *m_badRows == rows) return;
+    m_badRows = std::move(rows);
+    if (!m_configured) return;
+    for (int row = 0; row < static_cast<int>(m_stream.channels().size()); ++row) {
+        const auto channel = m_browser.source().channel(row);
+        const bool bad = std::ranges::find(*m_badRows, row) != m_badRows->end();
+        if (channel && channel->bad != bad) m_browser.set_channel_bad(row, bad);
+    }
+    apply_rows();
     changed();
 }
 
