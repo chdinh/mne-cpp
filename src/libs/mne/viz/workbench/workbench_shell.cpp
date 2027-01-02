@@ -550,6 +550,14 @@ void WorkbenchShell::set_steps(std::vector<WorkflowStep> steps)
 
 //=============================================================================================================
 
+void WorkbenchShell::set_step_selector(bool enabled)
+{
+    m_stepSelector = enabled;
+    invalidate("top");
+}
+
+//=============================================================================================================
+
 const std::vector<WorkflowStep>& WorkbenchShell::steps() const
 {
     return m_steps;
@@ -1386,6 +1394,31 @@ void WorkbenchShell::trigger(const std::string& command)
     }
     if (starts_with(command, "toolopt.")) {
         use_tool_option(command.substr(8));
+        return;
+    }
+    if (command == "workflow.select") {
+        const auto anchor = region_rect(command);
+        if (!anchor || m_steps.empty()) {
+            return;
+        }
+        std::vector<MenuItemDescription> items;
+        for (const WorkflowStep& step : m_steps) {
+            MenuItemDescription item;
+            item.id = "step." + step.id;
+            item.label = step.label;
+            item.enabled = step.state != WorkflowStep::State::Blocked;
+            item.checkable = true;
+            item.checked = step.state == WorkflowStep::State::Current;
+            if (step.state == WorkflowStep::State::Done) {
+                item.shortcut = "Done";
+            }
+            items.push_back(std::move(item));
+        }
+        m_menu.open(items, *anchor, Rect{0.0, 0.0, m_width, m_height}, m_theme, *m_metrics, 220.0);
+        m_menuOwner = "flyout";
+        m_tooltip.clear();
+        ++m_overlayRevision;
+        request_update();
         return;
     }
     if (starts_with(command, "step.")) {
@@ -2365,6 +2398,11 @@ DisplayList WorkbenchShell::draw_top(const Rect& r)
         const bool current = m_steps[i].state == WorkflowStep::State::Current;
         stepsWidth += 22.0 + 8.0 + painter.text_width(t.font(t.font_size, current), m_steps[i].label) + 12.0 + (i + 1 < m_steps.size() ? 28.0 : 0.0);
     }
+    const auto activeStep = std::ranges::find(m_steps, WorkflowStep::State::Current, &WorkflowStep::state);
+    const std::string_view selectorLabel = activeStep == m_steps.end() ? std::string_view("Workflow") : std::string_view(activeStep->label);
+    if (m_stepSelector && !m_steps.empty()) {
+        stepsWidth = painter.text_width(t.font(t.font_size, true), std::string(selectorLabel)) + 42.0;
+    }
     double identityWidth = 0.0;
     if (!m_subject.empty()) {
         identityWidth = std::min(230.0, std::max(painter.text_width(t.font(t.font_size, true), m_subject), painter.text_width(t.font(t.caption_font_size + 0.5), m_protocol)) + 30.0) + 22.0;
@@ -2489,6 +2527,9 @@ DisplayList WorkbenchShell::draw_top(const Rect& r)
             break;
         }
         currentEnd += 24.0;
+    }
+    if (m_stepSelector) {
+        currentEnd = x + identityWidth + stepsWidth;
     }
     // The panel toggles stay longer than the layout button: they bring back a closed panel in one click
     const double togglesRoom = currentEnd + kTogglesRoom + 12.0 <= right ? kTogglesRoom : 0.0;
@@ -2619,8 +2660,21 @@ DisplayList WorkbenchShell::draw_top(const Rect& r)
         x = identity.right() + 22.0;
     }
 
-    // Workflow stepper
-    if (!m_steps.empty() && x < right - 100.0) {
+    if (m_stepSelector && !m_steps.empty() && right - x >= 48.0) {
+        const Rect cell{x, cy - 16.0, std::min(stepsWidth, right - x), 32.0};
+        const ControlState state = control_state("workflow.select");
+        if (state.hovered) {
+            canvas.set_pen(Pen::none());
+            canvas.set_brush(Brush::solid(t.hover));
+            canvas.draw_rounded_rect(cell, t.radius_medium, t.radius_medium);
+        }
+        painter.text(cell.adjusted(8.0, 0.0, -26.0, 0.0), std::string(selectorLabel), t.font(t.font_size, true), t.text);
+        painter.icon(Icon::ChevronDown, Rect{cell.right() - 22.0, cy - 7.0, 14.0, 14.0}, t.muted_text);
+        if (state.focused) {
+            painter.focus_ring(cell, t.radius_medium);
+        }
+        regions.add(HitRegion{cell, "workflow.select", "Choose a workflow step", true});
+    } else if (!m_steps.empty() && x < right - 100.0) {
         canvas.set_pen(Pen{t.separator, 1.0});
         canvas.draw_line({x - 11.5, cy - 14.0}, {x - 11.5, cy + 14.0});
         const Font currentFont = t.font(t.font_size, true);

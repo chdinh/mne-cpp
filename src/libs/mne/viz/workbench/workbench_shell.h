@@ -651,6 +651,9 @@ public:
      */
     void set_steps(std::vector<WorkflowStep> steps);
 
+    /** Present long workflows as one named selector instead of numbered steps. Same step commands. @since 3.0.0 */
+    void set_step_selector(bool enabled);
+
     /** @return The workflow steps in order. @since 3.0.0 */
     [[nodiscard]] const std::vector<WorkflowStep>& steps() const;
 
@@ -1376,6 +1379,7 @@ private:
     std::string m_subject;
     std::string m_protocol;
     std::vector<WorkflowStep> m_steps;
+    bool m_stepSelector = false;
     std::vector<HealthIndicator> m_health;
     RecordingState m_recording = RecordingState::Idle;
     bool m_recordEnabled = true;

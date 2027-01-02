@@ -1812,6 +1812,16 @@ void test_shell()
         CHECK(shell.region_rect("step." + step.id).has_value());
     }
     CHECK(shell.region_rect("step.s10") && shell.region_rect("step.s0") && shell.region_rect("step.s10")->width > shell.region_rect("step.s0")->width + 40.0);
+    shell.set_step_selector(true);
+    static_cast<void>(shell.frame(target_of(1100, 800)));
+    const auto selector = shell.region_rect("workflow.select");
+    CHECK(selector && !shell.region_rect("step.s0"));
+    if (selector) {
+        click(shell, selector->center());
+        CHECK(shell.handle_key(key(Key::Home)));
+        CHECK(shell.handle_key(key(Key::Return)));
+        CHECK(commands.back() == "step.s0");
+    }
     shell.attach(nullptr);
 }
 
