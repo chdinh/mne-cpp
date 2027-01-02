@@ -174,7 +174,7 @@ void TestInspectProfile::admission()
     }
     // The steps of the analysis belong to MNE Analyze, though they write nothing; a prefix only matches below it
     for (const char* id : {"analyze.step", "analyze.sample.open", "analyze.coreg.fit_icp", "analyze.results.apply_inverse", "analyze.dipoles.fit", "analyze.dipoles.music", "analyze.dipoles.refit",
-                           "analyze.labels.time_courses", "analyze.morph.show", "analyze.connectivity.compute"}) {
+                           "analyze.labels.time_courses", "analyze.morph.show", "analyze.connectivity.compute", "analyze.ubm.crossvalidate"}) {
         const std::optional<CommandError> refused = inspect_admission(entry_of(id, EffectConfigure));
         MNE_VERIFY2(refused && refused->code == "analysis_only", id);
     }
