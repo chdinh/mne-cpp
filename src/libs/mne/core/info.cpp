@@ -260,13 +260,11 @@ Info Info::pick_info(std::span<const int> sel) const
     if (sel.size() == 0)
         return res;
 
-    //ToDo when pointer List do delation
+    check_picks(sel, this->chs.size(), "Info::pick_info");
     res.chs.clear();
     res.ch_names.clear();
 
-    std::int32_t idx = 0;
-    for (std::int32_t i = 0; i < std::ssize(sel); ++i) {
-        idx = sel[i];
+    for (const int idx : sel) {
         res.chs.push_back(this->chs[idx]);
         res.ch_names.push_back(this->ch_names[idx]);
     }

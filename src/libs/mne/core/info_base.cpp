@@ -33,6 +33,9 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <span>
+#include <string_view>
+#include <utility>
 #include <vector>
 #include <iostream>
 #include <regex>
@@ -51,6 +54,17 @@ using namespace mne;
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
+//=============================================================================================================
+
+void mne::check_picks(std::span<const int> picks, std::size_t channels, std::string_view where)
+{
+    for (const int pick : picks) {
+        if (pick < 0 || std::cmp_greater_equal(pick, channels)) {
+            throw std::out_of_range(std::format("{}: there is no channel {}; the {} channels are numbered from 0 to {}", where, pick, channels, static_cast<std::ptrdiff_t>(channels) - 1));
+        }
+    }
+}
+
 //=============================================================================================================
 
 InfoBase::InfoBase()
@@ -326,6 +340,7 @@ InfoBase InfoBase::pick_info(const std::vector<int>* sel) const
         return res;
 
     //ToDo when pointer List do deletion
+    check_picks(*sel, this->chs.size(), "InfoBase::pick_info");
     res.chs.clear();
     res.ch_names.clear();
 

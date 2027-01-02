@@ -3,6 +3,7 @@
 //   Christoph Dinh <christoph.dinh@mne-cpp.org>
 
 #include "../common/mne_test.h"
+#include <format>
 #include <memory>
 #include <Eigen/Dense>
 #include <Eigen/SparseCore>
@@ -31,6 +32,7 @@
 #include <mne/core/transform.h>
 #include <mne/io/fiff/fiff_raw_io.h>
 #include <mne/base/string_utils.h>
+#include <stdexcept>
 #include <string>
 #include <algorithm>
 #include <filesystem>
@@ -391,6 +393,21 @@ public:
 
         for (int i = 0; i < std::ssize(list); ++i) {
             MNE_COMPARE(list[i]->data.rows(), (Eigen::Index)2);
+        }
+
+        // One channel too many was read past the end of the data, and larger numbers left rows of random values
+        for (const int wrong : {5, 6, -1}) {
+            EpochData epoch;
+            epoch.data = MatrixXd::Random(5, 10);
+            const MatrixXd before = epoch.data;
+            std::string message;
+            try {
+                epoch.pick_channels(std::vector<int>{0, wrong});
+            } catch (const std::out_of_range& error) {
+                message = error.what();
+            }
+            MNE_VERIFY2(message.contains(std::format("there is no channel {}", wrong)) && message.contains("from 0 to 4"), message.c_str());
+            MNE_VERIFY(epoch.data == before); // refused as a whole, not half done
         }
     }
 

@@ -50,6 +50,9 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstddef>
+#include <span>
+#include <string_view>
 #include <vector>
 #include <map>
 #include <string>
@@ -62,6 +65,20 @@
 
 namespace mne
 {
+
+//=============================================================================================================
+/**
+ * Refuses channel picks that name no channel, before anything reads data with them.
+ *
+ * @param[in] picks      Channel numbers, from 0.
+ * @param[in] channels   How many channels there are.
+ * @param[in] where      The caller, for the message.
+ *
+ * @throws std::out_of_range naming the first wrong number.
+ *
+ * @since 3.0.0
+ */
+CORESHARED_EXPORT void check_picks(std::span<const int> picks, std::size_t channels, std::string_view where);
 
 //=============================================================================================================
 /**

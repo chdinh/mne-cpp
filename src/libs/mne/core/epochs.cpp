@@ -265,21 +265,11 @@ void EpochData::pick_channels(std::span<const int> sel)
         return;
     }
 
-    // Reduce data set
-    MatrixXd selBlock(1, 1);
-
-    if (selBlock.rows() != std::ssize(sel) || selBlock.cols() != data.cols()) {
-        selBlock.resize(std::ssize(sel), data.cols());
+    check_picks(sel, static_cast<std::size_t>(data.rows()), "EpochData::pick_channels");
+    MatrixXd selBlock(std::ssize(sel), data.cols());
+    for (Index l = 0; l < std::ssize(sel); ++l) {
+        selBlock.row(l) = data.row(sel[l]);
     }
-
-    for (Eigen::Index l = 0; l < std::ssize(sel); ++l) {
-        if (sel[l] <= data.rows()) {
-            selBlock.row(l) = data.row(sel[l]);
-        } else {
-            Log::warning("Evoked::pick_channels - Warning : Selected channel index out of bound.\n");
-        }
-    }
-
     data = selBlock;
 }
 
