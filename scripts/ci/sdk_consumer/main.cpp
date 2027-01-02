@@ -18,12 +18,12 @@
 
 #include <mne/core/core.h>
 #include <mne/io/io.h>
+#include <mne/math/math.h>
 #ifdef MNE_CONSUMER_ACQ
 #include <mne/acq/acq.h>
 #endif
 #ifdef MNE_CONSUMER_DSP
 #include <mne/dsp/dsp.h>
-#include <mne/math/math.h>
 #endif
 #ifdef MNE_CONSUMER_INV
 #include <mne/inv/inv.h>
@@ -32,10 +32,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <numbers>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -57,17 +59,22 @@ bool check(bool ok, const char* step, const std::string& detail)
 }
 
 // One second of five channels: a 10 Hz sine plus a 60 Hz sine of a third of its amplitude, each scaled by a gain
-[[maybe_unused]] Eigen::MatrixXd two_sines(double gain10, double gain60)
+[[maybe_unused]] mne::Matrix<double> two_sines(double gain10, double gain60)
 {
-    Eigen::MatrixXd data(5, kSamples);
-    for (Eigen::Index c = 0; c < data.rows(); ++c) {
-        for (Eigen::Index s = 0; s < data.cols(); ++s) {
+    mne::Matrix<double> data(5, kSamples);
+    for (std::size_t c = 0; c < data.extent(0); ++c) {
+        for (std::size_t s = 0; s < data.extent(1); ++s) {
             const double t = static_cast<double>(s) / kSfreq;
-            data(c, s) = gain10 * std::sin(2.0 * std::numbers::pi * 10.0 * t + 0.3 * static_cast<double>(c)) +
+            data[c, s] = gain10 * std::sin(2.0 * std::numbers::pi * 10.0 * t + 0.3 * static_cast<double>(c)) +
                 gain60 * std::sin(2.0 * std::numbers::pi * 60.0 * t) / 3.0;
         }
     }
     return data;
+}
+
+[[maybe_unused]] bool all_finite(const mne::Matrix<double>& data)
+{
+    return std::all_of(data.data_handle(), data.data_handle() + data.size(), [](double value) { return std::isfinite(value); });
 }
 
 #ifdef MNE_CONSUMER_DSP
@@ -99,25 +106,25 @@ int main()
     }
     const auto info = reader->stream().info();
     const auto channels = reader->channelCount();
-    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor> data(static_cast<Eigen::Index>(channels), kSamples);
-    const auto samples = mne::StridedMatrixRef<double>::columnMajor(data.data(), channels, kSamples);
+    mne::Matrix<double> data(static_cast<std::size_t>(channels), kSamples);
+    const auto samples = mne::StridedMatrixRef<double>::columnMajor(data.data_handle(), channels, kSamples);
     const auto block = reader->read(samples, 5s);
     if (!block || block->samples != kSamples || block->lost != 0) {
         std::fprintf(stderr, "cannot read one second\n");
         return EXIT_FAILURE;
     }
     device->close();
-    ok &= check(data.allFinite() && data.row(0).cwiseAbs().maxCoeff() > 0.0, "acq",
-                std::to_string(data.rows()) + " channels from synthetic://");
+    ok &= check(all_finite(data) && mne::row(data, 0)[kSamples / 2] != 0.0, "acq",
+                std::to_string(data.extent(0)) + " channels from synthetic://");
     const double sfreq = info->sfreq;
 #else
-    const Eigen::MatrixXd data = two_sines(1.0, 1.0);
+    const mne::Matrix<double> data = two_sines(1.0, 1.0);
     const double sfreq = kSfreq;
 #endif
 
     mne::Info fiffInfo;
     fiffInfo.sfreq = static_cast<float>(sfreq);
-    fiffInfo.nchan = static_cast<int>(data.rows());
+    fiffInfo.nchan = static_cast<int>(data.extent(0));
     ok &= check(fiffInfo.nchan == 5 && fiffInfo.sfreq == 250.0f, "core", std::to_string(fiffInfo.nchan) + " channels at 250 Hz");
 
     const mne::Matrix<int> eventRows{{25, 0, 1}, {125, 0, 2}, {200, 0, 1}};
@@ -129,21 +136,18 @@ int main()
 #ifdef MNE_CONSUMER_DSP
     // Away from the edges a zero-phase filter scales each sine by its gain: 0.99989 at 10 Hz, 0.00100 at 60 Hz
     const auto sos = mne::IIRFilter::designButterworth(4, mne::IIRFilter::LowPass, 30.0, 0.0, sfreq);
-    const auto filter = [&sos](const Eigen::MatrixXd& input) {
-        const mne::MatrixView<const double> channelsByTime(input.data(), static_cast<std::size_t>(input.rows()), static_cast<std::size_t>(input.cols()));
-        return mne::IIRFilter::applyZeroPhaseMatrix(channelsByTime, sos);
-    };
-    const auto filtered = filter(two_sines(1.0, 1.0));
-    const Eigen::MatrixXd expected =
+    const mne::Matrix<double> sines = two_sines(1.0, 1.0);
+    const mne::Matrix<double> filtered = mne::IIRFilter::applyZeroPhaseMatrix(sines, sos);
+    const mne::Matrix<double> expected =
         two_sines(zero_phase_butterworth_gain(10.0, 30.0, 4, kSfreq), zero_phase_butterworth_gain(60.0, 30.0, 4, kSfreq));
-    if (filtered.extent(0) != static_cast<std::size_t>(expected.rows()) || filtered.extent(1) != kSamples) {
+    if (filtered.extent(0) != expected.extent(0) || filtered.extent(1) != kSamples) {
         std::fprintf(stderr, "Unexpected filtered signal dimensions\n");
         return EXIT_FAILURE;
     }
     double filterError = 0.0;
-    for (Eigen::Index s = kSamples / 4; s < kSamples / 4 + kSamples / 2; ++s) {
-        for (Eigen::Index c = 0; c < expected.rows(); ++c) {
-            const double error = std::abs(filtered[c, s] - expected(c, s));
+    for (std::size_t s = kSamples / 4; s < kSamples / 4 + kSamples / 2; ++s) {
+        for (std::size_t c = 0; c < expected.extent(0); ++c) {
+            const double error = std::abs(filtered[c, s] - expected[c, s]);
             if (!std::isfinite(error)) {
                 return EXIT_FAILURE;
             }
@@ -151,24 +155,23 @@ int main()
         }
     }
     ok &= check(filterError < 1e-5, "dsp", "30 Hz low-pass of 10 and 60 Hz sines against the closed form, error " + number(filterError));
-    const auto filteredData = filter(data);
-    ok &= check(filteredData.extent(0) == static_cast<std::size_t>(data.rows()) && filteredData.extent(1) == static_cast<std::size_t>(data.cols()) &&
-                    std::all_of(filteredData.data_handle(), filteredData.data_handle() + filteredData.size(), [](double value) { return std::isfinite(value); }),
-                "dsp", "every channel filtered");
+    const mne::Matrix<double> filteredData = mne::IIRFilter::applyZeroPhaseMatrix(data, sos);
+    ok &= check(filteredData.extent(0) == data.extent(0) && filteredData.extent(1) == data.extent(1) && all_finite(filteredData), "dsp", "every channel filtered");
 #endif
 
 #ifdef MNE_CONSUMER_INV
     std::vector<mne::VertexIndex> vertices;
-    for (int v = 0; v < static_cast<int>(data.rows()); ++v) {
+    for (int v = 0; v < static_cast<int>(data.extent(0)); ++v) {
         vertices.emplace_back(v * 10);
     }
-    const mne::SourceEstimate stc(data, vertices, 0.0f, static_cast<float>(1.0 / sfreq));
+    const Eigen::Map<const Eigen::MatrixXd> amplitudes(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
+    const mne::SourceEstimate stc(amplitudes, vertices, 0.0f, static_cast<float>(1.0 / sfreq));
     const auto stored = stc.write("sdk_consumer.stc");
     const auto loaded = stored ? mne::SourceEstimate::read("sdk_consumer.stc")
                                : mne::Expected<mne::SourceEstimate>(std::unexpected(stored.error()));
     // An .stc file holds single-precision amplitudes
-    const double stcError = loaded && loaded->data.rows() == data.rows() && loaded->data.cols() == data.cols()
-        ? (loaded->data - data).cwiseAbs().maxCoeff() / data.cwiseAbs().maxCoeff()
+    const double stcError = loaded && loaded->data.rows() == amplitudes.rows() && loaded->data.cols() == amplitudes.cols()
+        ? (loaded->data - amplitudes).cwiseAbs().maxCoeff() / amplitudes.cwiseAbs().maxCoeff()
         : 1.0;
     ok &= check(loaded && stcError < 1e-6 && loaded->vertices == vertices, "inv",
                 loaded ? "source estimate written to and read from .stc, relative error " + number(stcError) : loaded.error().what());
