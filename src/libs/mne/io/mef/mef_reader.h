@@ -26,12 +26,6 @@
 #include <mne/core/info.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -94,9 +88,8 @@ public:
 
     bool open(const std::filesystem::path& path) override;
     mne::Info info() const override;
-    Eigen::MatrixXf read_raw_segment(long first, long last) const override;
-    Eigen::MatrixXd read_raw_segment_double(long first, long last) const override;
-    long sample_count() const override;
+    mne::Matrix<double> read_raw_segment(std::int64_t first, std::int64_t last) const override;
+    std::int64_t sample_count() const override;
     float sfreq() const override;
     int channel_count() const override;
     std::string_view format_name() const override;
@@ -132,7 +125,7 @@ public:
      * @param[in] last      The last sample (exclusive).
      * @return The samples; empty for an invalid channel or range.
      */
-    std::vector<double> readNativeSamples(int channel, long first, long last) const;
+    std::vector<double> readNativeSamples(int channel, std::int64_t first, std::int64_t last) const;
 
 private:
     struct Session;

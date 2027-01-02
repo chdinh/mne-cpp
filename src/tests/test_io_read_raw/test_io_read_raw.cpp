@@ -192,7 +192,7 @@ void TestIoReadRaw::testReadRawEdf()
     mne::Matrix<double> data;
     std::vector<double> times;
     MNE_VERIFY(edf->read_raw_segment(data, times, 100, 199));
-    MNE_COMPARE((MatrixXd(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))))), source->reader().read_raw_segment_double(100, 200));
+    MNE_COMPARE(data, source->reader().read_raw_segment(100, 200));
     MNE_COMPARE((times[0]), 100.0 / 128.0);
 }
 

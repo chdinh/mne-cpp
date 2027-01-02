@@ -45,7 +45,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE LOCAL FUNCTIONS
@@ -131,10 +130,10 @@ std::string decodeCommas(std::string_view text)
 }
 
 /** @return The integer in @p text, or @p fallback if @p text is not one. */
-long toLong(std::string_view text, long fallback)
+std::int64_t toLong(std::string_view text, std::int64_t fallback)
 {
     text = mne::trimmed(text);
-    long value = 0;
+    std::int64_t value = 0;
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
     return error == std::errc() && end == text.data() + text.size() ? value : fallback;
 }
@@ -243,7 +242,7 @@ ChannelInfo BrainVisionChannelInfo::to_channel_info() const
     }
 
     // Calibration: resolution is the scaling factor from raw → physical units
-    info.cal = resolution;
+    info.cal = static_cast<float>(resolution);
     info.range = 1.0f;
     info.ch_name = name;
 
@@ -306,7 +305,7 @@ bool BrainVisionReader::open_checked(const std::filesystem::path& path,
         m_dataFile.reset();
         return false;
     }
-    m_sampleCount = static_cast<long>(bytes / frameBytes);
+    m_sampleCount = static_cast<std::int64_t>(bytes / frameBytes);
     if (!markerPath.empty() && !parse_markers(markerPath)) {
         m_dataFile.reset();
         m_sampleCount = 0;
@@ -452,8 +451,8 @@ bool BrainVisionReader::parse_header(const std::filesystem::path& vhdrPath)
                 ch.reference = decodeCommas(parts[1]);
             }
             if (parts.size() >= 3 && !parts[2].empty()) {
-                ch.resolution = static_cast<float>(mne::to_double(trimmed(parts[2])).value_or(0.0));
-                if (!std::isfinite(ch.resolution) || ch.resolution == 0.0f) {
+                ch.resolution = mne::to_double(trimmed(parts[2])).value_or(0.0);
+                if (!std::isfinite(ch.resolution) || ch.resolution == 0.0) {
                     Log::warning("[BrainVisionReader::parse_header] Invalid resolution for channel {}", i);
                     return false;
                 }
@@ -512,7 +511,7 @@ bool BrainVisionReader::parse_markers(const std::filesystem::path& vmrkPath)
         if (parts.size() < 4 || parts.size() > 6) {
             return fail_marker("expected type, description, position, duration and optional channel and date");
         }
-        constexpr long kNoNumber = std::numeric_limits<long>::min();
+        constexpr std::int64_t kNoNumber = std::numeric_limits<std::int64_t>::min();
         const auto position = toLong(parts[2], kNoNumber);
         const auto duration = parts[3].empty() ? 0L : toLong(parts[3], -1);
         // Some files omit the channel field altogether before a time stamp.
@@ -536,8 +535,8 @@ bool BrainVisionReader::parse_markers(const std::filesystem::path& vmrkPath)
         BrainVisionMarker marker;
         marker.type = decodeCommas(trimmed(parts[0]));
         marker.description = decodeCommas(trimmed(parts[1]));
-        marker.position = static_cast<long>(from);
-        marker.duration = static_cast<long>(to - from);
+        marker.position = static_cast<std::int64_t>(from);
+        marker.duration = static_cast<std::int64_t>(to - from);
         marker.channel = static_cast<int>(channel);
         if ((parts.size() == 6 || dateOnly) && !parts.back().empty()) {
             const auto digits = trimmed(parts.back());
@@ -597,19 +596,19 @@ Annotations BrainVisionReader::annotations() const
 
 //=============================================================================================================
 
-float BrainVisionReader::unit_scale(std::string_view unit)
+double BrainVisionReader::unit_scale(std::string_view unit)
 {
     // mne.io.brainvision _unit_dict; units it does not know are taken as-is (factor 1)
     if (unit == kMicroVolt || unit == "uV" || unit == "\xC2\xB5S" || unit == "uS") {
-        return 1.0e-6f;
+        return 1.0e-6;
     }
     if (unit == "mV") {
-        return 1.0e-3f;
+        return 1.0e-3;
     }
     if (unit == "nV") {
-        return 1.0e-9f;
+        return 1.0e-9;
     }
-    return 1.0f;
+    return 1.0;
 }
 
 //=============================================================================================================
@@ -640,39 +639,40 @@ mne::Info BrainVisionReader::info() const
 
 //=============================================================================================================
 
-Eigen::MatrixXf BrainVisionReader::read_raw_segment(long first, long last) const
+mne::Matrix<double> BrainVisionReader::read_raw_segment(std::int64_t first, std::int64_t last) const
 {
     if (!m_dataFile) {
         mne::Log::warning("[BrainVisionReader::read_raw_segment] File not open");
-        return MatrixXf();
+        return {};
     }
     if (first < 0 || first >= m_sampleCount || last < 0 || last > m_sampleCount || last <= first) {
         mne::Log::warning("[BrainVisionReader::read_raw_segment] Invalid range: {} - {}", first, last);
-        return MatrixXf();
+        return {};
     }
 
-    const long numSamples = last - first;
+    const std::int64_t numSamples = last - first;
     const auto valueBytes = static_cast<std::size_t>(bytesPerValue(m_binaryFormat));
     const auto channels = static_cast<std::size_t>(m_numChannels);
-    std::vector<float> scales(channels);
+    std::vector<double> scales(channels);
     for (std::size_t ch = 0; ch < channels; ++ch) {
         scales[ch] = m_channels[ch].resolution * unit_scale(m_channels[ch].unit);
     }
-    const auto decode = [this](const unsigned char* bytes) -> float {
+    const auto decode = [this](const unsigned char* bytes) -> double {
         switch (m_binaryFormat) {
             case BrainVisionBinaryFormat::INT_16:
-                return static_cast<float>(fromLittleEndian<std::int16_t>(bytes));
+                return fromLittleEndian<std::int16_t>(bytes);
             case BrainVisionBinaryFormat::UINT_16:
-                return static_cast<float>(fromLittleEndian<std::uint16_t>(bytes));
+                return fromLittleEndian<std::uint16_t>(bytes);
             case BrainVisionBinaryFormat::INT_32:
-                return static_cast<float>(fromLittleEndian<std::int32_t>(bytes));
+                return fromLittleEndian<std::int32_t>(bytes);
             case BrainVisionBinaryFormat::IEEE_FLOAT_32:
                 return fromLittleEndian<float>(bytes);
         }
-        return 0.0f;
+        return 0.0;
     };
 
-    MatrixXf result(m_numChannels, numSamples);
+    const auto samples = static_cast<std::size_t>(numSamples);
+    mne::Matrix<double> result(channels, samples);
     std::vector<unsigned char> buffer;
     if (m_orientation == BrainVisionOrientation::MULTIPLEXED) {
         // [ch1_t1, ch2_t1, ..., chN_t1, ch1_t2, ...]
@@ -683,9 +683,9 @@ Eigen::MatrixXf BrainVisionReader::read_raw_segment(long first, long last) const
             return {};
         }
         const unsigned char* bytes = buffer.data();
-        for (Index s = 0; s < numSamples; ++s) {
+        for (std::size_t s = 0; s < samples; ++s) {
             for (std::size_t ch = 0; ch < channels; ++ch, bytes += valueBytes) {
-                result(static_cast<Index>(ch), s) = decode(bytes) * scales[ch];
+                result[ch, s] = decode(bytes) * scales[ch];
             }
         }
     } else {
@@ -698,12 +698,12 @@ Eigen::MatrixXf BrainVisionReader::read_raw_segment(long first, long last) const
                 return {};
             }
             const unsigned char* bytes = buffer.data();
-            for (Index s = 0; s < numSamples; ++s, bytes += valueBytes) {
-                result(static_cast<Index>(ch), s) = decode(bytes) * scales[ch];
+            for (std::size_t s = 0; s < samples; ++s, bytes += valueBytes) {
+                result[ch, s] = decode(bytes) * scales[ch];
             }
         }
     }
-    if (!result.allFinite()) {
+    if (!std::ranges::all_of(std::span(result.data_handle(), result.size()), [](double value) { return std::isfinite(value); })) {
         Log::warning("[BrainVisionReader::read_raw_segment] Non-finite samples in the interval [{}, {})", first, last);
         return {};
     }
@@ -712,7 +712,7 @@ Eigen::MatrixXf BrainVisionReader::read_raw_segment(long first, long last) const
 
 //=============================================================================================================
 
-long BrainVisionReader::sample_count() const
+std::int64_t BrainVisionReader::sample_count() const
 {
     return m_sampleCount;
 }

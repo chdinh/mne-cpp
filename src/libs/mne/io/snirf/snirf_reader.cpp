@@ -371,10 +371,10 @@ Expected<void> SNIRFReader::load(const std::filesystem::path& path)
         return damaged(path, "dataTimeSeries is not samples x channels");
     }
     // The samples are counted in a long (32 bits on Windows)
-    if (series->dataspace().dims()[0] > static_cast<std::uint64_t>(std::numeric_limits<long>::max())) {
+    if (series->dataspace().dims()[0] > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
         return std::unexpected(Error(ErrorCode::Unsupported, std::format("{}: {} samples are more than MNE-CPP counts", utf8_from_path(path.filename()), series->dataspace().dims()[0])));
     }
-    const auto nSamples = static_cast<long>(series->dataspace().dims()[0]);
+    const auto nSamples = static_cast<std::int64_t>(series->dataspace().dims()[0]);
     const auto nColumns = static_cast<std::size_t>(series->dataspace().dims()[1]);
 
     // The sampling rate from the time stamps, as MNE-Python's _extract_sampling_rate
@@ -754,7 +754,7 @@ Info SNIRFReader::info() const
 
 //=============================================================================================================
 
-Eigen::MatrixXd SNIRFReader::read_raw_segment_double(long first, long last) const
+mne::Matrix<double> SNIRFReader::read_raw_segment(std::int64_t first, std::int64_t last) const
 {
     if (first < 0 || last > m_samples || first >= last) {
         return {};
@@ -777,10 +777,10 @@ Eigen::MatrixXd SNIRFReader::read_raw_segment_double(long first, long last) cons
     if (values.size() != count[0] * count[1]) {
         return {};
     }
-    Eigen::MatrixXd out(static_cast<Eigen::Index>(nCh), last - first);
-    for (Eigen::Index s = 0; s < out.cols(); ++s) {
-        for (Eigen::Index c = 0; c < out.rows(); ++c) {
-            out(c, s) = values[static_cast<std::size_t>(s) * nCh + static_cast<std::size_t>(c)] * m_cals[static_cast<std::size_t>(c)];
+    mne::Matrix<double> out(m_cals.size(), static_cast<std::size_t>(last - first));
+    for (std::size_t s = 0; s < out.extent(1); ++s) {
+        for (std::size_t c = 0; c < out.extent(0); ++c) {
+            out[c, s] = values[s * out.extent(0) + c] * m_cals[c];
         }
     }
     return out;
@@ -788,14 +788,7 @@ Eigen::MatrixXd SNIRFReader::read_raw_segment_double(long first, long last) cons
 
 //=============================================================================================================
 
-Eigen::MatrixXf SNIRFReader::read_raw_segment(long first, long last) const
-{
-    return read_raw_segment_double(first, last).cast<float>();
-}
-
-//=============================================================================================================
-
-long SNIRFReader::sample_count() const
+std::int64_t SNIRFReader::sample_count() const
 {
     return m_samples;
 }

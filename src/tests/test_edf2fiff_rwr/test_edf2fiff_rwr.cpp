@@ -152,7 +152,7 @@ void TestEDF2FIFFRWR::convertMatchesPython()
     // Every channel equals what EDFReader reads (float samples, float FIFF buffers)
     EDFReader reader;
     MNE_VERIFY(reader.open(mne::path_from_utf8(m_sEdf)));
-    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).isApprox(reader.read_raw_segment(0, 3072).cast<double>()));
+    MNE_VERIFY(is_approx(data, reader.read_raw_segment(0, 3072), 1e-12));
 
     // Without --fileOut the output goes next to the input
     const std::string copy = mne::utf8_from_path(m_tempDir.file_path("copy.EDF"));

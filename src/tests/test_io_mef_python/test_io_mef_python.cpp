@@ -353,11 +353,13 @@ public:
         MNE_COMPARE(reader.channel_count(), 3);
         MNE_COMPARE(reader.sample_count(), 1600L);
         MNE_COMPARE(reader.sfreq(), 256.0F);
-        // a segment across the discontinuity, in single precision too
-        const Eigen::MatrixXf part = reader.read_raw_segment(990, 1010);
-        const Eigen::MatrixXd full = reader.read_raw_segment_double(0, 1600);
-        MNE_VERIFY(part.cols() == 20 && part(0, 15) == static_cast<float>(full(0, 1005)));
-        MNE_VERIFY(reader.read_raw_segment_double(5, 5).size() == 0 && reader.read_raw_segment_double(0, 1601).size() == 0);
+        // a segment across the discontinuity
+        const mne::Matrix<double> partRead = reader.read_raw_segment(990, 1010);
+        const Eigen::Map<const Eigen::MatrixXd> part(partRead.data_handle(), static_cast<Eigen::Index>(partRead.extent(0)), static_cast<Eigen::Index>(partRead.extent(1)));
+        const mne::Matrix<double> fullRead = reader.read_raw_segment(0, 1600);
+        const Eigen::Map<const Eigen::MatrixXd> full(fullRead.data_handle(), static_cast<Eigen::Index>(fullRead.extent(0)), static_cast<Eigen::Index>(fullRead.extent(1)));
+        MNE_VERIFY(part.cols() == 20 && part(0, 15) == full(0, 1005));
+        MNE_VERIFY(reader.read_raw_segment(5, 5).size() == 0 && reader.read_raw_segment(0, 1601).size() == 0);
         MNE_VERIFY(reader.readNativeSamples(3, 0, 10).empty() && reader.readNativeSamples(0, -1, 10).empty());
         MNE_VERIFY(!reader.open(kData / "encrypted.mefd"));
         const MEFReader none;

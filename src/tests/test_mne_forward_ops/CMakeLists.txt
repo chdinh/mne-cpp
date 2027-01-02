@@ -11,6 +11,7 @@ add_executable(${PROJECT_NAME} test_mne_forward_ops.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
     Eigen3::Eigen
+    mne_math
     mne_base
     mne_core
     mne_fs

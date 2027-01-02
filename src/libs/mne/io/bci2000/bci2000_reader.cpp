@@ -24,12 +24,6 @@
 #include <mne/core/info.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -47,8 +41,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using Eigen::Index;
-using Eigen::MatrixXf;
 
 namespace
 {
@@ -276,7 +268,7 @@ bool BCI2000Reader::open(const std::filesystem::path& path)
     m_stimulus = std::ranges::any_of(m_states, [](const BCI2000State& state) { return state.name == "StimulusCode"; });
 
     const std::int64_t frame = static_cast<std::int64_t>(m_sourceChannels) * m_valueBytes + m_stateVectorLength;
-    m_sampleCount = static_cast<long>((static_cast<std::int64_t>(m_file->size()) - m_headerLength) / frame);
+    m_sampleCount = static_cast<std::int64_t>((static_cast<std::int64_t>(m_file->size()) - m_headerLength) / frame);
     return true;
 }
 
@@ -313,21 +305,21 @@ mne::Info BCI2000Reader::info() const
 
 //=============================================================================================================
 
-Eigen::MatrixXf BCI2000Reader::read_raw_segment(long first, long last) const
+mne::Matrix<double> BCI2000Reader::read_raw_segment(std::int64_t first, std::int64_t last) const
 {
     if (!m_file || first < 0 || last > m_sampleCount || last <= first) {
         mne::Log::warning("[BCI2000Reader::read_raw_segment] Invalid range: {} - {}", first, last);
-        return MatrixXf();
+        return {};
     }
     const std::size_t frame = static_cast<std::size_t>(m_sourceChannels) * static_cast<std::size_t>(m_valueBytes) + static_cast<std::size_t>(m_stateVectorLength);
     std::vector<unsigned char> buffer(static_cast<std::size_t>(last - first) * frame);
     m_file->seek(static_cast<std::uint64_t>(m_headerLength) + static_cast<std::uint64_t>(first) * frame);
     if (m_file->read(buffer.data(), buffer.size()) != buffer.size()) {
-        return MatrixXf();
+        return {};
     }
-    MatrixXf data(channel_count(), last - first);
-    for (Index s = 0; s < data.cols(); ++s) {
-        const unsigned char* bytes = buffer.data() + static_cast<std::size_t>(s) * frame;
+    mne::Matrix<double> data(static_cast<std::size_t>(channel_count()), static_cast<std::size_t>(last - first));
+    for (std::size_t s = 0; s < data.extent(1); ++s) {
+        const unsigned char* bytes = buffer.data() + s * frame;
         for (int c = 0; c < m_sourceChannels; ++c, bytes += m_valueBytes) {
             double value = 0.0;
             if (m_dataFormat == "int16") {
@@ -337,13 +329,13 @@ Eigen::MatrixXf BCI2000Reader::read_raw_segment(long first, long last) const
                 value = m_dataFormat == "int32" ? static_cast<double>(static_cast<std::int32_t>(word)) : static_cast<double>(std::bit_cast<float>(word));
             }
             const std::size_t k = static_cast<std::size_t>(c);
-            data(c, s) = static_cast<float>((value - m_offsets[k]) * m_gains[k]);
+            data[k, s] = (value - m_offsets[k]) * m_gains[k];
         }
     }
     if (m_stimulus) {
         const std::vector<std::int64_t> codes = read_state("StimulusCode", first, last);
-        for (Index s = 0; s < data.cols() && static_cast<std::size_t>(s) < codes.size(); ++s) {
-            data(m_sourceChannels, s) = static_cast<float>(codes[static_cast<std::size_t>(s)]);
+        for (std::size_t s = 0; s < data.extent(1) && s < codes.size(); ++s) {
+            data[static_cast<std::size_t>(m_sourceChannels), s] = static_cast<double>(codes[s]);
         }
     }
     return data;
@@ -351,7 +343,7 @@ Eigen::MatrixXf BCI2000Reader::read_raw_segment(long first, long last) const
 
 //=============================================================================================================
 
-std::vector<std::int64_t> BCI2000Reader::read_state(std::string_view name, long first, long last) const
+std::vector<std::int64_t> BCI2000Reader::read_state(std::string_view name, std::int64_t first, std::int64_t last) const
 {
     const auto state = std::ranges::find(m_states, name, &BCI2000State::name);
     if (!m_file || state == m_states.end() || first < 0 || last > m_sampleCount || last <= first) {
@@ -381,7 +373,7 @@ std::vector<std::int64_t> BCI2000Reader::read_state(std::string_view name, long 
 
 //=============================================================================================================
 
-long BCI2000Reader::sample_count() const
+std::int64_t BCI2000Reader::sample_count() const
 {
     return m_sampleCount;
 }

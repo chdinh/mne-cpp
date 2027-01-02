@@ -290,10 +290,10 @@ std::string prefilterText(std::string_view text, std::string_view type)
 }
 
 /** @return The samples per record of the recording: the most of a data (not stimulus) channel, else of any channel. */
-long samplesPerRecordOf(const std::vector<EDFChannelInfo>& channels)
+std::int64_t samplesPerRecordOf(const std::vector<EDFChannelInfo>& channels)
 {
-    long data = 0;
-    long any = 0;
+    std::int64_t data = 0;
+    std::int64_t any = 0;
     for (const EDFChannelInfo& ch : channels) {
         any = std::max(any, ch.samplesPerRecord);
         data = isAutoStimLabel(ch.label) ? data : std::max(data, ch.samplesPerRecord);
@@ -470,7 +470,7 @@ bool EDFReader::parse_header()
     column(80, [](EDFChannelInfo& ch, std::string_view v) { ch.prefiltering = headerText(v); });
     column(8, [](EDFChannelInfo& ch, std::string_view v) { ch.samplesPerRecord = mne::to_int(v).value_or(0); });
 
-    if (m_numBytesInHeader != static_cast<long>(fixedBytes + count * bytesPerSignal)) {
+    if (m_numBytesInHeader != static_cast<std::int64_t>(fixedBytes + count * bytesPerSignal)) {
         mne::Log::warning("[EDFReader::parse_header] Header byte count mismatch: read {} expected {}", fixedBytes + count * bytesPerSignal, m_numBytesInHeader);
         return false;
     }
@@ -482,7 +482,7 @@ bool EDFReader::parse_header()
     // including every annotation signal in the record stride but not in the sampling frequency.
     m_numBytesPerDataRecord = 0;
     for (const EDFChannelInfo& ch : m_allChannels) {
-        if (ch.samplesPerRecord <= 0 || ch.samplesPerRecord > (std::numeric_limits<long>::max() - m_numBytesPerDataRecord) / m_bytesPerSample) {
+        if (ch.samplesPerRecord <= 0 || ch.samplesPerRecord > (std::numeric_limits<std::int64_t>::max() - m_numBytesPerDataRecord) / m_bytesPerSample) {
             return false;
         }
         m_numBytesPerDataRecord += ch.samplesPerRecord * m_bytesPerSample;
@@ -491,13 +491,13 @@ bool EDFReader::parse_header()
     if (completeRecords == 0 || completeRecords > std::numeric_limits<int>::max()) {
         return false;
     }
-    m_numDataRecords = static_cast<long>(completeRecords);
+    m_numDataRecords = static_cast<std::int64_t>(completeRecords);
     if (declaredRecords != m_numDataRecords) {
         mne::Log::warning("[EDFReader::parse_header] Header declares {} records; using {} complete records from the file size", declaredRecords, m_numDataRecords);
     }
     for (std::size_t i = 0; i < count; ++i) {
         EDFChannelInfo& ch = m_allChannels[i];
-        if (ch.samplesPerRecord > std::numeric_limits<long>::max() / m_numDataRecords) {
+        if (ch.samplesPerRecord > std::numeric_limits<std::int64_t>::max() / m_numDataRecords) {
             return false;
         }
         ch.channelNumber = static_cast<int>(i);
@@ -571,48 +571,41 @@ Info EDFReader::info() const
 
 //=============================================================================================================
 
-MatrixXf EDFReader::read_raw_segment(long first, long last) const
-{
-    return read_raw_segment_double(first, last).cast<float>();
-}
-
-//=============================================================================================================
-
-MatrixXd EDFReader::read_raw_segment_double(long first, long last) const
+mne::Matrix<double> EDFReader::read_raw_segment(std::int64_t first, std::int64_t last) const
 {
     if (!m_file) {
         mne::Log::warning("[EDFReader::read_raw_segment] File not open");
-        return MatrixXd();
+        return {};
     }
 
-    const long total = sample_count();
+    const std::int64_t total = sample_count();
     if (first < 0 || first >= total || last < 0 || last > total) {
         mne::Log::warning("[EDFReader::read_raw_segment] Index out of bounds: {} - {}", first, last);
-        return MatrixXd();
+        return {};
     }
-    const long numSamples = last - first;
-    const long perRecord = samplesPerRecordOf(m_measChannels);
+    const std::int64_t numSamples = last - first;
+    const std::int64_t perRecord = samplesPerRecordOf(m_measChannels);
     if (numSamples <= 0 || perRecord <= 0) {
-        return MatrixXd();
+        return {};
     }
 
     // Read the data records that hold the segment in one go
-    const long firstRecord = first / perRecord;
-    const long offsetInRecord = first % perRecord;
-    const long numRecords = (offsetInRecord + numSamples + perRecord - 1) / perRecord;
+    const std::int64_t firstRecord = first / perRecord;
+    const std::int64_t offsetInRecord = first % perRecord;
+    const std::int64_t numRecords = (offsetInRecord + numSamples + perRecord - 1) / perRecord;
     const auto recordBytes = static_cast<std::size_t>(m_numBytesPerDataRecord);
     std::vector<unsigned char> records(static_cast<std::size_t>(numRecords) * recordBytes);
     if (!m_file->seek(static_cast<std::uint64_t>(m_numBytesInHeader) + static_cast<std::uint64_t>(firstRecord) * recordBytes) ||
         m_file->read(records.data(), records.size()) != records.size()) {
         mne::Log::warning("[EDFReader::read_raw_segment] File ends before sample {}", last);
-        return MatrixXd();
+        return {};
     }
 
     // Channels are interleaved per record; demultiplex and scale them. Signals sampled lower are resampled over the
     // records read, as mne.io.read_raw_edf(preload=True) does over the whole recording, stimulus signals are held.
-    MatrixXd result(static_cast<Index>(m_measChannels.size()), numSamples);
-    Index row = 0;
-    long channelOffset = 0;
+    mne::Matrix<double> result(m_measChannels.size(), static_cast<std::size_t>(numSamples));
+    std::size_t row = 0;
+    std::int64_t channelOffset = 0;
     for (const EDFChannelInfo& ch : m_allChannels) {
         if (ch.isMeasurement) {
             const double digRange = ch.digitalMax == ch.digitalMin ? 1.0 : static_cast<double>(ch.digitalMax - ch.digitalMin);
@@ -624,10 +617,10 @@ MatrixXd EDFReader::read_raw_segment_double(long first, long last) const
             const bool rawStim = stim && m_bytesPerSample == 3;
             const double gain = rawStim ? 1.0 : physRange / digRange;
             const double offset = rawStim ? 0.0 : ch.physicalMin - ch.digitalMin * gain;
-            const long own = ch.samplesPerRecord;
+            const std::int64_t own = ch.samplesPerRecord;
             VectorXd samples(numRecords * own);
-            for (long r = 0; r < numRecords; ++r) {
-                for (long j = 0; j < own; ++j) {
+            for (std::int64_t r = 0; r < numRecords; ++r) {
+                for (std::int64_t j = 0; j < own; ++j) {
                     const unsigned char* bytes = records.data() + static_cast<std::size_t>(r) * recordBytes + static_cast<std::size_t>((channelOffset + j) * m_bytesPerSample);
                     // Little-endian signed integers: 16 bit (EDF) or 24 bit (BDF)
                     int raw = bytes[0] | (bytes[1] << 8);
@@ -650,15 +643,17 @@ MatrixXd EDFReader::read_raw_segment_double(long first, long last) const
             } else if (stim) {
                 // interp1d(kind="zero") within each record
                 full.resize(numRecords * perRecord);
-                for (long r = 0; r < numRecords; ++r) {
-                    for (long j = 0; j < perRecord; ++j) {
+                for (std::int64_t r = 0; r < numRecords; ++r) {
+                    for (std::int64_t j = 0; j < perRecord; ++j) {
                         full(r * perRecord + j) = samples(r * own + j * own / perRecord);
                     }
                 }
             } else {
                 full = upsample(samples, numRecords * perRecord);
             }
-            result.row(row) = full.segment(offsetInRecord, numSamples).transpose();
+            for (std::size_t s = 0; s < result.extent(1); ++s) {
+                result[row, s] = full(offsetInRecord + static_cast<Index>(s));
+            }
             ++row;
         }
         channelOffset += ch.samplesPerRecord;
@@ -670,7 +665,7 @@ MatrixXd EDFReader::read_raw_segment_double(long first, long last) const
 
 //=============================================================================================================
 
-long EDFReader::sample_count() const
+std::int64_t EDFReader::sample_count() const
 {
     return samplesPerRecordOf(m_measChannels) * m_numDataRecords;
 }
@@ -679,7 +674,7 @@ long EDFReader::sample_count() const
 
 float EDFReader::sfreq() const
 {
-    const long perRecord = samplesPerRecordOf(m_measChannels);
+    const std::int64_t perRecord = samplesPerRecordOf(m_measChannels);
     const auto ch = std::ranges::find_if(m_measChannels, [perRecord](const EDFChannelInfo& c) { return c.samplesPerRecord == perRecord; });
     return ch != m_measChannels.end() ? ch->frequency : 0.0f;
 }
@@ -736,7 +731,7 @@ Annotations annotationsOf(const std::filesystem::path& path, const EDFReader& re
     Annotations annotations;
     const std::vector<EDFChannelInfo>& all = reader.all_channel_infos();
     const int bytesPerSample = mne::iequals(mne::utf8_from_path(path.extension()), ".bdf") ? 3 : 2;
-    const long numRecords = all.empty() || all.front().samplesPerRecord <= 0 ? 0 : all.front().sampleCount / all.front().samplesPerRecord;
+    const std::int64_t numRecords = all.empty() || all.front().samplesPerRecord <= 0 ? 0 : all.front().sampleCount / all.front().samplesPerRecord;
     std::unique_ptr<mne::FileByteStream> file = mne::FileByteStream::open(path, mne::FileByteStream::Mode::Read);
     if (!file || numRecords <= 0 || std::ranges::none_of(all, [](const EDFChannelInfo& ch) { return isAnnotationLabel(ch.label); })) {
         return annotations;
@@ -749,12 +744,12 @@ Annotations annotationsOf(const std::filesystem::path& path, const EDFReader& re
     }
     const std::uint64_t headerBytes = 256U * (all.size() + 1U);
     std::vector<unsigned char> record(recordBytes);
-    for (long r = 0; r < numRecords; ++r) {
+    for (std::int64_t r = 0; r < numRecords; ++r) {
         file->seek(headerBytes + static_cast<std::uint64_t>(r) * recordBytes);
         if (file->read(record.data(), recordBytes) != recordBytes) {
             break;
         }
-        long channelOffset = 0;
+        std::int64_t channelOffset = 0;
         for (const EDFChannelInfo& ch : all) {
             if (isAnnotationLabel(ch.label)) {
                 const auto at = static_cast<std::size_t>(channelOffset * bytesPerSample);

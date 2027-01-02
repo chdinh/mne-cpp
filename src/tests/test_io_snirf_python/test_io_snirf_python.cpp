@@ -609,7 +609,8 @@ void TestIoSnirfPython::preservesRecordingOnFailure()
     MNE_VERIFY(reader.open(path));
     MNE_COMPARE(reader.sampling_rate(), 8.0);
     MNE_COMPARE(reader.sample_count(), 8L);
-    const auto first = reader.read_raw_segment_double(0, 8);
+    const mne::Matrix<double> firstRead = reader.read_raw_segment(0, 8);
+    const Eigen::Map<const Eigen::MatrixXd> first(firstRead.data_handle(), static_cast<Eigen::Index>(firstRead.extent(0)), static_cast<Eigen::Index>(firstRead.extent(1)));
     MNE_VERIFY(first.rows() == 2 && first.cols() == 8);
     MNE_COMPARE(first(1, 7), 16.0e-6);
     // The failed open has already parsed a new rate and one different calibration.
@@ -621,7 +622,8 @@ void TestIoSnirfPython::preservesRecordingOnFailure()
     MNE_COMPARE(reader.sampling_rate(), 8.0);
     MNE_COMPARE(reader.channel_count(), 2);
     MNE_COMPARE(reader.sample_count(), 8L);
-    const auto last = reader.read_raw_segment_double(0, 8);
+    const mne::Matrix<double> lastRead = reader.read_raw_segment(0, 8);
+    const Eigen::Map<const Eigen::MatrixXd> last(lastRead.data_handle(), static_cast<Eigen::Index>(lastRead.extent(0)), static_cast<Eigen::Index>(lastRead.extent(1)));
     MNE_VERIFY(last.rows() == 2 && last.cols() == 8 && last == first);
     spec.times = {0.0};
     spec.secondUnit.reset();
@@ -640,7 +642,8 @@ void TestIoSnirfPython::calibratesEachMeasurement()
         if (!reader.open(write_snirf(dir, fileName, spec))) {
             return false;
         }
-        const auto block = reader.read_raw_segment_double(1, 3);
+        const mne::Matrix<double> blockRead = reader.read_raw_segment(1, 3);
+        const Eigen::Map<const Eigen::MatrixXd> block(blockRead.data_handle(), static_cast<Eigen::Index>(blockRead.extent(0)), static_cast<Eigen::Index>(blockRead.extent(1)));
         return block.rows() == 2 && block.cols() == 2 && block(0, 0) == 3 * first && block(0, 1) == 5 * first &&
             block(1, 0) == 4 * second && block(1, 1) == 6 * second;
     };
@@ -732,7 +735,7 @@ void TestIoSnirfPython::readsEveryKindOfSnirfData()
     SNIRFReader reader;
     MNE_VERIFY(reader.open(dir.file_path("cw.snirf")) && reader.open(dir.file_path("cw.snirf")));
     MNE_VERIFY(reader.channel_count() == 2 && reader.sample_count() == 3 && reader.format_name() == "SNIRF" && reader.supports_extension(".SNIRF"));
-    MNE_VERIFY(std::abs(reader.sfreq() - 10.0f) < 1e-5f && reader.read_raw_segment(0, 2).cols() == 2 && reader.read_raw_segment(2, 1).size() == 0);
+    MNE_VERIFY(std::abs(reader.sfreq() - 10.0f) < 1e-5f && reader.read_raw_segment(0, 2).extent(1) == 2 && reader.read_raw_segment(2, 1).size() == 0);
 
     // What MNE-Python does not read either
     const auto fails = [&](const std::string& name, const std::function<void(SnirfSpec&)>& change, ErrorCode code) {

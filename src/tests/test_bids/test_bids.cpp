@@ -639,7 +639,8 @@ void TestBids::testReadBrainVision()
 
     // A session can change owners while the raw samples are still lazy.
     MNE_VERIFY(data.reader != nullptr);
-    const auto samples = data.reader->read_raw_segment(0, 10).eval();
+    const mne::Matrix<double> samplesRead = data.reader->read_raw_segment(0, 10);
+    const Eigen::Map<const Eigen::MatrixXd> samples(samplesRead.data_handle(), static_cast<Eigen::Index>(samplesRead.extent(0)), static_cast<Eigen::Index>(samplesRead.extent(1)));
     MNE_COMPARE(samples.rows(), Eigen::Index{32});
     MNE_COMPARE(samples.cols(), Eigen::Index{10});
     BIDSRawData moved(std::move(data));
@@ -647,7 +648,7 @@ void TestBids::testReadBrainVision()
     BIDSRawData target;
     target = std::move(moved);
     MNE_VERIFY(!moved.is_valid() && target.is_valid() && target.reader);
-    MNE_VERIFY(target.reader->read_raw_segment(0, 10) == samples);
+    MNE_VERIFY(target.reader->read_raw_segment(0, 10) == samplesRead);
     MNE_COMPARE(target.events.size(), std::size_t{4});
     MNE_COMPARE(target.ieegReference, std::string("Cz"));
     MNE_COMPARE(target.coordinateSystem.system, std::string("ACPC"));
@@ -700,7 +701,8 @@ void TestBids::testReadEdf()
     MNE_COMPARE(data.raw.info.meas_date[1], 0);
     MNE_COMPARE(data.raw.first_samp, 0);
     MNE_COMPARE(data.raw.last_samp, 1227); // mne raw.last_samp is inclusive
-    const Eigen::MatrixXd samples = data.reader->read_raw_segment(0, 1228).cast<double>();
+    const mne::Matrix<double> samplesRead = data.reader->read_raw_segment(0, 1228);
+    const Eigen::Map<const Eigen::MatrixXd> samples(samplesRead.data_handle(), static_cast<Eigen::Index>(samplesRead.extent(0)), static_cast<Eigen::Index>(samplesRead.extent(1)));
     MNE_COMPARE(samples.rows(), Eigen::Index(25));
     MNE_VERIFY(std::abs(samples(0, 0) - 0.175940656291) < 1e-7);
     MNE_VERIFY(std::abs(samples(5, 101) - 0.175486234485) < 1e-7);
@@ -723,7 +725,7 @@ void TestBids::testReadEdf()
     MNE_COMPARE(times[1], 16777217.0 / data.raw.info.sfreq);
     MNE_VERIFY(times[1] > times[0]);
     data.clear();
-    MNE_COMPARE(format->read_raw_segment_double(10, 12)(0, 0), (physical[0, 0]));
+    MNE_COMPARE((format->read_raw_segment(10, 12)[0, 0]), (physical[0, 0]));
 
     // Each channel is scaled from its own physical dimension (uV, mV, V), like mne read_raw_edf
     mne::TemporaryDirectory dir;
@@ -756,7 +758,8 @@ void TestBids::testReadEdf()
     MNE_VERIFY(write_bytes(mixed, edfBytes));
     EDFReader mixedReader;
     MNE_VERIFY(mixedReader.open(mixed));
-    const Eigen::MatrixXd mixedData = mixedReader.read_raw_segment(0, 4).cast<double>();
+    const mne::Matrix<double> mixedDataRead = mixedReader.read_raw_segment(0, 4);
+    const Eigen::Map<const Eigen::MatrixXd> mixedData(mixedDataRead.data_handle(), static_cast<Eigen::Index>(mixedDataRead.extent(0)), static_cast<Eigen::Index>(mixedDataRead.extent(1)));
     Eigen::MatrixXd expected(3, 4);
     expected << -5e-4, -1.525139238575e-05, 7.629510948334e-09, 5e-4,
         6.134126802472e-06, 1.223773556115e-05, -1.828030823224e-05, 2.444495307851e-05,
@@ -797,7 +800,8 @@ void TestBids::testReadEdf()
         MNE_COMPARE(plainReader.info().meas_date[0], seconds);
         MNE_COMPARE(plainReader.info().meas_date[1], 0);
     }
-    const Eigen::MatrixXf reducedData = reduced.read_raw_segment(0, 2);
+    const mne::Matrix<double> reducedDataRead = reduced.read_raw_segment(0, 2);
+    const Eigen::Map<const Eigen::MatrixXd> reducedData(reducedDataRead.data_handle(), static_cast<Eigen::Index>(reducedDataRead.extent(0)), static_cast<Eigen::Index>(reducedDataRead.extent(1)));
     MNE_COMPARE(reducedData(status, 0), 4352.0f);
     MNE_COMPARE(reducedData(status, 1), 0.0f);
 
@@ -816,7 +820,8 @@ void TestBids::testReadEdf()
     MNE_VERIFY(bdfReader.open(bdf));
     MNE_COMPARE(bdfReader.sample_count(), 4L);
     MNE_COMPARE(bdfReader.info().chs[2].kind, FIFFV_STIM_CH);
-    const Eigen::MatrixXd bdfData = bdfReader.read_raw_segment(0, 4).cast<double>();
+    const mne::Matrix<double> bdfDataRead = bdfReader.read_raw_segment(0, 4);
+    const Eigen::Map<const Eigen::MatrixXd> bdfData(bdfDataRead.data_handle(), static_cast<Eigen::Index>(bdfDataRead.extent(0)), static_cast<Eigen::Index>(bdfDataRead.extent(1)));
     Eigen::MatrixXd bdfExpected(3, 4);
     bdfExpected << -0.262144, -3.1734317286867926e-05, -4.843750288709998e-07, 0.262143,
         3.1388999902333236e-06, -6.2309507269447055e-06, 9.385467135018676e-06, -1.2477517871730058e-05,
@@ -1012,7 +1017,8 @@ void TestBids::testBrainVisionReaderMatchesPython()
         for (int k = 0; k < 6; ++k) {
             MNE_VERIFY2(info.chs[k].kind == kinds[k], info.ch_names[k].c_str());
         }
-        const Eigen::MatrixXd data = reader.read_raw_segment(0, 4).cast<double>();
+        const mne::Matrix<double> dataRead = reader.read_raw_segment(0, 4);
+        const Eigen::Map<const Eigen::MatrixXd> data(dataRead.data_handle(), static_cast<Eigen::Index>(dataRead.extent(0)), static_cast<Eigen::Index>(dataRead.extent(1)));
         MNE_VERIFY2((data - factor * expected).cwiseAbs().maxCoeff() <= 1e-6 * (factor * expected).cwiseAbs().maxCoeff(),
                     base);
         for (int k = 0; k < 6; ++k) {
@@ -1100,8 +1106,8 @@ void TestBids::testBrainVisionReaderVariants()
         MNE_VERIFY2(info.kind == kind && info.unit_mul == mul, name);
         MNE_COMPARE(info.unit, unit == "C" ? FIFF_UNIT_NONE : FIFF_UNIT_V);
     }
-    MNE_VERIFY(mne::test::fuzzy_compare(BrainVisionReader::unit_scale("nV"), 1e-9f));
-    MNE_VERIFY(mne::test::fuzzy_compare(BrainVisionReader::unit_scale("uS"), 1e-6f));
+    MNE_COMPARE(BrainVisionReader::unit_scale("nV"), 1e-9);
+    MNE_COMPARE(BrainVisionReader::unit_scale("uS"), 1e-6);
 
     // INT_32, multiplexed and vectorized, with the NeurOne "Common infos" spelling, a missing channel table and a comment
     mne::TemporaryDirectory dir;
@@ -1126,17 +1132,29 @@ void TestBids::testBrainVisionReaderVariants()
         MNE_COMPARE(reader.channel_count(), 2);
         MNE_COMPARE(reader.channel_infos()[1].name, std::string("Ch2"));
         MNE_VERIFY(reader.markers().empty());
-        const Eigen::MatrixXf data = reader.read_raw_segment(1, 3);
-        Eigen::MatrixXf expected(2, 2);
-        if (orientation == "MULTIPLEXED")
-            expected << 2, 4, 3, 5;
-        else
-            expected << 1, 2, 4, 5;
-        MNE_COMPARE(data, Eigen::MatrixXf(expected * 1e-6f));
+        const mne::Matrix<double> dataRead = reader.read_raw_segment(1, 3);
+        const mne::Matrix<double> expected = orientation == "MULTIPLEXED" ? mne::Matrix<double>{{2, 4}, {3, 5}} : mne::Matrix<double>{{1, 2}, {4, 5}};
+        MNE_VERIFY(is_approx(dataRead, expected * 1e-6, 1e-15));
         MNE_VERIFY(reader.read_raw_segment(2, 2).size() == 0);
         MNE_VERIFY(reader.read_raw_segment(0, 4).size() == 0);
         MNE_VERIFY(reader.read_raw_segment(-1, 1).size() == 0);
         MNE_COMPARE(reader.info().meas_date[0], -1); // no marker file, no date
+    }
+
+    // 2^24 + 1 needs 25 bits: single precision read 16777217 as 16777216; the resolution is a double as well
+    const std::vector<std::int32_t> large{16777217, -16777219, 2147483647};
+    std::string largeBytes;
+    for (const std::int32_t value : large)
+        append_little_endian(largeBytes, static_cast<std::uint32_t>(value), 4);
+    BrainVisionReader precise;
+    MNE_VERIFY(precise.open((write("precise", "Brain Vision Data Exchange Header File Version 1.0\n[Common Infos]\nDataFile=precise.eeg\n"
+                                              "DataOrientation=MULTIPLEXED\nNumberOfChannels=1\nSamplingInterval=1000\n"
+                                              "[Binary Infos]\nBinaryFormat=INT_32\n[Channel Infos]\nCh1=Cz,,0.0488281,uV\n",
+                                   largeBytes))));
+    const mne::Matrix<double> preciseData = precise.read_raw_segment(0, 3);
+    for (std::size_t s = 0; s < large.size(); ++s) {
+        const double expected = large[s] * 0.0488281 * 1e-6;
+        MNE_VERIFY2(std::abs(preciseData[0, s] - expected) <= 1e-15 * std::abs(expected), std::format("sample {}: {:.17g}, expected {:.17g}", s, preciseData[0, s], expected));
     }
     // As mne read_raw_brainvision: the first dated New Segment marker decides; the all-zero placeholder means unknown
     {
@@ -1170,16 +1188,15 @@ void TestBids::testBrainVisionReaderVariants()
         MNE_COMPARE(info.ch_names, (std::vector<std::string>{"Fp\xC3\xBC", expected}));
         MNE_COMPARE(info.chs[0].kind, FIFFV_EEG_CH);
         MNE_COMPARE(reader.channel_infos()[0].unit, std::string("\xC2\xB5V"));
-        Eigen::MatrixXf expectedData(2, 2);
-        expectedData << 0.0f, 2e-7f, 1e-6f, 3e-6f;
-        MNE_VERIFY2(reader.read_raw_segment(0, 2).isApprox(expectedData), base);
+        const mne::Matrix<double> expectedData{{0.0, 2e-7}, {1e-6, 3e-6}};
+        MNE_VERIFY2(is_approx(reader.read_raw_segment(0, 2), expectedData, 1e-15), base);
     }
     const std::string unsignedHeader = "Brain Vision Data Exchange Header File Version 1.0\n[Common Infos]\nDataFile=unsigned.eeg\n"
                                        "NumberOfChannels=1\nSamplingInterval=1000\n[Binary Infos]\nBinaryFormat=UINT_16\n[Channel Infos]\nCh1=Cz,,1,V\n";
     const auto unsignedFile = write("unsigned", unsignedHeader, std::string("\xFF\xFF", 2));
     BrainVisionReader unsignedReader;
     MNE_VERIFY(unsignedReader.open(unsignedFile));
-    MNE_COMPARE(unsignedReader.read_raw_segment(0, 1)(0, 0), 65535.0f);
+    MNE_COMPARE((unsignedReader.read_raw_segment(0, 1)[0, 0]), 65535.0);
     MNE_VERIFY(write_bytes(dir.file_path("unsigned.eeg"), "x"));
     MNE_VERIFY(!unsignedReader.open(unsignedFile));
 

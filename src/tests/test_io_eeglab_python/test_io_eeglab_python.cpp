@@ -878,9 +878,10 @@ void TestIoEeglabPython::readsEeglabFieldsAndDataFiles()
     EEGLABReader reader;
     MNE_VERIFY(reader.open(inFile) && reader.open(inFile));
     MNE_VERIFY(reader.sfreq() == 100.0f && reader.channel_count() == 2 && reader.sample_count() == 4 && reader.format_name() == "EEGLAB" && reader.supports_extension(".SET"));
-    const Eigen::MatrixXf block = reader.read_raw_segment(1, 3);
+    const mne::Matrix<double> blockRead = reader.read_raw_segment(1, 3);
+    const Eigen::Map<const Eigen::MatrixXd> block(blockRead.data_handle(), static_cast<Eigen::Index>(blockRead.extent(0)), static_cast<Eigen::Index>(blockRead.extent(1)));
     // EEGLAB stores µV
-    MNE_VERIFY(block.rows() == 2 && block.cols() == 2 && std::abs(block(1, 1) - 6e-6f) < 1e-12f);
+    MNE_VERIFY(block.rows() == 2 && block.cols() == 2 && std::abs(block(1, 1) - 6e-6) < 1e-15);
     MNE_VERIFY(reader.read_raw_segment(3, 3).size() == 0 && reader.read_raw_segment(0, 9).size() == 0);
 
     // The data in a .fdt file: the one EEG.data names, else the one beside the .set file
@@ -899,12 +900,14 @@ void TestIoEeglabPython::readsEeglabFieldsAndDataFiles()
     MNE_VERIFY(read_raw_eeglab(named).has_value());
     EEGLABReader fromFdt;
     MNE_VERIFY(fromFdt.open(named));
-    const Eigen::MatrixXd fdtBlock = fromFdt.read_raw_segment_double(1, 3);
+    const mne::Matrix<double> fdtBlockRead = fromFdt.read_raw_segment(1, 3);
+    const Eigen::Map<const Eigen::MatrixXd> fdtBlock(fdtBlockRead.data_handle(), static_cast<Eigen::Index>(fdtBlockRead.extent(0)), static_cast<Eigen::Index>(fdtBlockRead.extent(1)));
     MNE_VERIFY(fdtBlock.cols() == 2 && std::abs(fdtBlock(1, 1) - 6e-6) < 1e-15);
     write_fdt(dir.file_path("named.fdt"), 3);
     MNE_COMPARE(read_raw_eeglab(named).error().code, ErrorCode::Format);
     MNE_VERIFY(!reader.open(named));
-    const auto stillLoaded = reader.read_raw_segment_double(1, 3);
+    const mne::Matrix<double> stillLoadedRead = reader.read_raw_segment(1, 3);
+    const Eigen::Map<const Eigen::MatrixXd> stillLoaded(stillLoadedRead.data_handle(), static_cast<Eigen::Index>(stillLoadedRead.extent(0)), static_cast<Eigen::Index>(stillLoadedRead.extent(1)));
     MNE_VERIFY(stillLoaded.rows() == 2 && stillLoaded.cols() == 2 && std::abs(stillLoaded(0, 0) - 3e-6) < 1e-15);
 
     // Data sets that are not one

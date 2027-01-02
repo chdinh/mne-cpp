@@ -33,12 +33,6 @@
 #include <mne/core/annotations.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -97,11 +91,10 @@ public:
     /** @copydoc RawReader::info */
     mne::Info info() const override;
     /** @copydoc RawReader::read_raw_segment */
-    Eigen::MatrixXf read_raw_segment(long first, long last) const override;
+    mne::Matrix<double> read_raw_segment(std::int64_t first, std::int64_t last) const override;
     /** @copydoc RawReader::read_raw_segment_double */
-    Eigen::MatrixXd read_raw_segment_double(long first, long last) const override;
     /** @copydoc RawReader::sample_count */
-    long sample_count() const override;
+    std::int64_t sample_count() const override;
     /** @copydoc RawReader::sfreq */
     float sfreq() const override;
     /** @copydoc RawReader::channel_count */

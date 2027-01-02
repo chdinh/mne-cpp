@@ -762,7 +762,7 @@ struct MEFReader::Session
     Info info;
     Annotations annotations;
     MEFSubject subject;
-    long samples = 0;
+    std::int64_t samples = 0;
 };
 
 MEFReader::MEFReader() = default;
@@ -866,7 +866,7 @@ Expected<void> MEFReader::load(const std::filesystem::path& path, std::string_vi
         return std::unexpected(Error(ErrorCode::Unsupported, std::format("MEF: {} samples are more than a Raw holds", first.samples)));
     }
     const double sfreq = first.sfreq;
-    session->samples = static_cast<long>(first.samples);
+    session->samples = static_cast<std::int64_t>(first.samples);
 
     // Info as mne.create_info(ch_names, sfreq, "seeg") with cal from the units
     Info& info = session->info;
@@ -1020,7 +1020,7 @@ Info MEFReader::info() const
 
 //=============================================================================================================
 
-std::vector<double> MEFReader::readNativeSamples(int channel, long first, long last) const
+std::vector<double> MEFReader::readNativeSamples(int channel, std::int64_t first, std::int64_t last) const
 {
     if (!m_session || channel < 0 || static_cast<std::size_t>(channel) >= m_session->channels.size() || first < 0 || last > m_session->samples || first >= last) {
         return {};
@@ -1091,17 +1091,17 @@ std::vector<double> MEFReader::readNativeSamples(int channel, long first, long l
 
 //=============================================================================================================
 
-Eigen::MatrixXd MEFReader::read_raw_segment_double(long first, long last) const
+mne::Matrix<double> MEFReader::read_raw_segment(std::int64_t first, std::int64_t last) const
 {
     if (!m_session || first < 0 || last > m_session->samples || first >= last) {
         return {};
     }
-    Eigen::MatrixXd out(static_cast<Eigen::Index>(m_session->channels.size()), last - first);
-    for (Eigen::Index c = 0; c < out.rows(); ++c) {
+    mne::Matrix<double> out(m_session->channels.size(), static_cast<std::size_t>(last - first));
+    for (std::size_t c = 0; c < out.extent(0); ++c) {
         const std::vector<double> native = readNativeSamples(static_cast<int>(c), first, last);
-        const double cal = m_session->cals[static_cast<std::size_t>(c)];
-        for (Eigen::Index s = 0; s < out.cols(); ++s) {
-            out(c, s) = native[static_cast<std::size_t>(s)] * cal;
+        const double cal = m_session->cals[c];
+        for (std::size_t s = 0; s < out.extent(1); ++s) {
+            out[c, s] = native[s] * cal;
         }
     }
     return out;
@@ -1109,14 +1109,7 @@ Eigen::MatrixXd MEFReader::read_raw_segment_double(long first, long last) const
 
 //=============================================================================================================
 
-Eigen::MatrixXf MEFReader::read_raw_segment(long first, long last) const
-{
-    return read_raw_segment_double(first, last).cast<float>();
-}
-
-//=============================================================================================================
-
-long MEFReader::sample_count() const
+std::int64_t MEFReader::sample_count() const
 {
     return m_session ? m_session->samples : 0;
 }

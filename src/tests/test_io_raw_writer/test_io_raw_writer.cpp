@@ -551,7 +551,7 @@ void TestIoRawWriter::writesXdfStreams()
     MNE_VERIFY(std::abs(nirsStamps[37] - (100.0 + 3.7)) < 1e-9);
     MNE_VERIFY(reader.select_stream("NIRS"));
     MNE_COMPARE(reader.sfreq(), 10.0f);
-    MNE_VERIFY(reader.read_raw_segment_double(0, 50) == hb);
+    MNE_VERIFY(reader.read_raw_segment(0, 50) == mne::to_matrix(mne::MatrixView<const double>(hb.data(), static_cast<std::size_t>(hb.rows()), static_cast<std::size_t>(hb.cols()))));
     MNE_COMPARE(reader.info().chs[0].chpos.coil_type, FIFFV_COIL_FNIRS_HBO);
     // The marker, 2 s after the first EEG sample, from the first fNIRS sample (the same instant).
     const Annotations annotations = reader.annotations();
@@ -559,7 +559,7 @@ void TestIoRawWriter::writesXdfStreams()
     MNE_VERIFY(std::abs(annotations[0].onset - 2.0) < 1e-9 && std::abs(annotations[0].duration - 0.1) < 1e-12);
     MNE_VERIFY(reader.select_stream(std::size_t(0)));
     // in microvolts and back: the rounding of the two scalings
-    MNE_VERIFY(reader.read_raw_segment_double(0, 5000).isApprox(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), 1e-15));
+    MNE_VERIFY(is_approx(reader.read_raw_segment(0, 5000), data, 1e-15));
     MNE_VERIFY(!reader.select_stream(std::size_t(2))); // markers are no raw data
 
     // Cut off in the middle of its last chunks: every complete chunk is read.
@@ -570,7 +570,7 @@ void TestIoRawWriter::writesXdfStreams()
     MNE_VERIFY(partial.open(cut));
     MNE_VERIFY(partial.sample_count() >= 2000 && partial.sample_count() < 5000);
     MNE_COMPARE(partial.sample_count() % 1000, 0L);
-    MNE_VERIFY(partial.read_raw_segment_double(0, partial.sample_count()).isApprox(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(partial.sample_count()), 1e-15));
+    MNE_VERIFY(is_approx(partial.read_raw_segment(0, partial.sample_count()), mne::to_matrix(mne::columns(data, 0, static_cast<std::size_t>(partial.sample_count()))), 1e-15));
 }
 
 //=============================================================================================================

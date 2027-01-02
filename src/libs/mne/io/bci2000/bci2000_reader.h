@@ -88,8 +88,8 @@ public:
 
     bool open(const std::filesystem::path& path) override;
     mne::Info info() const override;
-    Eigen::MatrixXf read_raw_segment(long first, long last) const override;
-    long sample_count() const override;
+    mne::Matrix<double> read_raw_segment(std::int64_t first, std::int64_t last) const override;
+    std::int64_t sample_count() const override;
     float sfreq() const override;
     int channel_count() const override;
     std::string_view format_name() const override;
@@ -109,7 +109,7 @@ public:
      *
      * @return The value of the state at every sample; empty for an unknown state or an invalid range.
      */
-    std::vector<std::int64_t> read_state(std::string_view name, long first, long last) const;
+    std::vector<std::int64_t> read_state(std::string_view name, std::int64_t first, std::int64_t last) const;
 
 private:
     std::unique_ptr<mne::FileByteStream> m_file;
@@ -119,7 +119,7 @@ private:
     int m_valueBytes = 2;
     std::string m_dataFormat = "int16";
     float m_sfreq = 0.0f;
-    long m_sampleCount = 0;
+    std::int64_t m_sampleCount = 0;
     std::vector<std::string> m_names;
     std::vector<double> m_gains;   /**< Volts per A/D unit of every source channel. */
     std::vector<double> m_offsets; /**< A/D units of every source channel. */

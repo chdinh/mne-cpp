@@ -239,7 +239,8 @@ void TestIoEdfPython::resamplesPrimeRatesAndHoldsTriggers()
 
     // An alternating 22 Hz sequence is a cosine at 11 Hz, not two full-amplitude sidebands.
     // Closed forms checked against MNE-Python 1.13.2 read_raw_edf(preload=True).
-    const auto data = reader.read_raw_segment_double(0, 26);
+    const mne::Matrix<double> dataRead = reader.read_raw_segment(0, 26);
+    const Eigen::Map<const Eigen::MatrixXd> data(dataRead.data_handle(), static_cast<Eigen::Index>(dataRead.extent(0)), static_cast<Eigen::Index>(dataRead.extent(1)));
     MNE_COMPARE(data.rows(), reader.channel_count());
     MNE_COMPARE(data.cols(), 26);
     for (int j = 0; j < 26; ++j) {
@@ -249,7 +250,7 @@ void TestIoEdfPython::resamplesPrimeRatesAndHoldsTriggers()
         // Each record's 3 trigger codes last 5, 4 and 4 samples at 26 Hz.
         MNE_COMPARE(data(2, j), 1.0 + 3 * (j / 13) + (j % 13 >= 5) + (j % 13 >= 9));
     }
-    MNE_COMPARE(reader.read_raw_segment_double(9, 17), data.middleCols(9, 8));
+    MNE_COMPARE(reader.read_raw_segment(9, 17), mne::to_matrix(mne::columns(dataRead, 9, 8)));
 }
 
 //=============================================================================================================
@@ -341,7 +342,8 @@ void TestIoEdfPython::preservesEdfTriggerCodes()
     MNE_VERIFY(write_text_file(path, bytes).has_value());
     EDFReader reader;
     MNE_VERIFY(reader.open(path));
-    const auto data = reader.read_raw_segment_double(0, 4);
+    const mne::Matrix<double> dataRead = reader.read_raw_segment(0, 4);
+    const Eigen::Map<const Eigen::MatrixXd> data(dataRead.data_handle(), static_cast<Eigen::Index>(dataRead.extent(0)), static_cast<Eigen::Index>(dataRead.extent(1)));
     MNE_COMPARE(data.cols(), 4);
     // Identity calibration must preserve the integer before masking (29 / 100 * 100 rounds down).
     MNE_COMPARE(data(0, 0), 29.0);
@@ -351,8 +353,8 @@ void TestIoEdfPython::preservesEdfTriggerCodes()
     MNE_COMPARE(reader.info().meas_date[0], -1);
     MNE_COMPARE(reader.info().lowpass, 4.0f);
     MNE_COMPARE(reader.sample_count(), 4); // only the first record is complete
-    MNE_VERIFY(reader.read_raw_segment_double(0, 5).size() == 0);
-    MNE_VERIFY(reader.read_raw_segment_double(2, 2).size() == 0);
+    MNE_VERIFY(reader.read_raw_segment(0, 5).size() == 0);
+    MNE_VERIFY(reader.read_raw_segment(2, 2).size() == 0);
 }
 
 //=============================================================================================================
@@ -372,7 +374,8 @@ void TestIoEdfPython::handlesUndefinedCalibration()
     const auto info = reader.info();
     MNE_COMPARE(info.highpass, 0.0f);
     MNE_COMPARE(info.lowpass, 4.0f);
-    const auto data = reader.read_raw_segment_double(0, 4);
+    const mne::Matrix<double> dataRead = reader.read_raw_segment(0, 4);
+    const Eigen::Map<const Eigen::MatrixXd> data(dataRead.data_handle(), static_cast<Eigen::Index>(dataRead.extent(0)), static_cast<Eigen::Index>(dataRead.extent(1)));
     MNE_COMPARE(data.rows(), 2);
     MNE_COMPARE(data.cols(), 4);
     // MNE-Python 1.13.2 replaces a zero digital or physical span by one, retaining the minima.
@@ -394,7 +397,7 @@ void TestIoEdfPython::requiresCompleteRecords()
     MNE_VERIFY(write_text_file(path, bytes).has_value());
     EDFReader reader;
     MNE_VERIFY(!reader.open(path));
-    MNE_VERIFY(reader.read_raw_segment_double(0, 1).size() == 0);
+    MNE_VERIFY(reader.read_raw_segment(0, 1).size() == 0);
 
     bytes.push_back('\0');
     MNE_VERIFY(write_text_file(path, bytes).has_value());

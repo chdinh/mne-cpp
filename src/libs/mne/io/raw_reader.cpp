@@ -27,13 +27,6 @@
 #include <mne/base/string_utils.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-#include <Eigen/SparseCore>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -49,7 +42,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
@@ -70,24 +62,23 @@ bool RawReaderSource::read_segment(const Raw& raw, mne::Matrix<double>& data, st
         mne::Log::warning("No data in this range");
         return false;
     }
-    const Index nchan = raw.info.nchan;
+    const int nchan = raw.info.nchan;
     for (const int channel : sel) {
         if (channel < 0 || channel >= nchan) {
             mne::Log::warning("Channel {} is not in the data", channel);
             return false;
         }
     }
-    const MatrixXd values = m_reader->read_raw_segment_double(from - raw.first_samp, to - raw.first_samp + 1);
-    if (values.rows() != nchan || values.cols() != static_cast<Index>(to) - from + 1) {
+    mne::Matrix<double> physical = m_reader->read_raw_segment(std::int64_t{from} - raw.first_samp, std::int64_t{to} - raw.first_samp + 1);
+    if (std::cmp_not_equal(physical.extent(0), nchan) || std::cmp_not_equal(physical.extent(1), std::int64_t{to} - from + 1)) {
         mne::Log::warning("Cannot read samples {} to {} of {}", from, to, raw.info.filename);
         return false;
     }
-    const mne::Matrix<double> physical = mne::to_matrix(mne::MatrixView<const double>(values.data(), static_cast<std::size_t>(values.rows()), static_cast<std::size_t>(values.cols())));
 
     if (const mne::Matrix<double> op = raw.read_operator(sel); op.size() != 0) {
         data = op * physical;
     } else if (sel.empty()) {
-        data = physical;
+        data = std::move(physical);
     } else {
         data = mne::Matrix<double>(sel.size(), physical.extent(1));
         for (std::size_t sample = 0; sample < data.extent(1); ++sample) {

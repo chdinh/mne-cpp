@@ -45,12 +45,6 @@
 #include <mne/core/raw.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -97,35 +91,17 @@ public:
 
     //=========================================================================================================
     /**
-     * @brief Read a segment of raw data.
+     * @brief Read a segment of raw data in double precision, as MNE-Python does.
      *
      * @param[in] first   First sample index (0-based, inclusive).
      * @param[in] last    Last sample index (0-based, exclusive).
      *
      * @return Matrix of shape (n_channels x n_samples) in SI units; empty for an invalid range.
      */
-    virtual Eigen::MatrixXf read_raw_segment(long first, long last) const = 0;
-
-    //=========================================================================================================
-    /**
-     * Read a segment of raw data in double precision, which RawReaderSource gives its callers. Formats that store
-     * doubles, or whose scaling to SI units MNE-Python does in double precision (EEGLAB, SNIRF), override it so the
-     * values are MNE-Python's; the default widens read_raw_segment().
-     *
-     * @param[in] first   First sample index (0-based, inclusive).
-     * @param[in] last    Last sample index (0-based, exclusive).
-     *
-     * @return Matrix of shape (n_channels x n_samples) in SI units; empty for an invalid range.
-     *
-     * @since 3.0.0
-     */
-    virtual Eigen::MatrixXd read_raw_segment_double(long first, long last) const
-    {
-        return read_raw_segment(first, last).cast<double>();
-    }
+    virtual mne::Matrix<double> read_raw_segment(std::int64_t first, std::int64_t last) const = 0;
 
     /** @return Number of samples per channel in the whole recording. */
-    virtual long sample_count() const = 0;
+    virtual std::int64_t sample_count() const = 0;
 
     /** @return Sampling frequency in Hz. */
     virtual float sfreq() const = 0;

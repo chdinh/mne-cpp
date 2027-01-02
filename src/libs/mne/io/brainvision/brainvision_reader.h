@@ -82,8 +82,8 @@ struct IOSHARED_EXPORT BrainVisionMarker
 {
     std::string type;                                                     /**< Marker type (e.g., "New Segment", "Stimulus", "Response"). */
     std::string description;                                              /**< Description (e.g., "S253", "R255"). */
-    long position{0};                                                     /**< 0-based sample position. */
-    long duration{0};                                                     /**< Duration in samples (0 = point marker). */
+    std::int64_t position{0};                                             /**< 0-based sample position. */
+    std::int64_t duration{0};                                             /**< Duration in samples (0 = point marker). */
     int channel{0};                                                       /**< Channel number (0 = all channels). */
     std::optional<std::chrono::sys_time<std::chrono::microseconds>> date; /**< Optional UTC date/time (for New Segment markers). */
 };
@@ -99,7 +99,7 @@ struct IOSHARED_EXPORT BrainVisionChannelInfo
     int channelNumber{0};
     std::string name;
     std::string reference;
-    float resolution{1.0f}; /**< Scaling factor (calibration value). */
+    double resolution{1.0}; /**< Scaling factor (calibration value). */
     std::string unit;       /**< Physical unit in UTF-8 (e.g. "µV", "V"). */
 
     /** @return The FIFF channel description: kind from the name and unit, calibration from the resolution. */
@@ -158,8 +158,8 @@ public:
     bool open_checked(const std::filesystem::path& path, const std::function<std::filesystem::path(const std::filesystem::path&)>& resolve);
 
     mne::Info info() const override;
-    Eigen::MatrixXf read_raw_segment(long first, long last) const override;
-    long sample_count() const override;
+    mne::Matrix<double> read_raw_segment(std::int64_t first, std::int64_t last) const override;
+    std::int64_t sample_count() const override;
     float sfreq() const override;
     int channel_count() const override;
     std::string_view format_name() const override;
@@ -203,7 +203,7 @@ public:
      *
      * @return Factor from the unit into SI (V for voltages, S for siemens); unknown units scale by 1, like mne.
      */
-    static float unit_scale(std::string_view unit);
+    static double unit_scale(std::string_view unit);
 
     /**
      * @param[in] unit   Unit from the header in UTF-8.
@@ -223,7 +223,7 @@ private:
     int m_numChannels{0};
     BrainVisionBinaryFormat m_binaryFormat{BrainVisionBinaryFormat::INT_16};
     BrainVisionOrientation m_orientation{BrainVisionOrientation::MULTIPLEXED};
-    long m_sampleCount{0};
+    std::int64_t m_sampleCount{0};
 
     std::vector<BrainVisionChannelInfo> m_channels;
     std::vector<BrainVisionMarker> m_markers;

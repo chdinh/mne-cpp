@@ -27,6 +27,7 @@
 #include "../common/mne_test.h"
 
 #include <mne/base/json.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/core/raw.h>
 #include <mne/io/bci2000/bci2000_reader.h>
 #include <mne/io/raw_reader.h>
@@ -46,6 +47,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -94,6 +96,7 @@ public:
     void initTestCase();
     void testRecording();
     void testSynthetic();
+    void testIntegersAboveSinglePrecision();
     void testRefused();
 
 private:
@@ -174,7 +177,7 @@ void TestIoBci2000::testSynthetic()
             : 1;
     }
     std::printf("bci2k_synthetic.dat: %.1e A/D units from MNE-Python, %d stimulus samples differ\n", error, stimulusDiffers);
-    MNE_VERIFY(error < 1e-4);
+    MNE_VERIFY(error < 1e-9);
     MNE_COMPARE(stimulusDiffers, 0);
     // The other states, read from the reader
     BCI2000Reader reader;
@@ -185,6 +188,37 @@ void TestIoBci2000::testSynthetic()
     MNE_VERIFY(running.size() == 300 && time.size() == 300);
     MNE_VERIFY(running[10] == 0 && running[11] == 1 && time[7] == 7 * 37);
     MNE_VERIFY(reader.read_state("Nothing", 0, 300).empty());
+}
+
+//=============================================================================================================
+
+void TestIoBci2000::testIntegersAboveSinglePrecision()
+{
+    // 2^24 + 1 and its neighbours need 25 bits: single precision read 16777217 as 16777216
+    const std::vector<std::int32_t> samples{16777217, -16777219, 2147483647};
+    std::string header = "BCI2000V= 1.1 HeaderLen= 00000 SourceCh= 1 StatevectorLen= 1 DataFormat= int32\r\n"
+                         "[ State Vector Definition ]\r\nRunning 1 0 0 0\r\n[ Parameter Definition ]\r\n"
+                         "Source int SamplingRate= 100 // rate\r\nSource list SourceChGain= 1 0.5muV // gain\r\n\r\n";
+    header.replace(header.find("00000"), 5, std::format("{:5}", header.size()));
+    const mne::TemporaryDirectory directory;
+    const std::filesystem::path path = directory.file_path("int32.dat");
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << header;
+        for (const std::int32_t sample : samples) {
+            for (int shift = 0; shift < 32; shift += 8) {
+                out.put(static_cast<char>(static_cast<std::uint32_t>(sample) >> shift));
+            }
+            out.put('\0');
+        }
+    }
+    BCI2000Reader reader;
+    MNE_VERIFY(reader.open(path));
+    const mne::Matrix<double> data = reader.read_raw_segment(0, reader.sample_count());
+    MNE_COMPARE(data.extent(1), samples.size());
+    for (std::size_t s = 0; s < samples.size(); ++s) {
+        MNE_COMPARE((data[0, s]), samples[s] * 0.5e-6);
+    }
 }
 
 //=============================================================================================================
@@ -200,4 +234,4 @@ void TestIoBci2000::testRefused()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestIoBci2000, MNE_TEST(testRecording), MNE_TEST(testSynthetic), MNE_TEST(testRefused))
+MNE_TEST_MAIN(TestIoBci2000, MNE_TEST(testRecording), MNE_TEST(testSynthetic), MNE_TEST(testIntegersAboveSinglePrecision), MNE_TEST(testRefused))

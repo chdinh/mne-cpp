@@ -512,18 +512,17 @@ mne::Info XDFReader::info() const
 
 //=============================================================================================================
 
-Eigen::MatrixXd XDFReader::read_raw_segment_double(long first, long last) const
+mne::Matrix<double> XDFReader::read_raw_segment(std::int64_t first, std::int64_t last) const
 {
     const Impl& d = *m_pImpl;
     if (d.selected >= d.streams.size() || first < 0 || last > sample_count() || first > last) {
         return {};
     }
     const Stream& s = d.streams[d.selected];
-    const auto channels = static_cast<Eigen::Index>(s.info.channelCount);
-    Eigen::MatrixXd data(channels, last - first);
-    for (long t = first; t < last; ++t) {
-        for (Eigen::Index c = 0; c < channels; ++c) {
-            data(c, t - first) = s.values[static_cast<std::size_t>(t) * s.info.channelCount + static_cast<std::size_t>(c)] * d.factors[static_cast<std::size_t>(c)];
+    mne::Matrix<double> data(static_cast<std::size_t>(s.info.channelCount), static_cast<std::size_t>(last - first));
+    for (std::size_t t = 0; t < data.extent(1); ++t) {
+        for (std::size_t c = 0; c < data.extent(0); ++c) {
+            data[c, t] = s.values[(static_cast<std::size_t>(first) + t) * data.extent(0) + c] * d.factors[c];
         }
     }
     return data;
@@ -531,17 +530,10 @@ Eigen::MatrixXd XDFReader::read_raw_segment_double(long first, long last) const
 
 //=============================================================================================================
 
-Eigen::MatrixXf XDFReader::read_raw_segment(long first, long last) const
-{
-    return read_raw_segment_double(first, last).cast<float>();
-}
-
-//=============================================================================================================
-
-long XDFReader::sample_count() const
+std::int64_t XDFReader::sample_count() const
 {
     const Impl& d = *m_pImpl;
-    return d.selected < d.streams.size() ? static_cast<long>(d.streams[d.selected].stamps.size()) : 0;
+    return d.selected < d.streams.size() ? static_cast<std::int64_t>(d.streams[d.selected].stamps.size()) : 0;
 }
 
 //=============================================================================================================

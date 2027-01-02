@@ -534,7 +534,8 @@ void TestStreamRecorder::recordsXdf()
     for (std::size_t s = 1; s < stamps.size(); ++s) {
         MNE_VERIFY(std::abs(stamps[s] - stamps[s - 1] - 1e-3) < 1e-6);
     }
-    const Eigen::MatrixXd data = reader.read_raw_segment_double(0, 3000);
+    const mne::Matrix<double> dataRead = reader.read_raw_segment(0, 3000);
+    const Eigen::Map<const Eigen::MatrixXd> data(dataRead.data_handle(), static_cast<Eigen::Index>(dataRead.extent(0)), static_cast<Eigen::Index>(dataRead.extent(1)));
     // float32 in microvolts
     const std::vector<double> tolerance = tolerances(r, 0x1p-24, 1e-15);
     for (Eigen::Index s = 0; s < data.cols(); ++s) {

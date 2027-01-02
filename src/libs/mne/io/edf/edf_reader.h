@@ -89,10 +89,10 @@ struct IOSHARED_EXPORT EDFChannelInfo
     std::string prefiltering;      /**< Prefiltering description. */
     double physicalMin{0.0};       /**< Physical minimum (in double precision, as MNE-Python reads it). */
     double physicalMax{0.0};       /**< Physical maximum. */
-    long digitalMin{0};
-    long digitalMax{0};
-    long samplesPerRecord{0};
-    long sampleCount{0};
+    std::int64_t digitalMin{0};
+    std::int64_t digitalMax{0};
+    std::int64_t samplesPerRecord{0};
+    std::int64_t sampleCount{0};
     float frequency{0.0f};
     bool isMeasurement{false};
 
@@ -124,9 +124,8 @@ public:
 
     bool open(const std::filesystem::path& path) override;
     mne::Info info() const override;
-    Eigen::MatrixXf read_raw_segment(long first, long last) const override;
-    Eigen::MatrixXd read_raw_segment_double(long first, long last) const override;
-    long sample_count() const override;
+    mne::Matrix<double> read_raw_segment(std::int64_t first, std::int64_t last) const override;
+    std::int64_t sample_count() const override;
     float sfreq() const override;
     int channel_count() const override;
     std::string_view format_name() const override;
@@ -151,9 +150,9 @@ private:
                                                                                             std::string_view startTime);
 
     std::optional<std::chrono::sys_time<std::chrono::microseconds>> m_measDate;
-    long m_numBytesInHeader{0};
-    long m_numDataRecords{0};
-    long m_numBytesPerDataRecord{0};
+    std::int64_t m_numBytesInHeader{0};
+    std::int64_t m_numDataRecords{0};
+    std::int64_t m_numBytesPerDataRecord{0};
 
     std::vector<EDFChannelInfo> m_allChannels;
     std::vector<EDFChannelInfo> m_measChannels;

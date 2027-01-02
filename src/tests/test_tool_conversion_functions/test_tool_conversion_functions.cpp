@@ -263,10 +263,9 @@ void TestToolConversionFunctions::testBrainVisionHeaderDefaults()
     MNE_COMPARE(std::ssize(reader.channel_infos()), 3);
     MNE_COMPARE(reader.channel_infos()[0].name, std::string("EEG1"));
     MNE_COMPARE(reader.channel_infos()[2].name, std::string("Ch3"));
-    MNE_COMPARE(reader.channel_infos()[2].resolution, 1.0f);
-    Eigen::MatrixXf expected(3, 2);
-    expected << 1, 4, 2, 5, 3, 6;
-    MNE_VERIFY(reader.read_raw_segment(0, 2).isApprox(expected * 1e-6f));
+    MNE_COMPARE(reader.channel_infos()[2].resolution, 1.0);
+    const mne::Matrix<double> expected{{1, 4}, {2, 5}, {3, 6}};
+    MNE_VERIFY(is_approx(reader.read_raw_segment(0, 2), expected * 1e-6, 1e-15));
 }
 
 void TestToolConversionFunctions::testBrainVisionMarkers()
@@ -318,7 +317,8 @@ void TestToolConversionFunctions::testConvertBrainVisionRealFile()
     const auto raw = mne::read_raw_fif(output);
     MNE_VERIFY(raw.has_value());
     const Eigen::MatrixXd data = read_si(*raw);
-    const Eigen::MatrixXd expected = reader.read_raw_segment(0, reader.sample_count()).cast<double>();
+    const mne::Matrix<double> expectedRead = reader.read_raw_segment(0, reader.sample_count());
+    const Eigen::Map<const Eigen::MatrixXd> expected(expectedRead.data_handle(), static_cast<Eigen::Index>(expectedRead.extent(0)), static_cast<Eigen::Index>(expectedRead.extent(1)));
     MNE_VERIFY(data.rows() == 32 && data.cols() == expected.cols());
     MNE_VERIFY((data - expected).cwiseAbs().maxCoeff() <= 1e-7 * expected.cwiseAbs().maxCoeff());
 }

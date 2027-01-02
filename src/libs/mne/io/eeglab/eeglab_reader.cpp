@@ -21,6 +21,7 @@
 #include <mne/io/channel_kinds_p.h>
 
 #include <mne/base/log.h>
+#include <mne/math/geometry.h>
 #include <mne/base/string_utils.h>
 #include <mne/core/constants.h>
 #include <mne/core/dig_point.h>
@@ -54,6 +55,18 @@ using namespace mne;
 
 namespace
 {
+
+/** @return Whether a position has no NaN or infinite coordinate. */
+bool is_finite(const mne::Vec3<double>& position)
+{
+    return std::ranges::all_of(position, [](double coordinate) { return std::isfinite(coordinate); });
+}
+
+/** @return A position in another unit. */
+mne::Vec3<double> scaled(const mne::Vec3<double>& position, double scale)
+{
+    return {position[0] * scale, position[1] * scale, position[2] * scale};
+}
 
 /** The most channels and samples (per channel and epoch) a file may claim before the data is checked. */
 constexpr double kMaxChannels = 1 << 20;
@@ -111,13 +124,13 @@ public:
      * finite and within [0, @p max]: a cast of NaN or of a value beyond the range is undefined (and gives other values
      * on x86 than on ARM), and a damaged count must not size an allocation.
      */
-    std::optional<Eigen::Index> count(std::string_view name, double fallback, double max) const
+    std::optional<std::int64_t> count(std::string_view name, double fallback, double max) const
     {
         const double value = std::trunc(number(name, fallback));
         if (!std::isfinite(value) || value < 0.0 || value > max) {
             return std::nullopt;
         }
-        return static_cast<Eigen::Index>(value);
+        return static_cast<std::int64_t>(value);
     }
 
 private:
@@ -200,7 +213,7 @@ std::optional<double> units_scale(const std::string& units, double meanRadius)
 /** The measurement info of a data set: channels, sfreq, positions and digitization points (MNE-Python's _get_info). */
 Expected<Info> info_of(const EEGStruct& eeg, const EEGLABOptions& options, const std::filesystem::path& path)
 {
-    const std::optional<Eigen::Index> channels = eeg.count("nbchan", 1, kMaxChannels);
+    const std::optional<std::int64_t> channels = eeg.count("nbchan", 1, kMaxChannels);
     const auto nbchan = static_cast<int>(channels.value_or(0));
     const double srate = eeg.number("srate", 0.0);
     if (!(srate > 0.0) || !std::isfinite(srate) || nbchan <= 0) {
@@ -215,7 +228,7 @@ Expected<Info> info_of(const EEGStruct& eeg, const EEGLABOptions& options, const
     info.sfreq = static_cast<float>(srate);
     info.highpass = 0.0f;
     info.lowpass = static_cast<float>(srate / 2.0);
-    std::vector<Eigen::Vector3d> positions;
+    std::vector<mne::Vec3<double>> positions;
     const int n = hasNames ? static_cast<int>(chanlocs->numel()) : nbchan;
     for (int i = 0; i < n; ++i) {
         std::string name = std::format("EEG {:03d}", i);
@@ -235,7 +248,7 @@ Expected<Info> info_of(const EEGStruct& eeg, const EEGLABOptions& options, const
                 const double x = number_of(chanlocs->field("X", static_cast<std::size_t>(i)));
                 const double y = number_of(chanlocs->field("Y", static_cast<std::size_t>(i)));
                 const double z = number_of(chanlocs->field("Z", static_cast<std::size_t>(i)));
-                positions.emplace_back(-y, x, z);
+                positions.push_back({-y, x, z});
             }
         }
         ChannelInfo ch = detail::make_channel(name, type, i);
@@ -261,9 +274,9 @@ Expected<Info> info_of(const EEGStruct& eeg, const EEGLABOptions& options, const
     // Units from the mean distance of the positions from the origin, as MNE-Python's montage_units="auto"
     double sum = 0.0;
     int count = 0;
-    for (const Eigen::Vector3d& p : positions) {
-        if (p.allFinite()) {
-            sum += p.norm();
+    for (const mne::Vec3<double>& p : positions) {
+        if (is_finite(p)) {
+            sum += mne::norm(p);
             ++count;
         }
     }
@@ -278,21 +291,21 @@ Expected<Info> info_of(const EEGStruct& eeg, const EEGLABOptions& options, const
 
     // Fiducials of EEG.chaninfo.nodatchans, in the same frame and unit as the channels. MNE-Python 1.13 takes
     // them as stored (EEGLAB's X anterior, Y left, in the file's unit), unlike the channels next to them.
-    std::array<std::optional<Eigen::Vector3d>, 3> fiducials; // LPA, nasion, RPA (idents 1, 2, 3)
+    std::array<std::optional<mne::Vec3<double>>, 3> fiducials; // LPA, nasion, RPA (idents 1, 2, 3)
     if (const MATLABValue* chaninfo = eeg.get("chaninfo"); chaninfo != nullptr && chaninfo->matlabClass() == MATLABClass::Struct) {
         if (const MATLABValue* nodat = chaninfo->field("nodatchans"); nodat != nullptr && nodat->matlabClass() == MATLABClass::Struct) {
             for (std::size_t k = 0; k < nodat->numel(); ++k) {
                 if (text_of(nodat->field("type", k)) != "FID") {
                     continue;
                 }
-                const Eigen::Vector3d p(-number_of(nodat->field("Y", k)), number_of(nodat->field("X", k)), number_of(nodat->field("Z", k)));
+                const mne::Vec3<double> p{-number_of(nodat->field("Y", k)), number_of(nodat->field("X", k)), number_of(nodat->field("Z", k))};
                 const std::string description = text_of(nodat->field("description", k));
                 if (description == "Left periauricular point") {
-                    fiducials[0] = p * scale;
+                    fiducials[0] = scaled(p, scale);
                 } else if (description == "Nasion") {
-                    fiducials[1] = p * scale;
+                    fiducials[1] = scaled(p, scale);
                 } else if (description == "Right periauricular point") {
-                    fiducials[2] = p * scale;
+                    fiducials[2] = scaled(p, scale);
                 }
             }
         }
@@ -306,7 +319,7 @@ Expected<Info> info_of(const EEGStruct& eeg, const EEGLABOptions& options, const
         if (!positioned(ch)) {
             continue;
         }
-        const Eigen::Vector3d p = positions[i] * scale;
+        const mne::Vec3<double> p = scaled(positions[i], scale);
         DigPoint d;
         d.kind = FIFFV_POINT_EEG;
         d.ident = static_cast<std::int32_t>(i + 1);
@@ -315,19 +328,19 @@ Expected<Info> info_of(const EEGStruct& eeg, const EEGLABOptions& options, const
             d.r[k] = static_cast<float>(p[k]);
         }
         eegPoints.push_back(d);
-        if (p.allFinite()) {
+        if (is_finite(p)) {
             ch.chpos.r0 = {static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
             ch.chpos.ex.fill(0.0F);
             ch.eeg_loc[0] = ch.chpos.r0;
-            radius += p.norm();
+            radius += mne::norm(p);
             ++nRadius;
         }
     }
     // Missing fiducials on the mean radius of the head points, as MNE-Python's _ensure_fiducials_head
-    const std::array<Eigen::Vector3d, 3> directions{Eigen::Vector3d(-1, 0, 0), Eigen::Vector3d(0, 1, 0), Eigen::Vector3d(1, 0, 0)};
+    const std::array<mne::Vec3<double>, 3> directions{{{-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0}}};
     for (int k = 0; k < 3; ++k) {
         if (!fiducials[k] && nRadius > 0) {
-            fiducials[k] = directions[k] * (radius / nRadius);
+            fiducials[k] = scaled(directions[k], radius / nRadius);
         }
         if (fiducials[k]) {
             DigPoint d;
@@ -430,11 +443,11 @@ Expected<void> EEGLABReader::load(const std::filesystem::path& path, const EEGLA
     }
     const std::size_t nbchan = info->chs.size();
     // The samples are counted in a long (32 bits on Windows)
-    const std::optional<Eigen::Index> samples = eeg->count("pnts", 1, std::min(kMaxSamples, static_cast<double>(std::numeric_limits<long>::max())));
+    const std::optional<std::int64_t> samples = eeg->count("pnts", 1, std::min(kMaxSamples, static_cast<double>(std::numeric_limits<std::int64_t>::max())));
     if (!samples) {
         return damaged(path, "EEG.pnts is not a number of samples");
     }
-    const auto pnts = static_cast<long>(*samples);
+    const auto pnts = static_cast<std::int64_t>(*samples);
     const MATLABValue* data = eeg->get("data");
     if (data == nullptr) {
         return damaged(path, "it has no EEG.data");
@@ -491,16 +504,14 @@ Info EEGLABReader::info() const
 
 //=============================================================================================================
 
-Eigen::MatrixXd EEGLABReader::read_raw_segment_double(long first, long last) const
+mne::Matrix<double> EEGLABReader::read_raw_segment(std::int64_t first, std::int64_t last) const
 {
     if (first < 0 || last > m_samples || first >= last) {
         return {};
     }
-    const auto nbchan = static_cast<Eigen::Index>(m_info.chs.size());
+    const auto nbchan = static_cast<std::int64_t>(m_info.chs.size());
     if (m_fdt.empty()) {
-        Eigen::MatrixXd out(nbchan, last - first);
-        std::copy_n(m_data.data_handle() + first * nbchan, out.size(), out.data());
-        return out;
+        return mne::to_matrix(mne::columns(m_data, static_cast<std::size_t>(first), static_cast<std::size_t>(last - first)));
     }
     // float32, the channels of a sample one after another
     std::ifstream in(m_fdt, std::ios::binary);
@@ -509,25 +520,14 @@ Eigen::MatrixXd EEGLABReader::read_raw_segment_double(long first, long last) con
     if (!in.read(reinterpret_cast<char*>(values.data()), static_cast<std::streamsize>(values.size() * 4))) {
         return {};
     }
-    Eigen::MatrixXd out(nbchan, last - first);
-    for (Eigen::Index s = 0; s < out.cols(); ++s) {
-        for (Eigen::Index c = 0; c < nbchan; ++c) {
-            out(c, s) = static_cast<double>(values[static_cast<std::size_t>(s * nbchan + c)]) * kCal;
-        }
-    }
+    mne::Matrix<double> out(static_cast<std::size_t>(nbchan), static_cast<std::size_t>(last - first));
+    std::ranges::transform(values, out.data_handle(), [](float value) { return static_cast<double>(value) * kCal; });
     return out;
 }
 
 //=============================================================================================================
 
-Eigen::MatrixXf EEGLABReader::read_raw_segment(long first, long last) const
-{
-    return read_raw_segment_double(first, last).cast<float>();
-}
-
-//=============================================================================================================
-
-long EEGLABReader::sample_count() const
+std::int64_t EEGLABReader::sample_count() const
 {
     return m_samples;
 }
@@ -587,7 +587,7 @@ Expected<EEGLABEpochs> mne::read_epochs_eeglab(const std::filesystem::path& path
     if (!eeg) {
         return std::unexpected(eeg.error());
     }
-    const Eigen::Index trials = eeg->count("trials", 1, kMaxSamples).value_or(0);
+    const std::int64_t trials = eeg->count("trials", 1, kMaxSamples).value_or(0);
     if (trials <= 1) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("{} holds no epochs (trials < 2); read it with read_raw_eeglab", utf8_from_path(path.filename()))));
     }
@@ -595,8 +595,8 @@ Expected<EEGLABEpochs> mne::read_epochs_eeglab(const std::filesystem::path& path
     if (!info) {
         return std::unexpected(info.error());
     }
-    const auto nbchan = static_cast<Eigen::Index>(info->chs.size());
-    const Eigen::Index pnts = eeg->count("pnts", 1, kMaxSamples).value_or(0);
+    const auto nbchan = static_cast<std::int64_t>(info->chs.size());
+    const std::int64_t pnts = eeg->count("pnts", 1, kMaxSamples).value_or(0);
     const double srate = eeg->number("srate", 1.0);
     // The data before anything is sized from the counts: they must describe what the file holds
     const MATLABValue* data = eeg->get("data");
@@ -698,11 +698,11 @@ Expected<EEGLABEpochs> mne::read_epochs_eeglab(const std::filesystem::path& path
     for (std::size_t s = 0; s < out.times.size(); ++s) {
         out.times[s] = (first + static_cast<double>(s)) / srate;
     }
-    for (Eigen::Index t = 0; t < trials; ++t) {
+    for (std::int64_t t = 0; t < trials; ++t) {
         auto epoch = std::make_shared<EpochData>();
         epoch->data = mne::Matrix<double>(nbchan, pnts);
-        for (Eigen::Index s = 0; s < pnts; ++s) {
-            for (Eigen::Index c = 0; c < nbchan; ++c) {
+        for (std::int64_t s = 0; s < pnts; ++s) {
+            for (std::int64_t c = 0; c < nbchan; ++c) {
                 epoch->data[c, s] = values[static_cast<std::size_t>(c + nbchan * (s + pnts * t))] * kCal;
             }
         }
