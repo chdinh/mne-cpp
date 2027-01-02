@@ -147,16 +147,6 @@ int main(int argc, char* argv[])
         return parser.fail("format", std::format("Cannot read raw data: {}", rawFile));
     }
 
-    // Create output directory
-    const std::filesystem::path dir = mne::path_from_utf8(outDir);
-    std::error_code dirError;
-    if (!std::filesystem::is_directory(dir, dirError)) {
-        std::filesystem::create_directories(dir, dirError);
-        if (!std::filesystem::is_directory(dir, dirError)) {
-            return parser.fail("io", std::format("Cannot create output directory: {}", outDir));
-        }
-    }
-
     // Load raw data
     Log::info("Loading raw: {}", rawFile);
     auto input = read_raw_fif(mne::path_from_utf8(rawFile));
@@ -192,6 +182,16 @@ int main(int argc, char* argv[])
     for (int i = 0; i < epochLen; ++i)
         timesMat[0, i] = (sminOffset + i) / sfreq;
     const MatrixView<const double> sfreqMat(&sfreq, 1, 1);
+
+    // Create the output directory, now that the recording and the events are known to be usable
+    const std::filesystem::path dir = mne::path_from_utf8(outDir);
+    std::error_code dirError;
+    if (!std::filesystem::is_directory(dir, dirError)) {
+        std::filesystem::create_directories(dir, dirError);
+        if (!std::filesystem::is_directory(dir, dirError)) {
+            return parser.fail("io", std::format("Cannot create output directory: {}", outDir));
+        }
+    }
 
     // Extract and write epochs
     int epochCount = 0;

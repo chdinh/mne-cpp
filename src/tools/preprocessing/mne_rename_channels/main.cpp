@@ -108,15 +108,15 @@ static std::vector<ChannelAlias> readAliases(const std::string& filename, bool r
         if (line.empty() || line.starts_with('#'))
             continue;
         if (line.contains('\0') || !is_utf8(line)) {
-            return fail(ErrorCode::Format, "Channel aliases must be UTF-8 text without embedded nulls.");
+            return fail(ErrorCode::Format, std::format("{}: channel aliases must be UTF-8 text without embedded nulls.", filename));
         }
 
         const StringList parts = split(line, ':');
         if (parts.size() < 2) {
-            return fail(ErrorCode::Format, std::format("Alias line should contain a colon: {}", line));
+            return fail(ErrorCode::Format, std::format("{}: the alias line should contain a colon: {}", filename, line));
         }
         if (parts.size() > 3) {
-            return fail(ErrorCode::Format, std::format("Expected old:new[:kind], got {}", line));
+            return fail(ErrorCode::Format, std::format("{}: expected old:new[:kind], got {}", filename, line));
         }
 
         ChannelAlias a;

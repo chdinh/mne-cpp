@@ -79,12 +79,12 @@ static Expected<std::vector<TriggerEvent>> read_trigger_file(const std::string& 
             continue;
         const std::vector<std::string_view> parts = split_whitespace(line);
         if (parts.size() != 2) {
-            return fail(ErrorCode::Format, "Expected sample and event value at line {}.", lineNumber);
+            return fail(ErrorCode::Format, "{}: expected sample and event value at line {}.", filename, lineNumber);
         }
         const auto sample = to_int(parts[0]);
         const auto value = to_int(parts[1]);
         if (!sample || !value || static_cast<double>(static_cast<float>(*value)) != *value) {
-            return fail(ErrorCode::Format, "Invalid sample or event value at line {}.", lineNumber);
+            return fail(ErrorCode::Format, "{}: invalid sample or event value at line {}.", filename, lineNumber);
         }
         if (!samples.insert(*sample).second) {
             return fail(ErrorCode::Format, "Duplicate trigger at sample {}.", *sample);

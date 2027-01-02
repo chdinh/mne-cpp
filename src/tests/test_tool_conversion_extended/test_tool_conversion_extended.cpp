@@ -1214,14 +1214,14 @@ void TestToolConversionExtended::testMatExportErrors()
     };
     MNE_COMPARE(exportEpochs(dir), 1);
     MNE_VERIFY2(log.contains("Cannot open event file") && log.contains("export.eve"), log);
-    MNE_VERIFY(std::filesystem::is_empty(mne::path_from_utf8(dir)));
+    MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(dir))); // nothing was exported
 
     MNE_VERIFY(writeText(events, "10 0 7\n20 0 invalid\n"));
     MNE_COMPARE(exportEpochs(dir), 1);
     MNE_VERIFY(writeText(events, "0 0 7\n15 0 8\n"));
     MNE_COMPARE(exportEpochs(dir), 1);
     MNE_VERIFY2(log.contains("No complete epochs"), log);
-    MNE_VERIFY(std::filesystem::is_empty(mne::path_from_utf8(dir)));
+    MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(dir))); // nothing was exported
 
     // Neither exporter may overwrite a directory or continue after the first failed write.
     MNE_VERIFY(writeText(events, "10 0 7\n20 0 7\n"));
