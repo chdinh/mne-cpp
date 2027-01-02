@@ -28,6 +28,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -183,7 +184,14 @@ int main(int argc, char* argv[])
         timesMat[0, i] = (sminOffset + i) / sfreq;
     const MatrixView<const double> sfreqMat(&sfreq, 1, 1);
 
-    // Create the output directory, now that the recording and the events are known to be usable
+    const auto isComplete = [&](const EventEntry& event) {
+        return static_cast<std::int64_t>(event.sample) + sminOffset >= raw.first_samp && static_cast<std::int64_t>(event.sample) + smaxOffset <= raw.last_samp;
+    };
+    if (std::ranges::none_of(events, [&](const EventEntry& event) { return event.id == *eventId && isComplete(event); })) {
+        return parser.fail("not_found", std::format("No complete epochs for event id {}. Check event samples and time bounds.", *eventId));
+    }
+
+    // Create the output directory, now that there is something to write
     const std::filesystem::path dir = mne::path_from_utf8(outDir);
     std::error_code dirError;
     if (!std::filesystem::is_directory(dir, dirError)) {
@@ -203,8 +211,7 @@ int main(int argc, char* argv[])
         const auto fromSamp = static_cast<std::int64_t>(eventSample) + sminOffset;
         const auto toSamp = static_cast<std::int64_t>(eventSample) + smaxOffset;
 
-        // Check bounds
-        if (fromSamp < raw.first_samp || toSamp > raw.last_samp) {
+        if (!isComplete(events[e])) {
             skipped.append(eventSample);
             Log::info("  Skipping event at sample {} (out of bounds)", eventSample);
             continue;
@@ -233,9 +240,6 @@ int main(int argc, char* argv[])
         Log::info("  Wrote epoch {} -> {} ({} x {})", epochCount, matFile, nChan, epochLen);
     }
 
-    if (epochCount == 0) {
-        return parser.fail("not_found", std::format("No complete epochs for event id {}. Check event samples and time bounds.", *eventId));
-    }
     Log::info("Done. Extracted {} epochs for event ID {}.", epochCount, *eventId);
     parser.print_result(JSONObject{{"directory", outDir},
                                    {"files", paths},
