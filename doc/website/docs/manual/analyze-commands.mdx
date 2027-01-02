@@ -7,7 +7,7 @@ sidebar_label: Commands
 
 # MNE Analyze commands
 
-Every action of [MNE Analyze](analyze.mdx) is one of these 111 commands of its registry: the menus, the command palette (`Ctrl+K`), the panels and the picks run them, and so do scripts and agents through the control channel and the MCP gateway [`mne_mcp`](tools-mcp.mdx). The commands every application on the frame shares (`app.*`, `edit.*`, `view.*`, `ui.*`) are on [the application window](app-window.mdx#commands). `mne_analyze --registry-json` prints them all with the JSON Schemas of their parameters and results.
+Every action of [MNE Analyze](analyze.mdx) is one of these 112 commands of its registry: the menus, the command palette (`Ctrl+K`), the panels and the picks run them, and so do scripts and agents through the control channel and the MCP gateway [`mne_mcp`](tools-mcp.mdx). The commands every application on the frame shares (`app.*`, `edit.*`, `view.*`, `ui.*`) are on [the application window](app-window.mdx#commands). `mne_analyze --registry-json` prints them all with the JSON Schemas of their parameters and results.
 
 A *job* runs in the background with progress and can be cancelled (`app.jobs`, `app.job`, `app.cancel`); a *query* only reports. Parameters are given by name; the defaults apply where one is left out.
 
@@ -152,7 +152,7 @@ A *job* runs in the background with progress and can be cancelled (`app.jobs`, `
 
 | Command | Menu | Kind | Parameters | Does |
 |---|---|---|---|---|
-| `analyze.movie.export` | Movie › Export Movie… | job, writes files | `delay_ms` (integer, ms, default `100`)<br/>`folder` (string, default `""`)<br/>`height` (integer, default `600`)<br/>`overwrite` (boolean, default `false`)<br/>`step` (number, s, default `0.01`)<br/>`tmax` (number, s, default `0.2`)<br/>`tmin` (number, s, default `0`)<br/>`width` (integer, default `800`) | Draws the estimate on the brain tile over time, as mne.viz.Brain.save_movie does: one frame every step from tmin to tmax (the sample nearest each time), written as numbered PNG frames and an animated PNG that plays them in a loop, into a folder next to the evoked responses (&lt;stem>-&lt;method>-&lt;condition>-&lt;subject>-movie). The view keeps its time. |
+| `analyze.movie.export` | Movie › Export Movie… | job, writes files | `delay_ms` (integer, ms, default `100`)<br/>`folder` (string, default `""`)<br/>`height` (integer, default `600`)<br/>`overwrite` (boolean, default `false`)<br/>`step` (number, s, default `0.01`)<br/>`tmax` (number, s, default `0.2`)<br/>`tmin` (number, s, default `0`)<br/>`width` (integer, default `800`) | Draws the estimate on the brain tile over time, as mne.viz.Brain.save_movie does: one frame every step from tmin to tmax (the sample nearest each time), written as numbered PNG frames and an animated GIF (movie.gif) that plays them in a loop, into a folder next to the evoked responses (&lt;stem>-&lt;method>-&lt;condition>-&lt;subject>-movie). The view keeps its time. |
 
 ## `analyze.preprocess`
 
@@ -203,6 +203,7 @@ A *job* runs in the background with progress and can be cancelled (`app.jobs`, `
 
 | Command | Menu | Kind | Parameters | Does |
 |---|---|---|---|---|
+| `analyze.ubm.crossvalidate` | - | command | `condition_ids` (array, required)<br/>`folds` (integer, default `5`)<br/>`model` (string, required)<br/>`raw` (string, required)<br/>`seed` (integer, default `0`)<br/>`stim_channel` (string, default `""`) | Tells how well the events of a recording can be told apart from the signal after them, with a local Universal Brain Model encoder and, to compare, without it. Every trial is predicted by a ridge classifier fitted on the other folds, as the eeg_meg_decoding tutorial of the model does. The window starts at the event and has the length of the encoder. The filters and the scaling of a channel use the whole recording, so a small part of each test trial enters them. Writes no file. |
 | `analyze.ubm.decode` | - | command, writes files | `condition_ids` (array, required)<br/>`file` (string, required)<br/>`held_out` (object, required)<br/>`map_feature` (integer)<br/>`model` (string, required)<br/>`overwrite` (boolean, default `false`)<br/>`raw` (string, required)<br/>`shrinkage` (number, default `0.1`)<br/>`training` (object, required) | Encodes disjoint 8 s EEG or MEG contexts with a local ONNX encoder, pools the first second after each event, fits on training only and exports the frozen probe. Bind ordered MNI305 geometry to the probe. Set map_feature to a zero-based embedding index for held-out sensor maps in MNI305 metres. Original sample clock with exclusive interval ends. |
 | `analyze.ubm.probe` | - | command, writes files | `condition_ids` (array, required)<br/>`file` (string, required)<br/>`held_out` (object, required)<br/>`overwrite` (boolean, default `false`)<br/>`shrinkage` (number, default `0.1`)<br/>`training` (object, required) | Fits shrinkage LDA on supplied pooled embeddings, evaluates later disjoint events of the same recording and writes the frozen probe. Give full input support [begin, end) in original samples. Scores are log odds relative to the first condition in condition_ids order. |
 
