@@ -1267,7 +1267,7 @@ Expected<MatrixXi> BrowseSession::read_events(const std::filesystem::path& path)
     if (!events) {
         return std::unexpected(events.error());
     }
-    return events->events;
+    return MatrixXi(Eigen::Map<const MatrixXi>(events->events.data_handle(), static_cast<Index>(events->events.extent(0)), static_cast<Index>(events->events.extent(1))));
 }
 
 //=============================================================================================================
