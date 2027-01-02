@@ -77,19 +77,22 @@ Expected<Evoked> NoiseWhitener::apply(const Evoked& evoked) const
 {
     Evoked whitened = evoked.pick_channels(m_channels);
     if (!std::ranges::equal(whitened.info.ch_names, m_channels, [](const std::string& a, const std::string& b) { return same_channel(a, b); }) ||
-        whitened.data.rows() != m_matrix.rows()) {
+        static_cast<Eigen::Index>(whitened.data.extent(0)) != m_matrix.rows()) {
         return fail(ErrorCode::InvalidArgument, "the evoked data '{}' do not have the {} whitened channels in their order", evoked.comment, m_channels.size());
     }
-    whitened.data = m_matrix * whitened.data;
+    {
+        const Eigen::MatrixXd value = m_matrix * Eigen::Map<const Eigen::MatrixXd>(whitened.data.data_handle(), static_cast<Eigen::Index>(whitened.data.extent(0)), static_cast<Eigen::Index>(whitened.data.extent(1)));
+        whitened.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     return whitened;
 }
 
 //=============================================================================================================
 
-Expected<Eigen::MatrixXd> NoiseWhitener::apply(const Eigen::MatrixXd& data, const StringList& rowNames) const
+Expected<mne::Matrix<double>> NoiseWhitener::apply(mne::MatrixView<const double> data, const StringList& rowNames) const
 {
-    if (std::ssize(rowNames) != data.rows()) {
-        return fail(ErrorCode::InvalidArgument, "{} channel names for {} rows of data", rowNames.size(), data.rows());
+    if (rowNames.size() != data.extent(0)) {
+        return fail(ErrorCode::InvalidArgument, "{} channel names for {} rows of data", rowNames.size(), data.extent(0));
     }
     std::vector<Eigen::Index> rows;
     rows.reserve(m_channels.size());
@@ -100,5 +103,6 @@ Expected<Eigen::MatrixXd> NoiseWhitener::apply(const Eigen::MatrixXd& data, cons
         }
         rows.push_back(row);
     }
-    return Eigen::MatrixXd(m_matrix * data(rows, Eigen::placeholders::all));
+    const Eigen::MatrixXd whitened = m_matrix * Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)))(rows, Eigen::placeholders::all);
+    return mne::to_matrix(mne::MatrixView<const double>(whitened.data(), static_cast<std::size_t>(whitened.rows()), static_cast<std::size_t>(whitened.cols())));
 }

@@ -825,11 +825,11 @@ void TestEngineLive::publishedResults()
         consistent = consistent && version >= lastEvoked;
         lastEvoked = version;
         for (const Evoked& response : set.evoked) {
-            consistent = consistent && response.nave >= 1 && response.nave <= 3 && response.data.allFinite();
+            consistent = consistent && response.nave >= 1 && response.nave <= 3 && Eigen::Map<const Eigen::MatrixXd>(response.data.data_handle(), static_cast<Eigen::Index>(response.data.extent(0)), static_cast<Eigen::Index>(response.data.extent(1))).allFinite();
         }
         Covariance cov;
         const std::uint64_t covVersion = covariance->latest(cov);
-        consistent = consistent && covVersion >= lastCov && (covVersion == 0 || (cov.data.rows() == kMeg && cov.data.isApprox(cov.data.transpose())));
+        consistent = consistent && covVersion >= lastCov && (covVersion == 0 || (static_cast<Eigen::Index>(cov.data.extent(0)) == kMeg && is_approx(cov.data, cov.data.T(), 1e-12)));
         lastCov = covVersion;
         std::this_thread::sleep_for(100us);
     }
@@ -846,12 +846,12 @@ void TestEngineLive::publishedResults()
         MNE_COMPARE(published.evoked[k].comment, computed.evoked[k].comment);
         MNE_COMPARE(published.evoked[k].nave, computed.evoked[k].nave);
         MNE_VERIFY(published.evoked[k].baseline == computed.evoked[k].baseline);
-        MNE_VERIFY((published.evoked[k].data - computed.evoked[k].data).cwiseAbs().maxCoeff() <= 1e-24);
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>((published.evoked[k].data - computed.evoked[k].data).data_handle(), static_cast<Eigen::Index>((published.evoked[k].data - computed.evoked[k].data).extent(0)), static_cast<Eigen::Index>((published.evoked[k].data - computed.evoked[k].data).extent(1))).cwiseAbs().maxCoeff() <= 1e-24);
     }
     Covariance cov;
     MNE_COMPARE(covariance->latest(cov), std::uint64_t{20}); // every 0.1 s of 2 s
     const std::optional<Covariance> direct = covariance->covariance();
-    MNE_VERIFY(direct && (cov.data - direct->data).cwiseAbs().maxCoeff() <= 1e-12 * direct->data.cwiseAbs().maxCoeff());
+    MNE_VERIFY(direct && Eigen::Map<const Eigen::MatrixXd>((cov.data - direct->data).data_handle(), static_cast<Eigen::Index>((cov.data - direct->data).extent(0)), static_cast<Eigen::Index>((cov.data - direct->data).extent(1))).cwiseAbs().maxCoeff() <= 1e-12 * Eigen::Map<const Eigen::MatrixXd>(direct->data.data_handle(), static_cast<Eigen::Index>(direct->data.extent(0)), static_cast<Eigen::Index>(direct->data.extent(1))).cwiseAbs().maxCoeff());
     const auto summary = covariance->result_summary("covariance");
     MNE_VERIFY(summary);
     MNE_COMPARE(summary->value("version").to_int(), 20);

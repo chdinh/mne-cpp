@@ -282,8 +282,8 @@ void TestCoreEvokedPython::conditions_matchPython()
     MNE_COMPARE(static_cast<int>(e.nave), nave);
     MNE_COMPARE(static_cast<int>(e.aspect_kind), static_cast<int>(FIFFV_ASPECT_AVERAGE));
 
-    MNE_COMPARE(static_cast<int>(e.data.rows()), 376);
-    MNE_COMPARE(static_cast<int>(e.data.cols()), 421);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(e.data.extent(0))), 376);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(e.data.extent(1))), 421);
 
     // Summing the whole 376 by 421 block pins every sample rather than a few
     // spot values, so a channel read at the wrong offset shows up here.
@@ -296,7 +296,7 @@ void TestCoreEvokedPython::conditions_matchPython()
     // ordering over 158296 elements rather than any difference in meaning. 1e-7
     // keeps a wide margin over that while staying far below the size of any
     // real error: a single misread channel moves this sum by orders more.
-    const double sum = e.data.sum();
+    const double sum = Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).sum();
     MNE_VERIFY2(std::fabs(sum - dataSum) / std::fabs(dataSum) < 1.0e-7,
                 std::format("{} data sums to {:.12e}, mne-python says {:.12e}", comment, sum, dataSum));
 }
@@ -347,7 +347,7 @@ void TestCoreEvokedPython::appliesPendingProjections_matchPython()
             MatrixXd expected = samples.cast<double>();
             if (applicable && mode != "active")
                 expected = mode == "bad" || mode == "single" ? firstRemoved : centered;
-            MNE_VERIFY2(response.data.isApprox(expected, 1e-12), mode);
+            MNE_VERIFY2(Eigen::Map<const Eigen::MatrixXd>(response.data.data_handle(), static_cast<Eigen::Index>(response.data.extent(0)), static_cast<Eigen::Index>(response.data.extent(1))).isApprox(expected, 1e-12), mode);
             MNE_COMPARE(static_cast<Eigen::Index>(response.proj.extent(0)) > 0, applicable);
             MNE_COMPARE(response.info.projs.size(), info.projs.size());
             MNE_COMPARE(responses->info.projs.size(), info.projs.size());
@@ -372,7 +372,7 @@ void TestCoreEvokedPython::readSelectors_matchPython()
     for (const bool proj : {false, true}) {
         const Evoked e = read_evoked(path, "Right visual", {}, proj).value();
         MNE_COMPARE(static_cast<int>(e.nave), 58);
-        MNE_VERIFY(std::fabs(e.data.sum() - 94.42361010079253) < 1e-7 * 94.42361010079253);
+        MNE_VERIFY(std::fabs(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).sum() - 94.42361010079253) < 1e-7 * 94.42361010079253);
         MNE_COMPARE(static_cast<Eigen::Index>(e.proj.extent(0)) > 0, proj);
     }
 
@@ -380,8 +380,8 @@ void TestCoreEvokedPython::readSelectors_matchPython()
     const Evoked e = read_evoked(path, 1, {{-0.2f, 0.0f}}).value();
     MNE_COMPARE(e.comment, std::string("Right Auditory"));
     MNE_COMPARE(e.baseline, std::pair(-0.2f, 0.0f));
-    MNE_VERIFY2(std::fabs(e.data.sum() - 4.109845103910902) < 1e-6 * 4.109845103910902, std::format("{:.17g}", e.data.sum()));
-    MNE_VERIFY(std::fabs(e.data(0, 0) - 4.086686400793876e-13) < 1e-6 * 4.086686400793876e-13);
+    MNE_VERIFY2(std::fabs(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).sum() - 4.109845103910902) < 1e-6 * 4.109845103910902, std::format("{:.17g}", Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).sum()));
+    MNE_VERIFY(std::fabs((e.data[0, 0]) - 4.086686400793876e-13) < 1e-6 * 4.086686400793876e-13);
 
     // Selectors that mne-python rejects too.
     for (const auto& bad : {read_evoked(path, "Left Auditory", {}, true, FIFFV_ASPECT_STD_ERR),
@@ -403,8 +403,8 @@ void TestCoreEvokedPython::times_matchPython()
     for (const Evoked& e : m_set.evoked) {
         MNE_COMPARE(static_cast<int>(e.times.size()), 421);
 
-        const double tmin = static_cast<double>(e.times(0));
-        const double tmax = static_cast<double>(e.times(e.times.size() - 1));
+        const double tmin = static_cast<double>(e.times[0]);
+        const double tmax = static_cast<double>(e.times[e.times.size() - 1]);
 
         // times is stored as float, so these are compared at float precision
         // rather than as exact doubles.
@@ -414,7 +414,7 @@ void TestCoreEvokedPython::times_matchPython()
                     std::format("{} ends at {:.17g}, mne-python says 0.49948803289596966", e.comment, tmax));
 
         // The time axis has to line up with the data it labels.
-        MNE_COMPARE(static_cast<int>(e.times.size()), static_cast<int>(e.data.cols()));
+        MNE_COMPARE(static_cast<int>(e.times.size()), static_cast<int>(static_cast<Eigen::Index>(e.data.extent(1))));
     }
 }
 
@@ -444,7 +444,7 @@ void TestCoreEvokedPython::dataSumsAreDistinct()
     // and this states that assumption out loud.
     std::vector<double> sums;
     for (const Evoked& e : m_set.evoked) {
-        sums.push_back(e.data.sum());
+        sums.push_back(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).sum());
     }
 
     for (std::size_t i = 0; i < sums.size(); ++i) {
@@ -469,13 +469,13 @@ void TestCoreEvokedPython::oldStyleEvoked_matchesPython()
     MNE_COMPARE(e.nave, 1);
     MNE_COMPARE(e.aspect_kind, FIFFV_ASPECT_STD_ERR);
     MNE_COMPARE(e.comment, std::string("aspect comment"));
-    MNE_COMPARE(static_cast<int>(e.data.rows()), 6);
-    MNE_COMPARE(static_cast<int>(e.data.cols()), 20);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(e.data.extent(0))), 6);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(e.data.extent(1))), 20);
     MNE_VERIFY(std::fabs(e.times[0] + 0.02f) < 1e-7f);
-    MNE_VERIFY(std::fabs(e.data(0, 0) - 0.2766302824020386) < 1e-12);
-    MNE_VERIFY(std::fabs(e.data(5, 19) + 0.12329661194235086) < 1e-12);
-    MNE_VERIFY2(std::fabs(e.data.cwiseAbs().sum() - 304.2275329530239) < 1e-9,
-                std::format("abs sum {:.17g}", e.data.cwiseAbs().sum()));
+    MNE_VERIFY(std::fabs((e.data[0, 0]) - 0.2766302824020386) < 1e-12);
+    MNE_VERIFY(std::fabs((e.data[5, 19]) + 0.12329661194235086) < 1e-12);
+    MNE_VERIFY2(std::fabs(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).cwiseAbs().sum() - 304.2275329530239) < 1e-9,
+                std::format("abs sum {:.17g}", Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).cwiseAbs().sum()));
 }
 
 void TestCoreEvokedPython::oldPackEvoked_matchesPython()
@@ -491,13 +491,13 @@ void TestCoreEvokedPython::oldPackEvoked_matchesPython()
         const Evoked& e = set.evoked[i];
         MNE_COMPARE(e.nave, naves[i]);
         MNE_COMPARE(e.aspect_kind, FIFFV_ASPECT_AVERAGE);
-        MNE_COMPARE(static_cast<int>(e.data.rows()), 4);
-        MNE_COMPARE(static_cast<int>(e.data.cols()), 20);
+        MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(e.data.extent(0))), 4);
+        MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(e.data.extent(1))), 20);
         MNE_VERIFY(std::fabs(e.times[0] + 0.005f) < 1e-7f);
         // The shorts are exact; offset and scale are floats, the calibration a float
-        MNE_VERIFY2(std::fabs(e.data(0, 0) - first[i]) < 1e-9 * std::fabs(first[i]), std::format("{:.17g}", e.data(0, 0)));
-        MNE_VERIFY2(std::fabs(e.data(3, 19) - last[i]) < 1e-9 * std::fabs(last[i]), std::format("{:.17g}", e.data(3, 19)));
-        MNE_VERIFY2(std::fabs(e.data.cwiseAbs().sum() - sums[i]) < 1e-9 * sums[i], std::format("abs sum {:.17g}", e.data.cwiseAbs().sum()));
+        MNE_VERIFY2(std::fabs((e.data[0, 0]) - first[i]) < 1e-9 * std::fabs(first[i]), std::format("{:.17g}", (e.data[0, 0])));
+        MNE_VERIFY2(std::fabs((e.data[3, 19]) - last[i]) < 1e-9 * std::fabs(last[i]), std::format("{:.17g}", (e.data[3, 19])));
+        MNE_VERIFY2(std::fabs(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).cwiseAbs().sum() - sums[i]) < 1e-9 * sums[i], std::format("abs sum {:.17g}", Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).cwiseAbs().sum()));
     }
     MNE_COMPARE(set.evoked[1].comment, std::string("Test event 3"));
 }
@@ -513,7 +513,7 @@ void TestCoreEvokedPython::readsAndSavesByPath()
     MNE_COMPARE(back.evoked.size(), m_set.evoked.size());
     for (std::ptrdiff_t i = 0; i < std::ssize(back.evoked); ++i) {
         MNE_COMPARE(back.evoked[i].comment, m_set.evoked[i].comment);
-        MNE_VERIFY(back.evoked[i].data.isApprox(m_set.evoked[i].data, 1e-6));
+        MNE_VERIFY(is_approx(back.evoked[i].data, m_set.evoked[i].data, 1e-6));
     }
 
     MNE_COMPARE(read_evoked(out, 2).value().comment, m_set.evoked[2].comment);
@@ -521,14 +521,14 @@ void TestCoreEvokedPython::readsAndSavesByPath()
     // The baseline reaches every condition of the set.
     const EvokedSet corrected = read_evokeds(out, {}, {{-0.2f, 0.0f}}).value();
     MNE_COMPARE(corrected.evoked[3].baseline, std::pair(-0.2f, 0.0f));
-    MNE_VERIFY(corrected.evoked[3].data.isApprox(read_evoked(out, 3, {{-0.2f, 0.0f}}).value().data));
+    MNE_VERIFY(is_approx(corrected.evoked[3].data, read_evoked(out, 3, {{-0.2f, 0.0f}}).value().data, 1e-12));
 
     // mne.read_evokeds(fname, condition=["Right visual", 0]) keeps the requested order.
     const EvokedSet picked = read_evokeds(out, {"Right visual", 0}).value();
     MNE_COMPARE(picked.evoked.size(), 2);
     MNE_COMPARE(picked.evoked[0].comment, std::string("Right visual"));
     MNE_COMPARE(picked.evoked[1].comment, m_set.evoked[0].comment);
-    MNE_VERIFY(picked.evoked[1].data.isApprox(back.evoked[0].data));
+    MNE_VERIFY(is_approx(picked.evoked[1].data, back.evoked[0].data, 1e-12));
     MNE_COMPARE(read_evokeds(out, {0, 4}).error().code, mne::ErrorCode::NotFound);
 
     const std::filesystem::path missing = dir.file_path("missing-ave.fif");
@@ -570,14 +570,14 @@ void TestCoreEvokedPython::readsOldStyleEpochsOfEverySampleType()
                                                         }});
         const auto read = read_evoked(path, 0, {}, false);
         MNE_VERIFY2(read.has_value(), read ? "" : read.error().what());
-        MNE_COMPARE(read->data.rows(), Index(2));
-        MNE_COMPARE(read->data.cols(), Index(4));
+        MNE_COMPARE(static_cast<Eigen::Index>(read->data.extent(0)), Index(2));
+        MNE_COMPARE(static_cast<Eigen::Index>(read->data.extent(1)), Index(4));
         MNE_COMPARE(read->first, -1);
         MNE_COMPARE(read->last, 2);
         MNE_COMPARE(read->nave, 5);
         for (Index c = 0; c < 4; ++c) {
-            MNE_VERIFY2(read->data(0, c) == values[i][static_cast<std::size_t>(c)] && read->data(1, c) == values[i][static_cast<std::size_t>(c)],
-                        std::format("{} sample {}: {}", epochs[i].first, c, read->data(0, c)).c_str());
+            MNE_VERIFY2((read->data[0, c]) == values[i][static_cast<std::size_t>(c)] && (read->data[1, c]) == values[i][static_cast<std::size_t>(c)],
+                        std::format("{} sample {}: {}", epochs[i].first, c, read->data[0, c]).c_str());
         }
         // The time axis runs from first / sfreq in steps of 1 / sfreq
         MNE_VERIFY(std::fabs(read->times[0] + 0.01f) < 1e-7f && std::fabs(read->times[3] - 0.02f) < 1e-7f);
@@ -588,7 +588,7 @@ void TestCoreEvokedPython::readsOldStyleEpochsOfEverySampleType()
                                                    {[](FIFFStream& s) { average_of(s, MatrixXf::Constant(2, 2, 3.0f)); }, [](FIFFStream& s) { average_of(s, MatrixXf::Constant(2, 2, 9.0f)); }});
     const auto first = read_evoked(two, 0, {}, false);
     MNE_VERIFY(first.has_value());
-    MNE_VERIFY(first->data.isApprox(MatrixXd::Constant(2, 2, 3.0)));
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(first->data.data_handle(), static_cast<Eigen::Index>(first->data.extent(0)), static_cast<Eigen::Index>(first->data.extent(1))).isApprox(MatrixXd::Constant(2, 2, 3.0)));
 }
 
 //=============================================================================================================

@@ -122,19 +122,12 @@ PipelineNode stream_node(std::string id, std::string type, JSONObject attributes
 }
 
 /** Whether @p a and @p b hold the same doubles bit for bit. */
-bool same_bits(const Eigen::Ref<const Eigen::MatrixXd>& a, const Eigen::Ref<const Eigen::MatrixXd>& b)
+bool same_bits(mne::MatrixView<const double> a, mne::MatrixView<const double> b)
 {
-    if (a.rows() != b.rows() || a.cols() != b.cols()) {
-        return false;
-    }
-    for (Eigen::Index c = 0; c < a.cols(); ++c) {
-        for (Eigen::Index r = 0; r < a.rows(); ++r) {
-            if (std::bit_cast<std::uint64_t>(a(r, c)) != std::bit_cast<std::uint64_t>(b(r, c))) {
-                return false;
-            }
-        }
-    }
-    return true;
+    const auto bits = [](double value) {
+        return std::bit_cast<std::uint64_t>(value);
+    };
+    return a.extents() == b.extents() && std::ranges::equal(std::span(a.data_handle(), a.size()), std::span(b.data_handle(), b.size()), {}, bits, bits);
 }
 
 /** Whether two evoked sets hold the same responses bit for bit. */
@@ -264,7 +257,7 @@ void TestEngineApi::holdsAndDescribesData()
     info->sfreq = 250.0;
     info->chs.resize(3);
     auto evoked = std::make_shared<Evoked>();
-    evoked->data = MatrixXd::Zero(3, 7);
+    evoked->data = mne::Matrix<double>(3, 7);
     evoked->nave = 4;
     evoked->comment = "aud";
     EvokedSet set;
@@ -743,7 +736,7 @@ void TestEngineApi::sourceEstimateNode()
         const std::array<BlockView, 1> calibration{BlockView(doubled.data(), doubled.rows(), doubled.cols(), 0, info->sfreq)};
         MNE_VERIFY(publisher->process(calibration, {}));
         Covariance published;
-        MNE_VERIFY(publisher->latest(published) > 0 && published.data.isApprox(4.0 * noise.covariance()->data, 1e-12));
+        MNE_VERIFY(publisher->latest(published) > 0 && is_approx(published.data, 4.0 * noise.covariance()->data, 1e-12));
         MNE_VERIFY(fitted.observe("covariance", publisher));
         MNE_VERIFY(fitted.prepare(in, probe.cols()));
         MatrixXd estimate(fwd.nsource, probe.cols());

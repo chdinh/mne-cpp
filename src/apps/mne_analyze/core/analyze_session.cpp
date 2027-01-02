@@ -1223,8 +1223,8 @@ Expected<AnalyzeSession::ComputedEstimate> AnalyzeSession::compute_estimate(cons
     // As mne.read_evokeds(baseline=(None, 0)): the mean from the first sample to the stimulus is subtracted
     const Evoked& stored = request.evoked->evoked->evoked[static_cast<std::size_t>(request.condition)];
     Evoked::Baseline interval;
-    if (request.baseline && stored.times.size() > 0 && stored.times(0) < 0.0f) {
-        interval = std::pair<float, float>{stored.times(0), 0.0f};
+    if (request.baseline && stored.times.size() > 0 && stored.times[0] < 0.0f) {
+        interval = std::pair<float, float>{stored.times[0], 0.0f};
     }
     Expected<Evoked> evoked = read_evoked(request.evoked->path, request.condition, interval);
     if (!evoked) {
@@ -1988,8 +1988,8 @@ std::optional<AnalyzeTimeline> AnalyzeSession::timeline() const
         const std::vector<Evoked>& conditions = evoked->content->evoked->evoked;
         const std::size_t condition = std::clamp<std::size_t>(static_cast<std::size_t>(std::max(m_view.condition, 0)), 0, conditions.empty() ? 0 : conditions.size() - 1);
         if (!conditions.empty() && conditions[condition].times.size() > 1) {
-            const Eigen::RowVectorXf& times = conditions[condition].times;
-            return AnalyzeTimeline{static_cast<double>(times(0)), static_cast<double>(times(times.size() - 1)), static_cast<double>(times(1) - times(0)), "evoked"};
+            const std::vector<float>& times = conditions[condition].times;
+            return AnalyzeTimeline{static_cast<double>(times.front()), static_cast<double>(times.back()), static_cast<double>(times[1] - times[0]), "evoked"};
         }
     }
     return std::nullopt;

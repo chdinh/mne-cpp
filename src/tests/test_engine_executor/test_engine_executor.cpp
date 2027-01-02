@@ -309,19 +309,12 @@ std::shared_ptr<EvokedStream> averaging(int trigger, std::vector<int> codes, int
 }
 
 /** Whether @p a and @p b hold the same doubles bit for bit. */
-bool same_bits(const Eigen::Ref<const Eigen::MatrixXd>& a, const Eigen::Ref<const Eigen::MatrixXd>& b)
+bool same_bits(mne::MatrixView<const double> a, mne::MatrixView<const double> b)
 {
-    if (a.rows() != b.rows() || a.cols() != b.cols()) {
-        return false;
-    }
-    for (Eigen::Index c = 0; c < a.cols(); ++c) {
-        for (Eigen::Index r = 0; r < a.rows(); ++r) {
-            if (std::bit_cast<std::uint64_t>(a(r, c)) != std::bit_cast<std::uint64_t>(b(r, c))) {
-                return false;
-            }
-        }
-    }
-    return true;
+    const auto bits = [](double value) {
+        return std::bit_cast<std::uint64_t>(value);
+    };
+    return a.extents() == b.extents() && std::ranges::equal(std::span(a.data_handle(), a.size()), std::span(b.data_handle(), b.size()), {}, bits, bits);
 }
 
 /** Whether two evoked sets hold the same responses bit for bit. */
@@ -334,7 +327,7 @@ bool bit_identical(const EvokedSet& a, const EvokedSet& b)
     for (std::size_t i = 0; i < a.evoked.size(); ++i) {
         const Evoked& x = a.evoked[i];
         const Evoked& y = b.evoked[i];
-        if (x.comment != y.comment || x.nave != y.nave || x.data.rows() != y.data.rows() || x.data.cols() != y.data.cols() ||
+        if (x.comment != y.comment || x.nave != y.nave || static_cast<Eigen::Index>(x.data.extent(0)) != static_cast<Eigen::Index>(y.data.extent(0)) || static_cast<Eigen::Index>(x.data.extent(1)) != static_cast<Eigen::Index>(y.data.extent(1)) ||
             !same_bits(x.data, y.data)) {
             mne::Log::warning("evoked {} differs (nave {} vs {})", x.comment, x.nave, y.nave);
             return false;

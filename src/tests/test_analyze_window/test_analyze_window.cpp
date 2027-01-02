@@ -1317,7 +1317,7 @@ int main(int argc, char* argv[])
                     CHECK(channel != cov->names.end());
                     if (channel != cov->names.end()) {
                         const auto i = channel - cov->names.begin();
-                        CHECK(std::abs(cov->data(i, i) - 3.359687079122291e-23) < 1e-29);
+                        CHECK(std::abs((cov->data[i, i]) - 3.359687079122291e-23) < 1e-29);
                     }
                 }
             }
@@ -1359,7 +1359,7 @@ int main(int argc, char* argv[])
             CHECK(channel != cov.names.end());
             if (channel != cov.names.end()) {
                 const auto i = channel - cov.names.begin();
-                CHECK(std::abs(cov.data(i, i) - 3.3609668350252595e-23) < 1e-29);
+                CHECK(std::abs((cov.data[i, i]) - 3.3609668350252595e-23) < 1e-29);
             }
         }
         CHECK(application.run("edit.undo").has_value());

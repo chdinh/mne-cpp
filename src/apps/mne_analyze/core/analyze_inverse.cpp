@@ -154,12 +154,12 @@ JSONObject diagonal_mean_json(const Covariance& cov, const Info& info)
         index[info.chs[i].ch_name] = static_cast<std::int32_t>(i);
     }
     std::map<std::string, std::pair<double, int>> sums;
-    for (std::size_t i = 0; i < cov.names.size() && static_cast<Eigen::Index>(i) < cov.data.rows(); ++i) {
+    for (std::size_t i = 0; i < cov.names.size() && static_cast<Eigen::Index>(i) < static_cast<Eigen::Index>(cov.data.extent(0)); ++i) {
         // A channel the recording does not name counts as none of the types
         const auto found = index.find(cov.names[i]);
         const std::string type = found == index.end() ? std::string() : info.channel_type(found->second);
         const auto at = static_cast<Eigen::Index>(i);
-        sums[type].first += cov.diag ? cov.data(at, 0) : cov.data(at, at);
+        sums[type].first += cov.diag ? cov.data[at, 0] : cov.data[at, at];
         sums[type].second += 1;
     }
     JSONObject json;
@@ -1024,8 +1024,8 @@ void AnalyzeCommands::register_inverse_commands()
                                         {"nave", evoked.nave},
                                         {"dropped", static_cast<std::int64_t>(epochs.dropped.size())},
                                         {"channels", JSONObject{{"meg", meg}, {"eeg", eeg}}},
-                                        {"tmin", static_cast<double>(evoked.times(0))},
-                                        {"tmax", static_cast<double>(evoked.times(evoked.times.size() - 1))},
+                                        {"tmin", static_cast<double>(evoked.times[0])},
+                                        {"tmax", static_cast<double>(evoked.times[evoked.times.size() - 1])},
                                         {"samples", static_cast<std::int64_t>(evoked.times.size())}});
         };
         return plan;

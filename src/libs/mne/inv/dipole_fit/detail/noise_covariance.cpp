@@ -100,13 +100,13 @@ int condition_noise_cov(Covariance& cov, float rank_threshold, int use_rank)
     int neeg = 0;
     for (int k = 0; k < ncov; k++) {
         if (cov.chClass[k] == FIFFV_MNE_COV_CH_MEG_MAG) {
-            magscale += cov.data(k, k);
+            magscale += cov.data[k, k];
             nmag++;
         } else if (cov.chClass[k] == FIFFV_MNE_COV_CH_MEG_GRAD) {
-            gradscale += cov.data(k, k);
+            gradscale += cov.data[k, k];
             ngrad++;
         } else if (cov.chClass[k] == FIFFV_MNE_COV_CH_EEG) {
-            eegscale += cov.data(k, k);
+            eegscale += cov.data[k, k];
             neeg++;
         }
     }
@@ -131,7 +131,7 @@ int condition_noise_cov(Covariance& cov, float rank_threshold, int use_rank)
     MatrixXd cov_local(ncov, ncov);
     for (int j = 0; j < ncov; j++) {
         for (int k = 0; k <= j; k++) {
-            const double val = cov.data(j, k) * scale_vec[j] * scale_vec[k];
+            const double val = cov.data[j, k] * scale_vec[j] * scale_vec[k];
             cov_local(j, k) = val;
             cov_local(k, j) = val;
         }
@@ -165,10 +165,10 @@ int condition_noise_cov(Covariance& cov, float rank_threshold, int use_rank)
             scale_vec[k] = 1.0 / scale_vec[k];
     for (int j = 0; j < ncov; j++) {
         for (int k = 0; k <= j; k++) {
-            if (cov.data(j, k) != 0.0) {
+            if (cov.data[j, k] != 0.0) {
                 const double val = scale_vec[j] * scale_vec[k] * data2(j, k);
-                cov.data(j, k) = val;
-                cov.data(k, j) = val;
+                cov.data[j, k] = val;
+                cov.data[k, j] = val;
             }
         }
     }
@@ -225,19 +225,19 @@ std::optional<Covariance> detail::pick_noise_cov(const Covariance& cov,
     res.bads = cov.bads;
     res.nfree = cov.nfree;
     if (cov.diag) {
-        res.data.resize(new_ncov, 1);
+        res.data = mne::Matrix<double>(new_ncov, 1);
         for (int j = 0; j < new_ncov; j++)
-            res.data(j, 0) = cov.data(pick[j], 0);
+            res.data[j, 0] = cov.data[pick[j], 0];
     } else {
-        res.data.resize(new_ncov, new_ncov);
+        res.data = mne::Matrix<double>(new_ncov, new_ncov);
         for (int j = 0; j < new_ncov; j++) {
             for (int k = 0; k <= j; k++) {
                 // The lower triangle, as MNE-C keeps it
-                double val = cov.data(std::max(pick[j], pick[k]), std::min(pick[j], pick[k]));
+                double val = cov.data[std::max(pick[j], pick[k]), std::min(pick[j], pick[k])];
                 if (omit_meg_eeg && is_meg[j] != is_meg[k])
                     val = 0.0;
-                res.data(j, k) = val;
-                res.data(k, j) = val;
+                res.data[j, k] = val;
+                res.data[k, j] = val;
             }
         }
     }
@@ -285,7 +285,7 @@ void detail::regularize_noise_cov(Covariance& cov, const Vector3f& regs)
     std::array<float, 3> nn{};
     for (int j = 0; j < cov.dim; j++) {
         if (cov.chClass[j] >= 0) {
-            sums[cov.chClass[j]] = static_cast<float>(sums[cov.chClass[j]] + cov.data(j, j));
+            sums[cov.chClass[j]] = static_cast<float>(sums[cov.chClass[j]] + cov.data[j, j]);
             nn[cov.chClass[j]]++;
         }
     }
@@ -304,7 +304,7 @@ void detail::regularize_noise_cov(Covariance& cov, const Vector3f& regs)
     }
     for (int j = 0; j < cov.dim; j++)
         if (cov.chClass[j] >= 0)
-            cov.data(j, j) += sums[cov.chClass[j]];
+            cov.data[j, j] += sums[cov.chClass[j]];
 
     mne::Log::info("Noise-covariance regularized as requested.");
 }
@@ -315,11 +315,14 @@ void detail::revert_noise_cov_to_diag(Covariance& cov)
 {
     if (cov.diag || cov.data.size() == 0)
         return;
-    const VectorXd variances = cov.data.diagonal();
-    cov.data = variances;
+    const VectorXd variances = Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))).diagonal();
+    {
+        const Eigen::MatrixXd value = variances;
+        cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     cov.diag = true;
     cov.eig.resize(0);
-    cov.eigvec.resize(0, 0);
+    cov.eigvec = mne::Matrix<double>(0, 0);
 }
 
 //=============================================================================================================
@@ -330,15 +333,18 @@ bool detail::project_noise_cov(Covariance& cov, const MatrixXd& proj)
         mne::Log::critical("Incompatible data in project_noise_cov");
         return false;
     }
-    const MatrixXd full = cov.diag ? MatrixXd(cov.data.col(0).asDiagonal()) : cov.data;
+    const MatrixXd full = cov.diag ? MatrixXd(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))).col(0).asDiagonal()) : MatrixXd(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))));
     const MatrixXd projected = proj * full * proj.transpose();
     if (cov.diag) {
-        cov.data = projected.diagonal();
+        {
+            const Eigen::MatrixXd value = projected.diagonal();
+            cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
     } else {
         for (int j = 0; j < cov.dim; j++) {
             for (int k = 0; k <= j; k++) {
-                cov.data(j, k) = projected(j, k);
-                cov.data(k, j) = projected(j, k);
+                cov.data[j, k] = projected(j, k);
+                cov.data[k, j] = projected(j, k);
             }
         }
     }
@@ -358,13 +364,17 @@ bool detail::decompose_noise_cov(Covariance& cov, int use_rank)
         return true;
     }
     cov.eig.resize(0);
-    cov.eigvec.resize(0, 0);
+    cov.eigvec = mne::Matrix<double>(0, 0);
 
     const int rank = condition_noise_cov(cov, rank_threshold, use_rank);
     if (rank < 0)
         return false;
 
-    decompose_scaled(cov.data, cov.eig, cov.eigvec);
+    VectorXd lambda;
+    MatrixXd vectors;
+    decompose_scaled(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))), lambda, vectors);
+    cov.eig.assign(lambda.data(), lambda.data() + lambda.size());
+    cov.eigvec = mne::to_matrix(mne::MatrixView<const double>(vectors.data(), static_cast<std::size_t>(vectors.rows()), static_cast<std::size_t>(vectors.cols())));
     const int nzero = cov.dim - rank;
     for (int k = 0; k < nzero; k++)
         cov.eig[k] = 0.0;
@@ -377,9 +387,9 @@ bool detail::decompose_noise_cov(Covariance& cov, int use_rank)
         float eeglike = 0.0f;
         for (int p = 0; p < cov.dim; p++) {
             if (cov.chClass[p] == FIFFV_MNE_COV_CH_EEG)
-                eeglike += static_cast<float>(std::fabs(cov.eigvec(k, p)));
+                eeglike += static_cast<float>(std::fabs(cov.eigvec[k, p]));
             else if (cov.chClass[p] == FIFFV_MNE_COV_CH_MEG_MAG || cov.chClass[p] == FIFFV_MNE_COV_CH_MEG_GRAD)
-                meglike += static_cast<float>(std::fabs(cov.eigvec(k, p)));
+                meglike += static_cast<float>(std::fabs(cov.eigvec[k, p]));
         }
         if (meglike > eeglike)
             nmeg++;
@@ -394,8 +404,8 @@ bool detail::decompose_noise_cov(Covariance& cov, int use_rank)
 
 MatrixXd detail::noise_whitener(const Covariance& cov)
 {
-    const VectorXd src = cov.diag ? VectorXd(cov.data.col(0)) : cov.eig;
-    if (src.size() == 0 || (!cov.diag && cov.eigvec.rows() != src.size())) {
+    const VectorXd src = cov.diag ? VectorXd(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))).col(0)) : VectorXd(Eigen::Map<const Eigen::VectorXd>(cov.eig.data(), std::ssize(cov.eig)));
+    if (src.size() == 0 || (!cov.diag && static_cast<Eigen::Index>(cov.eigvec.extent(0)) != src.size())) {
         mne::Log::critical("Covariance matrix is not diagonal or not decomposed.");
         return {};
     }
@@ -404,5 +414,5 @@ MatrixXd detail::noise_whitener(const Covariance& cov)
         inv_lambda[k] = src[k] <= 0.0 ? 0.0 : 1.0 / std::sqrt(src[k]);
     if (cov.diag)
         return inv_lambda.asDiagonal();
-    return inv_lambda.asDiagonal() * cov.eigvec;
+    return inv_lambda.asDiagonal() * Eigen::Map<const Eigen::MatrixXd>(cov.eigvec.data_handle(), static_cast<Eigen::Index>(cov.eigvec.extent(0)), static_cast<Eigen::Index>(cov.eigvec.extent(1)));
 }

@@ -602,11 +602,11 @@ void AnalyzeCommands::register_dipole_commands()
             return std::unexpected(CommandError{"invalid_params", std::format("the window ends at {:g} s before it starts at {:g} s", tmax, tmin),
                                                 "tmin <= tmax, in seconds, e.g. 0.07 and 0.08 for the auditory N100"});
         }
-        const auto window = window_of(responses.times, responses.info.sfreq, tmin, tmax);
+        const auto window = window_of(Eigen::Map<const Eigen::RowVectorXf>(responses.times.data(), std::ssize(responses.times)), responses.info.sfreq, tmin, tmax);
         if (!window || responses.times.size() < 2) {
             return std::unexpected(CommandError{"invalid_params", std::format("no sample of '{}' lies between {:g} and {:g} s", responses.comment, tmin, tmax),
-                                                std::format("the responses run from {:.4f} to {:.4f} s", responses.times.size() > 0 ? responses.times(0) : 0.0f,
-                                                            responses.times.size() > 0 ? responses.times(responses.times.size() - 1) : 0.0f)});
+                                                std::format("the responses run from {:.4f} to {:.4f} s", responses.times.size() > 0 ? responses.times[0] : 0.0f,
+                                                            responses.times.size() > 0 ? responses.times[responses.times.size() - 1] : 0.0f)});
         }
         const bool meg = params["meg"].to_bool(true);
         const bool eeg = params["eeg"].to_bool(false);
@@ -683,10 +683,10 @@ void AnalyzeCommands::register_dipole_commands()
         // Every sample of the window: from the first one to just after the last
         const float sfreq = static_cast<float>(responses.info.sfreq);
         settings->tstep = 1.0f / sfreq;
-        settings->tmin = responses.times(window->first);
-        settings->tmax = responses.times(window->second) + 0.5f * settings->tstep;
-        if (params["baseline"].to_bool(true) && responses.times(0) < 0.0f) {
-            settings->bmin = responses.times(0);
+        settings->tmin = responses.times[window->first];
+        settings->tmax = responses.times[window->second] + 0.5f * settings->tstep;
+        if (params["baseline"].to_bool(true) && responses.times[0] < 0.0f) {
+            settings->bmin = responses.times[0];
             settings->bmax = 0.0f;
             settings->do_baseline = true;
         }
@@ -706,12 +706,12 @@ void AnalyzeCommands::register_dipole_commands()
         prepared.condition = responses.comment;
         prepared.nave = responses.nave;
         prepared.channels = channels->json;
-        prepared.first_ms = static_cast<double>(responses.times(window->first)) * 1000.0;
-        prepared.last_ms = static_cast<double>(responses.times(window->second)) * 1000.0;
+        prepared.first_ms = static_cast<double>(responses.times[window->first]) * 1000.0;
+        prepared.last_ms = static_cast<double>(responses.times[window->second]) * 1000.0;
         prepared.parameters = JSONObject{{"evoked", utf8_from_path(evoked->path)},
                                          {"condition", condition},
                                          {"tmin", static_cast<double>(settings->tmin)},
-                                         {"tmax", static_cast<double>(responses.times(window->second))},
+                                         {"tmax", static_cast<double>(responses.times[window->second])},
                                          {"samples", static_cast<std::int64_t>(window->second - window->first + 1)},
                                          {"baseline", settings->bmax < BIG_TIME},
                                          {"covariance", utf8_from_path(cov->path)},
@@ -900,11 +900,11 @@ void AnalyzeCommands::register_dipole_commands()
         const Evoked& responses = chosen->responses();
         const double tmin = params["tmin"].to_double(0.05);
         const double tmax = params["tmax"].to_double(0.15);
-        if (tmax < tmin || !window_of(responses.times, responses.info.sfreq, tmin, tmax)) {
+        if (tmax < tmin || !window_of(Eigen::Map<const Eigen::RowVectorXf>(responses.times.data(), std::ssize(responses.times)), responses.info.sfreq, tmin, tmax)) {
             return std::unexpected(CommandError{"invalid_params", std::format("no samples of '{}' lie from {:g} to {:g} s", responses.comment, tmin, tmax),
                                                 std::format("tmin <= tmax, in seconds within {:.4f} to {:.4f}, e.g. 0.05 and 0.15 for the auditory N100",
-                                                            responses.times.size() > 0 ? responses.times(0) : 0.0f,
-                                                            responses.times.size() > 0 ? responses.times(responses.times.size() - 1) : 0.0f)});
+                                                            responses.times.size() > 0 ? responses.times[0] : 0.0f,
+                                                            responses.times.size() > 0 ? responses.times[responses.times.size() - 1] : 0.0f)});
         }
         const bool meg = params["meg"].to_bool(true);
         const bool eeg = params["eeg"].to_bool(false);
@@ -935,7 +935,7 @@ void AnalyzeCommands::register_dipole_commands()
         const std::string method(params["method"].to_string("rap_music"));
         const MusicScan scan = method == "trap_music" ? MusicScan::Trap : MusicScan::Rap;
         const int nDipoles = static_cast<int>(params["n_dipoles"].to_integer(2));
-        const bool baseline = params["baseline"].to_bool(true) && responses.times.size() > 0 && responses.times(0) < 0.0f;
+        const bool baseline = params["baseline"].to_bool(true) && responses.times.size() > 0 && responses.times[0] < 0.0f;
 
         auto outcome = std::make_shared<FitOutcome>();
         AnalyzeDipoles& dipoles = outcome->dipoles;
@@ -986,7 +986,7 @@ void AnalyzeCommands::register_dipole_commands()
             // As mne.read_evokeds(baseline=(None, 0)).crop(tmin, tmax)
             Evoked scanned = set->evoked[static_cast<std::size_t>(condition)];
             if (baseline) {
-                std::pair<float, float> prestimulus{scanned.times(0), 0.0f};
+                std::pair<float, float> prestimulus{scanned.times[0], 0.0f};
                 scanned.applyBaselineCorrection(prestimulus);
             }
             Expected<Evoked> window = scanned.crop(tmin, tmax);

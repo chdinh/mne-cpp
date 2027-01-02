@@ -904,7 +904,7 @@ void test_commands(const std::filesystem::path& dir)
                                                    session.epoch_parameters(), session.projector(), session.bad_spans(), std::nullopt, 0.0);
         run(application, "browse.covariance.epochs", JSONObject{{"event_ids", JSONArray{1, 2}}, {"tmax", 0.0}});
         CHECK(expectedCov && session.covariance() && expectedCov->nfree == session.covariance()->covariance.nfree &&
-              relative_difference(session.covariance()->covariance.data, expectedCov->data) < 1e-12);
+              relative_difference(Eigen::Map<const Eigen::MatrixXd>(session.covariance()->covariance.data.data_handle(), static_cast<Eigen::Index>(session.covariance()->covariance.data.extent(0)), static_cast<Eigen::Index>(session.covariance()->covariance.data.extent(1))), Eigen::Map<const Eigen::MatrixXd>(expectedCov->data.data_handle(), static_cast<Eigen::Index>(expectedCov->data.extent(0)), static_cast<Eigen::Index>(expectedCov->data.extent(1)))) < 1e-12);
         run(application, "edit.undo");
         const auto expectedProjs = raw_projectors(reference, session.info(), session.first_sample(), 0.0, std::nullopt, 1.0, 1, 1, 1, {}, {}, session.bad_spans());
         const auto before = session.projectors().size();
@@ -1222,11 +1222,11 @@ void test_sample_data(const std::filesystem::path& dir)
         std::printf("nave %s: %d (MNE-Python %lld)\n", average.name.c_str(), average.evoked.nave, static_cast<long long>(want["nave"].to_integer()));
         CHECK(average.evoked.nave == want["nave"].to_integer());
         CHECK(average.evoked.info.nchan == want["channels"].to_integer());
-        CHECK(std::abs(average.evoked.times(0) - want["tmin"].to_double()) < 1e-6); // times in single precision
+        CHECK(std::abs(average.evoked.times[0] - want["tmin"].to_double()) < 1e-6); // times in single precision
         const JSONArray names = oracle["evoked_channels"].to_array(JSONArray());
-        Eigen::MatrixXd got(static_cast<Eigen::Index>(names.size()), average.evoked.data.cols());
+        Eigen::MatrixXd got(static_cast<Eigen::Index>(names.size()), static_cast<Eigen::Index>(average.evoked.data.extent(1)));
         for (std::size_t r = 0; r < names.size(); ++r) {
-            got.row(static_cast<Eigen::Index>(r)) = average.evoked.data.row(average.evoked.info.channelIndex(names.at(r).to_std_string()));
+            got.row(static_cast<Eigen::Index>(r)) = Eigen::Map<const Eigen::MatrixXd>(average.evoked.data.data_handle(), static_cast<Eigen::Index>(average.evoked.data.extent(0)), static_cast<Eigen::Index>(average.evoked.data.extent(1))).row(average.evoked.info.channelIndex(names.at(r).to_std_string()));
         }
         report("evoked " + average.name + " (mne.Epochs.average)", relative_difference(got, matrix_of(want["data"])), 1e-9);
     }
@@ -1293,8 +1293,8 @@ void test_sample_data(const std::filesystem::path& dir)
         CHECK(cov.names.size() == names.size() && cov.names.front() == names.at(0).to_std_string() && cov.names.back() == names.at(names.size() - 1).to_std_string());
         CHECK(cov.nfree == want["nfree"].to_integer());
         std::printf("%s: nfree %d (MNE-Python %lld)\n", name.c_str(), cov.nfree, static_cast<long long>(want["nfree"].to_integer()));
-        report(name + " (diagonal)", relative_difference(cov.data.diagonal().transpose(), vector_of(want["diagonal"])), 1e-9);
-        report(name + " (block)", relative_difference(cov.data.topLeftCorner(8, 8), matrix_of(want["block"])), 1e-9);
+        report(name + " (diagonal)", relative_difference(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))).diagonal().transpose(), vector_of(want["diagonal"])), 1e-9);
+        report(name + " (block)", relative_difference(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))).topLeftCorner(8, 8), matrix_of(want["block"])), 1e-9);
     };
     const JSONValue covariance = run(application, "browse.covariance.epochs");
     CHECK((covariance["event_ids"].to_array() == JSONArray{1, 2, 3, 4}));
@@ -1315,7 +1315,7 @@ void test_sample_data(const std::filesystem::path& dir)
             const int channel = evoked.info.channelIndex(name.to_std_string());
             CHECK(channel >= 0);
             if (channel >= 0) {
-                report("auditory " + name.to_std_string(), relative_difference(evoked.data.row(channel), expected.row(row)), 1e-9);
+                report("auditory " + name.to_std_string(), relative_difference(Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(channel), expected.row(row)), 1e-9);
             }
             ++row;
         }

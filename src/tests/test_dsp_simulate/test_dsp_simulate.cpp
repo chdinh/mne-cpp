@@ -238,8 +238,8 @@ public:
 
         Evoked evoked = simulate_evoked_noiseless(fwd, stc, info);
 
-        MNE_COMPARE(evoked.data.rows(), static_cast<Eigen::Index>(nChan));
-        MNE_COMPARE(evoked.data.cols(), static_cast<Eigen::Index>(nTimes));
+        MNE_COMPARE(static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(nChan));
+        MNE_COMPARE(static_cast<Eigen::Index>(evoked.data.extent(1)), static_cast<Eigen::Index>(nTimes));
         MNE_COMPARE(evoked.times.size(), static_cast<Eigen::Index>(nTimes));
     }
 
@@ -275,12 +275,12 @@ public:
         Evoked evoked = simulate_evoked_noiseless(fwd, stc, info);
 
         // Row 0 should equal source 0 data
-        MNE_VERIFY(std::abs(evoked.data(0, 0) - 1.0) < 1e-10);
-        MNE_VERIFY(std::abs(evoked.data(0, 3) - 4.0) < 1e-10);
+        MNE_VERIFY(std::abs((evoked.data[0, 0]) - 1.0) < 1e-10);
+        MNE_VERIFY(std::abs((evoked.data[0, 3]) - 4.0) < 1e-10);
         // Row 1 should equal source 1 data
-        MNE_VERIFY(std::abs(evoked.data(1, 0) - 5.0) < 1e-10);
+        MNE_VERIFY(std::abs((evoked.data[1, 0]) - 5.0) < 1e-10);
         // Row 2 should be zero (no gain)
-        MNE_VERIFY(std::abs(evoked.data(2, 0)) < 1e-10);
+        MNE_VERIFY(std::abs((evoked.data[2, 0])) < 1e-10);
     }
 
     void testSimulateEvokedWithNoise()
@@ -314,7 +314,10 @@ public:
         Covariance noiseCov;
         noiseCov.dim = nChan;
         noiseCov.names = info.ch_names;
-        noiseCov.data = MatrixXd::Identity(nChan, nChan) * 1e-24;
+        {
+            const Eigen::MatrixXd value = MatrixXd::Identity(nChan, nChan) * 1e-24;
+            noiseCov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         noiseCov.kind = 1;
 
         Evoked evoked = simulate_evoked(fwd, stc, info, noiseCov, 1, 42);
@@ -358,15 +361,18 @@ public:
         cov.kind = FIFFV_MNE_NOISE_COV;
         cov.dim = nChan;
         cov.names = names;
-        cov.data = (a.transpose() * a).cwiseProduct(scale * scale.transpose());
+        {
+            const Eigen::MatrixXd value = (a.transpose() * a).cwiseProduct(scale * scale.transpose());
+            cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         Forward fwd;
         fwd.sol.data = mne::Matrix<double>(static_cast<std::size_t>(nChan), static_cast<std::size_t>(1));
         const SourceEstimate stc(MatrixXd::Zero(1, nTimes), {VertexIndex(0)}, 0.0f, 0.001f);
 
         const Evoked evoked = simulate_evoked(fwd, stc, info, cov, nave, 7);
-        MNE_COMPARE(evoked.data.rows(), Eigen::Index(nChan));
-        const MatrixXd empirical = (evoked.data * evoked.data.transpose() / nTimes * nave).cwiseQuotient(scale * scale.transpose());
+        MNE_COMPARE(static_cast<Eigen::Index>(evoked.data.extent(0)), Eigen::Index(nChan));
+        const MatrixXd empirical = Eigen::Map<const Eigen::MatrixXd>((evoked.data * evoked.data.transpose() / nTimes * nave).data_handle(), static_cast<Eigen::Index>((evoked.data * evoked.data.transpose() / nTimes * nave).extent(0)), static_cast<Eigen::Index>((evoked.data * evoked.data.transpose() / nTimes * nave).extent(1))).cwiseQuotient(scale * scale.transpose());
         MNE_VERIFY2((empirical - expected).cwiseAbs().maxCoeff() < 0.05,
                     std::format("max deviation {}, M1-E1 {}", (empirical - expected).cwiseAbs().maxCoeff(), empirical(0, 3)));
     }

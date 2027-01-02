@@ -126,17 +126,17 @@ void compare(const Covariance& cov, const JSONObject& expected)
 {
     MNE_VERIFY(cov.names == expected["names"].to_array().to_string_list());
     const VectorXd variances = numbers(expected["variances"]);
-    MNE_COMPARE(cov.data.rows(), variances.size());
+    MNE_COMPARE(static_cast<Eigen::Index>(cov.data.extent(0)), variances.size());
     const StringList types = expected["types"].to_array().to_string_list();
     for (const std::string type : {"grad", "mag", "eeg"}) {
         double worst = 0.0;
         double ratio = 1.0;
         for (Index i = 0; i < variances.size(); ++i) {
             if (types[static_cast<std::size_t>(i)] == type) {
-                const double error = std::abs(cov.data(i, i) - variances(i)) / variances(i);
+                const double error = std::abs(cov.data[i, i] - variances(i)) / variances(i);
                 if (error > worst) {
                     worst = error;
-                    ratio = cov.data(i, i) / variances(i);
+                    ratio = cov.data[i, i] / variances(i);
                 }
             }
         }
@@ -151,7 +151,7 @@ void compare(const Covariance& cov, const JSONObject& expected)
     for (Index col = 0; col < n; ++col) {
         for (Index row = 0; row < n; ++row) {
             const double scale = std::sqrt(variances(row * step) * variances(col * step));
-            worst = std::max(worst, std::abs(cov.data(row * step, col * step) - subset(col * n + row)) / scale);
+            worst = std::max(worst, std::abs(cov.data[row * step, col * step] - subset(col * n + row)) / scale);
         }
     }
     MNE_VERIFY2(worst <= kTolerance, std::format("covariances of mixed types: {} of their scale", worst).c_str());

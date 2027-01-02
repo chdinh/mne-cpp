@@ -40,12 +40,7 @@
 #include "constants.h"
 #include <mne/base/error.h>
 #include <mne/base/string_utils.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -55,6 +50,7 @@
 #include <vector>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -91,33 +87,6 @@ public:
 
     /** Baseline interval [from, to] in seconds; equal bounds mean no correction. */
     using Baseline = std::optional<std::pair<float, float>>;
-
-    //=========================================================================================================
-    /**
-     * Copy constructor.
-     *
-     * @param[in] p_Evoked    Fiff evoked data which should be copied.
-     */
-    Evoked(const Evoked& p_Evoked);
-
-    //=========================================================================================================
-    /**
-     * Copy assignment. Every member has value semantics, so the
-     * compiler-generated member-wise assignment is correct. It is declared
-     * explicitly because declaring a copy constructor and/or a destructor
-     * deprecates the implicitly generated one.
-     *
-     * @param[in] other   Object to assign from.
-     *
-     * @return reference to this object.
-     */
-    Evoked& operator=(const Evoked& other) = default;
-
-    //=========================================================================================================
-    /**
-     * Destroys the Evoked.
-     */
-    ~Evoked();
 
     //=========================================================================================================
     /**
@@ -195,9 +164,9 @@ public:
      *
      * @param[in] newData     the new data set which is to be added to the current average.
      *
-     * @return the updated Evoked.
+     * @return the updated Evoked; throws std::invalid_argument if the new data has another size than the average.
      */
-    Evoked& operator+=(const Eigen::MatrixXd& newData);
+    Evoked& operator+=(MatrixView<const double> newData);
 
     /** Predefined weighting strategies of combine(). */
     enum class CombineWeights
@@ -220,7 +189,7 @@ public:
      *
      * @return The combined evoked data, or an empty Evoked if the inputs are inconsistent.
      */
-    static Evoked combine(const std::vector<Evoked>& evokeds, const Eigen::VectorXd& weights);
+    static Evoked combine(const std::vector<Evoked>& evokeds, std::span<const double> weights);
 
     //=========================================================================================================
     /**
@@ -248,8 +217,8 @@ public:
     std::int32_t first;               /**< First time sample. */
     std::int32_t last;                /**< Last time sample. */
     std::string comment;              /**< Comment on dataset. Can be the condition. */
-    Eigen::RowVectorXf times;         /**< Vector of time instants in seconds. */
-    Eigen::MatrixXd data;             /**< 2D array of shape [n_channels x n_times]; Evoked response. */
+    std::vector<float> times;         /**< Vector of time instants in seconds. */
+    Matrix<double> data;              /**< 2D array of shape [n_channels x n_times]; Evoked response. */
     Matrix<double> proj;              /**< SSP projection. */
     std::pair<float, float> baseline; /**< Baseline information in seconds form where the seconds are seen relative to the trigger, meaning they can also be negative [from to]*/
 };

@@ -76,7 +76,10 @@ private:
             covData(i, i + 1) = 0.5e-12;
             covData(i + 1, i) = 0.5e-12;
         }
-        cov.data = covData;
+        {
+            const Eigen::MatrixXd value = covData;
+            cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         for (int i = 0; i < dim; ++i) {
             cov.names.push_back(std::format("EEG {:03}", i + 1));
         }
@@ -110,7 +113,7 @@ public:
         Covariance cov2;
         cov2 = cov;
         MNE_COMPARE(cov2.dim, cov.dim);
-        MNE_COMPARE(cov2.data.rows(), cov.data.rows());
+        MNE_COMPARE(static_cast<Eigen::Index>(cov2.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(0)));
     }
 
     void testCovarianceClear()
@@ -129,8 +132,8 @@ public:
         Covariance picked = cov.pick_channels(include);
         MNE_COMPARE(picked.dim, 2);
         MNE_COMPARE(picked.names.size(), 2);
-        MNE_COMPARE(picked.data.rows(), 2);
-        MNE_COMPARE(picked.data.cols(), 2);
+        MNE_COMPARE(static_cast<Eigen::Index>(picked.data.extent(0)), 2);
+        MNE_COMPARE(static_cast<Eigen::Index>(picked.data.extent(1)), 2);
     }
 
     void testCovariancePickChannelsExclude()
@@ -168,7 +171,7 @@ public:
         MNE_COMPARE(avg.nfree, 150);
         // Weighted average: (50*1e-12 + 100*2e-12) / 150 = 250e-12/150
         double expected = (50.0 * 1e-12 + 100.0 * 2e-12) / 150.0;
-        MNE_VERIFY(std::abs(avg.data(0, 0) - expected) < 1e-20);
+        MNE_VERIFY(std::abs((avg.data[0, 0]) - expected) < 1e-20);
     }
 
     void testCovarianceStreamOutput()

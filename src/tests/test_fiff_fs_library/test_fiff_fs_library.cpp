@@ -411,7 +411,7 @@ void TestFiffFsLibrary::fiff_evokedSetPickChannels()
 
     EvokedSet picked = evokedSet.pick_channels(include);
     MNE_VERIFY(picked.evoked.size() > 0);
-    MNE_COMPARE((int)picked.evoked[0].data.rows(), nPick);
+    MNE_COMPARE((int)static_cast<Eigen::Index>(picked.evoked[0].data.extent(0)), nPick);
 }
 
 void TestFiffFsLibrary::fiff_evokedSetSave()
@@ -447,8 +447,8 @@ void TestFiffFsLibrary::fiff_evokedSetGrandAverage()
     MNE_VERIFY(grand.evoked.size() > 0);
     MNE_COMPARE(grand.evoked.size(), set1.evoked.size());
     // Bad channels are dropped and nave is the number of data sets (mne.grand_average).
-    MNE_COMPARE(grand.evoked[0].data.rows(), set1.evoked[0].data.rows() - set1.evoked[0].info.bads.size());
-    MNE_COMPARE(grand.evoked[0].data.cols(), set1.evoked[0].data.cols());
+    MNE_COMPARE(static_cast<Eigen::Index>(grand.evoked[0].data.extent(0)), static_cast<Eigen::Index>(set1.evoked[0].data.extent(0)) - set1.evoked[0].info.bads.size());
+    MNE_COMPARE(static_cast<Eigen::Index>(grand.evoked[0].data.extent(1)), static_cast<Eigen::Index>(set1.evoked[0].data.extent(1)));
     MNE_COMPARE(grand.evoked[0].nave, 2);
 }
 
@@ -460,7 +460,7 @@ void TestFiffFsLibrary::fiff_evokedSetCompensate()
     MNE_VERIFY(evokedSet.evoked.size() > 0);
 
     // Neuromag data carry no CTF compensation: nothing to change, data untouched
-    const MatrixXd before = evokedSet.evoked.front().data;
+    const mne::Matrix<double> before = evokedSet.evoked.front().data;
     MNE_VERIFY(!evokedSet.compensate_to(0));
     MNE_VERIFY(!evokedSet.compensate_to(3));
     MNE_COMPARE(evokedSet.evoked.front().data, before);
@@ -951,7 +951,7 @@ void TestFiffFsLibrary::fiffCov_readFromFile()
     MNE_VERIFY(!cov.empty());
     MNE_VERIFY(cov.dim > 0);
     MNE_VERIFY(cov.names.size() > 0);
-    MNE_VERIFY(cov.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(cov.data.extent(0)) > 0);
 }
 
 void TestFiffFsLibrary::fiffCov_pickChannels()
@@ -1327,7 +1327,10 @@ void TestFiffFsLibrary::fiffStream_writeCov()
     cov.names.push_back("CH1");
     cov.names.push_back("CH2");
     cov.names.push_back("CH3");
-    cov.data = MatrixXd::Identity(3, 3) * 1e-24;
+    {
+        const Eigen::MatrixXd value = MatrixXd::Identity(3, 3) * 1e-24;
+        cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     cov.nfree = 100;
     fiff_long_t pos = stream->write_cov(cov);
     MNE_VERIFY(pos >= 0);

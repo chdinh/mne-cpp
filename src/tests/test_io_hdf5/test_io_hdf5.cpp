@@ -1232,7 +1232,7 @@ void TestIOHDF5::readsMneObjectsOfH5io()
     MNE_VERIFY(projections_from_h5io(H5ioValue::none()).value().empty());
     const H5ioValue lcmv = read_h5io(tests / "test_inv_beamformer_io_python" / "data" / "lcmv-lcmv.h5", "mnepython").value();
     const Covariance cov = covariance_from_h5io(*lcmv.find("data_cov")).value();
-    MNE_VERIFY(cov.data.rows() == 52 && cov.data.cols() == 52 && cov.names.size() == 52 && cov.data.isApprox(cov.data.transpose()));
+    MNE_VERIFY(static_cast<Eigen::Index>(cov.data.extent(0)) == 52 && static_cast<Eigen::Index>(cov.data.extent(1)) == 52 && cov.names.size() == 52 && is_approx(cov.data, cov.data.T(), 1e-12));
     const Covariance back = covariance_from_h5io(h5io_from_covariance(cov)).value();
     MNE_VERIFY(back.data == cov.data && back.names == cov.names && back.nfree == cov.nfree && back.diag == cov.diag && back.projs.size() == cov.projs.size());
 

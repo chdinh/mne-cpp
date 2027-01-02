@@ -193,7 +193,7 @@ EngineExpected<JSONObject> Engine::inspect(const DataHandle& handle) const
     } else if (const auto* evoked = held<Evoked>(*value)) {
         summary.insert("type", "evoked");
         describe_info(summary, evoked->info);
-        summary.insert("samples", static_cast<std::int64_t>(evoked->data.cols()));
+        summary.insert("samples", static_cast<std::int64_t>(static_cast<Eigen::Index>(evoked->data.extent(1))));
         summary.insert("nave", evoked->nave);
         summary.insert("comment", evoked->comment);
     } else if (const auto* set = held<EvokedSet>(*value)) {

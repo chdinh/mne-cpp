@@ -107,7 +107,7 @@ int main(int argc, char* argv[])
     }
     JSONArray samplesPerSet;
     for (const auto& set : evokedSet.evoked) {
-        if (set.times.size() == 0 || set.times.size() != set.data.cols() || !set.times.allFinite()) {
+        if (set.times.empty() || set.times.size() != set.data.extent(1) || !std::ranges::all_of(set.times, [](float time) { return std::isfinite(time); })) {
             return parser.fail("format", "Invalid evoked time axis.");
         }
         const float* times = set.times.data();

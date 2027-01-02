@@ -1957,7 +1957,7 @@ void BrainSceneView::setSensorFieldTimePoint(int index)
     m_fieldMapper.setTimePoint(std::clamp(index, 0, maxIdx));
     m_fieldMapper.apply(m_surfaces, m_singleView, m_subViews);
     if (m_callbacks.sensor_field_time_point_changed) {
-        m_callbacks.sensor_field_time_point_changed(m_fieldMapper.timePoint(), m_fieldMapper.evoked().times(m_fieldMapper.timePoint()));
+        m_callbacks.sensor_field_time_point_changed(m_fieldMapper.timePoint(), m_fieldMapper.evoked().times[m_fieldMapper.timePoint()]);
     }
     requestUpdate();
 }
@@ -2056,7 +2056,7 @@ int BrainSceneView::closestSensorFieldIndex(float timeSec) const
         return -1;
     }
     Eigen::Index best = 0;
-    (evoked.times.array() - timeSec).abs().minCoeff(&best);
+    (Eigen::Map<const Eigen::RowVectorXf>(evoked.times.data(), std::ssize(evoked.times)).array() - timeSec).abs().minCoeff(&best);
     return static_cast<int>(best);
 }
 
@@ -2075,8 +2075,8 @@ bool BrainSceneView::sensorFieldTimeRange(float& tmin, float& tmax) const
     if (!m_fieldMapper.isLoaded() || evoked.nave == -1 || evoked.times.size() == 0) {
         return false;
     }
-    tmin = evoked.times(0);
-    tmax = evoked.times(evoked.times.size() - 1);
+    tmin = evoked.times[0];
+    tmax = evoked.times[evoked.times.size() - 1];
     return true;
 }
 

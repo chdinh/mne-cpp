@@ -358,7 +358,7 @@ Expected<AnalyzeLabelEpochs> mne::analyze_label_epochs(const AnalyzeLabelEpochsR
         for (Eigen::Index r = 0; r < picked.rows(); ++r) {
             picked.row(r) = epochs[e].row(rows[static_cast<std::size_t>(r)]);
         }
-        const SourceEstimate stc = minimumNorm.calculateInverse(picked, static_cast<float>(tmin), tstep, request.normal);
+        const SourceEstimate stc = minimumNorm.calculateInverse(mne::MatrixView<const double>(picked.data(), static_cast<std::size_t>(picked.rows()), static_cast<std::size_t>(picked.cols())), static_cast<float>(tmin), tstep, request.normal);
         if (stc.empty()) {
             return fail(ErrorCode::InvalidArgument, "the inverse operator does not apply to the epochs of {}", utf8_from_path(request.raw.filename()));
         }

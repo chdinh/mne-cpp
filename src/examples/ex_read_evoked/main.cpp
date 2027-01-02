@@ -51,19 +51,19 @@ void saveButterfly(const Evoked& evoked, int kind, int unit, double scale, const
 {
     std::vector<double> times(evoked.times.size());
     for (int s = 0; s < std::ssize(times); ++s) {
-        times[s] = 1000.0 * evoked.times(s);
+        times[s] = 1000.0 * evoked.times[s];
     }
     LineChart plot;
     plot.set_title(std::format("{} ({} epochs)", evoked.comment, evoked.nave));
     plot.set_x_label("Time [ms]");
     plot.set_y_label(yLabel);
-    for (int c = 0; c < evoked.data.rows(); ++c) {
+    for (std::size_t c = 0; c < evoked.data.extent(0); ++c) {
         if (evoked.info.chs[c].kind != kind || evoked.info.chs[c].unit != unit || std::ranges::contains(evoked.info.bads, evoked.info.ch_names[c])) {
             continue;
         }
         std::vector<double> values(times.size());
         for (int s = 0; s < std::ssize(times); ++s) {
-            values[s] = scale * evoked.data(c, s);
+            values[s] = scale * evoked.data[c, s];
         }
         plot.add_series(times, values, {}, color);
     }
@@ -133,11 +133,11 @@ int main(int argc, char* argv[])
 
     std::cout << "Condition '" << p_Evoked.comment << "': " << p_Evoked.nave << " epochs, "
               << p_Evoked.info.nchan << " channels, " << p_Evoked.times.size() << " samples from "
-              << p_Evoked.times(0) << " s to " << p_Evoked.times(p_Evoked.times.size() - 1) << " s" << std::endl;
+              << p_Evoked.times[0] << " s to " << p_Evoked.times[p_Evoked.times.size() - 1] << " s" << std::endl;
 
     // Plot a copy corrected over the prestimulus interval, as mne.Evoked.plot shows it
     Evoked corrected(p_Evoked);
-    std::pair<float, float> baseline(p_Evoked.times(0), 0.0f);
+    std::pair<float, float> baseline(p_Evoked.times[0], 0.0f);
     corrected.applyBaselineCorrection(baseline);
     saveButterfly(corrected, FIFFV_EEG_CH, FIFF_UNIT_V, 1e6, "eeg", "EEG [µV]", Color{150, 40, 40, 90});
     saveButterfly(corrected, FIFFV_MEG_CH, FIFF_UNIT_T_M, 1e13, "gradiometers", "Gradiometers [fT/cm]", Color{30, 60, 110, 70});

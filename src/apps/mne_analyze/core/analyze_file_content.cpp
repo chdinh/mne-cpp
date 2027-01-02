@@ -660,8 +660,8 @@ Expected<void> read_kind(AnalyzeFileContent& content)
             report.facts.emplace_back("Conditions", std::to_string(evoked->evoked.size()));
             AnalyzeTreeNode sets{"Conditions", std::to_string(evoked->evoked.size()), {}};
             for (const Evoked& set : evoked->evoked) {
-                const float tmin = set.times.size() > 0 ? set.times(0) : 0.0f;
-                const float tmax = set.times.size() > 0 ? set.times(set.times.size() - 1) : 0.0f;
+                const float tmin = set.times.size() > 0 ? set.times[0] : 0.0f;
+                const float tmax = set.times.size() > 0 ? set.times[set.times.size() - 1] : 0.0f;
                 report.facts.emplace_back(set.comment, std::format("{} averaged, {:.0f} to {:.0f} ms", set.nave, tmin * 1000.0f, tmax * 1000.0f));
                 sets.children.push_back({set.comment, std::format("nave {} \xC2\xB7 {} samples", set.nave, set.times.size()), {}});
             }
@@ -725,7 +725,7 @@ Expected<void> read_kind(AnalyzeFileContent& content)
             report.facts.emplace_back("Projectors", std::to_string(covariance->projs.size()));
             report.facts.emplace_back("Bad channels", covariance->bads.empty() ? std::string("none") : join(covariance->bads, ", "));
             if (covariance->data.size() > 0) {
-                report.facts.emplace_back("Largest variance", std::format("{:.3g}", covariance->data.diagonal().maxCoeff()));
+                report.facts.emplace_back("Largest variance", std::format("{:.3g}", Eigen::Map<const Eigen::MatrixXd>(covariance->data.data_handle(), static_cast<Eigen::Index>(covariance->data.extent(0)), static_cast<Eigen::Index>(covariance->data.extent(1))).diagonal().maxCoeff()));
             }
             content.covariance = std::make_shared<const Covariance>(std::move(*covariance));
             return {};
@@ -762,20 +762,20 @@ Expected<void> read_kind(AnalyzeFileContent& content)
             // How it was made (mne.minimum_norm.make_inverse_operator): the loose orientation prior of the tangential
             // directions, depth weighting, the rank of the whitened gain and the noise covariance with its projectors
             std::set<float> priors;
-            for (Eigen::Index i = 0; i < inverse->orient_prior.data.size(); ++i) {
-                priors.insert(std::round(static_cast<float>(inverse->orient_prior.data(i)) * 1e4f) / 1e4f);
+            for (const double prior : std::span(inverse->orient_prior.data.data_handle(), inverse->orient_prior.data.size())) {
+                priors.insert(std::round(static_cast<float>(prior) * 1e4f) / 1e4f);
             }
             priors.erase(1.0f);
             report.facts.emplace_back("Loose", inverse->source_ori == FIFFV_MNE_FIXED_ORI ? std::string("0 (fixed orientation)") : priors.empty() ? std::string("1 (free orientation)")
                                                                                                                                                   : std::format("{:g}", *priors.begin()));
             if (inverse->depth_prior.data.size() > 0) {
-                report.facts.emplace_back("Depth weighting", std::format("yes, weights {:.3g} to {:.3g}", inverse->depth_prior.data.minCoeff(), inverse->depth_prior.data.maxCoeff()));
+                report.facts.emplace_back("Depth weighting", std::format("yes, weights {:.3g} to {:.3g}", Eigen::Map<const Eigen::MatrixXd>(inverse->depth_prior.data.data_handle(), static_cast<Eigen::Index>(inverse->depth_prior.data.extent(0)), static_cast<Eigen::Index>(inverse->depth_prior.data.extent(1))).minCoeff(), Eigen::Map<const Eigen::MatrixXd>(inverse->depth_prior.data.data_handle(), static_cast<Eigen::Index>(inverse->depth_prior.data.extent(0)), static_cast<Eigen::Index>(inverse->depth_prior.data.extent(1))).maxCoeff()));
             } else {
                 report.facts.emplace_back("Depth weighting", "none");
             }
             report.facts.emplace_back("Rank", std::format("{} of {}", (inverse->sing.array() > 0.0).count(), inverse->sing.size()));
             const Covariance& noise = inverse->noise_cov;
-            const std::string noiseRank = noise.eig.size() > 0 ? std::format(", rank {}", (noise.eig.array() > 0.0).count()) : std::string();
+            const std::string noiseRank = noise.eig.size() > 0 ? std::format(", rank {}", (Eigen::Map<const Eigen::VectorXd>(noise.eig.data(), std::ssize(noise.eig)).array() > 0.0).count()) : std::string();
             report.facts.emplace_back("Noise covariance", std::format("{} channels{}, {} bad", noise.dim, noiseRank, noise.bads.size()));
             std::vector<std::string> projectors;
             for (const Projection& projector : inverse->projs) {

@@ -753,14 +753,14 @@ void compareAverages(const std::string& actualPath, const std::string& expectedP
         MNE_COMPARE(a.nave, e.nave);
         MNE_COMPARE(a.first, e.first);
         MNE_COMPARE(a.last, e.last);
-        const double scale = e.data.topRows(4).cwiseAbs().maxCoeff();
+        const double scale = Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).topRows(4).cwiseAbs().maxCoeff();
         for (int c = 0; c < e.info.nchan; ++c) {
             const int row = channel_index(a.info.ch_names, e.info.ch_names[c]);
             MNE_VERIFY2(row >= 0, e.info.ch_names[c].c_str());
-            RowVectorXd want = e.data.row(c);
+            RowVectorXd want = Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).row(c);
             double tolerance = 1e-5 * scale;
             if (e.info.chs[c].kind == FIFFV_STIM_CH) {
-                const Array<bool, 1, Dynamic> base = (e.times.array() >= bmin - 1e-4f) && (e.times.array() <= bmax + 1e-4f);
+                const Array<bool, 1, Dynamic> base = (Eigen::Map<const Eigen::RowVectorXf>(e.times.data(), std::ssize(e.times)).array() >= bmin - 1e-4f) && (Eigen::Map<const Eigen::RowVectorXf>(e.times.data(), std::ssize(e.times)).array() <= bmax + 1e-4f);
                 double sum = 0.0;
                 for (Index s = 0; s < want.size(); ++s) {
                     sum += base(s) ? want(s) : 0.0;
@@ -768,7 +768,7 @@ void compareAverages(const std::string& actualPath, const std::string& expectedP
                 want.array() -= sum / static_cast<double>(base.count());
                 tolerance = 1e-5;
             }
-            MNE_VERIFY2((a.data.row(row) - want).cwiseAbs().maxCoeff() <= tolerance, e.info.ch_names[c].c_str());
+            MNE_VERIFY2((Eigen::Map<const Eigen::MatrixXd>(a.data.data_handle(), static_cast<Eigen::Index>(a.data.extent(0)), static_cast<Eigen::Index>(a.data.extent(1))).row(row) - want).cwiseAbs().maxCoeff() <= tolerance, e.info.ch_names[c].c_str());
         }
     }
 }
@@ -937,14 +937,14 @@ void TestToolPreprocHelpers::testProcessRawAveragesCovAndEvents()
     MNE_VERIFY(cov1 && cov2 && expected);
     MNE_COMPARE(cov1->names, expected->names);
     MNE_COMPARE(cov1->nfree, expected->nfree);
-    MNE_VERIFY((cov1->data - expected->data).cwiseAbs().maxCoeff() <= 1e-6 * expected->data.cwiseAbs().maxCoeff());
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(cov1->data.data_handle(), static_cast<Eigen::Index>(cov1->data.extent(0)), static_cast<Eigen::Index>(cov1->data.extent(1))) - Eigen::Map<const Eigen::MatrixXd>(expected->data.data_handle(), static_cast<Eigen::Index>(expected->data.extent(0)), static_cast<Eigen::Index>(expected->data.extent(1)))).cwiseAbs().maxCoeff() <= 1e-6 * Eigen::Map<const Eigen::MatrixXd>(expected->data.data_handle(), static_cast<Eigen::Index>(expected->data.extent(0)), static_cast<Eigen::Index>(expected->data.extent(1))).cwiseAbs().maxCoeff());
 
     // MNE-C grand_average.c: the runs weighted by their degrees of freedom
     auto grand = read_cov((dir + "/grand-cov.fif"));
     MNE_VERIFY(grand);
     MNE_COMPARE(grand->nfree, cov1->nfree + cov2->nfree);
-    const MatrixXd weighted = (cov1->data * cov1->nfree + cov2->data * cov2->nfree) / static_cast<double>(cov1->nfree + cov2->nfree);
-    MNE_VERIFY((grand->data - weighted).cwiseAbs().maxCoeff() <= 1e-9 * weighted.cwiseAbs().maxCoeff());
+    const MatrixXd weighted = (Eigen::Map<const Eigen::MatrixXd>(cov1->data.data_handle(), static_cast<Eigen::Index>(cov1->data.extent(0)), static_cast<Eigen::Index>(cov1->data.extent(1))) * cov1->nfree + Eigen::Map<const Eigen::MatrixXd>(cov2->data.data_handle(), static_cast<Eigen::Index>(cov2->data.extent(0)), static_cast<Eigen::Index>(cov2->data.extent(1))) * cov2->nfree) / static_cast<double>(cov1->nfree + cov2->nfree);
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(grand->data.data_handle(), static_cast<Eigen::Index>(grand->data.extent(0)), static_cast<Eigen::Index>(grand->data.extent(1))) - weighted).cwiseAbs().maxCoeff() <= 1e-9 * weighted.cwiseAbs().maxCoeff());
 }
 
 //=============================================================================================================
@@ -973,7 +973,7 @@ void TestToolPreprocHelpers::testProcessRawEventFilesAndDecimation()
     auto expected = read_cov(dataPath("expected_run1-cov.fif"));
     MNE_VERIFY(described && expected);
     MNE_COMPARE(described->names, expected->names);
-    MNE_VERIFY((described->data - expected->data).cwiseAbs().maxCoeff() <= 1e-6 * expected->data.cwiseAbs().maxCoeff());
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(described->data.data_handle(), static_cast<Eigen::Index>(described->data.extent(0)), static_cast<Eigen::Index>(described->data.extent(1))) - Eigen::Map<const Eigen::MatrixXd>(expected->data.data_handle(), static_cast<Eigen::Index>(expected->data.extent(0)), static_cast<Eigen::Index>(expected->data.extent(1)))).cwiseAbs().maxCoeff() <= 1e-6 * Eigen::Map<const Eigen::MatrixXd>(expected->data.data_handle(), static_cast<Eigen::Index>(expected->data.extent(0)), static_cast<Eigen::Index>(expected->data.extent(1))).cwiseAbs().maxCoeff());
 
     // Decimation keeps every fourth sample; the first sample is divided by the factor, as in MNE-C
     MNE_COMPARE(runTool("mne_process_raw", {"--raw", raw, "--decim", "4", "--save", dir + "/decim_raw.fif", "--filteroff"}), 0);
@@ -1475,7 +1475,7 @@ void TestToolPreprocHelpers::testCovarianceProjectors()
         MNE_COMPARE(item.data.col_names, cov->names);
         const auto v = Eigen::Map<const Eigen::MatrixXd>(item.data.data.data_handle(), static_cast<Eigen::Index>(item.data.data.extent(0)), static_cast<Eigen::Index>(item.data.data.extent(1))).transpose();
         MNE_VERIFY(std::abs(v.norm() - 1.0) < 1e-7);
-        MNE_VERIFY((cov->data * v - eigenvalues[i] * v).norm() < 1e-7 * eigenvalues[i]);
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(cov->data.data_handle(), static_cast<Eigen::Index>(cov->data.extent(0)), static_cast<Eigen::Index>(cov->data.extent(1))) * v - eigenvalues[i] * v).norm() < 1e-7 * eigenvalues[i]);
     }
 }
 
@@ -1492,8 +1492,8 @@ void TestToolPreprocHelpers::testChangeBaselinesMatchesApplyBaseline()
     MNE_COMPARE(actual->evoked.size(), expected->evoked.size());
     for (std::size_t k = 0; k < expected->evoked.size(); ++k) {
         MNE_COMPARE(actual->evoked[k].comment, expected->evoked[k].comment);
-        const MatrixXd& e = expected->evoked[k].data;
-        MNE_VERIFY((actual->evoked[k].data - e).cwiseAbs().maxCoeff() <= 1e-5 * e.cwiseAbs().maxCoeff());
+        const Eigen::Map<const Eigen::MatrixXd> e(expected->evoked[k].data.data_handle(), static_cast<Eigen::Index>(expected->evoked[k].data.extent(0)), static_cast<Eigen::Index>(expected->evoked[k].data.extent(1)));
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(actual->evoked[k].data.data_handle(), static_cast<Eigen::Index>(actual->evoked[k].data.extent(0)), static_cast<Eigen::Index>(actual->evoked[k].data.extent(1))) - e).cwiseAbs().maxCoeff() <= 1e-5 * e.cwiseAbs().maxCoeff());
     }
 
     const std::string in = dataPath("evoked_nobase-ave.fif");

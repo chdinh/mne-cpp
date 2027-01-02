@@ -26,8 +26,11 @@
 
 #include <format>
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -85,7 +88,8 @@ int main(int argc, char* argv[])
         return parser.fail(read.error());
     }
     const Covariance& cov = *read;
-    if (cov.dim <= 0 || cov.data.rows() != cov.dim || cov.data.cols() != (cov.diag ? 1 : cov.dim) || !cov.data.allFinite()) {
+    if (cov.dim <= 0 || std::cmp_not_equal(cov.data.extent(0), cov.dim) || std::cmp_not_equal(cov.data.extent(1), cov.diag ? 1 : cov.dim) ||
+        !std::ranges::all_of(std::span(cov.data.data_handle(), cov.data.size()), [](double value) { return std::isfinite(value); })) {
         return parser.fail("format", "Invalid covariance dimensions or non-finite entries.");
     }
     Log::info("Read covariance: {} x {} channels", cov.dim, cov.dim);
@@ -108,9 +112,9 @@ int main(int argc, char* argv[])
     if (cov.diag) {
         diagonal = Matrix<double>(n, n);
         for (std::size_t i = 0; i < n; ++i)
-            diagonal[i, i] = cov.data.data()[i];
+            diagonal[i, i] = cov.data.data_handle()[i];
     }
-    const MatrixView<const double> matrix(cov.diag ? diagonal.data_handle() : cov.data.data(), n, n);
+    const MatrixView<const double> matrix(cov.diag ? diagonal.data_handle() : cov.data.data_handle(), n, n);
     Vector<double> eigenvalues(n);
     Matrix<double> eigenvectors(n, n);
     if (!linalg::eigh(matrix, eigenvalues.view(), eigenvectors.view())) {

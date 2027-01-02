@@ -913,13 +913,22 @@ bool FIFFStream::read_cov(const std::shared_ptr<FIFFDirNode>& p_Node, fiff_int_t
             p_covData.dim = dim;
             p_covData.names = names;
 
-            p_covData.data = std::move(cov);
+            {
+                const Eigen::MatrixXd value = std::move(cov);
+                p_covData.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+            }
 
             p_covData.projs = projs;
             p_covData.bads = bads;
             p_covData.nfree = nfree;
-            p_covData.eig = eig;
-            p_covData.eigvec = eigvec;
+            {
+                const Eigen::VectorXd value = eig;
+                p_covData.eig.assign(value.data(), value.data() + value.size());
+            }
+            {
+                const Eigen::MatrixXd value = eigvec;
+                p_covData.eigvec = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+            }
 
             //
             return true;
@@ -2245,7 +2254,7 @@ fiff_long_t FIFFStream::write_cov(const Covariance& p_Cov)
     //   Data
     //
     if (p_Cov.diag)
-        this->write_double(FIFF_MNE_COV_DIAG, p_Cov.data.col(0).data(), p_Cov.data.rows());
+        this->write_double(FIFF_MNE_COV_DIAG, p_Cov.data.data_handle(), static_cast<fiff_int_t>(p_Cov.data.extent(0)));
     else {
         //        if issparse(cov.data)
         //           fiff_write_float_sparse_rcs(fid,FIFF.FIFF_MNE_COV,cov.data);
@@ -2262,7 +2271,7 @@ fiff_long_t FIFFStream::write_cov(const Covariance& p_Cov)
         std::int32_t count = 0;
         for (std::int32_t i = 0; i < dim; ++i)
             for (std::int32_t j = 0; j <= i; ++j)
-                vals(count++) = p_Cov.data(i, j);
+                vals(count++) = p_Cov.data[i, j];
 
         this->write_double(FIFF_MNE_COV, vals.data(), vals.size());
         //        }
@@ -2271,8 +2280,8 @@ fiff_long_t FIFFStream::write_cov(const Covariance& p_Cov)
     //   Eigenvalues and vectors if present
     //
     if (p_Cov.eig.size() > 0 && p_Cov.eigvec.size() > 0) {
-        this->write_float_matrix(FIFF_MNE_COV_EIGENVECTORS, p_Cov.eigvec.cast<float>());
-        this->write_double(FIFF_MNE_COV_EIGENVALUES, p_Cov.eig.data(), p_Cov.eig.size());
+        this->write_float_matrix(FIFF_MNE_COV_EIGENVECTORS, Eigen::Map<const Eigen::MatrixXd>(p_Cov.eigvec.data_handle(), static_cast<Eigen::Index>(p_Cov.eigvec.extent(0)), static_cast<Eigen::Index>(p_Cov.eigvec.extent(1))).cast<float>());
+        this->write_double(FIFF_MNE_COV_EIGENVALUES, p_Cov.eig.data(), static_cast<fiff_int_t>(p_Cov.eig.size()));
     }
     //
     //   Projection operator
@@ -2930,7 +2939,7 @@ fiff_long_t FIFFStream::write_evoked_set(const EvokedSet& p_EvokedSet)
         }
 
         if (evoked.times.size() > 0) {
-            const float firstTime = evoked.times(0);
+            const float firstTime = evoked.times[0];
             this->write_float(FIFF_FIRST_TIME, &firstTime);
             const auto samples = static_cast<int>(evoked.times.size());
             this->write_int(FIFF_NO_SAMPLES, &samples);
@@ -2957,12 +2966,12 @@ fiff_long_t FIFFStream::write_evoked_set(const EvokedSet& p_EvokedSet)
         this->write_int(FIFF_NAVE, &nave);
 
         // Readers multiply FIFF_EPOCH by each channel's cal, so store uncalibrated values.
-        Eigen::VectorXd decal(evoked.data.rows());
+        Eigen::VectorXd decal(static_cast<Eigen::Index>(evoked.data.extent(0)));
         for (int k = 0; k < decal.size(); ++k) {
             const double cal = k < std::ssize(p_EvokedSet.info.chs) ? p_EvokedSet.info.chs[k].cal : 1.0;
             decal[k] = cal != 0.0 ? 1.0 / cal : 1.0;
         }
-        Eigen::MatrixXf floatData = (decal.asDiagonal() * evoked.data).cast<float>();
+        Eigen::MatrixXf floatData = (decal.asDiagonal() * Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1)))).cast<float>();
         this->write_float_matrix(FIFF_EPOCH, floatData);
 
         this->end_block(FIFFB_ASPECT);

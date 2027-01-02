@@ -120,9 +120,9 @@ void write_butterfly_figure(const EvokedSet& set, const std::string& file)
     corrected.reserve(set.evoked.size());
     std::map<ChannelType, double> peaks;
     for (const Evoked& evoked : set.evoked) {
-        const Eigen::Index preStim = std::clamp<Eigen::Index>(-evoked.first, 1, evoked.data.cols());
-        corrected.emplace_back(evoked.data.colwise() - evoked.data.leftCols(preStim).rowwise().mean());
-        for (int ch = 0; ch < info.nchan && ch < evoked.data.rows(); ++ch) {
+        const Eigen::Index preStim = std::clamp<Eigen::Index>(-evoked.first, 1, static_cast<Eigen::Index>(evoked.data.extent(1)));
+        corrected.emplace_back(Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).colwise() - Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).leftCols(preStim).rowwise().mean());
+        for (int ch = 0; ch < info.nchan && ch < static_cast<Eigen::Index>(evoked.data.extent(0)); ++ch) {
             const ChannelType type = channel_type(info.chs[static_cast<std::size_t>(ch)]);
             if (type != ChannelType::Other && !std::ranges::contains(info.bads, info.ch_names[static_cast<std::size_t>(ch)])) {
                 peaks[type] = std::max(peaks[type], corrected.back().row(ch).cwiseAbs().maxCoeff());
@@ -157,11 +157,11 @@ void write_butterfly_figure(const EvokedSet& set, const std::string& file)
     for (std::size_t i = 0; i < set.evoked.size(); ++i) {
         const Evoked& evoked = set.evoked[i];
         ButterflyPlot plot;
-        plot.set_timing(static_cast<int>(evoked.data.cols()), -evoked.first, static_cast<float>(info.sfreq));
-        plot.set_baseline(evoked.times(0), 0.0f);
+        plot.set_timing(static_cast<int>(static_cast<Eigen::Index>(evoked.data.extent(1))), -evoked.first, static_cast<float>(info.sfreq));
+        plot.set_baseline(evoked.times[0], 0.0f);
         std::vector<ButterflyPlot::Channel> channels;
         channels.reserve(static_cast<std::size_t>(info.nchan));
-        for (int ch = 0; ch < info.nchan && ch < evoked.data.rows(); ++ch) {
+        for (int ch = 0; ch < info.nchan && ch < static_cast<Eigen::Index>(evoked.data.extent(0)); ++ch) {
             const ChannelType type = channel_type(info.chs[static_cast<std::size_t>(ch)]);
             if (type == ChannelType::Other || std::ranges::contains(info.bads, info.ch_names[static_cast<std::size_t>(ch)])) {
                 continue;

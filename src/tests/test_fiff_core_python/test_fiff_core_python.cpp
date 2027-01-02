@@ -379,7 +379,7 @@ void TestFiffCorePython::computeAverages_matchPython()
     MNE_COMPARE(static_cast<int>(e.nave), 6);
     MNE_COMPARE(e.first, -30);
     MNE_COMPARE(e.last, 60);
-    MNE_COMPARE(static_cast<int>(e.data.cols()), 91);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(e.data.extent(1))), 91);
     MNE_COMPARE(static_cast<int>(e.times.size()), 91);
 
     // The log once printed the literal text "%.1f" because printf
@@ -392,10 +392,10 @@ void TestFiffCorePython::computeAverages_matchPython()
     // leaves room for platform BLAS differences while a single misplaced
     // epoch or a one-sample window shift moves these sums by more than 1e-3.
     const double tol = 1e-9;
-    MNE_VERIFY2(relClose(absSum(e.data, e.info, ChType::Grad), grad, tol), mismatch("grad", absSum(e.data, e.info, ChType::Grad), grad));
-    MNE_VERIFY2(relClose(absSum(e.data, e.info, ChType::Mag), mag, tol), mismatch("mag", absSum(e.data, e.info, ChType::Mag), mag));
-    MNE_VERIFY2(relClose(absSum(e.data, e.info, ChType::Eeg), eeg, tol), mismatch("eeg", absSum(e.data, e.info, ChType::Eeg), eeg));
-    MNE_VERIFY2(relClose(absSum(e.data, e.info, ChType::Eog), eog, tol), mismatch("eog", absSum(e.data, e.info, ChType::Eog), eog));
+    MNE_VERIFY2(relClose(absSum(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))), e.info, ChType::Grad), grad, tol), mismatch("grad", absSum(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))), e.info, ChType::Grad), grad));
+    MNE_VERIFY2(relClose(absSum(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))), e.info, ChType::Mag), mag, tol), mismatch("mag", absSum(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))), e.info, ChType::Mag), mag));
+    MNE_VERIFY2(relClose(absSum(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))), e.info, ChType::Eeg), eeg, tol), mismatch("eeg", absSum(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))), e.info, ChType::Eeg), eeg));
+    MNE_VERIFY2(relClose(absSum(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))), e.info, ChType::Eog), eog, tol), mismatch("eog", absSum(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))), e.info, ChType::Eog), eog));
 }
 
 //=============================================================================================================
@@ -461,7 +461,7 @@ void TestFiffCorePython::computeAverages_rejection()
     MNE_COMPARE(omitted, 6 - nave);
     MNE_VERIFY(!log.contains("%."));
 
-    const double sum = absSum(e.data, e.info, ChType::Eeg);
+    const double sum = absSum(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))), e.info, ChType::Eeg);
     MNE_VERIFY2(relClose(sum, eeg, 1e-9), mismatch("eeg", sum, eeg));
 }
 
@@ -484,7 +484,7 @@ void TestFiffCorePython::computeAverages_noMatchingEvents()
     const EvokedSet set = EvokedSet::computeAverages(*m_raw, desc, regular, log);
     MNE_COMPARE(set.evoked.size(), 1);
     MNE_COMPARE(static_cast<int>(set.evoked.front().nave), 0);
-    MNE_COMPARE(set.evoked.front().data.cwiseAbs().sum(), 0.0);
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(set.evoked.front().data.data_handle(), static_cast<Eigen::Index>(set.evoked.front().data.extent(0)), static_cast<Eigen::Index>(set.evoked.front().data.extent(1))).cwiseAbs().sum(), 0.0);
     MNE_VERIFY(log.contains("nave = 0"));
 }
 
@@ -820,8 +820,8 @@ void TestFiffCorePython::readEvoked_selection()
     // test_core_evoked_python. The baseline row sums a signed quantity that
     // nearly cancels, so it gets the same tolerance on the abs sum but a
     // looser one on the signed sum.
-    MNE_VERIFY2(relClose(e.data.cwiseAbs().sum(), absSum, 1e-7), mismatch("abs sum", e.data.cwiseAbs().sum(), absSum));
-    MNE_VERIFY2(relClose(e.data.sum(), sum, 1e-6), mismatch("sum", e.data.sum(), sum));
+    MNE_VERIFY2(relClose(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).cwiseAbs().sum(), absSum, 1e-7), mismatch("abs sum", Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).cwiseAbs().sum(), absSum));
+    MNE_VERIFY2(relClose(Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).sum(), sum, 1e-6), mismatch("sum", Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).sum(), sum));
 }
 
 //=============================================================================================================

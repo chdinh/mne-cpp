@@ -760,7 +760,7 @@ void AnalyzeEvokedFigure::refresh()
     const int condition = std::clamp(m_session.view().condition, 0, static_cast<int>(m_evoked->evoked.size()) - 1);
     const Evoked& evoked = m_evoked->evoked[static_cast<std::size_t>(condition)];
     m_comment = evoked.comment;
-    m_data = evoked.data;
+    m_data = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1)));
     const auto preStim = static_cast<Eigen::Index>(std::count_if(evoked.times.begin(), evoked.times.end(), [](float t) { return t < 0.0f; }));
     // From the first sample to the stimulus, the stimulus sample included, as mne.baseline.rescale() takes (None, 0)
     const auto baselineSamples = static_cast<Eigen::Index>(std::count_if(evoked.times.begin(), evoked.times.end(), [](float t) { return t <= 0.0f; }));
@@ -833,7 +833,7 @@ void AnalyzeEvokedFigure::refresh()
     timing.samples = static_cast<int>(m_data.cols());
     timing.pre_stim_samples = static_cast<int>(preStim);
     timing.sfreq = info.sfreq;
-    timing.baseline_from = baseline ? evoked.times(0) : 0.0f;
+    timing.baseline_from = baseline ? evoked.times[0] : 0.0f;
     timing.baseline_to = 0.0f;
     timing.time_spacers = false;
     set_timing(timing);
@@ -906,17 +906,17 @@ Expected<void> AnalyzeEvokedFigure::compare(const std::string& result, const std
     const auto valid = [&channel](const Evoked& averageData) {
         const auto& info = averageData.info;
         const auto row = info.channelIndex(channel);
-        if (row < 0 || row >= std::ssize(info.chs) || row >= averageData.data.rows() || std::ranges::count(info.ch_names, channel) != 1 ||
+        if (row < 0 || row >= std::ssize(info.chs) || row >= static_cast<Eigen::Index>(averageData.data.extent(0)) || std::ranges::count(info.ch_names, channel) != 1 ||
             std::ranges::find(info.bads, channel) != info.bads.end() || !std::isfinite(info.sfreq) || info.sfreq <= 0 || averageData.times.size() < 2 ||
-            averageData.times.size() != averageData.data.cols() || !averageData.data.row(row).allFinite()) {
+            std::ssize(averageData.times) != static_cast<Eigen::Index>(averageData.data.extent(1)) || !Eigen::Map<const Eigen::MatrixXd>(averageData.data.data_handle(), static_cast<Eigen::Index>(averageData.data.extent(0)), static_cast<Eigen::Index>(averageData.data.extent(1))).row(row).allFinite()) {
             return false;
         }
-        for (Eigen::Index i = 0; i < averageData.times.size(); ++i) {
-            if (!std::isfinite(averageData.times(i)) || (i && averageData.times(i) <= averageData.times(i - 1))) {
+        for (Eigen::Index i = 0; i < std::ssize(averageData.times); ++i) {
+            if (!std::isfinite(averageData.times[i]) || (i && averageData.times[i] <= averageData.times[i - 1])) {
                 return false;
             }
         }
-        return averageData.times(0) <= 0 && averageData.times(averageData.times.size() - 1) >= 0;
+        return averageData.times[0] <= 0 && averageData.times[averageData.times.size() - 1] >= 0;
     };
     if (!valid(a) || !valid(b)) {
         return fail(ErrorCode::InvalidArgument, "Choose one good channel present in both averages with valid times spanning the stimulus.");
@@ -939,10 +939,10 @@ Expected<void> AnalyzeEvokedFigure::compare(const std::string& result, const std
     overlay.other = other->content->evoked;
     overlay.rate = b.info.sfreq;
     const auto count = static_cast<Eigen::Index>(std::count_if(b.times.begin(), b.times.end(), [](float t) { return t <= 0.0f; }));
-    const double baseline = b.times(0) < 0 && evoked_baseline(*other) ? b.data.row(row).head(count).mean() : 0.0;
-    for (Eigen::Index i = 0; i < b.times.size(); ++i) {
-        overlay.times.push_back(b.times(i));
-        overlay.values.push_back(b.data(row, i) - baseline);
+    const double baseline = b.times[0] < 0 && evoked_baseline(*other) ? Eigen::Map<const Eigen::MatrixXd>(b.data.data_handle(), static_cast<Eigen::Index>(b.data.extent(0)), static_cast<Eigen::Index>(b.data.extent(1))).row(row).head(count).mean() : 0.0;
+    for (Eigen::Index i = 0; i < std::ssize(b.times); ++i) {
+        overlay.times.push_back(b.times[i]);
+        overlay.values.push_back(b.data[row, i] - baseline);
     }
     m_overlay = std::move(overlay);
     refresh();
@@ -2015,14 +2015,14 @@ void AnalyzeTimelineFigure::refresh()
                 m_course.push_back(data.col(c).cwiseAbs().maxCoeff());
             }
         } else if (evoked != nullptr) {
-            m_course.assign(static_cast<std::size_t>(evoked->data.cols()), 0.0);
-            for (std::size_t row = 0; row < evoked->info.chs.size() && static_cast<Eigen::Index>(row) < evoked->data.rows(); ++row) {
+            m_course.assign(static_cast<std::size_t>(static_cast<Eigen::Index>(evoked->data.extent(1))), 0.0);
+            for (std::size_t row = 0; row < evoked->info.chs.size() && static_cast<Eigen::Index>(row) < static_cast<Eigen::Index>(evoked->data.extent(0)); ++row) {
                 const ChannelInfo& ch = evoked->info.chs[row];
                 if (analyze_channel_type(ch.kind, ch.unit) != "grad" || std::ranges::find(evoked->info.bads, ch.ch_name) != evoked->info.bads.end()) {
                     continue;
                 }
-                for (Eigen::Index c = 0; c < evoked->data.cols(); ++c) {
-                    m_course[static_cast<std::size_t>(c)] = std::max(m_course[static_cast<std::size_t>(c)], std::abs(static_cast<double>(evoked->data(static_cast<Eigen::Index>(row), c))));
+                for (Eigen::Index c = 0; c < static_cast<Eigen::Index>(evoked->data.extent(1)); ++c) {
+                    m_course[static_cast<std::size_t>(c)] = std::max(m_course[static_cast<std::size_t>(c)], std::abs(static_cast<double>(evoked->data[static_cast<Eigen::Index>(row), c])));
                 }
             }
         }

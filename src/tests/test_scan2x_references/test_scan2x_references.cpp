@@ -140,16 +140,16 @@ void TestScan2xReferences::readsTheFiffFiles()
                 const std::string id = name.substr(0, name.find('/'));
                 const mne::JSONValue& nave = reference->capture(id)["results"]["nave"];
                 for (const mne::Evoked& average : evoked->evoked) {
-                    MNE_VERIFY(average.data.allFinite());
+                    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(average.data.data_handle(), static_cast<Eigen::Index>(average.data.extent(0)), static_cast<Eigen::Index>(average.data.extent(1))).allFinite());
                     MNE_COMPARE(average.nave, nave[average.comment].to_int(-1));
                 }
             } else {
                 MNE_COMPARE(kind, std::string("covariance"));
                 const auto cov = reference->covariance(name, error);
                 MNE_VERIFY2(cov, error.c_str());
-                MNE_COMPARE(static_cast<std::size_t>(cov->data.rows()), cov->names.size());
-                MNE_VERIFY(cov->data.isApprox(cov->data.transpose()));
-                MNE_VERIFY(cov->data.diagonal().minCoeff() >= 0.0);
+                MNE_COMPARE(static_cast<std::size_t>(static_cast<Eigen::Index>(cov->data.extent(0))), cov->names.size());
+                MNE_VERIFY(is_approx(cov->data, cov->data.T(), 1e-12));
+                MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(cov->data.data_handle(), static_cast<Eigen::Index>(cov->data.extent(0)), static_cast<Eigen::Index>(cov->data.extent(1))).diagonal().minCoeff() >= 0.0);
             }
             ++files;
         }

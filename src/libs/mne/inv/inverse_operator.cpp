@@ -151,7 +151,7 @@ bool InverseOperator::assemble_kernel(const Label& label,
                                       std::vector<std::vector<VertexIndex>>& vertno)
 {
     MatrixXd t_eigen_leads = Eigen::Map<const Eigen::MatrixXd>(eigen_leads.data.data_handle(), static_cast<Eigen::Index>(eigen_leads.data.extent(0)), static_cast<Eigen::Index>(eigen_leads.data.extent(1)));
-    MatrixXd t_source_cov = source_cov.data;
+    MatrixXd t_source_cov = Eigen::Map<const Eigen::MatrixXd>(source_cov.data.data_handle(), static_cast<Eigen::Index>(source_cov.data.extent(0)), static_cast<Eigen::Index>(source_cov.data.extent(1)));
     // As mne.minimum_norm: only dSPM and sLORETA are noise-normalised, eLORETA is a current estimate like MNE
     const bool normalized = method == "dSPM" || method == "sLORETA";
     if (normalized)
@@ -204,7 +204,7 @@ bool InverseOperator::assemble_kernel(const Label& label,
             return false;
         }
 
-        const bool is_loose = orient_prior.data.size() > 0 && (0 < orient_prior.data(0, 0)) && (orient_prior.data(0, 0) < 1);
+        const bool is_loose = orient_prior.data.size() > 0 && (0 < orient_prior.data[0, 0]) && (orient_prior.data[0, 0] < 1);
         if (!is_loose) {
             Log::warning("The pick_normal parameter is only valid when working with loose orientations.\n");
             return false;
@@ -308,7 +308,7 @@ std::vector<int> mne::detail::inverse_channels(const InverseOperator& inverse, c
 
 std::vector<int> mne::detail::inverse_channels(const InverseOperator& inverse, const Evoked& evoked)
 {
-    if (evoked.info.ch_names.size() != static_cast<std::size_t>(evoked.data.rows())) {
+    if (evoked.info.ch_names.size() != static_cast<std::size_t>(static_cast<Eigen::Index>(evoked.data.extent(0)))) {
         Log::warning("[inverse_channels] Evoked channel names do not match the number of data rows.");
         return {};
     }
@@ -670,7 +670,7 @@ InverseOperator InverseOperator::make_inverse_operator(const Info& info, Forward
         // TODO: load patch_areas from forward solution
         p_depth_prior = Forward::compute_depth_prior(gain, gain_info, is_fixed_ori, depth, depth_limit, patch_areas, limit_depth_chs);
     } else {
-        p_depth_prior.data = MatrixXd::Ones(gain.cols(), 1);
+        p_depth_prior.data = mne::filled_matrix<double>(static_cast<std::size_t>(gain.cols()), 1, 1.0);
         p_depth_prior.kind = FIFFV_MNE_DEPTH_PRIOR_COV;
         p_depth_prior.diag = true;
         p_depth_prior.dim = gain.cols();
@@ -689,12 +689,12 @@ InverseOperator InverseOperator::make_inverse_operator(const Info& info, Forward
             } else {
                 // Convert to the fixed orientation forward solution now
                 std::int32_t count = 0;
-                for (std::int32_t i = 2; i < p_depth_prior.data.rows(); i += 3) {
-                    p_depth_prior.data.row(count) = p_depth_prior.data.row(i);
+                for (std::int32_t i = 2; i < static_cast<Eigen::Index>(p_depth_prior.data.extent(0)); i += 3) {
+                    Eigen::Map<Eigen::MatrixXd>(p_depth_prior.data.data_handle(), static_cast<Eigen::Index>(p_depth_prior.data.extent(0)), static_cast<Eigen::Index>(p_depth_prior.data.extent(1))).row(count) = Eigen::Map<const Eigen::MatrixXd>(p_depth_prior.data.data_handle(), static_cast<Eigen::Index>(p_depth_prior.data.extent(0)), static_cast<Eigen::Index>(p_depth_prior.data.extent(1))).row(i);
                     gain.col(count) = gain.col(i);
                     ++count;
                 }
-                p_depth_prior.data.conservativeResize(count, 1);
+                p_depth_prior.data = mne::to_matrix(mne::block(p_depth_prior.data, 0, 0, static_cast<std::size_t>(count), 1));
                 p_depth_prior.dim = count;
                 gain.conservativeResize(Eigen::NoChange, count);
 
@@ -715,16 +715,16 @@ InverseOperator InverseOperator::make_inverse_operator(const Info& info, Forward
     Covariance p_orient_prior;
     if (!is_fixed_ori) {
         p_orient_prior = forward.compute_orient_prior(loose);
-        p_source_cov.data.array() *= p_orient_prior.data.array();
+        Eigen::Map<Eigen::MatrixXd>(p_source_cov.data.data_handle(), static_cast<Eigen::Index>(p_source_cov.data.extent(0)), static_cast<Eigen::Index>(p_source_cov.data.extent(1))).array() *= Eigen::Map<const Eigen::MatrixXd>(p_orient_prior.data.data_handle(), static_cast<Eigen::Index>(p_orient_prior.data.extent(0)), static_cast<Eigen::Index>(p_orient_prior.data.extent(1))).array();
     }
 
     // A prior per active vertex weights each of its components equally. Component-wise priors
     // use the actual orientation basis of the inverse, after any fixed-normal conversion.
     if (!source_variances.empty()) {
-        if (static_cast<std::size_t>(p_source_cov.data.rows()) != components * sources)
+        if (static_cast<std::size_t>(static_cast<Eigen::Index>(p_source_cov.data.extent(0))) != components * sources)
             return inv;
         for (std::size_t k = 0; k < components * sources; ++k)
-            p_source_cov.data(static_cast<Index>(k), 0) *= source_variances[source_variances.size() == sources ? k / components : k];
+            p_source_cov.data[static_cast<Index>(k), 0] *= source_variances[source_variances.size() == sources ? k / components : k];
     }
 
     //
@@ -746,7 +746,7 @@ InverseOperator InverseOperator::make_inverse_operator(const Info& info, Forward
     // Adjusting Source Covariance matrix to make trace of G*R*G' equal
     // to number of sensors.
     Log::info("\tAdjusting source covariance matrix.\n");
-    RowVectorXd source_std = p_source_cov.data.array().sqrt().transpose();
+    RowVectorXd source_std = Eigen::Map<const Eigen::MatrixXd>(p_source_cov.data.data_handle(), static_cast<Eigen::Index>(p_source_cov.data.extent(0)), static_cast<Eigen::Index>(p_source_cov.data.extent(1))).array().sqrt().transpose();
 
     weightedGain.array().rowwise() *= source_std.array();
 
@@ -757,7 +757,7 @@ InverseOperator InverseOperator::make_inverse_operator(const Info& info, Forward
     }
     double scaling_source_cov = static_cast<double>(n_nzero) / trace_GRGT;
 
-    p_source_cov.data.array() *= scaling_source_cov;
+    Eigen::Map<Eigen::MatrixXd>(p_source_cov.data.data_handle(), static_cast<Eigen::Index>(p_source_cov.data.extent(0)), static_cast<Eigen::Index>(p_source_cov.data.extent(1))).array() *= scaling_source_cov;
 
     weightedGain.array() *= sqrt(scaling_source_cov);
 
@@ -859,7 +859,7 @@ InverseOperator InverseOperator::prepare_inverse_operator(std::int32_t nAve, flo
     //
     float scale = static_cast<float>(inv.nave) / static_cast<float>(nAve);
     inv.noise_cov.data *= scale;
-    inv.noise_cov.eig *= scale;
+    std::ranges::transform(inv.noise_cov.eig, inv.noise_cov.eig.begin(), [scale](double value) { return value * scale; });
     inv.source_cov.data *= scale;
     //
     if (inv.eigen_leads_weighted)
@@ -903,14 +903,14 @@ InverseOperator InverseOperator::prepare_inverse_operator(std::int32_t nAve, flo
         //
         //   Rows of eigvec are the eigenvectors
         //
-        inv.whitener *= inv.noise_cov.eigvec;
+        inv.whitener *= Eigen::Map<const Eigen::MatrixXd>(inv.noise_cov.eigvec.data_handle(), static_cast<Eigen::Index>(inv.noise_cov.eigvec.extent(0)), static_cast<Eigen::Index>(inv.noise_cov.eigvec.extent(1)));
         Log::info("\tCreated the whitener using a full noise covariance matrix ({} small eigenvalues omitted)\n", inv.noise_cov.dim - nnzero);
     } else {
         //
         //   No need to omit the zeroes due to projection
         //
         for (k = 0; k < inv.noise_cov.dim; ++k)
-            inv.whitener(k, k) = 1.0 / sqrt(inv.noise_cov.data(k, 0));
+            inv.whitener(k, k) = 1.0 / sqrt(inv.noise_cov.data[k, 0]);
 
         Log::info("\tCreated the whitener using a diagonal noise covariance matrix ({} small eigenvalues discarded)\n", ncomp);
     }
@@ -929,7 +929,7 @@ InverseOperator InverseOperator::prepare_inverse_operator(std::int32_t nAve, flo
             noise_weight = inv.reginv.cwiseProduct(sLoretaScale.cwiseSqrt());
         }
         for (k = 0; k < inv.eigen_leads.nrow; ++k) {
-            const double sourceStd = inv.eigen_leads_weighted ? 1.0 : sqrt(inv.source_cov.data(k, 0));
+            const double sourceStd = inv.eigen_leads_weighted ? 1.0 : sqrt(inv.source_cov.data[k, 0]);
             noise_norm[k] = (sourceStd * Eigen::Map<const Eigen::MatrixXd>(inv.eigen_leads.data.data_handle(), static_cast<Eigen::Index>(inv.eigen_leads.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_leads.data.extent(1))).row(k).transpose().cwiseProduct(noise_weight)).norm();
         }
 

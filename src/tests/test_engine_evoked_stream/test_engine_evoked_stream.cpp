@@ -176,14 +176,14 @@ public:
         MNE_COMPARE(evoked.comment, "1");
         // Sample i is at (i - pre) / sfreq, like mne.Epochs times
         MNE_COMPARE(evoked.times.size(), 100);
-        for (int i = 0; i < evoked.times.size(); ++i)
-            MNE_VERIFY2(std::fabs(evoked.times(i) - (i - 20) / 1000.0f) < 1e-6f, std::format("{}", i));
+        for (int i = 0; i < std::ssize(evoked.times); ++i)
+            MNE_VERIFY2(std::fabs(evoked.times[i] - (i - 20) / 1000.0f) < 1e-6f, std::format("{}", i));
         MNE_COMPARE(evoked.first, -20);
         MNE_COMPARE(evoked.last, 79);
         MNE_COMPARE(evoked.baseline.first, -0.020f);
         MNE_COMPARE(evoked.baseline.second, -0.005f);
-        MNE_VERIFY(std::fabs(evoked.data(0, 10)) < 1e-12);
-        MNE_VERIFY(std::fabs(evoked.data(0, 60) - 1.5) < 1e-12);
+        MNE_VERIFY(std::fabs((evoked.data[0, 10])) < 1e-12);
+        MNE_VERIFY(std::fabs((evoked.data[0, 60]) - 1.5) < 1e-12);
 
         EvokedStream::Settings settings = averaging.settings();
         // The inclusive baseline reaches the trigger itself. Subtracting its
@@ -191,16 +191,16 @@ public:
         settings.baseline = std::pair(-0.020f, 0.0f);
         averaging.set_settings(settings);
         const auto& withOnset = averaging.evoked().evoked.front();
-        MNE_COMPARE(withOnset.data(1, 19), 0.0);
-        MNE_COMPARE(withOnset.data(1, 20), 1.0);
-        MNE_COMPARE(withOnset.data(1, 21), 0.0);
+        MNE_COMPARE((withOnset.data[1, 19]), 0.0);
+        MNE_COMPARE((withOnset.data[1, 20]), 1.0);
+        MNE_COMPARE((withOnset.data[1, 21]), 0.0);
 
         // Without a baseline the same epochs average to the raw values at once
         settings.baseline.reset();
         averaging.set_settings(settings);
         MNE_COMPARE(averaging.evoked().evoked.front().nave, 4);
-        MNE_VERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 10) - 1.0) < 1e-12);
-        MNE_VERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 60) - 2.5) < 1e-12);
+        MNE_VERIFY(std::fabs((averaging.evoked().evoked.front().data[0, 10]) - 1.0) < 1e-12);
+        MNE_VERIFY(std::fabs((averaging.evoked().evoked.front().data[0, 60]) - 2.5) < 1e-12);
     }
 
     void rtAveraging_settingsKeepOrDropTheEpochs()
@@ -213,15 +213,15 @@ public:
             block(1, 50) = 1.0;
             MNE_COMPARE(averaging.update(block), std::vector<int>{1});
         }
-        MNE_COMPARE(averaging.evoked().evoked.front().data.cols(), 50);
-        MNE_VERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 20) - 2.0) < 1e-12);
+        MNE_COMPARE(static_cast<Eigen::Index>(averaging.evoked().evoked.front().data.extent(1)), 50);
+        MNE_VERIFY(std::fabs((averaging.evoked().evoked.front().data[0, 20]) - 2.0) < 1e-12);
 
         // Fewer averages keep the newest epochs
         EvokedStream::Settings settings = averaging.settings();
         settings.averages = 2;
         averaging.set_settings(settings);
         MNE_COMPARE(averaging.evoked().evoked.front().nave, 2);
-        MNE_VERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 20) - 2.5) < 1e-12);
+        MNE_VERIFY(std::fabs((averaging.evoked().evoked.front().data[0, 20]) - 2.5) < 1e-12);
 
         // Another epoch length drops them
         settings.post_stim = 30;
@@ -232,8 +232,8 @@ public:
         block(1, 50) = 1.0;
         MNE_COMPARE(averaging.update(block), std::vector<int>{1});
         MNE_COMPARE(averaging.evoked().evoked.front().nave, 1);
-        MNE_COMPARE(averaging.evoked().evoked.front().data.cols(), 40);
-        MNE_VERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 20) - 7.0) < 1e-12);
+        MNE_COMPARE(static_cast<Eigen::Index>(averaging.evoked().evoked.front().data.extent(1)), 40);
+        MNE_VERIFY(std::fabs((averaging.evoked().evoked.front().data[0, 20]) - 7.0) < 1e-12);
 
         averaging.reset();
         MNE_VERIFY(averaging.evoked().evoked.empty());
@@ -263,7 +263,7 @@ public:
         const Evoked& evoked = averaging.evoked().evoked.front();
         MNE_COMPARE(evoked.nave, 5);
         const double meanOnset = (100.0 + 130.0 + 300.0 + 600.0 + 800.0) / 5.0;
-        MNE_VERIFY(std::fabs(evoked.data(0, 5) - meanOnset) < 1e-9);
+        MNE_VERIFY(std::fabs((evoked.data[0, 5]) - meanOnset) < 1e-9);
     }
 
     void rtAveraging_skipsIncompleteAndRejectedEpochs()
@@ -282,7 +282,7 @@ public:
         MNE_COMPARE(averaging.evoked().evoked.size(), 1);
         const Evoked& evoked = averaging.evoked().evoked.front();
         MNE_COMPARE(evoked.nave, 1);
-        MNE_VERIFY(std::fabs(evoked.data(0, 20) - 1e-12) < 1e-24);
+        MNE_VERIFY(std::fabs((evoked.data[0, 20]) - 1e-12) < 1e-24);
     }
 
     void rtAveraging_movingWindowStaysExact()
@@ -303,14 +303,14 @@ public:
         }
         const double expected = (amplitudes[497] + amplitudes[498] + amplitudes[499]) / 3.0;
         MNE_COMPARE(averaging.evoked().evoked.front().nave, 3);
-        MNE_VERIFY(std::fabs(averaging.evoked().evoked.front().data(0, 0) - expected) < 1e-12 * std::fabs(expected) + 1e-15);
+        MNE_VERIFY(std::fabs((averaging.evoked().evoked.front().data[0, 0]) - expected) < 1e-12 * std::fabs(expected) + 1e-15);
 
         // Shrink across the wrap, then grow again: discarded epochs must not return.
         auto settings = averaging.settings();
         settings.averages = 1;
         averaging.set_settings(settings);
         MNE_COMPARE(averaging.evoked().evoked.front().nave, 1);
-        MNE_COMPARE(averaging.evoked().evoked.front().data(0, 0), amplitudes.back());
+        MNE_COMPARE((averaging.evoked().evoked.front().data[0, 0]), amplitudes.back());
         settings.averages = 3;
         averaging.set_settings(settings);
         MatrixXd next = MatrixXd::Zero(2, 20);
@@ -318,7 +318,7 @@ public:
         next(1, 5) = 1.0;
         MNE_COMPARE(averaging.update(next), std::vector<int>{1});
         MNE_COMPARE(averaging.evoked().evoked.front().nave, 2);
-        MNE_COMPARE(averaging.evoked().evoked.front().data(0, 0), (amplitudes.back() + 4.0) / 2.0);
+        MNE_COMPARE((averaging.evoked().evoked.front().data[0, 0]), (amplitudes.back() + 4.0) / 2.0);
     }
 
     //=========================================================================
@@ -373,7 +373,7 @@ public:
                 evoked = candidate;
         }
         MNE_COMPARE(evoked.nave, nave);
-        const MatrixXd diff = evoked.data - expected;
+        const MatrixXd diff = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))) - expected;
         for (int ch = 0; ch < static_cast<Eigen::Index>(data.extent(0)); ++ch) {
             const double scale = expected.row(ch).cwiseAbs().maxCoeff();
             MNE_VERIFY2(diff.row(ch).cwiseAbs().maxCoeff() <= 1e-9 * scale + 1e-30, info->ch_names.at(ch).c_str());
@@ -450,7 +450,7 @@ public:
                                                      {});
 
         MNE_VERIFY(evoked.data.size() > 0);
-        MNE_COMPARE(evoked.data.rows(), static_cast<Index>(raw.info.nchan));
+        MNE_COMPARE(static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Index>(raw.info.nchan));
         MNE_VERIFY(evoked.nave > 0);
         MNE_VERIFY(std::abs(evoked.baseline.first + 0.1f) < 1e-6f);
         MNE_VERIFY(std::abs(evoked.baseline.second - 0.0f) < 1e-6f);
@@ -459,7 +459,7 @@ public:
         const int to = static_cast<int>(std::lround(0.3 * raw.info.sfreq));
         MNE_COMPARE(evoked.first, from);
         MNE_COMPARE(evoked.last, to);
-        MNE_COMPARE(evoked.data.cols(), static_cast<Index>(to - from + 1));
+        MNE_COMPARE(static_cast<Eigen::Index>(evoked.data.extent(1)), static_cast<Index>(to - from + 1));
         // Without a matching event there is nothing to average
         MNE_COMPARE(Epochs::computeAverage(raw, mne::MatrixView<const int>(events.data(), static_cast<std::size_t>(events.rows()), static_cast<std::size_t>(events.cols())), -0.1f, 0.3f, 9999, false, 0.0f, 0.0f, {}).data.size(), Index(0));
 
@@ -488,9 +488,9 @@ public:
         MNE_COMPARE(filtered.nave, nave);
         MNE_COMPARE(filtered.first, from);
         MNE_COMPARE(filtered.last, to);
-        MNE_COMPARE(filtered.data.cols(), sum.cols());
-        MNE_VERIFY2((filtered.data - sum / nave).cwiseAbs().maxCoeff() < 1e-6 * sum.cwiseAbs().maxCoeff() / nave,
-                    std::format("{}", (filtered.data - sum / nave).cwiseAbs().maxCoeff()));
+        MNE_COMPARE(static_cast<Eigen::Index>(filtered.data.extent(1)), sum.cols());
+        MNE_VERIFY2((Eigen::Map<const Eigen::MatrixXd>(filtered.data.data_handle(), static_cast<Eigen::Index>(filtered.data.extent(0)), static_cast<Eigen::Index>(filtered.data.extent(1))) - sum / nave).cwiseAbs().maxCoeff() < 1e-6 * sum.cwiseAbs().maxCoeff() / nave,
+                    std::format("{}", (Eigen::Map<const Eigen::MatrixXd>(filtered.data.data_handle(), static_cast<Eigen::Index>(filtered.data.extent(0)), static_cast<Eigen::Index>(filtered.data.extent(1))) - sum / nave).cwiseAbs().maxCoeff()));
         MNE_VERIFY(std::abs(filtered.baseline.first + 0.1f) < 1e-6f);
         MNE_COMPARE(mne::compute_filtered_average(raw, mne::MatrixView<const int>(events.data(), events.rows(), events.cols()), -0.1f, 0.3f, 9999, false, 0.0f, 0.0f, {}, kernel).data.size(), Index(0));
     }
@@ -566,8 +566,8 @@ public:
 
         MNE_VERIFY(!cov.empty());
         MNE_COMPARE(cov.dim, raw.info.nchan);
-        MNE_COMPARE(cov.data.rows(), static_cast<Index>(raw.info.nchan));
-        MNE_COMPARE(cov.data.cols(), static_cast<Index>(raw.info.nchan));
+        MNE_COMPARE(static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Index>(raw.info.nchan));
+        MNE_COMPARE(static_cast<Eigen::Index>(cov.data.extent(1)), static_cast<Index>(raw.info.nchan));
         MNE_VERIFY(cov.nfree > 0);
     }
 

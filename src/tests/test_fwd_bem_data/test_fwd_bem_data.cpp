@@ -261,7 +261,7 @@ public:
             MNE_SKIP("Fwd load failed");
 
         Covariance orientPrior = fwd.compute_orient_prior(0.2f);
-        MNE_VERIFY(orientPrior.data.rows() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(orientPrior.data.extent(0)) > 0);
     }
 
     //=========================================================================
@@ -287,7 +287,7 @@ public:
         Covariance depth_prior = fwd.compute_depth_prior(
             Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))), raw.info, fwd.isFixedOrient(), 0.8, 10.0);
 
-        MNE_VERIFY(depth_prior.data.rows() > 0 || depth_prior.data.cols() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(depth_prior.data.extent(0)) > 0 || static_cast<Eigen::Index>(depth_prior.data.extent(1)) > 0);
     }
 
     //=========================================================================

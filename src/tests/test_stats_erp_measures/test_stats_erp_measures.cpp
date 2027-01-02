@@ -154,7 +154,7 @@ void TestStatsErpMeasures::initTestCase()
     MNE_VERIFY2(evoked.has_value(), evoked ? "" : evoked.error().what());
     m_evoked = std::move(*evoked);
     // baseline=(None, 0)
-    std::pair<float, float> baseline{m_evoked.times(0), 0.0f};
+    std::pair<float, float> baseline{m_evoked.times[0], 0.0f};
     m_evoked.applyBaselineCorrection(baseline);
     MNE_COMPARE(static_cast<std::int64_t>(m_evoked.info.ch_names.size()), m_oracle["n_channels"].to_integer());
 }
@@ -308,8 +308,7 @@ void TestStatsErpMeasures::testClosedForm()
     evoked.info.ch_names = {"A"};
     evoked.first = 0;
     evoked.last = 10;
-    evoked.data.resize(1, 11);
-    evoked.data << 0, 1, 2, 3, 2, 1, 0, -1, -2, -1, 0;
+    evoked.data = mne::Matrix<double>{{0, 1, 2, 3, 2, 1, 0, -1, -2, -1, 0}};
     const std::vector<ErpPeak> peak = compute_erp_peak(evoked).value();
     MNE_COMPARE(peak.front().channel, std::string("A"));
     MNE_VERIFY(std::abs(peak.front().latency - 0.03) < 1e-12 && peak.front().amplitude == 3.0);
@@ -329,8 +328,7 @@ void TestStatsErpMeasures::testClosedForm()
     // An earlier deflection reaches the fraction: 0 2 0 0 1 3 1 0. Half of the peak 3 is reached by the 2 at 0.01 s,
     // which is not the deflection of the peak: its onset is 0.05 s (MNE-Python 1.13.2 says 0.01 s)
     evoked.last = 7;
-    evoked.data.resize(1, 8);
-    evoked.data << 0, 2, 0, 0, 1, 3, 1, 0;
+    evoked.data = mne::Matrix<double>{{0, 2, 0, 0, 1, 3, 1, 0}};
     const ErpFractionalPeak twoBumps = compute_erp_fractional_peak_latency(evoked).value().front();
     MNE_VERIFY(std::abs(twoBumps.onset - 0.05) < 1e-12 && std::abs(twoBumps.offset - 0.06) < 1e-12);
 
@@ -354,8 +352,7 @@ void TestStatsErpMeasures::testWindowBounds()
     evoked.info.ch_names = {"A"};
     evoked.first = -3;
     evoked.last = 3;
-    evoked.data.resize(1, 7);
-    evoked.data << 8, -3, -2, -6, -2, -1, 10;
+    evoked.data = mne::Matrix<double>{{8, -3, -2, -6, -2, -1, 10}};
 
     // MNE-Python 1.13.2 rounds +/-2.5 samples to +/-2, excluding both positive deflections.
     ErpWindow window;
@@ -397,7 +394,7 @@ void TestStatsErpMeasures::testEmptyResponse()
 
     evoked.first = 0;
     evoked.last = 2;
-    evoked.data.resize(0, 3);
+    evoked.data = mne::Matrix<double>(0, 3);
     const auto noChannels = compute_erp_peak(evoked);
     MNE_VERIFY(!noChannels);
     MNE_COMPARE(noChannels.error().code, ErrorCode::InvalidArgument);

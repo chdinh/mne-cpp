@@ -108,7 +108,7 @@ bool SensorStreamSession::startStreaming(const std::string& modality,
     // Compute sampling frequency from evoked data
     double sFreq = 1000.0;
     if (fieldMapper.evoked().times.size() > 1) {
-        double dt = fieldMapper.evoked().times(1) - fieldMapper.evoked().times(0);
+        double dt = fieldMapper.evoked().times[1] - fieldMapper.evoked().times[0];
         if (dt > 0)
             sFreq = 1.0 / dt;
     }
@@ -122,7 +122,7 @@ bool SensorStreamSession::startStreaming(const std::string& modality,
     for (int t = 0; t < nTimePoints; ++t) {
         Eigen::VectorXf meas(pick.size());
         for (int i = 0; i < pick.size(); ++i) {
-            meas(i) = static_cast<float>(fieldMapper.evoked().data(pick(i), t));
+            meas(i) = static_cast<float>(fieldMapper.evoked().data[pick(i), t]);
         }
         m_stream->addData(meas);
     }

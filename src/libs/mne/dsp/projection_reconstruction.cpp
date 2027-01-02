@@ -412,7 +412,7 @@ Expected<std::vector<std::string>> mne::reconstruct_proj(Info& info, MatrixXd& d
 
 Expected<std::vector<std::string>> mne::reconstruct_proj(Evoked& evoked, const std::optional<std::vector<Projection>>& projs, bool fast, const std::optional<Vector3d>& origin)
 {
-    return reconstruct(evoked.info, {MatrixView<double>(evoked.data.data(), static_cast<std::size_t>(evoked.data.rows()), static_cast<std::size_t>(evoked.data.cols()))}, projs, fast, origin);
+    return reconstruct(evoked.info, {MatrixView<double>(evoked.data.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(evoked.data.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(evoked.data.extent(1))))}, projs, fast, origin);
 }
 
 //=============================================================================================================
@@ -433,7 +433,7 @@ Expected<std::vector<std::string>> mne::reconstruct_proj(Info& info, MatrixXd& d
 
 Expected<std::vector<std::string>> mne::reconstruct_proj(Evoked& evoked, const Forward& forward, const std::optional<std::vector<Projection>>& projs, const ReconstructionRank& rank)
 {
-    return reconstruct(evoked.info, {MatrixView<double>(evoked.data.data(), static_cast<std::size_t>(evoked.data.rows()), static_cast<std::size_t>(evoked.data.cols()))}, projs, false, std::nullopt, &forward, rank);
+    return reconstruct(evoked.info, {MatrixView<double>(evoked.data.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(evoked.data.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(evoked.data.extent(1))))}, projs, false, std::nullopt, &forward, rank);
 }
 
 //=============================================================================================================

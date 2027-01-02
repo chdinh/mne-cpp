@@ -158,8 +158,8 @@ void TestInvEloretaPython::initTestCase()
     MNE_COMPARE(m_loose.nsource, 70);
     MNE_COMPARE(m_fixed.nsource, 70);
     // One depth weight per fixed-orientation source, three per free one.
-    MNE_COMPARE(static_cast<int>(m_fixed.source_cov.data.rows()), 70);
-    MNE_COMPARE(static_cast<int>(m_loose.source_cov.data.rows()), 210);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(m_fixed.source_cov.data.extent(0))), 70);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(m_loose.source_cov.data.extent(0))), 210);
 }
 
 //=============================================================================================================
@@ -302,10 +302,10 @@ void TestInvEloretaPython::estimateSnr_matchesPython()
     Evoked evoked = m_evoked;
     if (amplitude > 0.0) {
         const VectorXd g = Eigen::Map<const Eigen::MatrixXd>(m_freeFwd.sol.data.data_handle(), static_cast<Eigen::Index>(m_freeFwd.sol.data.extent(0)), static_cast<Eigen::Index>(m_freeFwd.sol.data.extent(1))).col(32);
-        const RowVectorXd ramp = RowVectorXd::LinSpaced(evoked.data.cols(), 1.0, static_cast<double>(evoked.data.cols())) * amplitude;
-        evoked.data.setZero();
+        const RowVectorXd ramp = RowVectorXd::LinSpaced(static_cast<Eigen::Index>(evoked.data.extent(1)), 1.0, static_cast<double>(static_cast<Eigen::Index>(evoked.data.extent(1)))) * amplitude;
+        Eigen::Map<Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).setZero();
         for (int i = 0; i < g.size(); ++i)
-            evoked.data.row(mne::channel_index(evoked.info.ch_names, m_freeFwd.sol.row_names[i])) = g(i) * ramp;
+            Eigen::Map<Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(mne::channel_index(evoked.info.ch_names, m_freeFwd.sol.row_names[i])) = g(i) * ramp;
     }
 
     ScopedLogCapture capture;
@@ -365,10 +365,10 @@ void TestInvEloretaPython::mneData_matchesPython()
     Evoked evoked = m_evoked;
     if (amplitude > 0.0) {
         const VectorXd g = Eigen::Map<const Eigen::MatrixXd>(m_freeFwd.sol.data.data_handle(), static_cast<Eigen::Index>(m_freeFwd.sol.data.extent(0)), static_cast<Eigen::Index>(m_freeFwd.sol.data.extent(1))).col(32);
-        const RowVectorXd ramp = RowVectorXd::LinSpaced(evoked.data.cols(), 1.0, static_cast<double>(evoked.data.cols())) * amplitude;
-        evoked.data.setZero();
+        const RowVectorXd ramp = RowVectorXd::LinSpaced(static_cast<Eigen::Index>(evoked.data.extent(1)), 1.0, static_cast<double>(static_cast<Eigen::Index>(evoked.data.extent(1)))) * amplitude;
+        Eigen::Map<Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).setZero();
         for (int i = 0; i < g.size(); ++i)
-            evoked.data.row(mne::channel_index(evoked.info.ch_names, m_freeFwd.sol.row_names[i])) = g(i) * ramp;
+            Eigen::Map<Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(mne::channel_index(evoked.info.ch_names, m_freeFwd.sol.row_names[i])) = g(i) * ramp;
     }
 
     MinimumNorm mn(m_loose, 1.0f / 9.0f, "MNE");
@@ -515,7 +515,7 @@ void TestInvEloretaPython::kernel_matchesPython()
     // noise-normalised, MNE and eLORETA are not (mne.minimum_norm.apply_inverse)
     if (method == std::string("eLORETA") || method == std::string("MNE")) {
         const MatrixXd data = MatrixXd::Random(364, 4);
-        const SourceEstimate estimate = mn.calculateInverse(data, 0.0f, 0.001f, false);
+        const SourceEstimate estimate = mn.calculateInverse(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), 0.0f, 0.001f, false);
         const MatrixXd applied = K * data;
         const int nOri = rows / 70;
         MatrixXd expected(70, 4);
@@ -607,8 +607,8 @@ void TestInvEloretaPython::writtenOperator_readsBack()
     MNE_VERIFY(read.sing.isApprox(inv.sing, 1e-6));
     MNE_VERIFY(is_approx(read.eigen_fields.data, inv.eigen_fields.data, 1e-6));
     MNE_VERIFY(is_approx(read.eigen_leads.data, inv.eigen_leads.data, 1e-6));
-    MNE_VERIFY(read.source_cov.data.isApprox(inv.source_cov.data, 1e-6));
-    MNE_VERIFY(read.noise_cov.data.isApprox(inv.noise_cov.data, 1e-6));
+    MNE_VERIFY(is_approx(read.source_cov.data, inv.source_cov.data, 1e-6));
+    MNE_VERIFY(is_approx(read.noise_cov.data, inv.noise_cov.data, 1e-6));
     MNE_COMPARE(read.source_nn.rows(), inv.source_nn.rows());
 }
 

@@ -530,8 +530,14 @@ Expected<Evoked> FIFFEvokedFile::read(int set, const Evoked::Baseline& baseline,
     p_Evoked.first = *first;
     p_Evoked.last = *last;
     p_Evoked.comment = std::move(comment);
-    p_Evoked.times = times;
-    p_Evoked.data = all_data;
+    {
+        const Eigen::RowVectorXf value = times;
+        p_Evoked.times.assign(value.data(), value.data() + value.size());
+    }
+    {
+        const Eigen::MatrixXd value = all_data;
+        p_Evoked.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
 
     if (baseline && baseline->first != baseline->second) {
         std::pair<float, float> window(baseline->first, baseline->second);

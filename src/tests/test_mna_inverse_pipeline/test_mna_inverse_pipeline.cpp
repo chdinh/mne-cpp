@@ -225,7 +225,7 @@ void TestMnaInversePipeline::registerRealOps()
 
         // Pick channels that match the inverse operator's noise covariance
         const Evoked picked = evoked->pick_channels(invOp->noise_cov.names);
-        const float tmin = picked.times(0);
+        const float tmin = picked.times[0];
         const auto tstep = static_cast<float>(1.0 / picked.info.sfreq);
 
         MinimumNorm mn(*invOp, lambda2, std::string(attrs["method"].to_string("dSPM")));
@@ -316,13 +316,13 @@ void TestMnaInversePipeline::testExecuteRealPipeline()
     {
         const auto evoked = result<Evoked>(ctx.results, "load_evoked::evoked");
         MNE_VERIFY2(evoked != nullptr, "Evoked is null");
-        MNE_VERIFY2(evoked->data.rows() > 0,
-                    std::format("evoked rows = {}", evoked->data.rows()));
-        MNE_VERIFY2(evoked->data.cols() > 0,
-                    std::format("evoked cols = {}", evoked->data.cols()));
+        MNE_VERIFY2(static_cast<Eigen::Index>(evoked->data.extent(0)) > 0,
+                    std::format("evoked rows = {}", evoked->data.extent(0)));
+        MNE_VERIFY2(static_cast<Eigen::Index>(evoked->data.extent(1)) > 0,
+                    std::format("evoked cols = {}", evoked->data.extent(1)));
         MNE_VERIFY(evoked->times.size() > 0);
         MNE_VERIFY(evoked->nave > 0);
-        Log::info("        {} channels x {} time points, nave = {}", evoked->data.rows(), evoked->data.cols(), evoked->nave);
+        Log::info("        {} channels x {} time points, nave = {}", static_cast<Eigen::Index>(evoked->data.extent(0)), static_cast<Eigen::Index>(evoked->data.extent(1)), evoked->nave);
     }
 
     // ── Stage 3: Verify Covariance from load_cov ───────────────────────────────
@@ -331,11 +331,11 @@ void TestMnaInversePipeline::testExecuteRealPipeline()
         const auto cov = result<Covariance>(ctx.results, "load_cov::noise_cov");
         MNE_VERIFY2(cov != nullptr, "Covariance is null");
         MNE_VERIFY2(!cov->empty(), "Noise covariance is empty");
-        MNE_VERIFY2(cov->data.rows() > 0, "Covariance matrix has 0 rows");
-        MNE_COMPARE(cov->data.rows(), cov->data.cols()); // must be square
+        MNE_VERIFY2(static_cast<Eigen::Index>(cov->data.extent(0)) > 0, "Covariance matrix has 0 rows");
+        MNE_COMPARE(static_cast<Eigen::Index>(cov->data.extent(0)), static_cast<Eigen::Index>(cov->data.extent(1))); // must be square
         MNE_VERIFY(cov->names.size() > 0);
-        MNE_COMPARE(cov->names.size(), (int)cov->data.rows());
-        Log::info("        {} x {} , nfree = {}", cov->data.rows(), cov->data.cols(), cov->nfree);
+        MNE_COMPARE(cov->names.size(), (int)static_cast<Eigen::Index>(cov->data.extent(0)));
+        Log::info("        {} x {} , nfree = {}", static_cast<Eigen::Index>(cov->data.extent(0)), static_cast<Eigen::Index>(cov->data.extent(1)), cov->nfree);
     }
 
     // ── Stage 4: Verify Forward from load_fwd ────────────────────

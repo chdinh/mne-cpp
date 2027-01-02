@@ -560,9 +560,9 @@ public:
 
         Evoked ev = es.evoked[0];
         std::shared_ptr<EpochData> epoch(new EpochData());
-        epoch->data = mne::to_matrix(mne::MatrixView<const double>(ev.data.data(), static_cast<std::size_t>(ev.data.rows()), static_cast<std::size_t>(ev.data.cols())));
-        epoch->tmin = ev.times(0);
-        epoch->tmax = ev.times(ev.times.size() - 1);
+        epoch->data = mne::to_matrix(mne::MatrixView<const double>(ev.data.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(ev.data.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(ev.data.extent(1)))));
+        epoch->tmin = ev.times[0];
+        epoch->tmax = ev.times[ev.times.size() - 1];
         epoch->bReject = false;
 
         MNE_VERIFY(static_cast<Eigen::Index>(epoch->data.extent(0)) > 0);
@@ -732,7 +732,7 @@ public:
         InverseOperator inv(invPath);
 
         // Verify construction loaded data
-        MNE_VERIFY(inv.noise_cov.data.rows() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(inv.noise_cov.data.extent(0)) > 0);
     }
 
     //=========================================================================
@@ -1012,7 +1012,7 @@ public:
             MNE_SKIP("Failed to read forward solution");
 
         Covariance orientPrior = fwd.compute_orient_prior(0.2f);
-        MNE_VERIFY(orientPrior.data.rows() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(orientPrior.data.extent(0)) > 0);
     }
 
     //=========================================================================
@@ -1031,7 +1031,7 @@ public:
             MNE_SKIP("Inverse operator file not found");
 
         InverseOperator invOp(invPath);
-        MNE_VERIFY(invOp.noise_cov.data.rows() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(invOp.noise_cov.data.extent(0)) > 0);
 
         // Prepare inverse operator
         float lambda2 = 1.0f / 9.0f;

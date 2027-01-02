@@ -126,7 +126,7 @@ int main(int argc, char* argv[])
     for (const MatrixXd& block : blocks) {
         for (const int code : averaging.update(block)) {
             std::println("event {}: {} epochs averaged", code, averaging.evoked().evoked.front().nave);
-            running.push_back(averaging.evoked().evoked.front().data.row(0));
+            running.push_back(Eigen::Map<const Eigen::MatrixXd>(averaging.evoked().evoked.front().data.data_handle(), static_cast<Eigen::Index>(averaging.evoked().evoked.front().data.extent(0)), static_cast<Eigen::Index>(averaging.evoked().evoked.front().data.extent(1))).row(0));
         }
     }
     //! [rt_averaging_usage]
@@ -134,7 +134,7 @@ int main(int argc, char* argv[])
     bool avgOk = averaging.evoked().evoked.size() == 1;
     if (avgOk) {
         const Evoked& evoked = averaging.evoked().evoked.front();
-        avgOk = evoked.nave == nBlocks && evoked.data.cols() == 100 && evoked.comment == "1" && std::fabs(evoked.data(0, 30) - 2.5) < 1e-12 && std::fabs(evoked.data(0, 10)) < 1e-12 && std::fabs(evoked.data(1, 60) + 2.0) < 1e-12 && std::fabs(evoked.times(20)) < 1e-6;
+        avgOk = evoked.nave == nBlocks && static_cast<Eigen::Index>(evoked.data.extent(1)) == 100 && evoked.comment == "1" && std::fabs(evoked.data[0, 30] - 2.5) < 1e-12 && std::fabs(evoked.data[0, 10]) < 1e-12 && std::fabs(evoked.data[1, 60] + 2.0) < 1e-12 && std::fabs(evoked.times[20]) < 1e-6;
     }
     ok &= expect(avgOk, "EvokedStream: 4 epochs average to 2.5 after the trigger, 0 before it");
 
@@ -158,8 +158,8 @@ int main(int argc, char* argv[])
     const Covariance cov = rtCov.covariance().value_or(Covariance());
     //! [rt_cov_usage]
     // The sample covariance as mne.compute_raw_covariance gives it: numpy.cov, nfree = samples - 1
-    ok &= expect(cov.dim == 2 && cov.names == StringList{"MEG 0111", "MEG 0121"} && cov.nfree == 3999 && (cov.data - numpyCov).cwiseAbs().maxCoeff() < 1e-9 * numpyCov.cwiseAbs().maxCoeff(),
-                 std::format("CovarianceStream: covariance of 4000 samples matches numpy.cov ({:.6g})", cov.data(0, 1)));
+    ok &= expect(cov.dim == 2 && cov.names == StringList{"MEG 0111", "MEG 0121"} && cov.nfree == 3999 && (Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))) - numpyCov).cwiseAbs().maxCoeff() < 1e-9 * numpyCov.cwiseAbs().maxCoeff(),
+                 std::format("CovarianceStream: covariance of 4000 samples matches numpy.cov ({:.6g})", cov.data[0, 1]));
 
     // ---------------------------------------------------------------------------------------------------------
     // Noise spectrum: sin(25 Hz) + 0.1 cos(50 Hz) at 200 Hz in ten 64-sample blocks
@@ -281,8 +281,8 @@ int main(int argc, char* argv[])
 
     // The running average after each block: epoch k has amplitude k, so the average climbs to their mean
     if (avgOk) {
-        const RowVectorXf& times = averaging.evoked().evoked.front().times;
-        const std::vector<double> seconds(times.data(), times.data() + times.size());
+        const std::vector<float>& times = averaging.evoked().evoked.front().times;
+        const std::vector<double> seconds(times.begin(), times.end());
         viz::LineChart averages;
         averages.set_title("EvokedStream: MEG 0111 after each block");
         averages.set_x_label("time relative to the trigger (s)");

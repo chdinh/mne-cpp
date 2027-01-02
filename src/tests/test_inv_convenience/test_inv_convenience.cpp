@@ -82,14 +82,23 @@ public:
     {
         Covariance cov;
         cov.dim = 5;
-        cov.data = MatrixXd::Identity(5, 5);
+        {
+            const Eigen::MatrixXd value = MatrixXd::Identity(5, 5);
+            cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         cov.kind = 1;
         cov.diag = false;
 
         // Pre-compute eigendecomposition
-        SelfAdjointEigenSolver<MatrixXd> solver(cov.data);
-        cov.eig = solver.eigenvalues();
-        cov.eigvec = solver.eigenvectors().transpose(); // Covariance: one eigenvector per row
+        SelfAdjointEigenSolver<MatrixXd> solver(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))));
+        {
+            const Eigen::VectorXd value = solver.eigenvalues();
+            cov.eig.assign(value.data(), value.data() + value.size());
+        }
+        { // Covariance: one eigenvector per row
+            const Eigen::MatrixXd value = solver.eigenvectors().transpose();
+            cov.eigvec = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         auto [whitener, rank] = compute_whitener(cov);
 
@@ -103,13 +112,22 @@ public:
         // For identity covariance, whitener should be identity (or orthogonal equivalent)
         Covariance cov;
         cov.dim = 4;
-        cov.data = MatrixXd::Identity(4, 4);
+        {
+            const Eigen::MatrixXd value = MatrixXd::Identity(4, 4);
+            cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         cov.kind = 1;
         cov.diag = false;
 
-        SelfAdjointEigenSolver<MatrixXd> solver(cov.data);
-        cov.eig = solver.eigenvalues();
-        cov.eigvec = solver.eigenvectors().transpose(); // Covariance: one eigenvector per row
+        SelfAdjointEigenSolver<MatrixXd> solver(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))));
+        {
+            const Eigen::VectorXd value = solver.eigenvalues();
+            cov.eig.assign(value.data(), value.data() + value.size());
+        }
+        { // Covariance: one eigenvector per row
+            const Eigen::MatrixXd value = solver.eigenvectors().transpose();
+            cov.eigvec = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         auto [W, rank] = compute_whitener(cov);
         MNE_COMPARE(rank, 4);
@@ -137,13 +155,22 @@ public:
 
         Covariance cov;
         cov.dim = p;
-        cov.data = trueCov;
+        {
+            const Eigen::MatrixXd value = trueCov;
+            cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         cov.kind = 1;
         cov.diag = false;
 
-        SelfAdjointEigenSolver<MatrixXd> solver(cov.data);
-        cov.eig = solver.eigenvalues();
-        cov.eigvec = solver.eigenvectors().transpose(); // Covariance: one eigenvector per row
+        SelfAdjointEigenSolver<MatrixXd> solver(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))));
+        {
+            const Eigen::VectorXd value = solver.eigenvalues();
+            cov.eig.assign(value.data(), value.data() + value.size());
+        }
+        { // Covariance: one eigenvector per row
+            const Eigen::MatrixXd value = solver.eigenvectors().transpose();
+            cov.eigvec = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         auto [W, rank] = compute_whitener(cov);
 
@@ -153,7 +180,7 @@ public:
         MNE_VERIFY2(diff < 1e-10, std::format("|W C W^T - I| = {}", diff));
 
         cov.eig.resize(0);
-        cov.eigvec.resize(0, 0);
+        cov.eigvec = mne::Matrix<double>(0, 0);
         auto [W2, rank2] = compute_whitener(cov);
         MNE_COMPARE(rank2, p);
         diff = (W2 * trueCov * W2.transpose() - MatrixXd::Identity(p, p)).norm();
@@ -173,13 +200,22 @@ public:
 
         Covariance cov;
         cov.dim = p;
-        cov.data = A;
+        {
+            const Eigen::MatrixXd value = A;
+            cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         cov.kind = 1;
         cov.diag = false;
 
-        SelfAdjointEigenSolver<MatrixXd> solver(cov.data);
-        cov.eig = solver.eigenvalues();
-        cov.eigvec = solver.eigenvectors().transpose(); // Covariance: one eigenvector per row
+        SelfAdjointEigenSolver<MatrixXd> solver(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))));
+        {
+            const Eigen::VectorXd value = solver.eigenvalues();
+            cov.eig.assign(value.data(), value.data() + value.size());
+        }
+        { // Covariance: one eigenvector per row
+            const Eigen::MatrixXd value = solver.eigenvectors().transpose();
+            cov.eigvec = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         auto [W, rank] = compute_whitener(cov);
         MNE_COMPARE(rank, trueRank);
@@ -189,13 +225,22 @@ public:
     {
         Covariance cov;
         cov.dim = 5;
-        cov.data = MatrixXd::Identity(5, 5);
+        {
+            const Eigen::MatrixXd value = MatrixXd::Identity(5, 5);
+            cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         cov.kind = 1;
         cov.diag = false;
 
-        SelfAdjointEigenSolver<MatrixXd> solver(cov.data);
-        cov.eig = solver.eigenvalues();
-        cov.eigvec = solver.eigenvectors().transpose(); // Covariance: one eigenvector per row
+        SelfAdjointEigenSolver<MatrixXd> solver(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))));
+        {
+            const Eigen::VectorXd value = solver.eigenvalues();
+            cov.eig.assign(value.data(), value.data() + value.size());
+        }
+        { // Covariance: one eigenvector per row
+            const Eigen::MatrixXd value = solver.eigenvectors().transpose();
+            cov.eigvec = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         auto [W, rank] = compute_whitener(cov, 3);
         MNE_COMPARE(rank, 3);

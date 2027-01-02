@@ -539,7 +539,7 @@ inline std::string compare_references(const ScanPluginReference& fresh, const Sc
                 std::string message;
                 if (got.comment != want.comment || got.nave != want.nave || got.info.ch_names != want.info.ch_names) {
                     problem(name + ": evoked " + want.comment + " differs in comment, nave or channels");
-                } else if (!matches(got.data, want.data, tolerance, message)) {
+                } else if (!matches(Eigen::Map<const Eigen::MatrixXd>(got.data.data_handle(), static_cast<Eigen::Index>(got.data.extent(0)), static_cast<Eigen::Index>(got.data.extent(1))), Eigen::Map<const Eigen::MatrixXd>(want.data.data_handle(), static_cast<Eigen::Index>(want.data.extent(0)), static_cast<Eigen::Index>(want.data.extent(1))), tolerance, message)) {
                     problem(name + ": evoked " + want.comment + ": " + message);
                 }
             }
@@ -551,7 +551,7 @@ inline std::string compare_references(const ScanPluginReference& fresh, const Sc
                 problem(error);
             } else if (actual->names != expected->names || actual->nfree != expected->nfree) {
                 problem(name + ": channels or degrees of freedom differ");
-            } else if (!matches(actual->data, expected->data, tolerance, message)) {
+            } else if (!matches(Eigen::Map<const Eigen::MatrixXd>(actual->data.data_handle(), static_cast<Eigen::Index>(actual->data.extent(0)), static_cast<Eigen::Index>(actual->data.extent(1))), Eigen::Map<const Eigen::MatrixXd>(expected->data.data_handle(), static_cast<Eigen::Index>(expected->data.extent(0)), static_cast<Eigen::Index>(expected->data.extent(1))), tolerance, message)) {
                 problem(name + ": " + message);
             }
         }

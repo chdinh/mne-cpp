@@ -89,7 +89,7 @@ public:
         MNE_VERIFY(result->names == (StringList{"EEG001", "EEG002"}));
 
         // numpy.cov of the block, as mne.compute_raw_covariance: not regularized
-        MNE_VERIFY((result->data - (Matrix2d() << 1.0, 2.0, 2.0, 4.0).finished()).cwiseAbs().maxCoeff() < 1e-12);
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(result->data.data_handle(), static_cast<Eigen::Index>(result->data.extent(0)), static_cast<Eigen::Index>(result->data.extent(1))) - (Matrix2d() << 1.0, 2.0, 2.0, 4.0).finished()).cwiseAbs().maxCoeff() < 1e-12);
     }
 
     void blocksGiveTheCovarianceOfTheirConcatenation_data()
@@ -113,7 +113,7 @@ public:
         blocks.update(all.rightCols(3));
         const Covariance result = blocks.covariance().value();
         MNE_COMPARE(result.nfree, expected.nfree);
-        MNE_VERIFY((result.data - expected.data).cwiseAbs().maxCoeff() < 1e-12 * expected.data.cwiseAbs().maxCoeff());
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>((result.data - expected.data).data_handle(), static_cast<Eigen::Index>((result.data - expected.data).extent(0)), static_cast<Eigen::Index>((result.data - expected.data).extent(1))).cwiseAbs().maxCoeff() < 1e-12 * Eigen::Map<const Eigen::MatrixXd>(expected.data.data_handle(), static_cast<Eigen::Index>(expected.data.extent(0)), static_cast<Eigen::Index>(expected.data.extent(1))).cwiseAbs().maxCoeff());
     }
 
     void forgettingWeighsSamplesByTheirAge()
@@ -134,7 +134,7 @@ public:
         const double v2 = w.squaredNorm();
         const MatrixXd centred = all.colwise() - all * w / v1;
         const MatrixXd expected = centred * w.asDiagonal() * centred.transpose() / (v1 - v2 / v1);
-        MNE_VERIFY((result.data - expected).cwiseAbs().maxCoeff() < 1e-12 * expected.cwiseAbs().maxCoeff());
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(result.data.data_handle(), static_cast<Eigen::Index>(result.data.extent(0)), static_cast<Eigen::Index>(result.data.extent(1))) - expected).cwiseAbs().maxCoeff() < 1e-12 * expected.cwiseAbs().maxCoeff());
         MNE_COMPARE(result.nfree, static_cast<int>(std::lround(v1 * v1 / v2)) - 1);
     }
 
@@ -157,8 +157,8 @@ public:
             tracking.update(block);
             everything.update(block);
         }
-        const double variance = tracking.covariance().value().data(0, 0);
-        const double average = everything.covariance().value().data(0, 0);
+        const double variance = tracking.covariance().value().data[0, 0];
+        const double average = everything.covariance().value().data[0, 0];
         MNE_VERIFY2(std::fabs(variance - 9.0) < 0.1, std::format("{}", variance));
         MNE_VERIFY2(average < 2.0, std::format("{}", average));
     }
@@ -175,7 +175,7 @@ public:
         const MatrixXd centred = block.colwise() - block.rowwise().mean();
         const MatrixXd raw = centred * centred.transpose() / static_cast<double>(block.cols() - 1);
         const double expected = raw(0, 1);
-        const double result = cov.covariance().value().data(0, 1);
+        const double result = cov.covariance().value().data[0, 1];
         MNE_VERIFY2(std::fabs(result - expected) < 1e-6 * std::fabs(expected), std::format("{} vs {}", result, expected));
     }
 

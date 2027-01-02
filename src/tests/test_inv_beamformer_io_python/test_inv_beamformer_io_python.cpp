@@ -208,9 +208,10 @@ Eigen::MatrixXd applied(const Beamformer& f)
     }
     const CrossSpectralDensity csd = read_csd(kData / "csd.h5").value();
     // MNE-Python's power is real(trace(W C W^H)), for real weights W Re(C) W^T
-    std::vector<Eigen::MatrixXd> real;
+    std::vector<mne::Matrix<double>> real;
     for (const Eigen::MatrixXcd& m : csd.csdByFreq) {
-        real.push_back(m.real());
+        const Eigen::MatrixXd part = m.real();
+        real.push_back(mne::to_matrix(mne::MatrixView<const double>(part.data(), static_cast<std::size_t>(part.rows()), static_cast<std::size_t>(part.cols()))));
     }
     return DICS::applyDICSCsd(real, csd.vecFreqs, f).data;
 }

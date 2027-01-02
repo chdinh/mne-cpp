@@ -511,17 +511,24 @@ Expected<Covariance> mne::covariance_from_h5io(const H5ioValue& dict)
     cov.bads = strings_of(member(dict, "bads"));
     cov.nfree = static_cast<std::int32_t>(integer_of(dict, "nfree", 1));
     // A diagonal covariance keeps its variances as one column, as the FIFF reader does
-    cov.data = *std::move(matrix);
-    cov.dim = static_cast<std::int32_t>(cov.data.rows());
+    {
+        const Eigen::MatrixXd value = *std::move(matrix);
+        cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
+    cov.dim = static_cast<std::int32_t>(static_cast<Eigen::Index>(cov.data.extent(0)));
     cov.method = text_of(dict, "method");
     if (const H5ioValue* loglik = member(dict, "loglik")) {
         cov.loglik = loglik->toDouble();
     }
     if (const H5ioValue* eig = member(dict, "eig"); eig != nullptr && eig->kind() == H5ioKind::Array) {
-        cov.eig = eig->toVector().value_or(Eigen::VectorXd());
+        const Eigen::VectorXd values = eig->toVector().value_or(Eigen::VectorXd());
+        cov.eig.assign(values.data(), values.data() + values.size());
     }
     if (const H5ioValue* eigvec = member(dict, "eigvec"); eigvec != nullptr && eigvec->kind() == H5ioKind::Array) {
-        cov.eigvec = eigvec->toMatrix().value_or(Eigen::MatrixXd());
+        {
+            const Eigen::MatrixXd value = eigvec->toMatrix().value_or(Eigen::MatrixXd());
+            cov.eigvec = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
     }
     if (const H5ioValue* projs = member(dict, "projs")) {
         auto list = projections_from_h5io(*projs);
@@ -539,12 +546,12 @@ H5ioValue mne::h5io_from_covariance(const Covariance& cov)
 {
     H5ioValue dict = H5ioValue::dict();
     dict.insert("bads", string_list(cov.bads));
-    const bool diagonal = cov.diag && cov.data.cols() == 1;
-    dict.insert("data", diagonal ? H5ioValue::vector(cov.data.col(0)) : H5ioValue::matrix(cov.data));
+    const bool diagonal = cov.diag && static_cast<Eigen::Index>(cov.data.extent(1)) == 1;
+    dict.insert("data", diagonal ? H5ioValue::vector(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))).col(0)) : H5ioValue::matrix(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1)))));
     dict.insert("diag", H5ioValue::boolean(diagonal));
-    dict.insert("dim", H5ioValue::integer(cov.data.rows()));
-    dict.insert("eig", cov.eig.size() > 0 ? H5ioValue::vector(cov.eig) : H5ioValue::none());
-    dict.insert("eigvec", cov.eigvec.size() > 0 ? H5ioValue::matrix(cov.eigvec) : H5ioValue::none());
+    dict.insert("dim", H5ioValue::integer(static_cast<Eigen::Index>(cov.data.extent(0))));
+    dict.insert("eig", cov.eig.size() > 0 ? H5ioValue::vector(Eigen::Map<const Eigen::VectorXd>(cov.eig.data(), std::ssize(cov.eig))) : H5ioValue::none());
+    dict.insert("eigvec", cov.eigvec.size() > 0 ? H5ioValue::matrix(Eigen::Map<const Eigen::MatrixXd>(cov.eigvec.data_handle(), static_cast<Eigen::Index>(cov.eigvec.extent(0)), static_cast<Eigen::Index>(cov.eigvec.extent(1)))) : H5ioValue::none());
     dict.insert("kind", H5ioValue::integer(cov.kind));
     if (!cov.method.empty()) {
         dict.insert("method", H5ioValue::string(cov.method));

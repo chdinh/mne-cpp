@@ -134,7 +134,7 @@ int main(int argc, char* argv[])
         std::println(stderr, "Expected three sample SSP components and the average EEG reference.");
         return 1;
     }
-    const MatrixXd projectedNoise = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * noiseCov.data * Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))).transpose();
+    const MatrixXd projectedNoise = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * Eigen::Map<const Eigen::MatrixXd>(noiseCov.data.data_handle(), static_cast<Eigen::Index>(noiseCov.data.extent(0)), static_cast<Eigen::Index>(noiseCov.data.extent(1))) * Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))).transpose();
     const int nLh = static_cast<int>(fwd.src[0].vertno.size());
     const std::vector<VertexIndex> vertices = fwd.src.all_vertices();
 
@@ -147,8 +147,8 @@ int main(int argc, char* argv[])
     settings.onnxModelPath = parser.value("onnx"); // empty: the paper's control estimate
     //! [inv_cmne_settings_usage]
 
-    if (settings.onnxModelPath.empty() && (settings.lookBack <= 0 || settings.lookBack >= evoked.data.cols())) {
-        std::println(stderr, "Choose --lookBack from 1 to {} samples so at least one estimate has context.", evoked.data.cols() - 1);
+    if (settings.onnxModelPath.empty() && (settings.lookBack <= 0 || settings.lookBack >= static_cast<Eigen::Index>(evoked.data.extent(1)))) {
+        std::println(stderr, "Choose --lookBack from 1 to {} samples so at least one estimate has context.", static_cast<Eigen::Index>(evoked.data.extent(1)) - 1);
         return 1;
     }
     if (!settings.onnxModelPath.empty() && parser.is_set("lookBack")) {
@@ -158,7 +158,7 @@ int main(int argc, char* argv[])
 
     //! [inv_cmne_usage]
     const MatrixXd sourceCov; // Implicit identity prior, scaled to the retained noise rank.
-    CMNE cmne = CMNE::compute(Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * evoked.data, Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))), projectedNoise, sourceCov, settings);
+    CMNE cmne = CMNE::compute(Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))), Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))), projectedNoise, sourceCov, settings);
     if (cmne.stcDspm.empty()) {
         std::println(stderr, "Cannot whiten the projected sample data. Check the noise covariance and sensor units.");
         return 1;
@@ -170,12 +170,12 @@ int main(int argc, char* argv[])
     for (SourceEstimate* stc : {&cmne.stcDspm, &cmne.stcSensing, &cmne.stcCmne}) {
         stc->vertices = vertices; // compute() knows neither the source space nor the sampling
         stc->nVerticesLh = nLh;
-        stc->tmin = evoked.times(0);
+        stc->tmin = evoked.times[0];
         stc->tstep = 1.0f / evoked.info.sfreq;
     }
     //! [inv_cmne_usage]
 
-    const int n = static_cast<int>(evoked.data.cols());
+    const int n = static_cast<int>(static_cast<Eigen::Index>(evoked.data.extent(1)));
     const int k = cmne.contextSamples;
     std::println("  Context: {} samples ({:.2f} ms)", k, 1000.0 * k / evoked.info.sfreq);
     const MatrixXd& kernel = cmne.matKernelDspm;
@@ -205,15 +205,15 @@ int main(int argc, char* argv[])
     }
 
     // Peaks of the N100m window, 50-150 ms after the tone
-    const int from = static_cast<int>(std::lround((0.05 - evoked.times(0)) * evoked.info.sfreq));
-    const int to = static_cast<int>(std::lround((0.15 - evoked.times(0)) * evoked.info.sfreq));
+    const int from = static_cast<int>(std::lround((0.05 - evoked.times[0]) * evoked.info.sfreq));
+    const int to = static_cast<int>(std::lround((0.15 - evoked.times[0]) * evoked.info.sfreq));
     std::println("  dSPM peak: {}", describePeak(cmne.stcDspm, from, to));
     std::println("  CMNE peak: {}", describePeak(cmne.stcCmne, from, to));
 
     // Mean over the auditory sources of each hemisphere
     std::vector<double> ms(n);
     for (int s = 0; s < n; ++s) {
-        ms[s] = 1000.0 * (evoked.times(0) + s / evoked.info.sfreq);
+        ms[s] = 1000.0 * (evoked.times[0] + s / evoked.info.sfreq);
     }
     const auto meanOver = [](const MatrixXd& m, int first, int count) {
         const VectorXd mean = m.middleRows(first, count).colwise().mean().transpose();

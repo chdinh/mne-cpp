@@ -115,13 +115,13 @@ JSONArray mne::evoked_peaks_json(const EvokedSet& set)
             double largest = -1.0;
             Eigen::Index channel = -1;
             Eigen::Index sample = -1;
-            for (Eigen::Index c = 0; c < response.data.rows() && c < static_cast<Eigen::Index>(info.chs.size()); ++c) {
+            for (Eigen::Index c = 0; c < static_cast<Eigen::Index>(response.data.extent(0)) && c < static_cast<Eigen::Index>(info.chs.size()); ++c) {
                 const ChannelInfo& ch = info.chs[static_cast<std::size_t>(c)];
                 if (peak_type(ch) != type || std::ranges::find(info.bads, ch.ch_name) != info.bads.end()) {
                     continue;
                 }
                 Eigen::Index at = 0;
-                const double value = response.data.row(c).cwiseAbs().maxCoeff(&at);
+                const double value = Eigen::Map<const Eigen::MatrixXd>(response.data.data_handle(), static_cast<Eigen::Index>(response.data.extent(0)), static_cast<Eigen::Index>(response.data.extent(1))).row(c).cwiseAbs().maxCoeff(&at);
                 if (value > largest) {
                     largest = value;
                     channel = c;
@@ -131,16 +131,16 @@ JSONArray mne::evoked_peaks_json(const EvokedSet& set)
             if (channel < 0) {
                 continue;
             }
-            const double time = sample < response.times.size() ? static_cast<double>(response.times(sample)) : 0.0;
-            peaks.insert(std::string(type), JSONObject{{"channel", info.chs[static_cast<std::size_t>(channel)].ch_name}, {"time", time}, {"sample", static_cast<std::int64_t>(sample)}, {"value", response.data(channel, sample)}});
+            const double time = sample < std::ssize(response.times) ? static_cast<double>(response.times[sample]) : 0.0;
+            peaks.insert(std::string(type), JSONObject{{"channel", info.chs[static_cast<std::size_t>(channel)].ch_name}, {"time", time}, {"sample", static_cast<std::int64_t>(sample)}, {"value", response.data[channel, sample]}});
         }
-        const double tmin = response.times.size() > 0 ? static_cast<double>(response.times(0)) : 0.0;
-        const double tmax = response.times.size() > 0 ? static_cast<double>(response.times(response.times.size() - 1)) : 0.0;
+        const double tmin = response.times.size() > 0 ? static_cast<double>(response.times[0]) : 0.0;
+        const double tmax = response.times.size() > 0 ? static_cast<double>(response.times[response.times.size() - 1]) : 0.0;
         responses.append(JSONObject{{"comment", response.comment},
                                     {"nave", static_cast<std::int64_t>(response.nave)},
                                     {"tmin", tmin},
                                     {"tmax", tmax},
-                                    {"samples", static_cast<std::int64_t>(response.data.cols())},
+                                    {"samples", static_cast<std::int64_t>(static_cast<Eigen::Index>(response.data.extent(1)))},
                                     {"peaks", peaks}});
     }
     return responses;

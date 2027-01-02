@@ -237,7 +237,7 @@ void test_reports(const std::filesystem::path& dir)
             CHECK(leading(evoked.report.fact(evoked.evoked->evoked[i].comment)) == want["nave"].to_array().at(i).to_integer());
         }
         CHECK(leading(evoked.report.fact("Channels")) == want["nchan"].to_integer());
-        CHECK(evoked.evoked && near(evoked.evoked->evoked[0].times(0) * 1000.0, want["tmin_ms"].to_double(), 1e-3));
+        CHECK(evoked.evoked && near(evoked.evoked->evoked[0].times[0] * 1000.0, want["tmin_ms"].to_double(), 1e-3));
     }
     {
         const std::string file = "mne-cpp-test-data/MEG/sample/sample_audvis-cov.fif";
@@ -1425,7 +1425,7 @@ void test_eeg_reference(const std::filesystem::path& dir)
         const Projection& proj = written->info.projs.back();
         CHECK(std::abs((proj.data.data[0, 0]) - want["value"].to_double()) < 1e-7 && (Eigen::Map<const Eigen::MatrixXd>(proj.data.data.data_handle(), static_cast<Eigen::Index>(proj.data.data.extent(0)), static_cast<Eigen::Index>(proj.data.data.extent(1))).array() == (proj.data.data[0, 0])).all());
         const Expected<EvokedSet> before = read_evokeds(noReference, {}, {}, false);
-        CHECK(before && written->evoked.size() == before->evoked.size() && (written->evoked[0].data - before->evoked[0].data).cwiseAbs().maxCoeff() == 0.0);
+        CHECK(before && written->evoked.size() == before->evoked.size() && Eigen::Map<const Eigen::MatrixXd>((written->evoked[0].data - before->evoked[0].data).data_handle(), static_cast<Eigen::Index>((written->evoked[0].data - before->evoked[0].data).extent(0)), static_cast<Eigen::Index>((written->evoked[0].data - before->evoked[0].data).extent(1))).cwiseAbs().maxCoeff() == 0.0);
     }
     const CommandOutcome again = application.run("analyze.evoked.eeg_reference");
     CHECK(again && !(*again)["added"].to_bool(true));

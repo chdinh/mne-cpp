@@ -88,12 +88,12 @@ Beamformer LCMV::makeLCMV([[maybe_unused]] const Info& info,
         //   whitener = diag(1/sqrt(eig)) @ eigvec  (rows of eigvec are the eigenvectors)
         if (noiseCov.eig.size() > 0 && noiseCov.eigvec.size() > 0) {
             VectorXd invSqrtEig(noiseCov.eig.size());
-            for (int i = 0; i < noiseCov.eig.size(); ++i) {
-                invSqrtEig(i) = (noiseCov.eig(i) > 1e-30)
-                    ? 1.0 / std::sqrt(noiseCov.eig(i))
+            for (int i = 0; i < std::ssize(noiseCov.eig); ++i) {
+                invSqrtEig(i) = (noiseCov.eig[i] > 1e-30)
+                    ? 1.0 / std::sqrt(noiseCov.eig[i])
                     : 0.0;
             }
-            whitener = invSqrtEig.asDiagonal() * noiseCov.eigvec;
+            whitener = invSqrtEig.asDiagonal() * Eigen::Map<const Eigen::MatrixXd>(noiseCov.eigvec.data_handle(), static_cast<Eigen::Index>(noiseCov.eigvec.extent(0)), static_cast<Eigen::Index>(noiseCov.eigvec.extent(1)));
         } else {
             // Fallback: identity whitening
             whitener = MatrixXd::Identity(nChannels, nChannels);
@@ -116,7 +116,7 @@ Beamformer LCMV::makeLCMV([[maybe_unused]] const Info& info,
     // -----------------------------------------------------------------------
     MatrixXd Gw = whitener * G;
 
-    MatrixXd CmData = dataCov.data;
+    MatrixXd CmData = Eigen::Map<const Eigen::MatrixXd>(dataCov.data.data_handle(), static_cast<Eigen::Index>(dataCov.data.extent(0)), static_cast<Eigen::Index>(dataCov.data.extent(1)));
     if (CmData.rows() != nChannels || CmData.cols() != nChannels) {
         Log::warning("LCMV::makeLCMV - Data covariance dimension ({} x {}) does not match leadfield channels ({})!", CmData.rows(), CmData.cols(), nChannels);
         return result;
@@ -185,13 +185,13 @@ Beamformer LCMV::makeLCMV([[maybe_unused]] const Info& info,
 
 //=============================================================================================================
 
-MatrixXd LCMV::applyFilter(const MatrixXd& data, const Beamformer& filters)
+MatrixXd LCMV::applyFilter(mne::MatrixView<const double> data, const Beamformer& filters)
 {
     // Apply projection + whitening + spatial filter
-    MatrixXd processed = data;
+    MatrixXd processed = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
 
     // Project
-    if (filters.proj.size() > 0 && filters.proj.rows() == data.rows()) {
+    if (filters.proj.size() > 0 && filters.proj.rows() == processed.rows()) {
         processed = filters.proj * processed;
     }
 
@@ -217,7 +217,7 @@ SourceEstimate LCMV::applyLCMV(const Evoked& evoked, const Beamformer& filters)
     MatrixXd data;
     if (filters.chNames.size() > 0) {
         const int nFilterCh = static_cast<int>(filters.chNames.size());
-        const int nTimes = static_cast<int>(evoked.data.cols());
+        const int nTimes = static_cast<int>(static_cast<Eigen::Index>(evoked.data.extent(1)));
         data.resize(nFilterCh, nTimes);
         for (int i = 0; i < nFilterCh; ++i) {
             int idx = mne::channel_index(evoked.info.ch_names, filters.chNames[i]);
@@ -225,13 +225,13 @@ SourceEstimate LCMV::applyLCMV(const Evoked& evoked, const Beamformer& filters)
                 Log::warning("LCMV::applyLCMV - Channel {} not found in evoked!", filters.chNames[i]);
                 return SourceEstimate();
             }
-            data.row(i) = evoked.data.row(idx);
+            data.row(i) = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(idx);
         }
     } else {
-        data = evoked.data;
+        data = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1)));
     }
 
-    MatrixXd sol = applyFilter(data, filters);
+    MatrixXd sol = applyFilter(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), filters);
 
     // Combine XYZ for free orientation if needed
     const int nOrient = filters.nOrient();
@@ -260,7 +260,7 @@ SourceEstimate LCMV::applyLCMV(const Evoked& evoked, const Beamformer& filters)
 
 //=============================================================================================================
 
-SourceEstimate LCMV::applyLCMVRaw(const MatrixXd& data,
+SourceEstimate LCMV::applyLCMVRaw(mne::MatrixView<const double> data,
                                   float tmin,
                                   float tstep,
                                   const Beamformer& filters)
@@ -303,7 +303,7 @@ SourceEstimate LCMV::applyLCMVCov(const Covariance& dataCov,
     }
 
     // Whiten data covariance
-    MatrixXd CmW = dataCov.data;
+    MatrixXd CmW = Eigen::Map<const Eigen::MatrixXd>(dataCov.data.data_handle(), static_cast<Eigen::Index>(dataCov.data.extent(0)), static_cast<Eigen::Index>(dataCov.data.extent(1)));
     if (filters.whitener.size() > 0) {
         CmW = filters.whitener * CmW * filters.whitener.transpose();
     }
@@ -325,7 +325,7 @@ SourceEstimate LCMV::applyLCMVCov(const Covariance& dataCov,
 
 //=============================================================================================================
 
-std::vector<SourceEstimate> LCMV::applyLCMVEpochs(const std::vector<MatrixXd>& epochs,
+std::vector<SourceEstimate> LCMV::applyLCMVEpochs(const std::vector<mne::Matrix<double>>& epochs,
                                                   float tmin,
                                                   float tstep,
                                                   const Beamformer& filters)
@@ -342,7 +342,7 @@ std::vector<SourceEstimate> LCMV::applyLCMVEpochs(const std::vector<MatrixXd>& e
     }
 
     results.reserve(epochs.size());
-    for (const MatrixXd& epoch : epochs) {
+    for (const mne::Matrix<double>& epoch : epochs) {
         results.push_back(applyLCMVRaw(epoch, tmin, tstep, filters));
         if (results.back().empty()) {
             Log::warning("LCMV::applyLCMVEpochs - Epoch {} produced empty source estimate.", results.size() - 1);

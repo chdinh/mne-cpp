@@ -310,9 +310,9 @@ public:
 
         Evoked avg = list.average(info, 0, 49);
         // Average of 1,2,3,4 = 2.5
-        MNE_COMPARE(avg.data.rows(), (Eigen::Index)1);
-        MNE_COMPARE(avg.data.cols(), (Eigen::Index)50);
-        MNE_VERIFY(std::abs(avg.data(0, 0) - 2.5) < 1e-10);
+        MNE_COMPARE(static_cast<Eigen::Index>(avg.data.extent(0)), (Eigen::Index)1);
+        MNE_COMPARE(static_cast<Eigen::Index>(avg.data.extent(1)), (Eigen::Index)50);
+        MNE_VERIFY(std::abs((avg.data[0, 0]) - 2.5) < 1e-10);
     }
 
     //=========================================================================

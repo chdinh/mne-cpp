@@ -127,7 +127,7 @@ public:
      *
      * @return Source estimate with time courses.
      */
-    static SourceEstimate applyLCMVRaw(const Eigen::MatrixXd& data,
+    static SourceEstimate applyLCMVRaw(mne::MatrixView<const double> data,
                                        float tmin,
                                        float tstep,
                                        const Beamformer& filters);
@@ -157,7 +157,7 @@ public:
      *
      * @return List of source estimates, one per epoch.
      */
-    static std::vector<SourceEstimate> applyLCMVEpochs(const std::vector<Eigen::MatrixXd>& epochs,
+    static std::vector<SourceEstimate> applyLCMVEpochs(const std::vector<mne::Matrix<double>>& epochs,
                                                        float tmin,
                                                        float tstep,
                                                        const Beamformer& filters);
@@ -189,7 +189,7 @@ private:
     /**
      * Apply whitening and projection to data, then project through spatial filter.
      */
-    static Eigen::MatrixXd applyFilter(const Eigen::MatrixXd& data,
+    static Eigen::MatrixXd applyFilter(mne::MatrixView<const double> data,
                                        const Beamformer& filters);
 };
 

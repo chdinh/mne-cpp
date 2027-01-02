@@ -50,7 +50,7 @@ using namespace mne;
 
 Beamformer DICS::makeDICS([[maybe_unused]] const Info& info,
                           const Forward& forward,
-                          const std::vector<MatrixXd>& csdMatrices,
+                          const std::vector<mne::Matrix<double>>& csdMatrices,
                           const VectorXd& frequencies,
                           double reg,
                           bool realFilter,
@@ -94,13 +94,13 @@ Beamformer DICS::makeDICS([[maybe_unused]] const Info& info,
     MatrixXd whitener;
     if (noiseCov.data.size() > 0 && noiseCov.eig.size() > 0 && noiseCov.eigvec.size() > 0) {
         VectorXd invSqrtEig(noiseCov.eig.size());
-        for (int i = 0; i < noiseCov.eig.size(); ++i) {
-            invSqrtEig(i) = (noiseCov.eig(i) > 1e-30)
-                ? 1.0 / std::sqrt(noiseCov.eig(i))
+        for (int i = 0; i < std::ssize(noiseCov.eig); ++i) {
+            invSqrtEig(i) = (noiseCov.eig[i] > 1e-30)
+                ? 1.0 / std::sqrt(noiseCov.eig[i])
                 : 0.0;
         }
         // Rows of Covariance::eigvec are the eigenvectors.
-        whitener = invSqrtEig.asDiagonal() * noiseCov.eigvec;
+        whitener = invSqrtEig.asDiagonal() * Eigen::Map<const Eigen::MatrixXd>(noiseCov.eigvec.data_handle(), static_cast<Eigen::Index>(noiseCov.eigvec.extent(0)), static_cast<Eigen::Index>(noiseCov.eigvec.extent(1)));
     } else {
         whitener = MatrixXd::Identity(nChannels, nChannels);
     }
@@ -124,7 +124,7 @@ Beamformer DICS::makeDICS([[maybe_unused]] const Info& info,
     // Compute filter for each frequency
     // -----------------------------------------------------------------------
     for (int fi = 0; fi < nFreqs; ++fi) {
-        MatrixXd Cm = csdMatrices[fi];
+        MatrixXd Cm = Eigen::Map<const Eigen::MatrixXd>(csdMatrices[fi].data_handle(), static_cast<Eigen::Index>(csdMatrices[fi].extent(0)), static_cast<Eigen::Index>(csdMatrices[fi].extent(1)));
 
         if (Cm.rows() != nChannels || Cm.cols() != nChannels) {
             mne::Log::warning("DICS::makeDICS - CSD[{}] dimension mismatch!", fi);
@@ -194,7 +194,7 @@ Beamformer DICS::makeDICS([[maybe_unused]] const Info& info,
 
 //=============================================================================================================
 
-SourceEstimate DICS::applyDICSCsd(const std::vector<MatrixXd>& csdMatrices,
+SourceEstimate DICS::applyDICSCsd(const std::vector<mne::Matrix<double>>& csdMatrices,
                                   const VectorXd& frequencies,
                                   const Beamformer& filters)
 {
@@ -219,7 +219,7 @@ SourceEstimate DICS::applyDICSCsd(const std::vector<MatrixXd>& csdMatrices,
     MatrixXd powerMat(nSources, nFreqs);
 
     for (int fi = 0; fi < nFreqs; ++fi) {
-        MatrixXd Cm = csdMatrices[fi];
+        MatrixXd Cm = Eigen::Map<const Eigen::MatrixXd>(csdMatrices[fi].data_handle(), static_cast<Eigen::Index>(csdMatrices[fi].extent(0)), static_cast<Eigen::Index>(csdMatrices[fi].extent(1)));
 
         // Whiten CSD
         if (filters.whitener.size() > 0) {
@@ -247,7 +247,7 @@ SourceEstimate DICS::applyDICSCsd(const std::vector<MatrixXd>& csdMatrices,
 
 //=============================================================================================================
 
-SourceEstimate DICS::applyDICS(const MatrixXd& data,
+SourceEstimate DICS::applyDICS(mne::MatrixView<const double> data,
                                float tmin,
                                float tstep,
                                const Beamformer& filters,
@@ -263,8 +263,8 @@ SourceEstimate DICS::applyDICS(const MatrixXd& data,
     }
 
     // Apply projection + whitening + spatial filter
-    MatrixXd processed = data;
-    if (filters.proj.size() > 0 && filters.proj.rows() == data.rows()) {
+    MatrixXd processed = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
+    if (filters.proj.size() > 0 && filters.proj.rows() == processed.rows()) {
         processed = filters.proj * processed;
     }
     if (filters.whitener.size() > 0 && filters.whitener.rows() == processed.rows()) {
@@ -296,7 +296,7 @@ SourceEstimate DICS::applyDICS(const MatrixXd& data,
 
 //=============================================================================================================
 
-std::vector<SourceEstimate> DICS::applyDICSEpochs(const std::vector<MatrixXd>& epochs,
+std::vector<SourceEstimate> DICS::applyDICSEpochs(const std::vector<mne::Matrix<double>>& epochs,
                                                   float tmin,
                                                   float tstep,
                                                   const Beamformer& filters,
@@ -314,7 +314,7 @@ std::vector<SourceEstimate> DICS::applyDICSEpochs(const std::vector<MatrixXd>& e
     }
 
     results.reserve(epochs.size());
-    for (const MatrixXd& epoch : epochs) {
+    for (const mne::Matrix<double>& epoch : epochs) {
         results.push_back(applyDICS(epoch, tmin, tstep, filters, freqIdx));
         if (results.back().empty()) {
             mne::Log::warning("DICS::applyDICSEpochs - Epoch {} produced empty source estimate.", results.size() - 1);

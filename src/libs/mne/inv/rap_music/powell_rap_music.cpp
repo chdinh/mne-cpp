@@ -83,14 +83,14 @@ SourceEstimate PowellRAPMUSIC::calculateInverse(const Evoked& p_fiffEvoked, bool
 
 //=============================================================================================================
 
-SourceEstimate PowellRAPMUSIC::calculateInverse(const MatrixXd& data, float tmin, float tstep, bool pick_normal) const
+SourceEstimate PowellRAPMUSIC::calculateInverse(mne::MatrixView<const double> data, float tmin, float tstep, bool pick_normal) const
 {
     return RAPMUSIC::calculateInverse(data, tmin, tstep, pick_normal);
 }
 
 //=============================================================================================================
 
-SourceEstimate PowellRAPMUSIC::calculateInverse(const MatrixXd& p_matMeasurement, std::vector<MUSICDipolePair<double>>& p_RapDipoles) const
+SourceEstimate PowellRAPMUSIC::calculateInverse(mne::MatrixView<const double> p_matMeasurement, std::vector<MUSICDipolePair<double>>& p_RapDipoles) const
 {
     SourceEstimate p_SourceEstimate;
 
@@ -100,7 +100,7 @@ SourceEstimate PowellRAPMUSIC::calculateInverse(const MatrixXd& p_matMeasurement
     }
 
     //Test if data are correct
-    if (p_matMeasurement.rows() != m_iNumChannels) {
+    if (static_cast<Eigen::Index>(p_matMeasurement.extent(0)) != m_iNumChannels) {
         throw std::invalid_argument("Lead field channels do not match number of measurement channels");
     }
 
@@ -117,7 +117,7 @@ SourceEstimate PowellRAPMUSIC::calculateInverse(const MatrixXd& p_matMeasurement
 
     //Calculate the signal subspace
     MatrixXT t_matPhi_s;
-    int t_r = calcPhi_s(p_matMeasurement, t_matPhi_s);
+    int t_r = calcPhi_s(Eigen::Map<const Eigen::MatrixXd>(p_matMeasurement.data_handle(), static_cast<Eigen::Index>(p_matMeasurement.extent(0)), static_cast<Eigen::Index>(p_matMeasurement.extent(1))), t_matPhi_s);
 
     int t_iMaxSearch = m_iN < t_r ? m_iN : t_r; //The smallest of Rank and Iterations
 

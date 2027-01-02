@@ -432,7 +432,7 @@ public:
         fwd.sol.nrow = 10;
 
         Covariance orient_prior = fwd.compute_orient_prior(0.2f);
-        MNE_VERIFY(orient_prior.data.cols() > 0 || orient_prior.data.rows() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(orient_prior.data.extent(1)) > 0 || static_cast<Eigen::Index>(orient_prior.data.extent(0)) > 0);
     }
 
     //=========================================================================
@@ -617,7 +617,7 @@ public:
         Forward fwd(path);
         if (!fwd.empty()) {
             Covariance orientPrior = fwd.compute_orient_prior(0.2f);
-            MNE_VERIFY(orientPrior.data.rows() > 0);
+            MNE_VERIFY(static_cast<Eigen::Index>(orientPrior.data.extent(0)) > 0);
         }
     }
 
@@ -655,8 +655,8 @@ public:
 
         // Average
         Evoked evoked = epochList.average(raw.info, 0, epochSamples - 1);
-        MNE_VERIFY(evoked.data.rows() > 0);
-        MNE_VERIFY(evoked.data.cols() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(evoked.data.extent(0)) > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(evoked.data.extent(1)) > 0);
     }
 
     void data_epochList_dropRejected()
@@ -735,8 +735,8 @@ public:
 
         Covariance cov = read_cov(path).value();
         MNE_VERIFY(!cov.empty());
-        MNE_VERIFY(cov.data.rows() > 0);
-        MNE_COMPARE(cov.data.rows(), cov.data.cols());
+        MNE_VERIFY(static_cast<Eigen::Index>(cov.data.extent(0)) > 0);
+        MNE_COMPARE(static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1)));
         MNE_VERIFY(cov.names.size() > 0);
     }
 
@@ -757,7 +757,7 @@ public:
         StringList pickNames = StringList(cov.names.begin() + 0, cov.names.begin() + 0 + nPick);
         Covariance picked = cov.pick_channels(pickNames);
         MNE_COMPARE(picked.names.size(), nPick);
-        MNE_COMPARE(picked.data.rows(), (Index)nPick);
+        MNE_COMPARE(static_cast<Eigen::Index>(picked.data.extent(0)), (Index)nPick);
     }
 
     //=========================================================================

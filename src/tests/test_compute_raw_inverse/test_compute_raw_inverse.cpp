@@ -199,7 +199,7 @@ void TestComputeRawInverse::testInverseDSPM()
     Evoked pickedEvoked = evoked.pick_channels(m_invOp.noise_cov.names);
     MNE_VERIFY2(pickedEvoked.info.nchan > 0, "No channels matched inverse operator");
 
-    float tmin = pickedEvoked.times(0);
+    float tmin = pickedEvoked.times[0];
     float tstep = 1.0f / pickedEvoked.info.sfreq;
     int nave = evoked.nave;
 
@@ -275,7 +275,7 @@ void TestComputeRawInverse::testInverseSLORETA()
     MNE_VERIFY2(evoked.data.size() > 0, "Failed to read evoked data");
 
     Evoked pickedEvoked = evoked.pick_channels(m_invOp.noise_cov.names);
-    float tmin = pickedEvoked.times(0);
+    float tmin = pickedEvoked.times[0];
     float tstep = 1.0f / pickedEvoked.info.sfreq;
 
     MinimumNorm minimumNorm(m_invOp, s_fLambda2, "sLORETA");
@@ -309,7 +309,7 @@ void TestComputeRawInverse::testInverseMNE()
     MNE_VERIFY2(evoked.data.size() > 0, "Failed to read evoked data");
 
     Evoked pickedEvoked = evoked.pick_channels(m_invOp.noise_cov.names);
-    float tmin = pickedEvoked.times(0);
+    float tmin = pickedEvoked.times[0];
     float tstep = 1.0f / pickedEvoked.info.sfreq;
 
     MinimumNorm minimumNorm(m_invOp, s_fLambda2, "MNE");
@@ -343,12 +343,12 @@ void TestComputeRawInverse::testBaselineNotAppliedByDefault()
     MNE_VERIFY2(evokedNoBaseline.data.size() > 0, "Failed to read evoked data (no baseline)");
 
     // Read evoked data WITH baseline correction (tmin to 0)
-    Evoked evokedWithBaseline = read_evoked(m_sEvokedFile, s_iSetNo, {{evokedNoBaseline.times(0), 0.0f}}).value();
+    Evoked evokedWithBaseline = read_evoked(m_sEvokedFile, s_iSetNo, {{evokedNoBaseline.times[0], 0.0f}}).value();
     MNE_VERIFY2(evokedWithBaseline.data.size() > 0, "Failed to read evoked data (with baseline)");
 
     // The two datasets should differ if baseline correction was only applied to one
     // Compute the difference
-    MatrixXd diff = evokedNoBaseline.data - evokedWithBaseline.data;
+    const mne::Matrix<double> diff = evokedNoBaseline.data - evokedWithBaseline.data;
     double diffNorm = diff.norm();
     double noBaselineNorm = evokedNoBaseline.data.norm();
 
@@ -365,24 +365,24 @@ void TestComputeRawInverse::testBaselineNotAppliedByDefault()
     // Baseline correction operates PER-CHANNEL: it subtracts each channel's
     // mean in the baseline window. Verify per-channel prestimulus means.
     int nPreStim = 0;
-    for (int i = 0; i < evokedNoBaseline.times.size(); ++i) {
-        if (evokedNoBaseline.times(i) < 0.0f)
+    for (int i = 0; i < std::ssize(evokedNoBaseline.times); ++i) {
+        if (evokedNoBaseline.times[i] < 0.0f)
             nPreStim++;
     }
     MNE_VERIFY2(nPreStim > 10, "Not enough prestimulus samples for baseline test");
 
     // Per-channel: baseline-corrected prestimulus mean should be ~0
     // Per-channel: no-baseline prestimulus mean should differ from zero for at least some channels
-    int nChannels = std::min(20, (int)evokedNoBaseline.data.rows());
+    int nChannels = std::min(20, (int)static_cast<Eigen::Index>(evokedNoBaseline.data.extent(0)));
     int nChannelsWithNonzeroMean = 0;
     for (int ch = 0; ch < nChannels; ++ch) {
         // Baseline-corrected channel: prestimulus mean should be essentially zero
-        double blMean = evokedWithBaseline.data.row(ch).head(nPreStim).mean();
+        double blMean = Eigen::Map<const Eigen::MatrixXd>(evokedWithBaseline.data.data_handle(), static_cast<Eigen::Index>(evokedWithBaseline.data.extent(0)), static_cast<Eigen::Index>(evokedWithBaseline.data.extent(1))).row(ch).head(nPreStim).mean();
         MNE_VERIFY2(std::abs(blMean) < 1e-10,
                     std::format("Channel {}: baseline-corrected prestim mean {:.6e} not near zero", ch, blMean));
 
         // No-baseline channel: prestimulus mean may be nonzero
-        double noblMean = evokedNoBaseline.data.row(ch).head(nPreStim).mean();
+        double noblMean = Eigen::Map<const Eigen::MatrixXd>(evokedNoBaseline.data.data_handle(), static_cast<Eigen::Index>(evokedNoBaseline.data.extent(0)), static_cast<Eigen::Index>(evokedNoBaseline.data.extent(1))).row(ch).head(nPreStim).mean();
         if (std::abs(noblMean) > 1e-15)
             nChannelsWithNonzeroMean++;
     }
@@ -410,21 +410,21 @@ void TestComputeRawInverse::testBaselineAppliedWhenRequested()
 
     // Find prestimulus samples for the baseline window
     int nBaselineSamples = 0;
-    for (int i = 0; i < evoked.times.size(); ++i) {
-        if (evoked.times(i) >= -0.2f && evoked.times(i) <= 0.0f)
+    for (int i = 0; i < std::ssize(evoked.times); ++i) {
+        if (evoked.times[i] >= -0.2f && evoked.times[i] <= 0.0f)
             nBaselineSamples++;
     }
     MNE_VERIFY2(nBaselineSamples > 10, "Not enough samples in baseline window");
 
     // Per-channel baseline mean should be approximately zero
     // Check a subset of channels
-    int nCheck = std::min(10, (int)evoked.data.rows());
+    int nCheck = std::min(10, (int)static_cast<Eigen::Index>(evoked.data.extent(0)));
     for (int ch = 0; ch < nCheck; ++ch) {
         double channelBaselineMean = 0.0;
         int count = 0;
-        for (int t = 0; t < evoked.times.size(); ++t) {
-            if (evoked.times(t) >= -0.2f && evoked.times(t) <= 0.0f) {
-                channelBaselineMean += evoked.data(ch, t);
+        for (int t = 0; t < std::ssize(evoked.times); ++t) {
+            if (evoked.times[t] >= -0.2f && evoked.times[t] <= 0.0f) {
+                channelBaselineMean += evoked.data[ch, t];
                 count++;
             }
         }
@@ -439,7 +439,7 @@ void TestComputeRawInverse::testBaselineAppliedWhenRequested()
 
     // Now compute inverse and verify it still produces valid results
     Evoked pickedEvoked = evoked.pick_channels(m_invOp.noise_cov.names);
-    float tmin = pickedEvoked.times(0);
+    float tmin = pickedEvoked.times[0];
     float tstep = 1.0f / pickedEvoked.info.sfreq;
 
     MinimumNorm minimumNorm(m_invOp, s_fLambda2, "dSPM");
@@ -582,7 +582,7 @@ void TestComputeRawInverse::testLabelRestrictedInverse()
     // Read evoked
     Evoked evoked = read_evoked(m_sEvokedFile, s_iSetNo).value();
     Evoked pickedEvoked = evoked.pick_channels(m_invOp.noise_cov.names);
-    float tmin = pickedEvoked.times(0);
+    float tmin = pickedEvoked.times[0];
     float tstep = 1.0f / pickedEvoked.info.sfreq;
 
     // Compute full inverse

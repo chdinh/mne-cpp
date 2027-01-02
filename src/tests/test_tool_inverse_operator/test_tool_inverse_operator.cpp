@@ -453,26 +453,29 @@ void TestToolInverseOperator::testInversePriors()
         prior.kind = FIFFV_MNE_SOURCE_COV;
         prior.diag = true;
         prior.dim = count;
-        prior.data = VectorXd::LinSpaced(count, 1.0, static_cast<double>(count));
+        {
+            const Eigen::MatrixXd value = VectorXd::LinSpaced(count, 1.0, static_cast<double>(count));
+            prior.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         MNE_VERIFY(write_cov(path, prior));
         const auto result = run("mne_inverse_operator", weighted);
         MNE_VERIFY2(result.exitCode == 0, result.output);
         const auto op = InverseOperator::read(output);
-        MNE_VERIFY(op && op->source_cov.data.rows() == 24 && op->source_cov.data.cols() == 1);
+        MNE_VERIFY(op && static_cast<Eigen::Index>(op->source_cov.data.extent(0)) == 24 && static_cast<Eigen::Index>(op->source_cov.data.extent(1)) == 1);
         // Trace normalization introduces one global factor. Ratios preserve the supplied variances.
-        const double first = op->source_cov.data(0, 0);
+        const double first = op->source_cov.data[0, 0];
         MNE_VERIFY(first > 0);
         for (int j = 0; j < 24; ++j) {
             const double expected = 1 + (count == 8 ? j / 3 : j);
-            MNE_VERIFY(std::abs(op->source_cov.data(j, 0) / first - expected) < 1e-8);
+            MNE_VERIFY(std::abs((op->source_cov.data[j, 0]) / first - expected) < 1e-8);
         }
     }
     const auto limited = run("mne_inverse_operator", base + mne::StringList{"--weightlimit", "1", "--weightexp", "0.5"});
     MNE_VERIFY2(limited.exitCode == 0, limited.output);
     const auto op = InverseOperator::read(output);
-    MNE_VERIFY(op && op->depth_prior.data.rows() == 24);
+    MNE_VERIFY(op && static_cast<Eigen::Index>(op->depth_prior.data.extent(0)) == 24);
     // The limit at one clips all weights after the first distinct sensitivity.
-    MNE_VERIFY((op->depth_prior.data.array() == 1.0).count() >= 21);
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(op->depth_prior.data.data_handle(), static_cast<Eigen::Index>(op->depth_prior.data.extent(0)), static_cast<Eigen::Index>(op->depth_prior.data.extent(1))).array() == 1.0).count() >= 21);
     for (const auto& args : {mne::StringList{"--loose", "nan"}, mne::StringList{"--reg", "-1"}, mne::StringList{"--weightexp", "2"},
                              mne::StringList{"--weightlimit", "0"}, mne::StringList{"--depth", "--nodepth"},
                              mne::StringList{"--srccov", fixture("../../test_tool_inverse_estimates/data/point-cov.fif")}})

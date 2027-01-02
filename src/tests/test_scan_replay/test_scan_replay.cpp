@@ -304,8 +304,14 @@ void TestScanReplay::findsThePeaksOfEvokedResponses()
     Evoked response;
     response.comment = "1";
     response.nave = 12;
-    response.times = Eigen::RowVectorXf::LinSpaced(4, -0.1f, 0.2f);
-    response.data = Eigen::MatrixXd{{1e-12, -3e-12, 2e-12, 0.0}, {9e-11, 9e-11, 9e-11, 9e-11}, {1e-14, 2e-14, -5e-14, 4e-14}, {0.0, 1.0, 0.0, 0.0}};
+    {
+        const Eigen::RowVectorXf value = Eigen::RowVectorXf::LinSpaced(4, -0.1f, 0.2f);
+        response.times.assign(value.data(), value.data() + value.size());
+    }
+    {
+        const Eigen::MatrixXd value = Eigen::MatrixXd{{1e-12, -3e-12, 2e-12, 0.0}, {9e-11, 9e-11, 9e-11, 9e-11}, {1e-14, 2e-14, -5e-14, 4e-14}, {0.0, 1.0, 0.0, 0.0}};
+        response.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     set.evoked.push_back(response);
 
     const JSONArray responses = evoked_peaks_json(set);
@@ -499,24 +505,33 @@ void TestScanReplay::localizesTheAuditoryExampleAfterTheTone()
             evoked.info = raw->info.pick_info(picks);
             evoked.nave = static_cast<std::int32_t>(response["nave"].to_integer());
             evoked.comment = "1";
-            evoked.data = matrix_of(response["data"], response["rows"].to_integer(), response["cols"].to_integer());
+            {
+                const Eigen::MatrixXd value = matrix_of(response["data"], response["rows"].to_integer(), response["cols"].to_integer());
+                evoked.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+            }
             evoked.first = static_cast<std::int32_t>(std::lround(response["tmin"].to_double() * response["sfreq"].to_double()));
-            evoked.last = evoked.first + static_cast<std::int32_t>(evoked.data.cols()) - 1;
-            evoked.times = Eigen::RowVectorXf::LinSpaced(evoked.data.cols(), static_cast<float>(evoked.first), static_cast<float>(evoked.last)) / static_cast<float>(evoked.info.sfreq);
+            evoked.last = evoked.first + static_cast<std::int32_t>(static_cast<Eigen::Index>(evoked.data.extent(1))) - 1;
+            {
+                const Eigen::RowVectorXf value = Eigen::RowVectorXf::LinSpaced(static_cast<Eigen::Index>(evoked.data.extent(1)), static_cast<float>(evoked.first), static_cast<float>(evoked.last)) / static_cast<float>(evoked.info.sfreq);
+                evoked.times.assign(value.data(), value.data() + value.size());
+            }
         }
     }
-    MNE_VERIFY(evoked.data.cols() > 0 && evoked.nave > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(evoked.data.extent(1)) > 0 && evoked.nave > 0);
     MNE_COMPARE(evoked.first, -120);
     Covariance noise;
     noise.kind = FIFFV_MNE_NOISE_COV;
     noise.diag = false;
     noise.names = strings_of(covariance["channels"]);
-    noise.data = matrix_of(covariance["data"], covariance["rows"].to_integer(), covariance["cols"].to_integer());
-    noise.dim = static_cast<std::int32_t>(noise.data.rows());
+    {
+        const Eigen::MatrixXd value = matrix_of(covariance["data"], covariance["rows"].to_integer(), covariance["cols"].to_integer());
+        noise.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
+    noise.dim = static_cast<std::int32_t>(static_cast<Eigen::Index>(noise.data.extent(0)));
     noise.nfree = static_cast<std::int32_t>(covariance["nfree"].to_integer());
     noise.projs = raw->info.projs;
     noise.bads = raw->info.bads;
-    MNE_VERIFY(noise.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(noise.data.extent(0)) > 0);
 
     // The batch dSPM of the example's settings (MEG, loose 0.2, depth 0.8, lambda2 1/9) 0.1 s after the tone
     const Forward forward = Forward(sample_data() / "MEG" / "sample" / "sample_audvis-meg-oct-6-fwd.fif").pick_types(true, false);
@@ -552,7 +567,7 @@ void TestScanReplay::localizesTheAuditoryExampleAfterTheTone()
     Eigen::Index largest = 0;
     expected.cwiseAbs().maxCoeff(&largest);
     MNE_COMPARE(peak["source"].to_integer(), static_cast<std::int64_t>(largest));
-    MNE_VERIFY(relative_error(matrix_of(binary["course"], evoked.data.cols(), 1), stc.data.row(largest).transpose()) < kEstimateTolerance);
+    MNE_VERIFY(relative_error(matrix_of(binary["course"], static_cast<Eigen::Index>(evoked.data.extent(1)), 1), stc.data.row(largest).transpose()) < kEstimateTolerance);
 }
 
 //=============================================================================================================

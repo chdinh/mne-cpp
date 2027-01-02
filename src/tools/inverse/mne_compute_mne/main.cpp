@@ -454,11 +454,11 @@ static MatrixXd predictedData(const InverseOperator& inv, const MatrixXd& data)
     const VectorXd weights = inv.sing.cwiseProduct(inv.reginv);
     const MatrixXd whitened = fields.transpose() * (weights.asDiagonal() * (fields * (inv.whitener * (Eigen::Map<const Eigen::MatrixXd>(inv.proj.data_handle(), static_cast<Eigen::Index>(inv.proj.extent(0)), static_cast<Eigen::Index>(inv.proj.extent(1))) * data))));
     if (inv.noise_cov.diag) {
-        return inv.noise_cov.data.col(0).cwiseSqrt().asDiagonal() * whitened;
+        return Eigen::Map<const Eigen::MatrixXd>(inv.noise_cov.data.data_handle(), static_cast<Eigen::Index>(inv.noise_cov.data.extent(0)), static_cast<Eigen::Index>(inv.noise_cov.data.extent(1))).col(0).cwiseSqrt().asDiagonal() * whitened;
     }
-    const VectorXd root = inv.noise_cov.eig.cwiseMax(0.0).cwiseSqrt();
+    const VectorXd root = Eigen::Map<const Eigen::VectorXd>(inv.noise_cov.eig.data(), std::ssize(inv.noise_cov.eig)).cwiseMax(0.0).cwiseSqrt();
     // The whitener is diag(1 / sqrt(eig)) * eigvec, so eigvec^T * diag(sqrt(eig)) undoes it
-    return inv.noise_cov.eigvec.transpose() * (root.asDiagonal() * whitened);
+    return Eigen::Map<const Eigen::MatrixXd>(inv.noise_cov.eigvec.data_handle(), static_cast<Eigen::Index>(inv.noise_cov.eigvec.extent(0)), static_cast<Eigen::Index>(inv.noise_cov.eigvec.extent(1))).transpose() * (root.asDiagonal() * whitened);
 }
 
 //=============================================================================================================
@@ -911,13 +911,13 @@ int main(int argc, char* argv[])
             return parser.fail(read.error());
         }
         Evoked& evoked = *read;
-        if (evoked.times.size() == 0 || evoked.data.cols() != evoked.times.size() || !std::isfinite(evoked.info.sfreq) || evoked.info.sfreq <= 0)
+        if (evoked.times.size() == 0 || static_cast<Eigen::Index>(evoked.data.extent(1)) != std::ssize(evoked.times) || !std::isfinite(evoked.info.sfreq) || evoked.info.sfreq <= 0)
             return parser.fail("format", "The response needs a nonempty time axis and positive sampling rate.");
 
-        Log::info("  Evoked data: {} channels, {} time points", static_cast<int>(evoked.data.rows()), static_cast<int>(evoked.data.cols()));
+        Log::info("  Evoked data: {} channels, {} time points", static_cast<int>(static_cast<Eigen::Index>(evoked.data.extent(0))), static_cast<int>(static_cast<Eigen::Index>(evoked.data.extent(1))));
         Log::info("  Comment: {}", evoked.comment);
         Log::info("  Nave: {}", evoked.nave);
-        Log::info("  Time range: {:.1f} - {:.1f} ms", evoked.times(0) * 1000.0f, evoked.times(evoked.times.size() - 1) * 1000.0f);
+        Log::info("  Time range: {:.1f} - {:.1f} ms", evoked.times[0] * 1000.0f, evoked.times[evoked.times.size() - 1] * 1000.0f);
 
         // Measurement ID matching check (SVN MNE-C --nomatch feature)
         // Compare measurement IDs between inverse operator info and evoked data
@@ -942,8 +942,8 @@ int main(int argc, char* argv[])
 
             VectorXd baselines;
             if (readBaselines(parser.value("baselines"), chNames, baselines)) {
-                for (int c = 0; c < evoked.data.rows(); ++c) {
-                    evoked.data.row(c).array() -= baselines(c);
+                for (int c = 0; c < static_cast<Eigen::Index>(evoked.data.extent(0)); ++c) {
+                    Eigen::Map<Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(c).array() -= baselines(c);
                 }
                 Log::info("  Applied per-channel baselines from file.");
             } else {
@@ -960,32 +960,32 @@ int main(int argc, char* argv[])
 
         // Apply time window if specified
         int tminIdx = 0;
-        int tmaxIdx = static_cast<int>(evoked.data.cols()) - 1;
+        int tmaxIdx = static_cast<int>(static_cast<Eigen::Index>(evoked.data.extent(1))) - 1;
         if (parser.is_set("tmin")) {
             float tmin_s = toFloat(parser.value("tmin")) / 1000.0f;
             tminIdx = static_cast<int>(evoked.times.size());
-            for (int i = 0; i < evoked.times.size(); ++i) {
-                if (evoked.times(i) >= tmin_s) {
+            for (int i = 0; i < std::ssize(evoked.times); ++i) {
+                if (evoked.times[i] >= tmin_s) {
                     tminIdx = i;
                     break;
                 }
             }
-            if (tminIdx >= evoked.times.size())
+            if (tminIdx >= std::ssize(evoked.times))
                 return parser.fail("usage", "--tmin is after the last sample.");
-            Log::info("  Start time restricted to {:.1f} ms (sample {})", evoked.times(tminIdx) * 1000.0f, tminIdx);
+            Log::info("  Start time restricted to {:.1f} ms (sample {})", evoked.times[tminIdx] * 1000.0f, tminIdx);
         }
         if (parser.is_set("tmax")) {
             float tmax_s = toFloat(parser.value("tmax")) / 1000.0f;
             tmaxIdx = -1;
             for (int i = static_cast<int>(evoked.times.size()) - 1; i >= 0; --i) {
-                if (evoked.times(i) <= tmax_s) {
+                if (evoked.times[i] <= tmax_s) {
                     tmaxIdx = i;
                     break;
                 }
             }
             if (tmaxIdx < tminIdx)
                 return parser.fail("usage", "The selected time window contains no samples.");
-            Log::info("  End time restricted to {:.1f} ms (sample {})", evoked.times(tmaxIdx) * 1000.0f, tmaxIdx);
+            Log::info("  End time restricted to {:.1f} ms (sample {})", evoked.times[tmaxIdx] * 1000.0f, tmaxIdx);
         }
 
         // A channel selection retains the file order, which can differ from the inverse kernel order.
@@ -994,11 +994,11 @@ int main(int argc, char* argv[])
         for (int i = 0; i < std::ssize(invOp.noise_cov.names); ++i) {
             const auto& name = invOp.noise_cov.names[i];
             const int row = mne::channel_index(evoked.info.ch_names, name);
-            if (row < 0 || row >= evoked.data.rows())
+            if (row < 0 || row >= static_cast<Eigen::Index>(evoked.data.extent(0)))
                 return parser.fail("format", std::format("Missing inverse-operator channel {} in the response.", name));
-            data.row(i) = evoked.data.row(row).segment(tminIdx, nTimes);
+            data.row(i) = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(row).segment(tminIdx, nTimes);
         }
-        tmin = evoked.times(tminIdx);
+        tmin = evoked.times[tminIdx];
         tstep = 1.f / evoked.info.sfreq;
 
         // Build time vector for label output
@@ -1024,7 +1024,7 @@ int main(int argc, char* argv[])
     MinimumNorm minimumNorm(invOp, lambda2, method);
     minimumNorm.doInverseSetup(nave, pickNormal);
 
-    SourceEstimate stc = minimumNorm.calculateInverse(data, tmin, tstep, pickNormal);
+    SourceEstimate stc = minimumNorm.calculateInverse(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), tmin, tstep, pickNormal);
 
     if (stc.empty()) {
         return parser.fail("usage", "Error: Inverse computation returned empty result.");

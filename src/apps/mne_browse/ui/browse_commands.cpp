@@ -2608,8 +2608,8 @@ void BrowseCommands::add_average_commands()
                                                     {"dropped", static_cast<int>(average.dropped.size())},
                                                     {"reasons", reasons},
                                                     {"drop_log", log},
-                                                    {"channels", static_cast<int>(average.evoked.data.rows())},
-                                                    {"samples", static_cast<int>(average.evoked.data.cols())}});
+                                                    {"channels", static_cast<int>(static_cast<Eigen::Index>(average.evoked.data.extent(0)))},
+                                                    {"samples", static_cast<int>(static_cast<Eigen::Index>(average.evoked.data.extent(1)))}});
                          }
                          return JSONValue(JSONObject{{"parameters", parameters_json(m_session.epoch_parameters())},
                                                      {"conditions", browse_conditions_json(m_session.conditions())},
@@ -2801,7 +2801,7 @@ void BrowseCommands::add_covariance_commands()
                              } catch (const std::invalid_argument&) {
                                  continue;
                              }
-                             diagonal[type].first += cov.data(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(i));
+                             diagonal[type].first += cov.data[static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(i)];
                              diagonal[type].second += 1;
                          }
                          JSONObject noise;

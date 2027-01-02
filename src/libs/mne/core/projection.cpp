@@ -36,12 +36,6 @@
 #include <mne/math/linalg_kernels.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/SVD>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -65,7 +59,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 
 //=============================================================================================================
@@ -96,19 +89,21 @@ std::array<std::vector<int>, 3> pcaChannelGroups(const Info& info)
  * Unprojected PCA projectors of data (channels x samples) restricted to chIdx: the first nVec left
  * singular vectors, i.e. eigenvectors of the uncentred second moment, padded to all channels.
  */
-std::vector<Projection> pcaProjectors(const MatrixXd& data, const std::vector<int>& chIdx, const StringList& chNames,
+std::vector<Projection> pcaProjectors(MatrixView<const double> data, const std::vector<int>& chIdx, const StringList& chNames,
                                       int nVec, const StringList& descs)
 {
     std::vector<Projection> projs;
     if (nVec <= 0 || chIdx.empty()) {
         return projs;
     }
-    MatrixXd sub(chIdx.size(), data.cols());
-    for (int c = 0; c < std::ssize(chIdx); ++c) {
-        sub.row(c) = data.row(chIdx[c]);
+    mne::Matrix<double> sub(chIdx.size(), data.extent(1));
+    for (std::size_t t = 0; t < data.extent(1); ++t) {
+        for (std::size_t c = 0; c < chIdx.size(); ++c) {
+            sub[c, t] = data[static_cast<std::size_t>(chIdx[c]), t];
+        }
     }
-    const JacobiSVD<MatrixXd> svd(sub, ComputeThinU);
-    const int nComp = std::min(nVec, static_cast<int>(svd.matrixU().cols()));
+    const mne::Matrix<double> vectors = Linalg::thin_svd(sub.view()).U;
+    const int nComp = std::min(nVec, static_cast<int>(vectors.extent(1)));
     for (int v = 0; v < nComp; ++v) {
         Projection proj;
         proj.kind = FIFFV_PROJ_ITEM_FIELD;
@@ -121,7 +116,7 @@ std::vector<Projection> pcaProjectors(const MatrixXd& data, const std::vector<in
         proj.data.data = mne::Matrix<double>(1, chIdx.size());
         for (int c = 0; c < std::ssize(chIdx); ++c) {
             proj.data.col_names.push_back(chNames[static_cast<std::size_t>(chIdx[c])]);
-            proj.data.data[0, c] = svd.matrixU()(c, v);
+            proj.data.data[0, c] = vectors[static_cast<std::size_t>(c), static_cast<std::size_t>(v)];
         }
         projs.push_back(proj);
     }
@@ -350,7 +345,7 @@ std::vector<Projection> Projection::compute_from_raw(const Raw& raw,
     }
 
     // Collect matching epochs
-    std::vector<MatrixXd> epochs;
+    std::vector<mne::Matrix<double>> epochs;
     const auto reject = [&mapReject](const char* type) {
         const auto it = mapReject.find(type);
         return it == mapReject.end() ? 0.0 : it->second;
@@ -380,7 +375,14 @@ std::vector<Projection> Projection::compute_from_raw(const Raw& raw,
         for (int c = 0; c < nchan && ok; ++c) {
             if (has_channel(raw.info.bads, raw.info.ch_names[c]))
                 continue;
-            double pp = Eigen::Map<const Eigen::MatrixXd>(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1))).row(c).maxCoeff() - Eigen::Map<const Eigen::MatrixXd>(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1))).row(c).minCoeff();
+            const auto values = mne::row(epochData, static_cast<std::size_t>(c));
+            double least = values[0];
+            double greatest = values[0];
+            for (std::size_t t = 1; t < values.extent(0); ++t) {
+                least = std::min(least, values[t]);
+                greatest = std::max(greatest, values[t]);
+            }
+            const double pp = greatest - least;
             if (raw.info.chs[c].kind == FIFFV_MEG_CH) {
                 if (raw.info.chs[c].unit == FIFF_UNIT_T && magReject > 0 && pp > magReject)
                     ok = false;
@@ -393,7 +395,7 @@ std::vector<Projection> Projection::compute_from_raw(const Raw& raw,
         if (!ok)
             continue;
 
-        epochs.emplace_back(Eigen::Map<const Eigen::MatrixXd>(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1))));
+        epochs.push_back(std::move(epochData));
     }
 
     if (epochs.empty()) {
@@ -405,9 +407,10 @@ std::vector<Projection> Projection::compute_from_raw(const Raw& raw,
 
     // SVD of the uncentred data (MNE-C compute_cov_raw_epoch with remove_sample_mean = FALSE,
     // mne.compute_proj_epochs); removing the mean first yields a different subspace.
-    MatrixXd data(nchan, epochs.size() * ns);
-    for (int e = 0; e < std::ssize(epochs); ++e) {
-        data.middleCols(static_cast<Eigen::Index>(e) * ns, ns) = epochs[e];
+    mne::Matrix<double> data(epochs.front().extent(0), epochs.size() * static_cast<std::size_t>(ns));
+    auto next = data.data_handle();
+    for (const mne::Matrix<double>& epoch : epochs) {
+        next = std::copy_n(epoch.data_handle(), epoch.size(), next);
     }
     const std::array<std::vector<int>, 3> groups = pcaChannelGroups(raw.info);
     const int nVec[3] = {nGrad, nMag, nEeg};
@@ -418,7 +421,7 @@ std::vector<Projection> Projection::compute_from_raw(const Raw& raw,
         for (int v = 0; v < nVec[g]; ++v) {
             descs.push_back(std::format("PCA-{}-v{}", kinds[g], v + 1));
         }
-        std::ranges::move(pcaProjectors(data, groups[g], raw.info.ch_names, nVec[g], descs), std::back_inserter(projs));
+        std::ranges::move(pcaProjectors(data.view(), groups[g], raw.info.ch_names, nVec[g], descs), std::back_inserter(projs));
     }
 
     return projs;
@@ -428,10 +431,10 @@ std::vector<Projection> Projection::compute_from_raw(const Raw& raw,
 
 std::vector<Projection> Projection::compute_from_evoked(const Evoked& evoked, int nGrad, int nMag, int nEeg)
 {
-    if (evoked.data.cols() == 0 || evoked.times.size() == 0) {
+    if (evoked.data.extent(1) == 0 || evoked.times.empty()) {
         return {};
     }
-    const std::string prefix = std::format("{:.3f}-{:.3f}", evoked.times(0), evoked.times(evoked.times.size() - 1));
+    const std::string prefix = std::format("{:.3f}-{:.3f}", evoked.times.front(), evoked.times.back());
     const std::array<std::vector<int>, 3> groups = pcaChannelGroups(evoked.info);
     const int nVec[3] = {nGrad, nMag, nEeg};
     const char* kinds[3] = {"planar", "axial", "eeg"};
@@ -441,7 +444,7 @@ std::vector<Projection> Projection::compute_from_evoked(const Evoked& evoked, in
         for (int v = 0; v < nVec[g]; ++v) {
             descs.push_back(std::format("{}-{}-PCA-{:02}", kinds[g], prefix, v + 1));
         }
-        std::ranges::move(pcaProjectors(evoked.data, groups[g], evoked.info.ch_names, nVec[g], descs), std::back_inserter(projs));
+        std::ranges::move(pcaProjectors(evoked.data.view(), groups[g], evoked.info.ch_names, nVec[g], descs), std::back_inserter(projs));
     }
     return projs;
 }

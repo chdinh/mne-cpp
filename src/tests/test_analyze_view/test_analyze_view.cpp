@@ -228,7 +228,7 @@ void TestAnalyzeView::testFieldMatchesMakeFieldMap()
     // As the brain scene of MNE Analyze: the evoked responses, the head surface mne.get_head_surf takes in MRI
     // coordinates, the helmet of the measurement moved to MRI with the head to MRI transform
     const Evoked evoked = viz::BrainDataLoader::loadEvoked(meg / "sample_audvis-ave.fif", 0);
-    MNE_VERIFY(!evoked.empty() && std::abs(evoked.times(sample) - oracle["time"].to_double()) < 1e-6);
+    MNE_VERIFY(!evoked.empty() && std::abs(evoked.times[sample] - oracle["time"].to_double()) < 1e-6);
     const Expected<BEMSurface> head = read_analyze_head_surface(subjects, "sample");
     MNE_VERIFY(head.has_value());
     MNE_COMPARE(static_cast<std::int64_t>(head->rr.rows()), oracle["head_vertices"].to_integer());
@@ -257,7 +257,7 @@ void TestAnalyzeView::testFieldMatchesMakeFieldMap()
     const auto mapped = [&evoked, sample](const std::shared_ptr<Eigen::MatrixXf>& mapping, const Eigen::VectorXi& pick) {
         Eigen::VectorXf measured(pick.size());
         for (Eigen::Index i = 0; i < pick.size(); ++i) {
-            measured(i) = static_cast<float>(evoked.data(pick(i), sample));
+            measured(i) = static_cast<float>(evoked.data[pick(i), sample]);
         }
         return Eigen::VectorXf(*mapping * measured);
     };

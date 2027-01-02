@@ -422,7 +422,7 @@ int main(int argc, char* argv[])
     ok &= expect(epochs.size() == 6 && firstEpoch.eventSample == 14385 && static_cast<Eigen::Index>(firstEpoch.data.extent(0)) == 376 && static_cast<Eigen::Index>(firstEpoch.data.extent(1)) == 121 && near(firstEpoch.data[0, 0], -2.4856977661053185e-11, 1e-6) && near(Eigen::Map<const Eigen::MatrixXd>(firstEpoch.data.data_handle(), static_cast<Eigen::Index>(firstEpoch.data.extent(0)), static_cast<Eigen::Index>(firstEpoch.data.extent(1))).topRows(306).norm(), 2.312112435473983e-09, 1e-6),
                  "Epochs/EpochData: 6 epochs of event 1 match mne.Epochs");
     // mne Epochs.average(): |MEG| = 1.9923e-09 over 6 epochs, times from -99.898 to 299.693 ms with 0 at sample 30
-    ok &= expect(evoked.nave == 6 && near(evoked.data.topRows(306).norm(), 1.992333437051348e-09, 1e-6) && evoked.times.size() == 121 && near(evoked.times[0], -0.09989760657919393, 1e-6) && near(evoked.times[120], 0.2996928197375818, 1e-6) && evoked.times[30] == 0.0f,
+    ok &= expect(evoked.nave == 6 && near(Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).topRows(306).norm(), 1.992333437051348e-09, 1e-6) && evoked.times.size() == 121 && near(evoked.times[0], -0.09989760657919393, 1e-6) && near(evoked.times[120], 0.2996928197375818, 1e-6) && evoked.times[30] == 0.0f,
                  "Epochs::average matches mne Epochs.average");
 
     //! [epochs_rejection_usage]
@@ -478,7 +478,7 @@ int main(int argc, char* argv[])
     // mne.Epochs(event_id=1, tmin=-0.1, tmax=0.3, baseline=(-0.1, 0)).average(): 6 epochs, |MEG| 6.59483e-10, EEG 001 at 0 s 2.54684e-06
     // (no epoch exceeds the MNE-C defaults: largest magnetometer peak-to-peak 2.97 pT of 3 pT)
     const bool averaged = averaging.categories.size() == 1 && rejection.eegReject == 100e-6f && averages.evoked.size() == 1;
-    ok &= expect(averaged && averages.evoked[0].nave == 6 && averages.evoked[0].data.cols() == 121 && near(averages.evoked[0].data.topRows(306).norm(), 6.594826869001341e-10, 1e-5) && near(averages.evoked[0].data(315, 30), 2.546838729260386e-06, 1e-5),
+    ok &= expect(averaged && averages.evoked[0].nave == 6 && static_cast<Eigen::Index>(averages.evoked[0].data.extent(1)) == 121 && near(Eigen::Map<const Eigen::MatrixXd>(averages.evoked[0].data.data_handle(), static_cast<Eigen::Index>(averages.evoked[0].data.extent(0)), static_cast<Eigen::Index>(averages.evoked[0].data.extent(1))).topRows(306).norm(), 6.594826869001341e-10, 1e-5) && near(averages.evoked[0].data[315, 30], 2.546838729260386e-06, 1e-5),
                  "AverageDescription: one category averages like mne.Epochs with a baseline");
 
     //! [mne_cov_description_usage]
@@ -497,7 +497,7 @@ int main(int argc, char* argv[])
     // mne.compute_covariance(mne.Epochs(event_id=[1, 2], tmin=-0.2, tmax=0, baseline=None, reject=dict(eeg=46.5e-6)),
     // keep_sample_mean=False, rank="full"): 6 of 12 epochs kept, nfree 365, C[EEG001, EEG001] = 9.431970843797748e-11
     const int eeg001 = mne::index_of(noiseCov.names, "EEG 001");
-    ok &= expect(noiseCov.nfree == 365 && near(noiseCov.data(eeg001, eeg001), 9.431970843797748e-11, 1e-6),
+    ok &= expect(noiseCov.nfree == 365 && near(noiseCov.data[eeg001, eeg001], 9.431970843797748e-11, 1e-6),
                  std::format("CovDescription: pre-stimulus windows with EEG rejection give nfree {} like mne.compute_covariance", noiseCov.nfree));
 
     //! [mne_sss_data_usage]
@@ -509,7 +509,8 @@ int main(int argc, char* argv[])
 
     const std::filesystem::path eveName = tmp.file_path("audvis-eve.fif");
     const bool eventsWritten = write_events_fif(eveName, events).has_value();
-    const MatrixXi eventsBack = Eigen::Map<const Eigen::MatrixXi>(read_events(eveName).value().events.data_handle(), static_cast<Eigen::Index>(read_events(eveName).value().events.extent(0)), static_cast<Eigen::Index>(read_events(eveName).value().events.extent(1)));
+    const mne::Matrix<int> stored = read_events(eveName).value().events;
+    const MatrixXi eventsBack = Eigen::Map<const Eigen::MatrixXi>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1)));
     std::vector<Projection> projs = raw.info.projs; // stored inactive in the raw file
     Projection::activate_projs(projs);
     mne::Matrix<double> ssp; // like mne._fiff.proj.make_projector(info['projs'], ch_names, bads)

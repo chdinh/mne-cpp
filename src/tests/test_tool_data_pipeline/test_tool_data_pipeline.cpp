@@ -3459,16 +3459,16 @@ public:
         MNE_VERIFY(packed);
         MNE_COMPARE(packed->size(), sizeof(double) * megCount * (megCount + 1) / 2);
         MNE_VERIFY(packed->to_double());
-        MNE_COMPARE(covariance.data.rows(), megCount);
-        MNE_COMPARE(covariance.data.cols(), megCount);
+        MNE_COMPARE(static_cast<Eigen::Index>(covariance.data.extent(0)), megCount);
+        MNE_COMPARE(static_cast<Eigen::Index>(covariance.data.extent(1)), megCount);
         int index = 0;
         for (int row = 0; row < megCount; ++row) {
             for (int col = 0; col <= row; ++col) {
                 const double expected = row == col ? 1.0 : 0.0;
                 MNE_COMPARE(packed->to_double()[index], expected);
                 ++index;
-                MNE_COMPARE(covariance.data(row, col), expected);
-                MNE_COMPARE(covariance.data(col, row), expected);
+                MNE_COMPARE((covariance.data[row, col]), expected);
+                MNE_COMPARE((covariance.data[col, row]), expected);
             }
         }
         const auto badOutput = mne::utf8_from_path(m_tempDir.file_path("invalid-cov.fif"));

@@ -102,7 +102,7 @@ public:
      */
     static Beamformer makeDICS(const mne::Info& info,
                                const mne::Forward& forward,
-                               const std::vector<Eigen::MatrixXd>& csdMatrices,
+                               const std::vector<mne::Matrix<double>>& csdMatrices,
                                const Eigen::VectorXd& frequencies,
                                double reg = 0.05,
                                bool realFilter = true,
@@ -124,7 +124,7 @@ public:
      *
      * @return Source estimate where data has shape (n_sources, n_freqs) with power values.
      */
-    static SourceEstimate applyDICSCsd(const std::vector<Eigen::MatrixXd>& csdMatrices,
+    static SourceEstimate applyDICSCsd(const std::vector<mne::Matrix<double>>& csdMatrices,
                                        const Eigen::VectorXd& frequencies,
                                        const Beamformer& filters);
 
@@ -143,7 +143,7 @@ public:
      *
      * @return Source time-course estimate.
      */
-    static SourceEstimate applyDICS(const Eigen::MatrixXd& data,
+    static SourceEstimate applyDICS(mne::MatrixView<const double> data,
                                     float tmin,
                                     float tstep,
                                     const Beamformer& filters,
@@ -161,7 +161,7 @@ public:
      *
      * @return List of source estimates, one per epoch.
      */
-    static std::vector<SourceEstimate> applyDICSEpochs(const std::vector<Eigen::MatrixXd>& epochs,
+    static std::vector<SourceEstimate> applyDICSEpochs(const std::vector<mne::Matrix<double>>& epochs,
                                                        float tmin,
                                                        float tstep,
                                                        const Beamformer& filters,

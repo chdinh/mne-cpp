@@ -220,12 +220,16 @@ public:
         // rows (info and data out of step) gives a zero row instead of reading past the data
         Evoked evoked = es.evoked.front();
         const Evoked one = evoked.pick_channels({include[1]});
-        MNE_COMPARE(one.data, evoked.data.row(1));
-        MNE_COMPARE(evoked.pick_channels({}).data.rows(), evoked.data.rows());
-        MNE_COMPARE(evoked.pick_channels({"NOPE"}).data.rows(), evoked.data.rows());
-        evoked.data = evoked.data.topRows(2).eval();
+        MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(one.data.data_handle(), static_cast<Eigen::Index>(one.data.extent(0)), static_cast<Eigen::Index>(one.data.extent(1))), Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(1));
+        MNE_COMPARE(static_cast<Eigen::Index>(evoked.pick_channels({}).data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(0)));
+        MNE_COMPARE(static_cast<Eigen::Index>(evoked.pick_channels({"NOPE"}).data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(0)));
+        {
+            const Eigen::MatrixXd value = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).topRows(2).eval();
+            evoked.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         const std::string third = evoked.info.ch_names[2];
-        MNE_VERIFY(evoked.pick_channels({third}).data.isZero(0.0));
+        const mne::Matrix<double> flat = evoked.pick_channels({third}).data;
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(flat.data_handle(), static_cast<Eigen::Index>(flat.extent(0)), static_cast<Eigen::Index>(flat.extent(1))).isZero(0.0));
     }
 
     //=========================================================================

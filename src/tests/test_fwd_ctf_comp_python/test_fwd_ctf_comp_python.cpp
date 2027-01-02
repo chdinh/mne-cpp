@@ -295,14 +295,18 @@ void TestMneCtfCompPython::evokedSetChangesGrade()
     set.info = raw.info;
     Evoked evoked;
     evoked.setInfo(raw.info);
-    evoked.data = m_reference[from];
+    {
+        const Eigen::MatrixXd value = m_reference[from];
+        evoked.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     set.evoked.push_back(evoked);
 
     MNE_VERIFY(set.compensate_to(to));
     MNE_COMPARE(set.info.get_current_comp(), to);
     MNE_COMPARE(set.evoked.front().info.get_current_comp(), to);
-    MNE_VERIFY2(relError(set.evoked.front().data, m_reference[to], m_reference[from]) < 1e-4,
-                std::format("{}", relError(set.evoked.front().data, m_reference[to], m_reference[from])));
+    const MatrixXd changed = Eigen::Map<const Eigen::MatrixXd>(set.evoked.front().data.data_handle(), static_cast<Eigen::Index>(set.evoked.front().data.extent(0)), static_cast<Eigen::Index>(set.evoked.front().data.extent(1)));
+    MNE_VERIFY2(relError(changed, m_reference[to], m_reference[from]) < 1e-4,
+                std::format("{}", relError(changed, m_reference[to], m_reference[from])));
 
     // Already at the requested grade: nothing to do
     MNE_VERIFY(!set.compensate_to(to));

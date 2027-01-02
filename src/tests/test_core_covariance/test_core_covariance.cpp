@@ -178,9 +178,12 @@ void TestCoreCovariance::initTestCase()
     //Read the result data produced with mne_matlab
     mne::Matrix<double> data;
     MNE_VERIFY(mne::read_matrix(data, mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref_data_sample_audvis-cov.dat"));
-    MNE_COMPARE(data.extent(0), static_cast<std::size_t>(covLoaded.data.rows()));
-    MNE_COMPARE(data.extent(1), static_cast<std::size_t>(covLoaded.data.cols()));
-    covResult.data = Eigen::Map<const MatrixXd>(data.data_handle(), data.extent(0), data.extent(1));
+    MNE_COMPARE(data.extent(0), static_cast<std::size_t>(static_cast<Eigen::Index>(covLoaded.data.extent(0))));
+    MNE_COMPARE(data.extent(1), static_cast<std::size_t>(static_cast<Eigen::Index>(covLoaded.data.extent(1))));
+    {
+        const Eigen::MatrixXd value = Eigen::Map<const MatrixXd>(data.data_handle(), data.extent(0), data.extent(1));
+        covResult.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
 
     covResult.kind = 1;
     covResult.diag = 0;
@@ -193,9 +196,9 @@ void TestCoreCovariance::initTestCase()
 void TestCoreCovariance::compareData()
 {
     // Each entry on the scale of its two channels, from 1e-24 T^2 to 1e-11 V^2; the reference has five digits
-    const VectorXd deviation = covLoaded.data.diagonal().cwiseSqrt();
+    const VectorXd deviation = Eigen::Map<const Eigen::MatrixXd>(covLoaded.data.data_handle(), static_cast<Eigen::Index>(covLoaded.data.extent(0)), static_cast<Eigen::Index>(covLoaded.data.extent(1))).diagonal().cwiseSqrt();
     MNE_VERIFY(deviation.minCoeff() > 0.0);
-    MNE_VERIFY((covResult.data - covLoaded.data).cwiseAbs().cwiseQuotient(deviation * deviation.transpose()).maxCoeff() < 1e-4);
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>((covResult.data - covLoaded.data).data_handle(), static_cast<Eigen::Index>((covResult.data - covLoaded.data).extent(0)), static_cast<Eigen::Index>((covResult.data - covLoaded.data).extent(1))).cwiseAbs().cwiseQuotient(deviation * deviation.transpose()).maxCoeff() < 1e-4);
 }
 
 //=============================================================================================================
@@ -219,21 +222,25 @@ void TestCoreCovariance::handlesDiagonalCovariance()
     cov.diag = true;
     cov.dim = 4;
     cov.names = names;
-    cov.data = Vector4d(1.0, 2.0, 3.0, 6.0);
+    {
+        const Eigen::MatrixXd value = Vector4d(1.0, 2.0, 3.0, 6.0);
+        cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
 
     const Covariance picked = cov.pick_channels({"EEG 002", "EEG 004"});
     MNE_VERIFY(picked.diag && picked.dim == 2);
-    MNE_COMPARE(picked.data, (MatrixXd(Vector2d(2.0, 6.0))));
+    MNE_COMPARE(picked.data, (mne::Matrix<double>{{2.0}, {6.0}}));
 
     // The mean variance is 3: 0.1 * 3 is added to each
     const Covariance regularized = cov.regularize(info, 0.0, 0.0, 0.1, false);
     MNE_VERIFY(!regularized.diag);
-    MNE_VERIFY(regularized.data.isApprox(MatrixXd(Vector4d(1.3, 2.3, 3.3, 6.3).asDiagonal()), 1e-15));
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(regularized.data.data_handle(), static_cast<Eigen::Index>(regularized.data.extent(0)), static_cast<Eigen::Index>(regularized.data.extent(1))).isApprox(MatrixXd(Vector4d(1.3, 2.3, 3.3, 6.3).asDiagonal()), 1e-15));
 
     const Covariance prepared = cov.prepare_noise_cov(info, {"EEG 004", "EEG 001"});
     MNE_VERIFY(!prepared.diag);
-    MNE_COMPARE(prepared.data, (MatrixXd(Vector2d(6.0, 1.0).asDiagonal())));
-    MNE_VERIFY((prepared.eigvec.transpose() * prepared.eig.asDiagonal() * prepared.eigvec).isApprox(prepared.data, 1e-14));
+    MNE_COMPARE(prepared.data, (mne::Matrix<double>{{6.0, 0.0}, {0.0, 1.0}}));
+    const Eigen::Map<const Eigen::MatrixXd> eigenvectors(prepared.eigvec.data_handle(), static_cast<Eigen::Index>(prepared.eigvec.extent(0)), static_cast<Eigen::Index>(prepared.eigvec.extent(1))); // one per row
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(prepared.data.data_handle(), static_cast<Eigen::Index>(prepared.data.extent(0)), static_cast<Eigen::Index>(prepared.data.extent(1))).isApprox(eigenvectors.transpose() * Eigen::Map<const Eigen::VectorXd>(prepared.eig.data(), std::ssize(prepared.eig)).asDiagonal() * eigenvectors, 1e-14));
 }
 
 //=============================================================================================================
@@ -312,8 +319,8 @@ void TestCoreCovariance::computeFromEpochs_sampleRaw()
 
     MNE_VERIFY(!cov.empty());
     MNE_COMPARE(cov.dim, raw.info.nchan);
-    MNE_COMPARE(cov.data.rows(), static_cast<Index>(raw.info.nchan));
-    MNE_COMPARE(cov.data.cols(), static_cast<Index>(raw.info.nchan));
+    MNE_COMPARE(static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Index>(raw.info.nchan));
+    MNE_COMPARE(static_cast<Eigen::Index>(cov.data.extent(1)), static_cast<Index>(raw.info.nchan));
     MNE_VERIFY(cov.nfree > 0);
 }
 
@@ -373,7 +380,7 @@ void TestCoreCovariance::computeFromEpochs_matchesPython()
     MNE_COMPARE(cov.nfree, nfree);
     const int i = mne::index_of(cov.names, "MEG 0113");
     const int e = mne::index_of(cov.names, "EEG 001");
-    const Vector3d got(cov.data(i, i), cov.data(e, e), cov.data(i, e));
+    const Vector3d got(cov.data[i, i], cov.data[e, e], cov.data[i, e]);
     for (int k = 0; k < 3; ++k)
         MNE_VERIFY2(std::abs(got[k] - ref[k]) <= 1e-6 * std::abs(ref[k]), std::format("entry {}: {:.17g} vs {:.17g}", k, got[k], ref[k]));
 }
@@ -405,7 +412,7 @@ void TestCoreCovariance::computeFromDescription_matchesPython()
         MNE_VERIFY2(log.contains("Definition 1: 731") && log.contains("Definition 2: 365"), log.c_str());
         const int i = mne::index_of(cov->names, "MEG 0113");
         const int e = mne::index_of(cov->names, "EEG 001");
-        const Vector3d got(cov->data(i, i), cov->data(e, e), cov->data(i, e));
+        const Vector3d got(cov->data[i, i], cov->data[e, e], cov->data[i, e]);
         for (int k = 0; k < 3; ++k)
             MNE_VERIFY2(std::abs(got[k] - ref[k]) <= 1e-6 * std::abs(ref[k]), std::format("entry {}: {:.17g} vs {:.17g}", k, got[k], ref[k]));
     }
@@ -457,7 +464,7 @@ void TestCoreCovariance::saveRoundTrip_computedCovariance()
     MNE_VERIFY(!roundTrip->empty());
     MNE_COMPARE(roundTrip->dim, cov.dim);
     MNE_COMPARE(roundTrip->names, cov.names);
-    MNE_VERIFY(roundTrip->data.isApprox(cov.data, 1e-9));
+    MNE_VERIFY(is_approx(roundTrip->data, cov.data, 1e-9));
 
     // A raw file is FIFF but holds no covariance.
     const auto noCov = read_cov(mne::utf8_from_path(rawFile));

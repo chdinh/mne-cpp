@@ -547,9 +547,9 @@ public:
 
         MNE_VERIFY(detail::classify_noise_channels(*cov, raw.info.chs));
 
-        const Eigen::VectorXd before = cov->data.diagonal();
+        const Eigen::VectorXd before = Eigen::Map<const Eigen::MatrixXd>(cov->data.data_handle(), static_cast<Eigen::Index>(cov->data.extent(0)), static_cast<Eigen::Index>(cov->data.extent(1))).diagonal();
         detail::regularize_noise_cov(*cov, Eigen::Vector3f(0.1f, 0.1f, 0.1f));
-        MNE_VERIFY((cov->data.diagonal() - before).minCoeff() > 0.0);
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(cov->data.data_handle(), static_cast<Eigen::Index>(cov->data.extent(0)), static_cast<Eigen::Index>(cov->data.extent(1))).diagonal() - before).minCoeff() > 0.0);
     }
 
     void testCovMatrixAddInv()
@@ -559,7 +559,10 @@ public:
         cov.diag = true;
         cov.dim = 3;
         cov.names = {"ch1", "ch2", "ch3"};
-        cov.data = Eigen::Vector3d(1.0, 4.0, 0.0);
+        {
+            const Eigen::MatrixXd value = Eigen::Vector3d(1.0, 4.0, 0.0);
+            cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         const Eigen::MatrixXd whitener = detail::noise_whitener(cov);
         MNE_COMPARE(whitener.diagonal(), Eigen::Vector3d(1.0, 0.5, 0.0));

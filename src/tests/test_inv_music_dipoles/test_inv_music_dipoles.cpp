@@ -120,7 +120,7 @@ void TestInvMusicDipoles::initTestCase()
     MNE_VERIFY(m_oracle["scans"].is_object());
     // As mne.read_evokeds(baseline=(None, 0)).crop(0.05, 0.15); the forward solution's MEG channels are scanned
     Evoked evoked = read_evoked(sample("sample_audvis-ave.fif"), 0).value();
-    std::pair<float, float> baseline{evoked.times(0), 0.0f};
+    std::pair<float, float> baseline{evoked.times[0], 0.0f};
     evoked.applyBaselineCorrection(baseline);
     m_evoked = evoked.crop(m_oracle["tmin"].to_double(), m_oracle["tmax"].to_double()).value();
     MNE_COMPARE(m_evoked.comment, m_oracle["condition"].to_std_string());

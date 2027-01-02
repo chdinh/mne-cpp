@@ -237,7 +237,7 @@ void TestStatsCovarianceEstimation::epochs_estimates(const Recording& rec,
     // The covariance of the best estimate, its method and log-likelihood as MNE-Python's cov["method"] and cov["loglik"]
     MNE_COMPARE(cov->method, std::string(covariance_method_name(estimates.front().method)));
     MNE_VERIFY(cov->loglik == estimates.front().loglik);
-    MNE_VERIFY(cov->data == estimates.front().data);
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(cov->data.data_handle(), static_cast<Eigen::Index>(cov->data.extent(0)), static_cast<Eigen::Index>(cov->data.extent(1))) == estimates.front().data);
     MNE_COMPARE(cov->names.size(), static_cast<std::size_t>(estimates.front().data.rows()));
     m_lastNames = cov->names;
 }
@@ -467,7 +467,7 @@ void TestStatsCovarianceEstimation::testRaw()
     MNE_VERIFY(!empirical->loglik.has_value());
     const auto listed = std::ranges::find_if(estimates, [](const CovarianceEstimate& e) { return e.method == CovarianceMethod::Empirical; });
     MNE_VERIFY(listed != estimates.end());
-    MNE_VERIFY(empirical->data.trace() > listed->data.trace());
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(empirical->data.data_handle(), static_cast<Eigen::Index>(empirical->data.extent(0)), static_cast<Eigen::Index>(empirical->data.extent(1))).trace() > listed->data.trace());
 }
 
 //=============================================================================================================

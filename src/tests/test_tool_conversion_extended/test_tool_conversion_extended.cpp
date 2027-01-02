@@ -1414,7 +1414,7 @@ void TestToolConversionExtended::testConvertLspcovMatchesMneCovariance()
     MNE_COMPARE(cov.nfree, expected.nfree);
     MNE_VERIFY(cov.names == expected.names);
     MNE_VERIFY(cov.names == jsonStrings(m_oracle["lspcov"].to_object()["names"]));
-    MNE_VERIFY(allClose(cov.data, expected.data, 1e-12, 0.0));
+    MNE_VERIFY(allClose(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))), Eigen::Map<const Eigen::MatrixXd>(expected.data.data_handle(), static_cast<Eigen::Index>(expected.data.extent(0)), static_cast<Eigen::Index>(expected.data.extent(1))), 1e-12, 0.0));
 
     // The text output: two comment lines, then the matrix
     std::optional<std::string> text = mne::test::read_file(outPath("lspcov.txt"));
@@ -1426,7 +1426,7 @@ void TestToolConversionExtended::testConvertLspcovMatchesMneCovariance()
         const mne::StringList values = mne::split(lines[2 + i], '\t');
         MNE_COMPARE(values.size(), expected.dim);
         for (int j = 0; j < expected.dim; ++j)
-            MNE_VERIFY(std::abs(mne::to_double(values[j]).value_or(0.0) - expected.data(i, j)) <= 1e-8 * std::abs(expected.data(i, j)));
+            MNE_VERIFY(std::abs(mne::to_double(values[j]).value_or(0.0) - (expected.data[i, j])) <= 1e-8 * std::abs((expected.data[i, j])));
     }
 }
 

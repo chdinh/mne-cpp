@@ -137,8 +137,14 @@ std::vector<Projection> exgProjectors(const MatrixXd& data, const Info& info, do
     Evoked evoked;
     evoked.info = pickedInfo;
     evoked.nave = nave;
-    evoked.data = sum / nave;
-    evoked.times = RowVectorXf::LinSpaced(last - first + 1, static_cast<float>(first / sf), static_cast<float>(last / sf));
+    {
+        const Eigen::MatrixXd value = sum / nave;
+        evoked.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
+    {
+        const Eigen::RowVectorXf value = RowVectorXf::LinSpaced(last - first + 1, static_cast<float>(first / sf), static_cast<float>(last / sf));
+        evoked.times.assign(value.data(), value.data() + value.size());
+    }
     std::vector<Projection> exg = Projection::compute_from_evoked(evoked, p.nGrad, p.nMag, p.nEeg);
     for (Projection& proj : exg) {
         proj.desc = mode + "-" + proj.desc;

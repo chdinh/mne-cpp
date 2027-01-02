@@ -931,24 +931,25 @@ Covariance Forward::compute_depth_prior(const MatrixXd& Gain, const Info& gain_i
     wpp = t_w.array().pow(exp);
 
     Covariance depth_prior;
-    if (is_fixed_ori)
-        depth_prior.data = wpp;
-    else {
-        depth_prior.data.resize(wpp.rows() * 3, 1);
+    if (is_fixed_ori) {
+        const Eigen::MatrixXd value = wpp;
+        depth_prior.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    } else {
+        depth_prior.data = mne::Matrix<double>(wpp.rows() * 3, 1);
         std::int32_t idx = 0;
         double v;
         for (std::int32_t i = 0; i < wpp.rows(); ++i) {
             idx = i * 3;
             v = wpp[i];
-            depth_prior.data(idx, 0) = v;
-            depth_prior.data(idx + 1, 0) = v;
-            depth_prior.data(idx + 2, 0) = v;
+            depth_prior.data[idx, 0] = v;
+            depth_prior.data[idx + 1, 0] = v;
+            depth_prior.data[idx + 2, 0] = v;
         }
     }
 
     depth_prior.kind = FIFFV_MNE_DEPTH_PRIOR_COV;
     depth_prior.diag = true;
-    depth_prior.dim = depth_prior.data.rows();
+    depth_prior.dim = static_cast<std::int32_t>(depth_prior.data.extent(0));
     depth_prior.nfree = 1;
 
     return depth_prior;
@@ -981,15 +982,15 @@ Covariance Forward::compute_orient_prior(float loose)
     }
 
     Covariance orient_prior;
-    orient_prior.data = VectorXd::Ones(n_sources);
+    orient_prior.data = mne::filled_matrix<double>(static_cast<std::size_t>(n_sources), 1, 1.0);
     if (!is_fixed_ori && (0 <= loose && loose <= 1)) {
         Log::info("\tApplying loose dipole orientations. Loose value of {:f}.", loose);
         for (std::int32_t i = 0; i < n_sources; i += 3)
-            orient_prior.data.block(i, 0, 2, 1).array() *= loose;
+            Eigen::Map<Eigen::MatrixXd>(orient_prior.data.data_handle(), static_cast<Eigen::Index>(orient_prior.data.extent(0)), static_cast<Eigen::Index>(orient_prior.data.extent(1))).block(i, 0, 2, 1).array() *= loose;
 
         orient_prior.kind = FIFFV_MNE_ORIENT_PRIOR_COV;
         orient_prior.diag = true;
-        orient_prior.dim = orient_prior.data.size();
+        orient_prior.dim = static_cast<std::int32_t>(orient_prior.data.size());
         orient_prior.nfree = 1;
     }
     return orient_prior;
@@ -1193,7 +1194,7 @@ void Forward::prepare_forward(const Info& p_info,
     //   Omit the zeroes due to projection
     p_outNumNonZero = 0;
     VectorXi t_vecNonZero = VectorXi::Zero(n_chan);
-    for (std::int32_t i = 0; i < p_outNoiseCov.eig.rows(); ++i) {
+    for (std::int32_t i = 0; i < std::ssize(p_outNoiseCov.eig); ++i) {
         if (p_outNoiseCov.eig[i] > 0) {
             t_vecNonZero[p_outNumNonZero] = i;
             ++p_outNumNonZero;
@@ -1207,15 +1208,15 @@ void Forward::prepare_forward(const Info& p_info,
             // Rows of eigvec are the eigenvectors: one whitened component per non-zero eigenvalue (mne _get_whitener)
             p_outWhitener = MatrixXd(p_outNumNonZero, n_chan);
             for (std::int32_t i = 0; i < p_outNumNonZero; ++i)
-                p_outWhitener.row(i) = p_outNoiseCov.eigvec.row(t_vecNonZero[i]) / sqrt(p_outNoiseCov.eig(t_vecNonZero[i]));
+                p_outWhitener.row(i) = Eigen::Map<const Eigen::MatrixXd>(p_outNoiseCov.eigvec.data_handle(), static_cast<Eigen::Index>(p_outNoiseCov.eigvec.extent(0)), static_cast<Eigen::Index>(p_outNoiseCov.eigvec.extent(1))).row(t_vecNonZero[i]) / sqrt(p_outNoiseCov.eig[t_vecNonZero[i]]);
             Log::info("\tReducing data rank to {}.", p_outNumNonZero);
         } else {
             Log::info("Creating non pca whitener.");
             p_outWhitener = MatrixXd::Zero(n_chan, n_chan);
             for (std::int32_t i = 0; i < p_outNumNonZero; ++i)
-                p_outWhitener(t_vecNonZero[i], t_vecNonZero[i]) = 1.0 / sqrt(p_outNoiseCov.eig(t_vecNonZero[i]));
+                p_outWhitener(t_vecNonZero[i], t_vecNonZero[i]) = 1.0 / sqrt(p_outNoiseCov.eig[t_vecNonZero[i]]);
             // Rows of eigvec are the eigenvectors: W = diag(1/sqrt(eig)) * eigvec
-            p_outWhitener *= p_outNoiseCov.eigvec;
+            p_outWhitener *= Eigen::Map<const Eigen::MatrixXd>(p_outNoiseCov.eigvec.data_handle(), static_cast<Eigen::Index>(p_outNoiseCov.eigvec.extent(0)), static_cast<Eigen::Index>(p_outNoiseCov.eigvec.extent(1)));
         }
     }
 

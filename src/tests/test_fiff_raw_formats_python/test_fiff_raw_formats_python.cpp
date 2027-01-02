@@ -442,8 +442,8 @@ void TestFiffRawFormatsPython::measDataKeepsTrigger()
     MNE_COMPARE(meas.info.chs[sti].cal, 2.0f);
     VectorXd codes(8);
     codes << 0, 6, 6, 0, 0, 10, 10, 0;
-    MNE_COMPARE(meas.data.cols(), Index(8));
-    MNE_VERIFY((meas.data.row(sti).transpose() / meas.info.chs[sti].cal - codes / 2.0).cwiseAbs().maxCoeff() < 1e-6);
+    MNE_COMPARE(static_cast<Eigen::Index>(meas.data.extent(1)), Index(8));
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(meas.data.data_handle(), static_cast<Eigen::Index>(meas.data.extent(0)), static_cast<Eigen::Index>(meas.data.extent(1))).row(sti).transpose() / meas.info.chs[sti].cal - codes / 2.0).cwiseAbs().maxCoeff() < 1e-6);
 }
 
 //=============================================================================================================

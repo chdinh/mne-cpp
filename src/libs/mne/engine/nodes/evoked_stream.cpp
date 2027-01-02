@@ -626,7 +626,10 @@ void EvokedStream::publish() const
         for (const std::size_t i : order) {
             Evoked created;
             created.setInfo(*m_info);
-            created.times = m_times;
+            {
+                const Eigen::RowVectorXf value = m_times;
+                created.times.assign(value.data(), value.data() + value.size());
+            }
             created.first = -m_settings.pre_stim;
             created.last = m_settings.post_stim - 1;
             created.comment = std::to_string(m_averages[i].code);
@@ -641,14 +644,17 @@ void EvokedStream::publish() const
         }
         Evoked& evoked = m_evoked.evoked[k];
         evoked.nave = static_cast<int>(average.count);
-        evoked.data = average.sum / static_cast<double>(average.count);
+        if (std::cmp_not_equal(evoked.data.extent(0), average.sum.rows()) || std::cmp_not_equal(evoked.data.extent(1), average.sum.cols())) {
+            evoked.data = mne::Matrix<double>(static_cast<std::size_t>(average.sum.rows()), static_cast<std::size_t>(average.sum.cols()));
+        }
+        Eigen::Map<Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))) = average.sum / static_cast<double>(average.count); // in place, without allocation
         const auto& baseline = m_settings.baseline;
         evoked.baseline = baseline.value_or(std::pair(-1.0f, -1.0f));
         const auto [first, end] = run_baseline(baseline).columns;
         if (end > first) {
-            for (Index row = 0; row < evoked.data.rows(); ++row) {
+            for (Index row = 0; row < static_cast<Eigen::Index>(evoked.data.extent(0)); ++row) {
                 if (m_info->chs[static_cast<std::size_t>(row)].kind != FIFFV_STIM_CH) {
-                    evoked.data.row(row).array() -= evoked.data.row(row).segment(first, end - first).sum() / static_cast<double>(end - first);
+                    Eigen::Map<Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(row).array() -= Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(row).segment(first, end - first).sum() / static_cast<double>(end - first);
                 }
             }
         }
@@ -947,13 +953,19 @@ std::uint64_t EvokedStream::latest(EvokedSet& evoked) const
         }
         Evoked response;
         response.setInfo(*m_info);
-        response.times = m_times;
+        {
+            const Eigen::RowVectorXf value = m_times;
+            response.times.assign(value.data(), value.data() + value.size());
+        }
         response.first = -m_settings.pre_stim;
         response.last = m_settings.post_stim - 1;
         response.comment = std::to_string(published.codes[i]);
         response.nave = published.nave[i];
         response.baseline = published.baseline;
-        response.data = std::move(published.data[i]);
+        {
+            const Eigen::MatrixXd value = std::move(published.data[i]);
+            response.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         evoked.evoked.push_back(std::move(response));
     }
     return version;

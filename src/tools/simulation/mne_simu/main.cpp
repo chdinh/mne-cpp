@@ -185,8 +185,8 @@ int main(int argc, char* argv[])
         if (!covariance)
             return parser.fail(covariance.error());
         const auto& cov = *covariance;
-        if (cov.dim <= 0 || std::ssize(cov.names) != cov.dim || !cov.data.allFinite() ||
-            (cov.diag ? cov.data.size() != cov.dim : cov.data.rows() != cov.dim || cov.data.cols() != cov.dim))
+        if (cov.dim <= 0 || std::ssize(cov.names) != cov.dim || !Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))).allFinite() ||
+            (cov.diag ? std::ssize(cov.data) != cov.dim : static_cast<Eigen::Index>(cov.data.extent(0)) != cov.dim || static_cast<Eigen::Index>(cov.data.extent(1)) != cov.dim))
             return parser.fail("format", "Expected a finite covariance with one channel name per row.");
         std::vector<int> index(n);
         std::vector<double> sigma(n);
@@ -197,7 +197,7 @@ int main(int argc, char* argv[])
                 return parser.fail("format", std::format("Missing or repeated covariance channel {}.", info.ch_names[i]));
             index[i] = row;
             selected[row] = true;
-            const double variance = cov.diag ? cov.data.data()[row] : cov.data(row, row);
+            const double variance = cov.diag ? cov.data.data_handle()[row] : cov.data[row, row];
             if (variance < 0)
                 return parser.fail("format", "Negative noise variance.");
             sigma[i] = std::sqrt(variance);
@@ -207,7 +207,7 @@ int main(int argc, char* argv[])
         Vector<double> eigenvalues(n);
         for (std::size_t i = 0; i < n; ++i)
             for (std::size_t j = 0; j < n; ++j) {
-                const double value = cov.diag ? (i == j ? cov.data.data()[index[i]] : 0) : cov.data(index[i], index[j]);
+                const double value = cov.diag ? (i == j ? cov.data.data_handle()[index[i]] : 0) : cov.data[index[i], index[j]];
                 const double denom = sigma[i] * sigma[j];
                 if (denom == 0 && value != 0)
                     return parser.fail("format", "Nonzero covariance with a zero-variance channel.");

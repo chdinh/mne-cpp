@@ -32,7 +32,12 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
+#include <cstddef>
 #include <memory>
+#include <span>
+#include <stdexcept>
+#include <string>
 #include <vector>
 #include <utility>
 #include <cmath>
@@ -46,7 +51,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
@@ -63,28 +67,6 @@ Evoked::Evoked()
 
 //=============================================================================================================
 
-Evoked::Evoked(const Evoked& p_Evoked)
-: info(p_Evoked.info)
-, nave(p_Evoked.nave)
-, aspect_kind(p_Evoked.aspect_kind)
-, first(p_Evoked.first)
-, last(p_Evoked.last)
-, comment(p_Evoked.comment)
-, times(p_Evoked.times)
-, data(p_Evoked.data)
-, proj(p_Evoked.proj)
-, baseline(p_Evoked.baseline)
-{
-}
-
-//=============================================================================================================
-
-Evoked::~Evoked()
-{
-}
-
-//=============================================================================================================
-
 void Evoked::clear()
 {
     info.clear();
@@ -93,9 +75,10 @@ void Evoked::clear()
     first = -1;
     last = -1;
     comment.clear();
-    times = RowVectorXf();
-    data = MatrixXd();
+    times.clear();
+    data = {};
     proj = {};
+    baseline = {-1.0f, -1.0f};
 }
 
 //=============================================================================================================
@@ -120,16 +103,13 @@ Evoked Evoked::pick_channels(const StringList& include,
     //
     //   Create the reduced data set
     //
-    MatrixXd selBlock = MatrixXd::Zero(std::ssize(sel), res.data.cols());
-    for (std::int32_t l = 0; l < std::ssize(sel); ++l) {
-        if (sel[l] < res.data.rows()) {
-            selBlock.block(l, 0, 1, selBlock.cols()) = res.data.block(sel[l], 0, 1, selBlock.cols());
-        } else {
-            Log::warning("Evoked::pick_channels - Warning : Selected channel index out of bound.\n");
+    check_picks(sel, data.extent(0), "Evoked::pick_channels");
+    res.data = mne::Matrix<double>(sel.size(), data.extent(1));
+    for (std::size_t t = 0; t < data.extent(1); ++t) {
+        for (std::size_t row = 0; row < sel.size(); ++row) {
+            res.data[row, t] = data[static_cast<std::size_t>(sel[row]), t];
         }
     }
-    res.data.resize(std::ssize(sel), res.data.cols());
-    res.data = selBlock;
 
     return res;
 }
@@ -145,21 +125,21 @@ mne::Expected<Evoked> Evoked::crop(double tmin, double tmax) const
     const double sfreq = info.sfreq;
     const double from = std::round(tmin * sfreq) / sfreq - 0.5 / sfreq;
     const double to = std::round(tmax * sfreq) / sfreq + 0.5 / sfreq;
-    Eigen::Index begin = 0;
+    std::size_t begin = 0;
     while (begin < times.size() && times[begin] < from) {
         ++begin;
     }
-    Eigen::Index end = begin;
+    std::size_t end = begin;
     while (end < times.size() && times[end] <= to) {
         ++end;
     }
     if (end == begin) {
         return mne::fail(mne::ErrorCode::InvalidArgument, "no samples remain between tmin {} and tmax {} (the data span {} to {} s)", tmin, tmax,
-                         times.size() > 0 ? times[0] : 0.0f, times.size() > 0 ? times[times.size() - 1] : 0.0f);
+                         times.empty() ? 0.0f : times.front(), times.empty() ? 0.0f : times.back());
     }
     Evoked res(*this);
-    res.data = data.middleCols(begin, end - begin);
-    res.times = times.segment(begin, end - begin);
+    res.data = to_matrix(columns(data, begin, end - begin));
+    res.times.assign(times.begin() + static_cast<std::ptrdiff_t>(begin), times.begin() + static_cast<std::ptrdiff_t>(end));
     res.first = first + static_cast<std::int32_t>(begin);
     res.last = res.first + static_cast<std::int32_t>(end - begin) - 1;
     return res;
@@ -196,28 +176,22 @@ void Evoked::setInfo(const Info& p_info,
 
 //=============================================================================================================
 
-Evoked& Evoked::operator+=(const MatrixXd& newData)
+Evoked& Evoked::operator+=(MatrixView<const double> newData)
 {
-    //Init matrix if necessary
-    if (nave == -1 || nave == 0) {
-        data = MatrixXd::Zero(newData.rows(), newData.cols());
+    if (nave <= 0) {
+        data = mne::Matrix<double>(newData.extent(0), newData.extent(1));
+        nave = 0;
     }
-
-    if (data.cols() == newData.cols() && data.rows() == newData.rows()) {
-        //Revert old averaging
-        data = data * nave;
-
-        //Do new averaging
-        data += newData;
-        if (nave <= 0) {
-            nave = 1;
-        } else {
-            nave++;
+    if (data.extent(0) != newData.extent(0) || data.extent(1) != newData.extent(1)) {
+        throw std::invalid_argument(std::format("Evoked: {} x {} values cannot be added to an average of {} x {}", newData.extent(0), newData.extent(1), data.extent(0), data.extent(1)));
+    }
+    const auto before = static_cast<double>(nave);
+    ++nave;
+    for (std::size_t t = 0; t < data.extent(1); ++t) {
+        for (std::size_t channel = 0; channel < data.extent(0); ++channel) {
+            data[channel, t] = (data[channel, t] * before + newData[channel, t]) / static_cast<double>(nave);
         }
-
-        data /= nave;
     }
-
     return *this;
 }
 
@@ -225,42 +199,41 @@ Evoked& Evoked::operator+=(const MatrixXd& newData)
 
 Evoked Evoked::combine(const std::vector<Evoked>& evokeds, CombineWeights weights)
 {
-    VectorXd w(evokeds.size());
+    std::vector<double> w;
     double naveSum = 0.0;
     for (const Evoked& e : evokeds) {
         naveSum += e.nave;
     }
-    for (int i = 0; i < std::ssize(evokeds); ++i) {
-        w(i) = weights == CombineWeights::Nave ? evokeds[i].nave / naveSum
-                                               : 1.0 / static_cast<double>(evokeds.size());
+    for (const Evoked& e : evokeds) {
+        w.push_back(weights == CombineWeights::Nave ? e.nave / naveSum : 1.0 / static_cast<double>(evokeds.size()));
     }
     return combine(evokeds, w);
 }
 
 //=============================================================================================================
 
-Evoked Evoked::combine(const std::vector<Evoked>& evokeds, const VectorXd& weights)
+Evoked Evoked::combine(const std::vector<Evoked>& evokeds, std::span<const double> weights)
 {
-    if (evokeds.empty() || weights.size() != std::ssize(evokeds)) {
+    if (evokeds.empty() || weights.size() != evokeds.size()) {
         Log::warning("[Evoked::combine] weights must be the same size as the evoked list.");
         return Evoked();
     }
     const Evoked& ref = evokeds.front();
     for (const Evoked& e : evokeds) {
-        if (e.info.ch_names != ref.info.ch_names || e.times.size() != ref.times.size() || (e.times - ref.times).cwiseAbs().maxCoeff() > 1e-6f) {
+        if (e.info.ch_names != ref.info.ch_names || !std::ranges::equal(e.times, ref.times, [](float a, float b) { return std::abs(a - b) <= 1e-6f; }) || e.data.extent(0) != ref.data.extent(0) || e.data.extent(1) != ref.data.extent(1)) {
             Log::warning("[Evoked::combine] All evoked data must have the same channels and times.");
             return Evoked();
         }
     }
 
     Evoked res(ref);
-    res.data = MatrixXd::Zero(ref.data.rows(), ref.data.cols());
+    res.data = mne::Matrix<double>(ref.data.extent(0), ref.data.extent(1));
     double invNave = 0.0;
     std::string comment;
     for (int i = 0; i < std::ssize(evokeds); ++i) {
         const Evoked& e = evokeds[i];
-        const double w = weights(i);
-        res.data += w * e.data;
+        const double w = weights[static_cast<std::size_t>(i)];
+        std::transform(res.data.data_handle(), res.data.data_handle() + res.data.size(), e.data.data_handle(), res.data.data_handle(), [w](double sum, double value) { return sum + w * value; });
         invNave += w * w / e.nave;
         for (const std::string& bad : e.info.bads) {
             if (!mne::has_channel(res.info.bads, bad)) {
@@ -280,6 +253,10 @@ Evoked Evoked::combine(const std::vector<Evoked>& evokeds, const VectorXd& weigh
     for (std::size_t at = comment.find(" - - "); at != std::string::npos; at = comment.find(" - - ", at + 3)) {
         comment.replace(at, 5, " + ");
     }
+    if (!(invNave > 0.0) || !std::isfinite(invNave)) {
+        Log::warning("[Evoked::combine] The weights are all zero, or an evoked data set averages no epochs.");
+        return Evoked();
+    }
     res.comment = std::move(comment);
     res.nave = static_cast<std::int32_t>(std::lround(1.0 / invNave));
     return res;
@@ -297,7 +274,6 @@ void Evoked::applyBaselineCorrection(std::pair<float, float>& p_baseline)
 
     // Run baseline correction
     Log::info("Applying baseline correction ... (mode: mean)\n");
-    static_assert(!decltype(data)::IsRowMajor);
-    Numerics::rescale(MatrixView<double>(data.data(), data.rows(), data.cols()), {this->times.data(), static_cast<std::size_t>(this->times.size())}, p_baseline, "mean");
+    Numerics::rescale(data.view(), times, p_baseline, "mean");
     this->baseline = p_baseline;
 }

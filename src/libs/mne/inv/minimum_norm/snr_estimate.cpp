@@ -60,7 +60,7 @@ void SNREstimate::computeRegularization(const InverseOperator& inv, const Matrix
     datap = Eigen::Map<const Eigen::MatrixXd>(inv.eigen_fields.data.data_handle(), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(1))) * white;
 
     // Projected-out channels give zero noise eigenvalues; only the others count.
-    const int rank = inv.noise_cov.diag ? inv.noise_cov.dim : static_cast<int>((inv.noise_cov.eig.array() > 0).count());
+    const int rank = inv.noise_cov.diag ? inv.noise_cov.dim : static_cast<int>((Eigen::Map<const Eigen::VectorXd>(inv.noise_cov.eig.data(), std::ssize(inv.noise_cov.eig)).array() > 0).count());
     const int ncomp = std::min(rank, static_cast<int>(inv.sing.size()));
     SNR = white.colwise().squaredNorm().transpose() / rank;
 
@@ -107,9 +107,9 @@ void SNREstimate::computePredicted(const InverseOperator& inv)
     }
     const MatrixXd white = Eigen::Map<const Eigen::MatrixXd>(inv.eigen_fields.data.data_handle(), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(1))).transpose() * weighted;
     if (inv.noise_cov.diag) {
-        predicted = inv.noise_cov.data.col(0).cwiseSqrt().asDiagonal() * white;
+        predicted = Eigen::Map<const Eigen::MatrixXd>(inv.noise_cov.data.data_handle(), static_cast<Eigen::Index>(inv.noise_cov.data.extent(0)), static_cast<Eigen::Index>(inv.noise_cov.data.extent(1))).col(0).cwiseSqrt().asDiagonal() * white;
     } else {
         // Colorer C^(1/2) = eigvec^T sqrt(eig), the rows of eigvec being the eigenvectors.
-        predicted = inv.noise_cov.eigvec.transpose() * (inv.noise_cov.eig.cwiseMax(0.0).cwiseSqrt().asDiagonal() * white);
+        predicted = Eigen::Map<const Eigen::MatrixXd>(inv.noise_cov.eigvec.data_handle(), static_cast<Eigen::Index>(inv.noise_cov.eigvec.extent(0)), static_cast<Eigen::Index>(inv.noise_cov.eigvec.extent(1))).transpose() * (Eigen::Map<const Eigen::VectorXd>(inv.noise_cov.eig.data(), std::ssize(inv.noise_cov.eig)).cwiseMax(0.0).cwiseSqrt().asDiagonal() * white);
     }
 }

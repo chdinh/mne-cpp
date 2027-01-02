@@ -269,12 +269,12 @@ Expected<RasterImage> evoked_preview(const InspectLibraryItem& item, int width, 
     if (!evoked) {
         return std::unexpected(evoked.error());
     }
-    const std::vector<Band> bands = bands_of(evoked->info, evoked->data);
+    const std::vector<Band> bands = bands_of(evoked->info, Eigen::Map<const Eigen::MatrixXd>(evoked->data.data_handle(), static_cast<Eigen::Index>(evoked->data.extent(0)), static_cast<Eigen::Index>(evoked->data.extent(1))));
     if (bands.empty() || evoked->times.size() < 2) {
         return fail(ErrorCode::NotFound, "{} has no good channel to draw", utf8_from_path(item.path.filename()));
     }
     std::optional<Eigen::Index> zero;
-    for (Eigen::Index i = 0; i + 1 < evoked->times.size(); ++i) {
+    for (Eigen::Index i = 0; i + 1 < std::ssize(evoked->times); ++i) {
         if (evoked->times[i] <= 0.0f && evoked->times[i + 1] > 0.0f) {
             zero = i + 1;
         }

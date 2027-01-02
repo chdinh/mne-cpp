@@ -233,19 +233,12 @@ std::vector<int> event_codes(const Eigen::MatrixXd& data, Eigen::Index row)
 }
 
 /** Whether @p a and @p b hold the same doubles bit for bit. */
-bool same_bits(const Eigen::Ref<const Eigen::MatrixXd>& a, const Eigen::Ref<const Eigen::MatrixXd>& b)
+bool same_bits(mne::MatrixView<const double> a, mne::MatrixView<const double> b)
 {
-    if (a.rows() != b.rows() || a.cols() != b.cols()) {
-        return false;
-    }
-    for (Eigen::Index c = 0; c < a.cols(); ++c) {
-        for (Eigen::Index r = 0; r < a.rows(); ++r) {
-            if (std::bit_cast<std::uint64_t>(a(r, c)) != std::bit_cast<std::uint64_t>(b(r, c))) {
-                return false;
-            }
-        }
-    }
-    return true;
+    const auto bits = [](double value) {
+        return std::bit_cast<std::uint64_t>(value);
+    };
+    return a.extents() == b.extents() && std::ranges::equal(std::span(a.data_handle(), a.size()), std::span(b.data_handle(), b.size()), {}, bits, bits);
 }
 
 bool bit_identical(const EvokedSet& a, const EvokedSet& b)
@@ -436,7 +429,7 @@ int main(int argc, char* argv[])
     OperationRegistry::instance().register_op(peakSchema);
     OperationRegistry::instance().register_op_func("ex_evoked_peak", [](const PortValues& inputs, const JSONObject&) -> PortValues {
         const auto& evoked = std::any_cast<const std::shared_ptr<const Evoked>&>(inputs.at("evoked"));
-        return {{"peak", evoked->data.cwiseAbs().maxCoeff()}};
+        return {{"peak", Eigen::Map<const Eigen::MatrixXd>(evoked->data.data_handle(), static_cast<Eigen::Index>(evoked->data.extent(0)), static_cast<Eigen::Index>(evoked->data.extent(1))).cwiseAbs().maxCoeff()}};
     });
     const DataHandle response = engine.put("first_event", std::make_shared<const Evoked>(liveAverage->evoked().evoked.front()));
     const auto peak = engine.dispatch({.command = "ex_evoked_peak", .inputs = {{"evoked", response}}, .id = "peak"});
@@ -590,9 +583,9 @@ int main(int argc, char* argv[])
     const Evoked& liveEvoked = liveAverage->evoked().evoked.front();
     Eigen::Index channel = 0;
     double largest = 0.0;
-    for (Eigen::Index row = 0; row < offlineEvoked.data.rows(); ++row) {
-        if (raw->info.chs[static_cast<std::size_t>(row)].kind == FIFFV_EEG_CH && offlineEvoked.data.row(row).cwiseAbs().maxCoeff() > largest) {
-            largest = offlineEvoked.data.row(row).cwiseAbs().maxCoeff();
+    for (Eigen::Index row = 0; row < static_cast<Eigen::Index>(offlineEvoked.data.extent(0)); ++row) {
+        if (raw->info.chs[static_cast<std::size_t>(row)].kind == FIFFV_EEG_CH && Eigen::Map<const Eigen::MatrixXd>(offlineEvoked.data.data_handle(), static_cast<Eigen::Index>(offlineEvoked.data.extent(0)), static_cast<Eigen::Index>(offlineEvoked.data.extent(1))).row(row).cwiseAbs().maxCoeff() > largest) {
+            largest = Eigen::Map<const Eigen::MatrixXd>(offlineEvoked.data.data_handle(), static_cast<Eigen::Index>(offlineEvoked.data.extent(0)), static_cast<Eigen::Index>(offlineEvoked.data.extent(1))).row(row).cwiseAbs().maxCoeff();
             channel = row;
         }
     }
@@ -605,9 +598,9 @@ int main(int argc, char* argv[])
     std::vector<double> liveTrace(ms.size());
     for (std::size_t i = 0; i < ms.size(); ++i) {
         const auto column = static_cast<Eigen::Index>(i);
-        ms[i] = 1000.0 * offlineEvoked.times(column);
-        offlineTrace[i] = scale * offlineEvoked.data(channel, column);
-        liveTrace[i] = scale * liveEvoked.data(channel, column);
+        ms[i] = 1000.0 * offlineEvoked.times[column];
+        offlineTrace[i] = scale * offlineEvoked.data[channel, column];
+        liveTrace[i] = scale * liveEvoked.data[channel, column];
     }
     const std::string& channelName = raw->info.ch_names[static_cast<std::size_t>(channel)];
     const viz::FontTextMetrics metrics(viz::FontLibrary::shared());

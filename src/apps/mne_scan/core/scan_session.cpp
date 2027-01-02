@@ -3068,11 +3068,11 @@ EngineExpected<JSONObject> ScanSession::result(std::string_view node, std::strin
         for (const Evoked& response : set.evoked) {
             list.append(CBORMap{{"comment", response.comment},
                                 {"nave", static_cast<std::int64_t>(response.nave)},
-                                {"tmin", response.times.size() > 0 ? static_cast<double>(response.times(0)) : 0.0},
+                                {"tmin", response.times.size() > 0 ? static_cast<double>(response.times.front()) : 0.0},
                                 {"sfreq", static_cast<double>(response.info.sfreq)},
-                                {"rows", static_cast<std::int64_t>(response.data.rows())},
-                                {"cols", static_cast<std::int64_t>(response.data.cols())},
-                                {"data", matrix_bytes(response.data)}});
+                                {"rows", static_cast<std::int64_t>(response.data.extent(0))},
+                                {"cols", static_cast<std::int64_t>(response.data.extent(1))},
+                                {"data", matrix_bytes(Eigen::Map<const Eigen::MatrixXd>(response.data.data_handle(), static_cast<Eigen::Index>(response.data.extent(0)), static_cast<Eigen::Index>(response.data.extent(1))))}});
         }
         data = CBORMap{{"kind", "evoked"}, {"channels", CBORArray::from_string_list(set.info.ch_names)}, {"evoked", list}};
     } else if (const auto covariance = std::dynamic_pointer_cast<CovarianceStream>(instance); covariance && name == "covariance") {
@@ -3081,9 +3081,9 @@ EngineExpected<JSONObject> ScanSession::result(std::string_view node, std::strin
         data = CBORMap{{"kind", "covariance"},
                        {"channels", CBORArray::from_string_list(cov.names)},
                        {"nfree", static_cast<std::int64_t>(cov.nfree)},
-                       {"rows", static_cast<std::int64_t>(cov.data.rows())},
-                       {"cols", static_cast<std::int64_t>(cov.data.cols())},
-                       {"data", matrix_bytes(cov.data)}};
+                       {"rows", static_cast<std::int64_t>(cov.data.extent(0))},
+                       {"cols", static_cast<std::int64_t>(cov.data.extent(1))},
+                       {"data", matrix_bytes(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))))}};
     } else if (const auto head = std::dynamic_pointer_cast<HeadPositionStream>(instance); head && name == "head_position") {
         HeadPositionStream::Published fit;
         const std::uint64_t version = head->latest(fit);

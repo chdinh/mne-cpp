@@ -26,6 +26,7 @@
 #include "inv_global.h"
 #include <mne/base/error.h>
 #include <mne/base/string_utils.h>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -135,7 +136,7 @@ public:
      *
      * @since 3.0.0
      */
-    [[nodiscard]] mne::Expected<Eigen::MatrixXd> apply(const Eigen::MatrixXd& data, const StringList& rowNames) const;
+    [[nodiscard]] mne::Expected<mne::Matrix<double>> apply(mne::MatrixView<const double> data, const StringList& rowNames) const;
 
 private:
     StringList m_channels;    /**< The whitened channels. */

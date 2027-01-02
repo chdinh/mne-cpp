@@ -201,8 +201,8 @@ Evoked mne::simulate_evoked(
     if (evoked.data.size() == 0)
         return evoked;
 
-    const int nChan = static_cast<int>(evoked.data.rows());
-    const int nTimes = static_cast<int>(evoked.data.cols());
+    const int nChan = static_cast<int>(static_cast<Eigen::Index>(evoked.data.extent(0)));
+    const int nTimes = static_cast<int>(static_cast<Eigen::Index>(evoked.data.extent(1)));
 
     // Add noise from covariance
     if (noiseCov.data.size() > 0) {
@@ -213,7 +213,7 @@ Evoked mne::simulate_evoked(
             return evoked;
         }
         const Covariance prepared = noiseCov.prepare_noise_cov(evoked.info, evoked.info.ch_names);
-        const MatrixXd sqrtCov = prepared.eigvec.transpose() * prepared.eig.cwiseMax(0.0).cwiseSqrt().asDiagonal();
+        const MatrixXd sqrtCov = Eigen::Map<const Eigen::MatrixXd>(prepared.eigvec.data_handle(), static_cast<Eigen::Index>(prepared.eigvec.extent(0)), static_cast<Eigen::Index>(prepared.eigvec.extent(1))).transpose() * Eigen::Map<const Eigen::VectorXd>(prepared.eig.data(), std::ssize(prepared.eig)).cwiseMax(0.0).cwiseSqrt().asDiagonal();
 
         std::mt19937 gen(seed);
         MatrixXd noise(nChan, nTimes);
@@ -224,7 +224,7 @@ Evoked mne::simulate_evoked(
         }
 
         double scaleFactor = 1.0 / std::sqrt(static_cast<double>(nave));
-        evoked.data += sqrtCov * noise * scaleFactor;
+        Eigen::Map<Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))) += sqrtCov * noise * scaleFactor;
     }
 
     evoked.nave = nave;

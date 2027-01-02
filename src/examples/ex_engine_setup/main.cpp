@@ -94,10 +94,10 @@ bool bit_identical(const EvokedSet& a, const EvokedSet& b)
         return false;
     }
     for (std::size_t i = 0; i < a.evoked.size(); ++i) {
-        const Eigen::MatrixXd& x = a.evoked[i].data;
-        const Eigen::MatrixXd& y = b.evoked[i].data;
+        const mne::Matrix<double>& x = a.evoked[i].data;
+        const mne::Matrix<double>& y = b.evoked[i].data;
         if (a.evoked[i].nave != b.evoked[i].nave || x.size() != y.size() ||
-            !std::equal(x.data(), x.data() + x.size(), y.data(), [](double u, double v) { return std::bit_cast<std::uint64_t>(u) == std::bit_cast<std::uint64_t>(v); })) {
+            !std::equal(x.data_handle(), x.data_handle() + x.size(), y.data_handle(), [](double u, double v) { return std::bit_cast<std::uint64_t>(u) == std::bit_cast<std::uint64_t>(v); })) {
             return false;
         }
     }
@@ -291,9 +291,9 @@ int main(int argc, char* argv[])
     Eigen::Index channel = 0;
     double largest = 0.0;
     const Evoked& alpha = parallel->node_as<EvokedStream>("alpha_average")->evoked().evoked.front();
-    for (Eigen::Index row = 0; row < alpha.data.rows(); ++row) {
-        if (raw->info.chs[static_cast<std::size_t>(row)].kind == FIFFV_EEG_CH && alpha.data.row(row).cwiseAbs().maxCoeff() > largest) {
-            largest = alpha.data.row(row).cwiseAbs().maxCoeff();
+    for (Eigen::Index row = 0; row < static_cast<Eigen::Index>(alpha.data.extent(0)); ++row) {
+        if (raw->info.chs[static_cast<std::size_t>(row)].kind == FIFFV_EEG_CH && Eigen::Map<const Eigen::MatrixXd>(alpha.data.data_handle(), static_cast<Eigen::Index>(alpha.data.extent(0)), static_cast<Eigen::Index>(alpha.data.extent(1))).row(row).cwiseAbs().maxCoeff() > largest) {
+            largest = Eigen::Map<const Eigen::MatrixXd>(alpha.data.data_handle(), static_cast<Eigen::Index>(alpha.data.extent(0)), static_cast<Eigen::Index>(alpha.data.extent(1))).row(row).cwiseAbs().maxCoeff();
             channel = row;
         }
     }
@@ -310,8 +310,8 @@ int main(int argc, char* argv[])
         std::vector<double> ms(static_cast<std::size_t>(evoked.times.size()));
         std::vector<double> trace(ms.size());
         for (std::size_t i = 0; i < ms.size(); ++i) {
-            ms[i] = 1000.0 * evoked.times(static_cast<Eigen::Index>(i));
-            trace[i] = scale * evoked.data(channel, static_cast<Eigen::Index>(i));
+            ms[i] = 1000.0 * evoked.times[static_cast<Eigen::Index>(i)];
+            trace[i] = scale * evoked.data[channel, static_cast<Eigen::Index>(i)];
         }
         chart.add_series(ms, trace, std::format("{} {}-{} Hz", kBands[b].first, kBands[b].second.first, kBands[b].second.second), colors[b]);
     }

@@ -261,7 +261,7 @@ int main(int argc, char* argv[])
 
     //! [inv_lcmv_usage]
     Covariance dataCov = noiseCov; // noise plus the two sources
-    dataCov.data += g1 * g1.transpose() + g2 * g2.transpose();
+    Eigen::Map<Eigen::MatrixXd>(dataCov.data.data_handle(), static_cast<Eigen::Index>(dataCov.data.extent(0)), static_cast<Eigen::Index>(dataCov.data.extent(1))) += g1 * g1.transpose() + g2 * g2.transpose();
     const Beamformer lcmv = LCMV::makeLCMV(info, fwd, dataCov, 0.05, noiseCov,
                                            BeamformerPickOri::MaxPower, BeamformerWeightNorm::UnitNoiseGain);
     const VectorXd lcmvPower = LCMV::applyLCMVCov(dataCov, lcmv).data.col(0); // one value per source
@@ -292,10 +292,10 @@ int main(int argc, char* argv[])
         measured.col(t) = g1 * std::sin(0.21 * t) + g2 * std::sin(0.53 * t + 0.4);
     std::vector<MUSICDipolePair<double>> pairs;
     RAPMUSIC rap(fwd, false, 1, 0.5); // one correlated pair, subspace correlation >= 0.5
-    rap.calculateInverse(measured, pairs);
+    rap.calculateInverse(mne::MatrixView<const double>(measured.data(), static_cast<std::size_t>(measured.rows()), static_cast<std::size_t>(measured.cols())), pairs);
     std::vector<MUSICDipolePair<double>> powellPairs;
     PowellRAPMUSIC pwlRap(fwd, false, 1, 0.5); // Powell coordinate search: far fewer pairs, may stop at a local optimum
-    pwlRap.calculateInverse(measured, powellPairs);
+    pwlRap.calculateInverse(mne::MatrixView<const double>(measured.data(), static_cast<std::size_t>(measured.rows()), static_cast<std::size_t>(measured.cols())), powellPairs);
     //! [inv_rap_music_usage]
     ok &= expect(pairs.size() == 1 && isPair(pairs[0], 10, 50) && pairs[0].m_vCorrelation > 1.0 - 1e-6 && powellPairs.size() == 1 && powellPairs[0].m_vCorrelation > 0.99,
                  std::format("RAPMUSIC/PowellRAPMUSIC/MUSICDipolePair: the exhaustive scan finds sources 10 and 50 (correlation 1), Powell a pair at {:.4f}", powellPairs.empty() ? 0.0 : powellPairs[0].m_vCorrelation));
@@ -303,8 +303,14 @@ int main(int argc, char* argv[])
     //! [inv_trap_music_usage]
     // The same field as an evoked response: TRAP-MUSIC as mne.beamformer.trap_music, whitened with the noise covariance
     Evoked field = evoked;
-    field.data = measured;
-    field.times = RowVectorXf::LinSpaced(nSamples, 0.0F, static_cast<float>(nSamples - 1) / info.sfreq);
+    {
+        const Eigen::MatrixXd value = measured;
+        field.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
+    {
+        const Eigen::RowVectorXf value = RowVectorXf::LinSpaced(nSamples, 0.0F, static_cast<float>(nSamples - 1) / info.sfreq);
+        field.times.assign(value.data(), value.data() + value.size());
+    }
     field.first = 0;
     field.last = nSamples - 1;
     const Expected<MusicDipoles> trap = fit_music_dipoles(fwd, field, noiseCov, 2, MusicScan::Trap); // the dipoles one at a time

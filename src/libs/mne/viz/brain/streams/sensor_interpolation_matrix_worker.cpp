@@ -76,7 +76,7 @@ void SensorInterpolationMatrixWorker::setEvoked(const Evoked& evoked)
 {
     std::scoped_lock locker(m_mutex);
     m_evoked = evoked;
-    m_hasEvoked = (evoked.data.rows() > 0 && evoked.data.cols() > 0);
+    m_hasEvoked = (static_cast<Eigen::Index>(evoked.data.extent(0)) > 0 && static_cast<Eigen::Index>(evoked.data.extent(1)) > 0);
 }
 
 //=============================================================================================================

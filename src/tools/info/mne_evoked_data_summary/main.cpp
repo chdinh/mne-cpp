@@ -146,8 +146,8 @@ int main(int argc, char* argv[])
         Log::info("  Type       : {}", evoked.aspectKindToString());
         Log::info("  Nave       : {}", evoked.nave);
 
-        float tmin = evoked.times.size() > 0 ? evoked.times(0) : 0.0f;
-        float tmax = evoked.times.size() > 0 ? evoked.times(evoked.times.size() - 1) : 0.0f;
+        float tmin = evoked.times.size() > 0 ? evoked.times[0] : 0.0f;
+        float tmax = evoked.times.size() > 0 ? evoked.times[evoked.times.size() - 1] : 0.0f;
         Log::info("  Time range : {:.3f} to {:.3f} s", tmin, tmax);
         Log::info("  Channels   : {}", evoked.info.nchan);
 

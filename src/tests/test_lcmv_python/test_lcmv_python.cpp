@@ -153,12 +153,18 @@ void TestLCMVPython::initTestCase()
     const VectorXd g1 = G.col(300) * 20e-9;
     const VectorXd g2 = G.col(15002) * 30e-9;
     m_dataCov = m_noiseCov;
-    m_dataCov.data += g1 * g1.transpose() + g2 * g2.transpose();
+    Eigen::Map<Eigen::MatrixXd>(m_dataCov.data.data_handle(), static_cast<Eigen::Index>(m_dataCov.data.extent(0)), static_cast<Eigen::Index>(m_dataCov.data.extent(1))) += g1 * g1.transpose() + g2 * g2.transpose();
 
     MatrixXd data(305, 3);
     data << g1, g2, g1 + g2;
-    m_evoked.data = data;
-    m_evoked.times = RowVectorXf::LinSpaced(3, 0.0f, 2.0f / static_cast<float>(m_info.sfreq));
+    {
+        const Eigen::MatrixXd value = data;
+        m_evoked.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
+    {
+        const Eigen::RowVectorXf value = RowVectorXf::LinSpaced(3, 0.0f, 2.0f / static_cast<float>(m_info.sfreq));
+        m_evoked.times.assign(value.data(), value.data() + value.size());
+    }
 }
 
 //=============================================================================================================
@@ -299,9 +305,12 @@ void TestLCMVPython::timeCoursesMatch()
     }
 
     // Evoked channels are matched to the filter by name, as mne's apply_lcmv, whatever their order
-    MNE_COMPARE(filters.chNames.size(), m_evoked.data.rows());
+    MNE_COMPARE(filters.chNames.size(), static_cast<Eigen::Index>(m_evoked.data.extent(0)));
     Evoked reordered = m_evoked;
-    reordered.data = m_evoked.data.colwise().reverse();
+    {
+        const Eigen::MatrixXd value = Eigen::Map<const Eigen::MatrixXd>(m_evoked.data.data_handle(), static_cast<Eigen::Index>(m_evoked.data.extent(0)), static_cast<Eigen::Index>(m_evoked.data.extent(1))).colwise().reverse();
+        reordered.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     std::reverse(reordered.info.ch_names.begin(), reordered.info.ch_names.end());
     MNE_VERIFY(LCMV::applyLCMV(reordered, filters).data.isApprox(stcs[0].data));
 
@@ -386,7 +395,10 @@ void TestLCMVPython::rejectsInvalidInput()
     MNE_VERIFY(!LCMV::makeLCMV(m_info, Forward(), m_dataCov, 0.05, m_noiseCov).isValid());
     MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "LCMV::makeLCMV - Forward solution has no gain matrix!"), capture.dump().c_str());
     Covariance smallCov = m_dataCov;
-    smallCov.data = smallCov.data.topLeftCorner(10, 10).eval(); // resizing frees the block being read
+    {
+        const Eigen::MatrixXd value = Eigen::Map<const Eigen::MatrixXd>(smallCov.data.data_handle(), static_cast<Eigen::Index>(smallCov.data.extent(0)), static_cast<Eigen::Index>(smallCov.data.extent(1))).topLeftCorner(10, 10).eval();
+        smallCov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     capture.clear();
     MNE_VERIFY(!LCMV::makeLCMV(m_info, m_fwd, smallCov, 0.05, m_noiseCov).isValid());
     MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, std::regex("Data covariance dimension \\(10 x 10\\)")), capture.dump().c_str());

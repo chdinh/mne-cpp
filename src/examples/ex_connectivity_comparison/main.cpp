@@ -451,7 +451,7 @@ int main(int argc, char* argv[])
         picks = raw.info.pick_types("all", true, false, {}, exclude);
         data.pick_channels(picks);
         for (int i = 0; i < std::ssize(data); i++) {
-            sourceEstimate = minimumNorm.calculateInverse(Eigen::Map<const Eigen::MatrixXd>(data.at(i)->data.data_handle(), static_cast<Eigen::Index>(data.at(i)->data.extent(0)), static_cast<Eigen::Index>(data.at(i)->data.extent(1))),
+            sourceEstimate = minimumNorm.calculateInverse(data.at(i)->data,
                                                           0.0f,
                                                           1.0 / raw.info.sfreq,
                                                           true);

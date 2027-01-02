@@ -343,8 +343,8 @@ public:
             const Evoked& ev = evokedSet.evoked[i];
             MNE_VERIFY(!ev.comment.empty());
             MNE_VERIFY(ev.nave > 0);
-            MNE_VERIFY(ev.data.rows() > 0);
-            MNE_VERIFY(ev.data.cols() > 0);
+            MNE_VERIFY(static_cast<Eigen::Index>(ev.data.extent(0)) > 0);
+            MNE_VERIFY(static_cast<Eigen::Index>(ev.data.extent(1)) > 0);
             MNE_VERIFY(ev.times.size() > 0);
         }
     }
@@ -367,7 +367,7 @@ public:
 
         // Each evoked should have reduced channels
         for (int i = 0; i < std::ssize(picked.evoked); ++i) {
-            MNE_COMPARE(picked.evoked[i].data.rows(), (Index)picks.size());
+            MNE_COMPARE(static_cast<Eigen::Index>(picked.evoked[i].data.extent(0)), (Index)picks.size());
         }
     }
 
@@ -381,13 +381,13 @@ public:
         // Apply baseline correction (use first part as baseline)
         if (evokedSet.evoked.size() > 0) {
             Evoked ev = evokedSet.evoked[0];
-            MatrixXd origData = ev.data;
+            MatrixXd origData = Eigen::Map<const Eigen::MatrixXd>(ev.data.data_handle(), static_cast<Eigen::Index>(ev.data.extent(0)), static_cast<Eigen::Index>(ev.data.extent(1)));
 
-            std::pair<float, float> baseline(ev.times(0), 0.0f);
+            std::pair<float, float> baseline(ev.times[0], 0.0f);
             // Evoked doesn't have subtractBaseline directly on set,
             // so just verify data integrity
-            MNE_COMPARE(ev.data.rows(), origData.rows());
-            MNE_COMPARE(ev.data.cols(), origData.cols());
+            MNE_COMPARE(static_cast<Eigen::Index>(ev.data.extent(0)), origData.rows());
+            MNE_COMPARE(static_cast<Eigen::Index>(ev.data.extent(1)), origData.cols());
         }
     }
 
@@ -428,7 +428,7 @@ public:
 
         if (cov.dim > 0) {
             MNE_VERIFY(static_cast<int>(cov.names.size()) == cov.dim);
-            MNE_VERIFY(cov.data.rows() > 0 || cov.eig.size() > 0 || cov.diag);
+            MNE_VERIFY(static_cast<Eigen::Index>(cov.data.extent(0)) > 0 || cov.eig.size() > 0 || cov.diag);
 
             // Try picking channels
             StringList include;

@@ -137,7 +137,7 @@ std::vector<SourceEstimate> mne::apply_inverse_epochs(
 
     results.reserve(epochs.size());
     for (const MatrixXd& epoch : epochs) {
-        results.push_back(mn.calculateInverse(epoch, tmin, tstep, pickNormal));
+        results.push_back(mn.calculateInverse(mne::MatrixView<const double>(epoch.data(), static_cast<std::size_t>(epoch.rows()), static_cast<std::size_t>(epoch.cols())), tmin, tstep, pickNormal));
         if (results.back().empty()) {
             mne::Log::warning("[apply_inverse_epochs] Epoch {} produced empty source estimate.", results.size() - 1);
         }
@@ -183,7 +183,7 @@ SourceEstimate mne::apply_inverse_raw(
     MinimumNorm mn(inverse, lambda2, method);
     mn.doInverseSetup(1, pickNormal);
 
-    return mn.calculateInverse(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), tmin, tstep, pickNormal);
+    return mn.calculateInverse(data, tmin, tstep, pickNormal);
 }
 
 //=============================================================================================================
@@ -251,9 +251,15 @@ Evoked mne::apply_forward(const Forward& fwd, const SourceEstimate& stc, const I
     MatrixXd selected(gain.rows(), std::ssize(columns));
     for (int r = 0; r < std::ssize(columns); ++r)
         selected.col(r) = gain.col(columns[r]);
-    evoked.data = selected * stc.data;
+    {
+        const Eigen::MatrixXd value = selected * stc.data;
+        evoked.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     evoked.info = info.pick_info(sel);
-    evoked.times = RowVectorXf::LinSpaced(stc.data.cols(), stc.tmin, stc.tmin + (stc.data.cols() - 1) * stc.tstep);
+    {
+        const Eigen::RowVectorXf value = RowVectorXf::LinSpaced(stc.data.cols(), stc.tmin, stc.tmin + (stc.data.cols() - 1) * stc.tstep);
+        evoked.times.assign(value.data(), value.data() + value.size());
+    }
     evoked.first = static_cast<int>(std::lround(stc.tmin * info.sfreq));
     evoked.last = evoked.first + static_cast<int>(stc.data.cols()) - 1;
     evoked.nave = 1;
@@ -278,12 +284,12 @@ std::pair<VectorXd, VectorXd> mne::estimate_snr(
     if (rows.empty()) {
         return {};
     }
-    const MatrixXd white = inv.whitener * Eigen::Map<const Eigen::MatrixXd>(inv.proj.data_handle(), static_cast<Eigen::Index>(inv.proj.extent(0)), static_cast<Eigen::Index>(inv.proj.extent(1))) * evoked.data(rows, Eigen::placeholders::all);
+    const MatrixXd white = inv.whitener * Eigen::Map<const Eigen::MatrixXd>(inv.proj.data_handle(), static_cast<Eigen::Index>(inv.proj.extent(0)), static_cast<Eigen::Index>(inv.proj.extent(1))) * Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1)))(rows, Eigen::placeholders::all);
     const MatrixXd whiteEf = Eigen::Map<const Eigen::MatrixXd>(inv.eigen_fields.data.data_handle(), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(1))) * white;
 
     int rank = 0;
     if (!inv.noise_cov.diag) {
-        rank = static_cast<int>((inv.noise_cov.eig.array() > 0).count());
+        rank = static_cast<int>((Eigen::Map<const Eigen::VectorXd>(inv.noise_cov.eig.data(), std::ssize(inv.noise_cov.eig)).array() > 0).count());
     } else {
         mne::Matrix<double> proj;
         rank = inv.noise_cov.dim - Projection::make_projector(inv.projs, inv.noise_cov.names, proj);
@@ -342,10 +348,10 @@ std::pair<MatrixXd, int> mne::compute_whitener(
 
     // eigvec holds one eigenvector per row, as Covariance does.
     if (noiseCov.eig.size() > 0 && noiseCov.eigvec.size() > 0) {
-        eig = noiseCov.eig;
-        eigvec = noiseCov.eigvec;
+        eig = Eigen::Map<const Eigen::VectorXd>(noiseCov.eig.data(), std::ssize(noiseCov.eig));
+        eigvec = Eigen::Map<const Eigen::MatrixXd>(noiseCov.eigvec.data_handle(), static_cast<Eigen::Index>(noiseCov.eigvec.extent(0)), static_cast<Eigen::Index>(noiseCov.eigvec.extent(1)));
     } else {
-        SelfAdjointEigenSolver<MatrixXd> solver(noiseCov.data);
+        SelfAdjointEigenSolver<MatrixXd> solver(Eigen::Map<const Eigen::MatrixXd>(noiseCov.data.data_handle(), static_cast<Eigen::Index>(noiseCov.data.extent(0)), static_cast<Eigen::Index>(noiseCov.data.extent(1))));
         eig = solver.eigenvalues();
         eigvec = solver.eigenvectors().transpose();
     }

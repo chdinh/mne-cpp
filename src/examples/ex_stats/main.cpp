@@ -235,8 +235,7 @@ int main()
     erp.info.ch_names = {"Cz"};
     erp.first = 0;
     erp.last = 10;
-    erp.data.resize(1, 11);
-    erp.data << 0, 1, 2, 3, 2, 1, 0, -1, -2, -1, 0;
+    erp.data = mne::Matrix<double>{{0, 1, 2, 3, 2, 1, 0, -1, -2, -1, 0}};
     ErpWindow early;
     early.stop = 0.06; // 0 to 60 ms
     const ErpPeak n1 = compute_erp_peak(erp, {}, ErpPeakMode::Negative).value().front();

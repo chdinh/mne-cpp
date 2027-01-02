@@ -149,10 +149,10 @@ void TestRAPMUSICTruth::recoversPairs()
     std::vector<MUSICDipolePair<double>> found;
     if (powell) {
         PowellRAPMUSIC rap(fwd, false, 2, 0.5);
-        rap.calculateInverse(data, found);
+        rap.calculateInverse(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), found);
     } else {
         RAPMUSIC rap(fwd, false, 2, 0.5);
-        rap.calculateInverse(data, found);
+        rap.calculateInverse(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), found);
     }
 
     MNE_COMPARE(found.size(), 2);
@@ -197,7 +197,7 @@ void TestRAPMUSICTruth::stopsAtThreshold()
 
     RAPMUSIC rap(fwd, false, 3, 0.99);
     std::vector<MUSICDipolePair<double>> found;
-    rap.calculateInverse(data, found);
+    rap.calculateInverse(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), found);
 
     MNE_VERIFY(found.size() >= 1);
     MNE_VERIFY(found.size() < 3);
@@ -243,10 +243,10 @@ void TestRAPMUSICTruth::recoversPairsInWhitenedNoise()
     std::vector<MUSICDipolePair<double>> found;
     if (powell) {
         PowellRAPMUSIC rap(fwd, false, 2, 0.5);
-        rap.calculateInverse(data, found);
+        rap.calculateInverse(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), found);
     } else {
         RAPMUSIC rap(fwd, false, 2, 0.5);
-        rap.calculateInverse(data, found);
+        rap.calculateInverse(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), found);
     }
 
     MNE_COMPARE(found.size(), 2);
@@ -288,10 +288,10 @@ void TestRAPMUSICTruth::isScaleInvariant()
         std::vector<MUSICDipolePair<double>> found;
         if (powell) {
             PowellRAPMUSIC rap(fwd, false, 2, 0.5);
-            rap.calculateInverse(measured, found);
+            rap.calculateInverse(mne::MatrixView<const double>(measured.data(), static_cast<std::size_t>(measured.rows()), static_cast<std::size_t>(measured.cols())), found);
         } else {
             RAPMUSIC rap(fwd, false, 2, 0.5);
-            rap.calculateInverse(measured, found);
+            rap.calculateInverse(mne::MatrixView<const double>(measured.data(), static_cast<std::size_t>(measured.rows()), static_cast<std::size_t>(measured.cols())), found);
         }
         return found;
     };
@@ -314,13 +314,16 @@ void TestRAPMUSICTruth::rejectsInvalidInput()
     const MatrixXd G = makeLeadField();
     std::vector<MUSICDipolePair<double>> found;
 
+    const mne::Matrix<double> flat(kChannels, kSamples);
+    const mne::Matrix<double> channelMissing(kChannels - 1, kSamples);
+
     RAPMUSIC uninitialised;
-    MNE_VERIFY_THROWS_EXCEPTION(std::logic_error, uninitialised.calculateInverse(MatrixXd::Zero(kChannels, kSamples), found));
+    MNE_VERIFY_THROWS_EXCEPTION(std::logic_error, uninitialised.calculateInverse(flat, found));
 
     Forward fwd = makeForward(G);
     RAPMUSIC rap(fwd, false, 2, 0.5);
-    MNE_VERIFY_THROWS_EXCEPTION(std::invalid_argument, rap.calculateInverse(MatrixXd::Zero(kChannels - 1, kSamples), found));
-    MNE_VERIFY(rap.calculateInverse(MatrixXd::Zero(kChannels - 1, kSamples), 0.0f, 0.001f).empty());
+    MNE_VERIFY_THROWS_EXCEPTION(std::invalid_argument, rap.calculateInverse(channelMissing, found));
+    MNE_VERIFY(rap.calculateInverse(channelMissing, 0.0f, 0.001f).empty());
 
     // A leadfield whose columns are not a multiple of three has no dipole grid.
     Forward bad = makeForward(G.leftCols(3 * kSources - 1));
@@ -347,8 +350,14 @@ void TestRAPMUSICTruth::evokedEstimate()
     Eigen::Matrix<double, 6, 1> o;
     o << 1.0, 0.2, -0.3, 0.0, 0.8, 0.5;
     Evoked evoked;
-    evoked.data = makeData(makeLeadField(), {{2, 9}}, {o});
-    evoked.times = RowVectorXf::LinSpaced(kSamples, 0.1f, 0.1f + 0.01f * (kSamples - 1));
+    {
+        const Eigen::MatrixXd value = makeData(makeLeadField(), {{2, 9}}, {o});
+        evoked.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
+    {
+        const Eigen::RowVectorXf value = RowVectorXf::LinSpaced(kSamples, 0.1f, 0.1f + 0.01f * (kSamples - 1));
+        evoked.times.assign(value.data(), value.data() + value.size());
+    }
 
     RAPMUSIC rap(fwd, false, 2, 0.5);
     const SourceEstimate whole = rap.calculateInverse(evoked);
@@ -380,13 +389,13 @@ void TestRAPMUSICTruth::evokedEstimate()
 
     // Pair (2, 9) in the first half, pair (4, 7) in the second: each window finds its own
     Evoked switching = evoked;
-    switching.data.rightCols(kSamples / 2) = makeData(makeLeadField(), {{4, 7}}, {o}).rightCols(kSamples / 2);
+    Eigen::Map<Eigen::MatrixXd>(switching.data.data_handle(), static_cast<Eigen::Index>(switching.data.extent(0)), static_cast<Eigen::Index>(switching.data.extent(1))).rightCols(kSamples / 2) = makeData(makeLeadField(), {{4, 7}}, {o}).rightCols(kSamples / 2);
     rap.setStcAttr(20, 0.5f);
     const SourceEstimate tracked = rap.calculateInverse(switching);
     MNE_VERIFY(tracked.data(2, 0) > 0.0 && tracked.data(4, 0) == 0.0);
     MNE_VERIFY(tracked.data(4, kSamples - 1) > 0.0 && tracked.data(2, kSamples - 1) == 0.0);
 
-    evoked.data.conservativeResize(kChannels - 1, NoChange);
+    evoked.data = mne::to_matrix(mne::block(evoked.data.view(), 0, 0, kChannels - 1, evoked.data.extent(1)));
     MNE_VERIFY(rap.calculateInverse(evoked).empty());
 }
 
@@ -407,7 +416,7 @@ void TestRAPMUSICTruth::singleSourceSpace()
     const MatrixXd data = makeData(makeLeadField(), {{2, 9}}, {o});
 
     RAPMUSIC rap(fwd, false, 2, 0.5);
-    const SourceEstimate estimate = rap.calculateInverse(data, 0.1f, 0.01f);
+    const SourceEstimate estimate = rap.calculateInverse(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), 0.1f, 0.01f);
     MNE_COMPARE(static_cast<int>(estimate.data.rows()), kSources);
     MNE_VERIFY(estimate.vertices == volume.vertno);
     MNE_VERIFY(estimate.data(2, 0) > 0.0 && estimate.data(9, 0) > 0.0);

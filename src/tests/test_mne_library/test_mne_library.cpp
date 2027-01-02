@@ -840,7 +840,7 @@ void TestMneLibrary::inverseOp_readFullFile()
     const InverseOperator inv(invPath);
 
     MNE_VERIFY(static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)) > 0);
-    MNE_VERIFY(inv.source_cov.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(inv.source_cov.data.extent(0)) > 0);
 }
 
 //=============================================================================================================
@@ -994,7 +994,7 @@ void TestMneLibrary::forwardSolution_orientPrior()
         MNE_SKIP("Could not read forward solution");
 
     Covariance orient_prior = fwd.compute_orient_prior(0.2f);
-    MNE_VERIFY(orient_prior.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(orient_prior.data.extent(0)) > 0);
 }
 
 void TestMneLibrary::forwardSolution_restrictGainMatrix()
@@ -1098,7 +1098,7 @@ void TestMneLibrary::forwardSolution_computeDepthPrior()
     Eigen::MatrixXd Gain = Eigen::Map<const Eigen::MatrixXd>(fwdMeg.sol.data.data_handle(), static_cast<Eigen::Index>(fwdMeg.sol.data.extent(0)), static_cast<Eigen::Index>(fwdMeg.sol.data.extent(1)));
     Covariance depth_prior = Forward::compute_depth_prior(
         Gain, raw.info, fwdMeg.isFixedOrient(), 0.8, 10.0);
-    MNE_VERIFY(depth_prior.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(depth_prior.data.extent(0)) > 0);
 }
 
 void TestMneLibrary::forwardSolution_pickRegions()
@@ -1119,10 +1119,10 @@ void TestMneLibrary::forwardSolution_pickRegions()
     Raw raw = read_raw_fif(rawPath()).value();
     Covariance depthPrior = Forward::compute_depth_prior(
         Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))), raw.info, (fwd.source_ori == FIFFV_MNE_FIXED_ORI));
-    MNE_VERIFY(depthPrior.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(depthPrior.data.extent(0)) > 0);
 
     Covariance orientPrior = fwd.compute_orient_prior(0.2f);
-    MNE_VERIFY(orientPrior.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(orientPrior.data.extent(0)) > 0);
 }
 
 //=============================================================================================================
@@ -1207,8 +1207,8 @@ void TestMneLibrary::epochData_average()
     }
 
     Evoked avg = list.average(*pInfo, 0, 99);
-    MNE_COMPARE(avg.data.rows(), 3);
-    MNE_COMPARE(avg.data.cols(), 100);
+    MNE_COMPARE(static_cast<Eigen::Index>(avg.data.extent(0)), 3);
+    MNE_COMPARE(static_cast<Eigen::Index>(avg.data.extent(1)), 100);
 }
 
 void TestMneLibrary::epochData_readEpochs()
@@ -1234,7 +1234,7 @@ void TestMneLibrary::epochData_readEpochs()
     MNE_VERIFY(std::abs((epochList[0]->data[0, 0]) - -1.0928389706055265e-11) < 1e-6 * 1.0928389706055265e-11);
     MNE_VERIFY(std::abs((epochList[4]->data[0, 120]) - -1.5557345308696523e-11) < 1e-6 * 1.5557345308696523e-11);
     const Evoked evoked = epochList.average(raw.info, 0, 120);
-    MNE_VERIFY(std::abs(evoked.data.topRows(306).norm() - 2.025643261639736e-09) < 1e-6 * 2.025643261639736e-09);
+    MNE_VERIFY(std::abs(Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).topRows(306).norm() - 2.025643261639736e-09) < 1e-6 * 2.025643261639736e-09);
     MNE_COMPARE(evoked.times.size(), 121);
     MNE_COMPARE(evoked.times[30], 0.0f);
     MNE_VERIFY(std::abs(evoked.times[0] - -0.09989760657919393) < 1e-6);
@@ -1566,7 +1566,7 @@ void TestMneLibrary::inverseOp_writeReadRoundTrip()
     MNE_VERIFY(inv.write(path));
     const InverseOperator inv2(path);
     MNE_COMPARE(static_cast<Eigen::Index>(inv2.eigen_fields.data.extent(0)), static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0)));
-    MNE_COMPARE(inv2.source_cov.data.rows(), inv.source_cov.data.rows());
+    MNE_COMPARE(static_cast<Eigen::Index>(inv2.source_cov.data.extent(0)), static_cast<Eigen::Index>(inv.source_cov.data.extent(0)));
 }
 
 void TestMneLibrary::inverseOp_checkChNames()

@@ -106,24 +106,25 @@ SourceEstimate MinimumNorm::calculateInverse(const Evoked& p_fiffEvoked, bool pi
     if (!inverseSetup) {
         return SourceEstimate();
     }
-    return calculateInverse(p_fiffEvoked.data(rows, Eigen::placeholders::all), p_fiffEvoked.times[0], 1.0f / p_fiffEvoked.info.sfreq, pick_normal);
+    const MatrixXd measured = Eigen::Map<const Eigen::MatrixXd>(p_fiffEvoked.data.data_handle(), static_cast<Eigen::Index>(p_fiffEvoked.data.extent(0)), static_cast<Eigen::Index>(p_fiffEvoked.data.extent(1)))(rows, Eigen::placeholders::all);
+    return calculateInverse(mne::MatrixView<const double>(measured.data(), static_cast<std::size_t>(measured.rows()), static_cast<std::size_t>(measured.cols())), p_fiffEvoked.times[0], 1.0f / p_fiffEvoked.info.sfreq, pick_normal);
 }
 
 //=============================================================================================================
 
-SourceEstimate MinimumNorm::calculateInverse(const MatrixXd& data, float tmin, float tstep, bool pick_normal) const
+SourceEstimate MinimumNorm::calculateInverse(mne::MatrixView<const double> data, float tmin, float tstep, bool pick_normal) const
 {
     if (!inverseSetup) {
         Log::warning("MinimumNorm::calculateInverse - Inverse not setup -> call doInverseSetup first!");
         return SourceEstimate();
     }
 
-    if (K.cols() != data.rows()) {
-        Log::warning("MinimumNorm::calculateInverse - Dimension mismatch between K.cols() and data.rows() - {} and {}", K.cols(), data.rows());
+    if (static_cast<std::size_t>(K.cols()) != data.extent(0)) {
+        Log::warning("MinimumNorm::calculateInverse - Dimension mismatch between K.cols() and data.rows() - {} and {}", K.cols(), data.extent(0));
         return SourceEstimate();
     }
 
-    MatrixXd sol = K * data; //apply imaging kernel
+    MatrixXd sol = K * Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))); //apply imaging kernel
 
     if (inv.source_ori == FIFFV_MNE_FREE_ORI && pick_normal == false) {
         Log::info("combining the current components...");
@@ -170,7 +171,7 @@ SNREstimate MinimumNorm::estimateSNR(const Evoked& p_fiffEvoked, double snr)
     if (!inverseSetup) {
         return SNREstimate();
     }
-    return SNREstimate::compute(inv, p_fiffEvoked.data(rows, Eigen::placeholders::all), snr);
+    return SNREstimate::compute(inv, Eigen::Map<const Eigen::MatrixXd>(p_fiffEvoked.data.data_handle(), static_cast<Eigen::Index>(p_fiffEvoked.data.extent(0)), static_cast<Eigen::Index>(p_fiffEvoked.data.extent(1)))(rows, Eigen::placeholders::all), snr);
 }
 
 //=============================================================================================================
@@ -332,7 +333,7 @@ void MinimumNorm::computeELoreta()
     // Divide by sqrt(source_cov) to undo source covariance weighting
     if (inv.source_cov.data.size() > 0) {
         for (int i = 0; i < G.cols(); ++i) {
-            double sc = inv.source_cov.data(i, 0);
+            double sc = inv.source_cov.data[i, 0];
             if (sc > 0)
                 G.col(i) /= std::sqrt(sc);
         }
@@ -341,8 +342,8 @@ void MinimumNorm::computeELoreta()
     // Restore orientation prior
     VectorXd sourceStd = VectorXd::Ones(G.cols());
     if (inv.orient_prior.data.size() > 0) {
-        for (int i = 0; i < G.cols() && i < inv.orient_prior.data.rows(); ++i) {
-            double op = inv.orient_prior.data(i, 0);
+        for (int i = 0; i < G.cols() && i < static_cast<Eigen::Index>(inv.orient_prior.data.extent(0)); ++i) {
+            double op = inv.orient_prior.data[i, 0];
             if (op > 0)
                 sourceStd(i) *= std::sqrt(op);
         }
@@ -354,8 +355,8 @@ void MinimumNorm::computeELoreta()
     // Rank of the inverse as mne-python compute_rank_inverse: from the noise covariance, not from sing.
     int nNonZero = 0;
     if (!inv.noise_cov.empty() && !inv.noise_cov.diag) {
-        for (int i = 0; i < inv.noise_cov.eig.size(); ++i) {
-            if (inv.noise_cov.eig(i) > 0)
+        for (int i = 0; i < std::ssize(inv.noise_cov.eig); ++i) {
+            if (inv.noise_cov.eig[i] > 0)
                 ++nNonZero;
         }
     } else if (!inv.noise_cov.empty()) {

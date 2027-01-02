@@ -308,7 +308,7 @@ int main(int argc, char* argv[])
     const Covariance megCov = cov.pick_channels(StringList(info.ch_names.begin() + 0, info.ch_names.begin() + 0 + 306), cov.bads); // good MEG channels only
     //! [fiff_cov_usage]
     // mne.read_cov: dim 366, nfree 15972, 2 bads, 4 projectors, C[0, 0] = 2.272355891906954e-23
-    ok &= expect(cov.dim == 366 && cov.nfree == 15972 && cov.bads.size() == 2 && cov.projs.size() == 4 && near(cov.data(0, 0), 2.272355891906954e-23) && megCov.dim == 305,
+    ok &= expect(cov.dim == 366 && cov.nfree == 15972 && cov.bads.size() == 2 && cov.projs.size() == 4 && near(cov.data[0, 0], 2.272355891906954e-23) && megCov.dim == 305,
                  "Covariance: 366 channels, 15972 degrees of freedom, C[0,0] matches mne.read_cov");
 
     //! [fiff_events_usage]
@@ -359,7 +359,7 @@ int main(int argc, char* argv[])
     const Evoked& leftAuditory = evokedSet.evoked[0];
     //! [fiff_evoked_set_usage]
     // mne.read_evokeds: 4 conditions, "Left Auditory" nave 55, 376 x 421 samples starting at -0.1998 s
-    ok &= expect(evokedSet.evoked.size() == 4 && leftAuditory.comment == "Left Auditory" && leftAuditory.nave == 55 && leftAuditory.data.cols() == 421 && std::fabs(leftAuditory.times(0) + 0.19979521f) < 1e-6f,
+    ok &= expect(evokedSet.evoked.size() == 4 && leftAuditory.comment == "Left Auditory" && leftAuditory.nave == 55 && static_cast<Eigen::Index>(leftAuditory.data.extent(1)) == 421 && std::fabs(leftAuditory.times[0] + 0.19979521f) < 1e-6f,
                  "EvokedSet/Evoked: 4 conditions; Left Auditory averages 55 epochs over 421 samples");
 
     //! [fiff_stream_usage]

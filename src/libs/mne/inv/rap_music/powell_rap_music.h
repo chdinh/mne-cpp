@@ -116,9 +116,9 @@ public:
      *
      * @return
      */
-    virtual SourceEstimate calculateInverse(const Eigen::MatrixXd& data, float tmin, float tstep, bool pick_normal = false) const;
+    virtual SourceEstimate calculateInverse(mne::MatrixView<const double> data, float tmin, float tstep, bool pick_normal = false) const;
 
-    virtual SourceEstimate calculateInverse(const Eigen::MatrixXd& p_matMeasurement, std::vector<MUSICDipolePair<double>>& p_RapDipoles) const;
+    virtual SourceEstimate calculateInverse(mne::MatrixView<const double> p_matMeasurement, std::vector<MUSICDipolePair<double>>& p_RapDipoles) const;
 
     static int PowellOffset(int p_iRow, int p_iNumPoints);
 

@@ -97,8 +97,14 @@ void cancel_ctf_noise(const std::string& path)
     response.nave = 1;
     response.first = 0;
     response.last = static_cast<int>(static_cast<Eigen::Index>(data.extent(1))) - 1;
-    response.times = Eigen::Map<const RowVectorXd>(times.data(), std::ssize(times)).cast<float>();
-    response.data = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
+    {
+        const Eigen::RowVectorXf value = Eigen::Map<const RowVectorXd>(times.data(), std::ssize(times)).cast<float>();
+        response.times.assign(value.data(), value.data() + value.size());
+    }
+    {
+        const Eigen::MatrixXd value = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
+        response.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     EvokedSet ctf;
     ctf.info = raw.info;
     ctf.evoked.push_back(response);
@@ -106,7 +112,7 @@ void cancel_ctf_noise(const std::string& path)
     if (!ctf.compensate_to(3)) {
         return;
     }
-    const MatrixXd& compensated = ctf.evoked.front().data;
+    const Eigen::Map<const Eigen::MatrixXd> compensated(ctf.evoked.front().data.data_handle(), static_cast<Eigen::Index>(ctf.evoked.front().data.extent(0)), static_cast<Eigen::Index>(ctf.evoked.front().data.extent(1)));
 
     std::vector<Index> meg;
     meg.reserve(raw.info.chs.size());

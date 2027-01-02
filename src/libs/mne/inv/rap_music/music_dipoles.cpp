@@ -114,12 +114,12 @@ Expected<MusicDipoles> mne::fit_music_dipoles(const Forward& fwd, const Evoked& 
     if (!whitenedFwd) {
         return std::unexpected(whitenedFwd.error());
     }
-    const Expected<Eigen::MatrixXd> whitenedData = whitener->apply(evoked.data, evoked.info.ch_names);
+    const Expected<mne::Matrix<double>> whitenedData = whitener->apply(evoked.data, evoked.info.ch_names);
     if (!whitenedData) {
         return std::unexpected(whitenedData.error());
     }
     const Eigen::Map<const Eigen::MatrixXd> gainWhite(whitenedFwd->sol.data.data_handle(), static_cast<Eigen::Index>(whitenedFwd->sol.data.extent(0)), static_cast<Eigen::Index>(whitenedFwd->sol.data.extent(1)));
-    const Eigen::MatrixXd& data = *whitenedData;
+    const Eigen::Map<const Eigen::MatrixXd> data(whitenedData->data_handle(), static_cast<Eigen::Index>(whitenedData->extent(0)), static_cast<Eigen::Index>(whitenedData->extent(1)));
     const Eigen::Index channels = gainWhite.rows();
     if (n_dipoles < 1 || n_dipoles >= channels) {
         return fail(ErrorCode::InvalidArgument, "{} dipoles cannot be found with {} channels: 1 to {}", n_dipoles, channels, channels - 1);
@@ -136,7 +136,7 @@ Expected<MusicDipoles> mne::fit_music_dipoles(const Forward& fwd, const Evoked& 
 
     MusicDipoles found;
     found.channels = whitener->channels();
-    found.times = evoked.times.cast<double>();
+    found.times = Eigen::Map<const Eigen::RowVectorXf>(evoked.times.data(), std::ssize(evoked.times)).cast<double>();
     Eigen::MatrixXd topographies(channels, n_dipoles);
     Eigen::MatrixXd projectedGain = gainWhite;
     Eigen::MatrixXd projectedSignal = signal;

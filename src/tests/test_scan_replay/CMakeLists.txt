@@ -28,7 +28,7 @@ mne_add_test(test_scan_alpha
     REQUIRES_TARGETS mne_scan_core)
 if(NOT MNE_TEST_SKIPPED)
     add_executable(test_scan_alpha test_scan_alpha.cpp)
-    target_link_libraries(test_scan_alpha PRIVATE mne_scan_core mne_engine mne_mna mne_core mne_base Eigen3::Eigen)
+    target_link_libraries(test_scan_alpha PRIVATE mne_scan_core mne_engine mne_mna mne_math mne_core mne_base Eigen3::Eigen)
     set_target_properties(test_scan_alpha PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE)
 endif()
 

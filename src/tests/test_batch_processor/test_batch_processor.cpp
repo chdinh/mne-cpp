@@ -481,10 +481,10 @@ void TestBatchProcessor::testRunCombinesRecordings()
     const Evoked& average = grand->evoked.front();
     MNE_COMPARE(average.nave, 10);
     MNE_COMPARE(average.comment, std::string("Tone"));
-    MNE_COMPARE(average.data.cols(), 11);
+    MNE_COMPARE(static_cast<Eigen::Index>(average.data.extent(1)), 11);
     for (int t = 0; t < 11; ++t) {
-        MNE_VERIFY(std::abs(average.data(0, t) - 14 * 0x1p-20) <= 1e-6 * 14 * 0x1p-20);
-        MNE_VERIFY(std::abs(average.data(1, t) - 28 * 0x1p-20) <= 1e-6 * 28 * 0x1p-20);
+        MNE_VERIFY(std::abs((average.data[0, t]) - 14 * 0x1p-20) <= 1e-6 * 14 * 0x1p-20);
+        MNE_VERIFY(std::abs((average.data[1, t]) - 28 * 0x1p-20) <= 1e-6 * 28 * 0x1p-20);
     }
 
     // Removing the mean leaves 11 * (n - 1) of the 11 * n samples: 44 / 33 = 4 / 3 and 594 / 55 = 10.8
@@ -494,9 +494,9 @@ void TestBatchProcessor::testRunCombinesRecordings()
         MNE_COMPARE(cov->names, (mne::StringList{"EEG 001", "EEG 002"}));
         MNE_COMPARE(cov->nfree, nfree);
         const double unit = variance * 0x1p-40;
-        MNE_VERIFY(std::abs(cov->data(0, 0) - unit) <= 1e-9 * unit);
-        MNE_VERIFY(std::abs(cov->data(0, 1) - 2 * unit) <= 1e-9 * unit);
-        MNE_VERIFY(std::abs(cov->data(1, 1) - 4 * unit) <= 1e-9 * unit);
+        MNE_VERIFY(std::abs((cov->data[0, 0]) - unit) <= 1e-9 * unit);
+        MNE_VERIFY(std::abs((cov->data[0, 1]) - 2 * unit) <= 1e-9 * unit);
+        MNE_VERIFY(std::abs((cov->data[1, 1]) - 4 * unit) <= 1e-9 * unit);
     };
     check(utf8_from_path(m_tempDir.file_path("first-cov.fif")), 4.0 / 3.0, 43);
     check(utf8_from_path(m_tempDir.file_path("second-cov.fif")), 10.8, 65);

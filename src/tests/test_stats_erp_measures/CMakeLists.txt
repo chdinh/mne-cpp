@@ -18,7 +18,7 @@ if(MNE_TEST_SKIPPED)
 endif()
 
 add_executable(${PROJECT_NAME} test_stats_erp_measures.cpp)
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_stats mne_io mne_core mne_base Eigen3::Eigen)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_stats mne_math mne_io mne_core mne_base Eigen3::Eigen)
 target_compile_definitions(${PROJECT_NAME} PRIVATE ERP_ORACLE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/data/erp_oracle.json")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

@@ -263,17 +263,17 @@ public:
         kernel.set_coefficients(taps);
         const Evoked average = compute_filtered_average(*raw, mne::MatrixView<const int>(events.data(), events.rows(), events.cols()), -8.0f / 256, 8.0f / 256, 2, false, 0, 0, {{"eeg", 5e-6}}, kernel);
         MNE_COMPARE(average.nave, 2);
-        MNE_COMPARE(average.data.cols(), Index{17});
-        MNE_COMPARE(average.times(0), -0.03125f);
-        MNE_COMPARE(average.times(8), 0.0f);
-        MNE_COMPARE(average.times(16), 0.03125f);
+        MNE_COMPARE(static_cast<Eigen::Index>(average.data.extent(1)), Index{17});
+        MNE_COMPARE(average.times[0], -0.03125f);
+        MNE_COMPARE(average.times[8], 0.0f);
+        MNE_COMPARE(average.times[16], 0.03125f);
         RowVectorXd expected = RowVectorXd::Zero(17);
         expected.segment(7, 3) << 0.75e-6, 1.5e-6, 0.75e-6;
-        MNE_VERIFY((average.data.row(0) - expected).cwiseAbs().maxCoeff() < 1e-13);
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(average.data.data_handle(), static_cast<Eigen::Index>(average.data.extent(0)), static_cast<Eigen::Index>(average.data.extent(1))).row(0) - expected).cwiseAbs().maxCoeff() < 1e-13);
         // A one-sample epoch has less than a kernel length of context at either edge.
         const Evoked peak = compute_filtered_average(*raw, mne::MatrixView<const int>(events.data(), events.rows(), events.cols()), 0, 0, 2, false, 0, 0, {}, kernel);
         MNE_COMPARE(peak.nave, 3);
-        MNE_VERIFY(std::abs(peak.data(0, 0) - (2 + 100 + 4) * 0.5e-6 / 3) < 1e-12);
+        MNE_VERIFY(std::abs((peak.data[0, 0]) - (2 + 100 + 4) * 0.5e-6 / 3) < 1e-12);
     }
 
     void filteredAverage_pickedClock()
@@ -306,9 +306,9 @@ public:
         MNE_COMPARE(average.info.ch_names, StringList{"EOG 001"});
         MNE_COMPARE(average.first, -2);
         MNE_COMPARE(average.last, 2);
-        MNE_COMPARE(average.data.cols(), Index{5});
-        MNE_COMPARE(average.times(2), 0.0f);
-        MNE_VERIFY(std::abs(average.data(0, 2) - 2e-6) < 1e-13);
+        MNE_COMPARE(static_cast<Eigen::Index>(average.data.extent(1)), Index{5});
+        MNE_COMPARE(average.times[2], 0.0f);
+        MNE_VERIFY(std::abs((average.data[0, 2]) - 2e-6) < 1e-13);
     }
 
     void filterFile_inclusiveSamples()

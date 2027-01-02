@@ -118,10 +118,16 @@ bool writeSyntheticEvoked(const std::string& sourceFile, const std::string& outF
         return false;
 
     const float sfreq = static_cast<float>(evoked.info.sfreq);
-    evoked.data = data;
+    {
+        const Eigen::MatrixXd value = data;
+        evoked.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     evoked.first = 0;
     evoked.last = static_cast<fiff_int_t>(data.cols()) - 1;
-    evoked.times = RowVectorXf::LinSpaced(data.cols(), 0.0f, static_cast<float>(data.cols() - 1) / sfreq);
+    {
+        const Eigen::RowVectorXf value = RowVectorXf::LinSpaced(data.cols(), 0.0f, static_cast<float>(data.cols() - 1) / sfreq);
+        evoked.times.assign(value.data(), value.data() + value.size());
+    }
     evoked.nave = 1;
     evoked.comment = std::string("synthetic");
 
@@ -445,11 +451,11 @@ void TestDipoleFitPython::readsNoiseCov()
     VectorXd diag(noise.dim);
     MNE_COMPARE(noise.diag, diagonal);
     if (diagonal) {
-        diag = noise.data.col(0);
+        diag = Eigen::Map<const Eigen::MatrixXd>(noise.data.data_handle(), static_cast<Eigen::Index>(noise.data.extent(0)), static_cast<Eigen::Index>(noise.data.extent(1))).col(0);
     } else {
-        MNE_COMPARE(noise.data.rows(), 305);
+        MNE_COMPARE(static_cast<Eigen::Index>(noise.data.extent(0)), 305);
         MNE_COMPARE(noise.eig.size(), 305);
-        diag = noise.data.diagonal();
+        diag = Eigen::Map<const Eigen::MatrixXd>(noise.data.data_handle(), static_cast<Eigen::Index>(noise.data.extent(0)), static_cast<Eigen::Index>(noise.data.extent(1))).diagonal();
     }
     MNE_COMPARE(fitData->whitener.cols(), 305);
     // mne-python: np.diag(P @ C @ P.T) for the 305 good MEG channels of sample_audvis-cov.fif,
@@ -967,12 +973,18 @@ void TestDipoleFitPython::selectsNoiseCov()
     if (dense) {
         MatrixXd full = 0.1 * MatrixXd::Ones(kN, kN);
         full.diagonal() += diag;
-        noiseOrig.data = full;
+        {
+            const Eigen::MatrixXd value = full;
+            noiseOrig.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
     } else {
         noiseOrig.diag = true;
-        noiseOrig.data = diag;
+        {
+            const Eigen::MatrixXd value = diag;
+            noiseOrig.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
     }
-    noiseOrig.chClass = VectorXi::Constant(kN, FIFFV_MNE_COV_CH_MEG_GRAD);
+    noiseOrig.chClass.assign(kN, FIFFV_MNE_COV_CH_MEG_GRAD);
     fit.noise_orig = noiseOrig;
 
     std::vector<int> sels(kN, 1);
@@ -994,19 +1006,19 @@ void TestDipoleFitPython::selectsNoiseCov()
             for (int k = 0; k <= j; ++k) {
                 const double expected = ratio * w[j] * w[k] * ((j == k ? diag[j] : 0.0) + 0.1);
                 // condition() rebuilds the matrix from its float eigen decomposition, as MNE-C does.
-                MNE_VERIFY(std::abs(fit.noise->data(j, k) - expected) < 1e-5 * expected);
-                MNE_COMPARE(fit.noise->data(k, j), fit.noise->data(j, k));
+                MNE_VERIFY(std::abs((fit.noise->data[j, k]) - expected) < 1e-5 * expected);
+                MNE_COMPARE((fit.noise->data[k, j]), (fit.noise->data[j, k]));
             }
         MNE_COMPARE(fit.noise->eig.size(), kN);
-        MNE_VERIFY(fit.noise->eig.minCoeff() > 0.0);
+        MNE_VERIFY(std::ranges::min(fit.noise->eig) > 0.0);
     } else {
         const VectorXd expected = ratio * w.cwiseProduct(w).cwiseProduct(diag);
-        MNE_VERIFY((fit.noise->data.col(0) - expected).cwiseAbs().maxCoeff() < 1e-12);
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(fit.noise->data.data_handle(), static_cast<Eigen::Index>(fit.noise->data.extent(0)), static_cast<Eigen::Index>(fit.noise->data.extent(1))).col(0) - expected).cwiseAbs().maxCoeff() < 1e-12);
         MNE_VERIFY((fit.whitener.diagonal() - expected.cwiseSqrt().cwiseInverse()).cwiseAbs().maxCoeff() < 1e-9);
     }
     // The original stays untouched for the next selection.
     MNE_COMPARE(fit.noise_orig->dim, kN);
-    MNE_VERIFY(dense || (fit.noise_orig->data.col(0) - diag).cwiseAbs().maxCoeff() == 0.0);
+    MNE_VERIFY(dense || (Eigen::Map<const Eigen::MatrixXd>(fit.noise_orig->data.data_handle(), static_cast<Eigen::Index>(fit.noise_orig->data.extent(0)), static_cast<Eigen::Index>(fit.noise_orig->data.extent(1))).col(0) - diag).cwiseAbs().maxCoeff() == 0.0);
 
     // Without a selection, nave alone rescales the original.
     MNE_COMPARE(DipoleFitData::select_dipole_fit_noise_cov(&fit, &meas, 2 * nave, nullptr), 0);

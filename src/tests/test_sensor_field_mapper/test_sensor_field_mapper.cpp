@@ -102,17 +102,15 @@ void TestSensorFieldMapper::defaultsAndBaseline()
 
     Evoked evoked;
     evoked.nave = 1;
-    evoked.data.resize(1, 3);
-    evoked.data << 1.0, 3.0, 8.0;
-    evoked.times.resize(3);
-    evoked.times << -0.1f, 0.0f, 0.1f;
+    evoked.data = mne::Matrix<double>{{1.0, 3.0, 8.0}};
+    evoked.times = {-0.1f, 0.0f, 0.1f};
     evoked.baseline = std::make_pair(0.0f, 0.0f);
 
     mapper.setEvoked(evoked);
     MNE_VERIFY(mapper.isLoaded());
-    MNE_VERIFY(std::abs(mapper.evoked().data(0, 0) + 1.0) < 1.0e-12);
-    MNE_VERIFY(std::abs(mapper.evoked().data(0, 1) - 1.0) < 1.0e-12);
-    MNE_VERIFY(std::abs(mapper.evoked().data(0, 2) - 6.0) < 1.0e-12);
+    MNE_VERIFY(std::abs((mapper.evoked().data[0, 0]) + 1.0) < 1.0e-12);
+    MNE_VERIFY(std::abs((mapper.evoked().data[0, 1]) - 1.0) < 1.0e-12);
+    MNE_VERIFY(std::abs((mapper.evoked().data[0, 2]) - 6.0) < 1.0e-12);
 
     std::map<std::string, std::shared_ptr<BrainSurface>> surfaces;
     MNE_VERIFY(!mapper.buildMapping(surfaces, mne::Transform(), false));
@@ -142,8 +140,11 @@ void TestSensorFieldMapper::unloadedAndSurfaceLookup()
 
     Evoked loadedEvoked;
     loadedEvoked.nave = 1;
-    loadedEvoked.data = MatrixXd::Ones(1, 1);
-    loadedEvoked.times = RowVectorXf::Zero(1);
+    loadedEvoked.data = mne::filled_matrix<double>(1, 1, 1.0);
+    {
+        const Eigen::RowVectorXf value = RowVectorXf::Zero(1);
+        loadedEvoked.times.assign(value.data(), value.data() + value.size());
+    }
     mapper.setEvoked(loadedEvoked);
     MNE_VERIFY(mapper.isLoaded());
     mapper.apply(surfaces, SubView(), {});
@@ -237,10 +238,10 @@ void TestSensorFieldMapper::fieldMapsMatchPython()
     // MNE-Python 1.x: _make_surface_mapping(info, surf, "eeg", origin="auto")["data"] @ data[picks, t]
     // at t = 0.1 s (sample 180)
     const int t = 180;
-    MNE_VERIFY(std::abs(evoked.times(t) - 0.0998976f) < 1e-6f);
+    MNE_VERIFY(std::abs(evoked.times[t] - 0.0998976f) < 1e-6f);
     VectorXf meas(mapper.eegPick().size());
     for (int i = 0; i < meas.size(); ++i) {
-        meas(i) = static_cast<float>(evoked.data(mapper.eegPick()(i), t));
+        meas(i) = static_cast<float>(evoked.data[mapper.eegPick()(i), t]);
     }
     const VectorXf mapped = *mapper.eegMapping() * meas;
     VectorXf expected(6);
@@ -277,7 +278,7 @@ void TestSensorFieldMapper::fieldMapsMatchPython()
     MNE_COMPARE(mapper.megPick().size(), 305);
     VectorXf megMeas(mapper.megPick().size());
     for (int i = 0; i < megMeas.size(); ++i) {
-        megMeas(i) = static_cast<float>(evoked.data(mapper.megPick()(i), t));
+        megMeas(i) = static_cast<float>(evoked.data[mapper.megPick()(i), t]);
     }
     const VectorXf megMapped = *mapper.megMapping() * megMeas;
     VectorXf megExpected(6);
@@ -320,7 +321,7 @@ void TestSensorFieldMapper::fieldMapsInMriFrame()
     const auto mapped = [&](const std::shared_ptr<Eigen::MatrixXf>& mapping, const VectorXi& pick) {
         VectorXf meas(pick.size());
         for (int i = 0; i < meas.size(); ++i) {
-            meas(i) = static_cast<float>(evoked.data(pick(i), t));
+            meas(i) = static_cast<float>(evoked.data[pick(i), t]);
         }
         return VectorXf(*mapping * meas);
     };

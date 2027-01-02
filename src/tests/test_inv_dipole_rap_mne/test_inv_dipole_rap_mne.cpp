@@ -810,7 +810,7 @@ void TestInvDipoleRapMne::rapMusic_initAndCalculate()
     int nChan = fwdMeg.nchan;
     MatrixXd measurement = MatrixXd::Random(nChan, 10);
 
-    SourceEstimate stc = rap.calculateInverse(measurement, 0.0f, 0.001f);
+    SourceEstimate stc = rap.calculateInverse(mne::MatrixView<const double>(measurement.data(), static_cast<std::size_t>(measurement.rows()), static_cast<std::size_t>(measurement.cols())), 0.0f, 0.001f);
     // RAP-MUSIC should produce some output (may be empty with random data)
     MNE_VERIFY(stc.empty() || stc.data.rows() > 0);
 }

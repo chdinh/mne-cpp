@@ -140,7 +140,7 @@ public:
      */
     virtual SourceEstimate calculateInverse(const mne::Evoked& p_fiffEvoked, bool pick_normal = false);
 
-    virtual SourceEstimate calculateInverse(const Eigen::MatrixXd& data, float tmin, float tstep, bool pick_normal = false) const;
+    virtual SourceEstimate calculateInverse(mne::MatrixView<const double> data, float tmin, float tstep, bool pick_normal = false) const;
 
     //=========================================================================================================
     /**

@@ -175,7 +175,7 @@ void TestFiffIoEvokedInfo::fiffIO_readAveFile()
     const FIFFFile back(all);
     MNE_COMPARE(back.evoked.size(), std::size_t(4));
     MNE_COMPARE(back.evoked[2]->comment, fio.evoked[2]->comment);
-    MNE_VERIFY(back.evoked[2]->data.isApprox(fio.evoked[2]->data, 1e-6));
+    MNE_VERIFY(is_approx(back.evoked[2]->data, fio.evoked[2]->data, 1e-6));
     const FIFFFile one(second);
     MNE_COMPARE(one.evoked.size(), std::size_t(1));
     MNE_COMPARE(one.evoked[0]->comment, fio.evoked[1]->comment);
@@ -233,9 +233,9 @@ void TestFiffIoEvokedInfo::evokedSet_readFromFile()
 
     // Verify evoked data dimensions
     const Evoked& ev = set.evoked.front();
-    MNE_VERIFY(ev.data.rows() > 0);
-    MNE_VERIFY(ev.data.cols() > 0);
-    MNE_COMPARE(ev.data.rows(), (Index)set.info.nchan);
+    MNE_VERIFY(static_cast<Eigen::Index>(ev.data.extent(0)) > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(ev.data.extent(1)) > 0);
+    MNE_COMPARE(static_cast<Eigen::Index>(ev.data.extent(0)), (Index)set.info.nchan);
 }
 
 void TestFiffIoEvokedInfo::evokedSet_pickChannels()
@@ -297,10 +297,10 @@ void TestFiffIoEvokedInfo::evokedSet_saveAndReload()
         // Per channel, so stim channels (cal = 1) cannot mask MEG/EEG channels
         // whose calibration was applied twice.
         for (int c = 0; c < setOrig.info.nchan; ++c) {
-            const double chNorm = setOrig.evoked[i].data.row(c).norm();
+            const double chNorm = Eigen::Map<const Eigen::MatrixXd>(setOrig.evoked[i].data.data_handle(), static_cast<Eigen::Index>(setOrig.evoked[i].data.extent(0)), static_cast<Eigen::Index>(setOrig.evoked[i].data.extent(1))).row(c).norm();
             if (chNorm == 0.0)
                 continue;
-            const double chDiff = (setReload.evoked[i].data.row(c) - setOrig.evoked[i].data.row(c)).norm();
+            const double chDiff = (Eigen::Map<const Eigen::MatrixXd>(setReload.evoked[i].data.data_handle(), static_cast<Eigen::Index>(setReload.evoked[i].data.extent(0)), static_cast<Eigen::Index>(setReload.evoked[i].data.extent(1))).row(c) - Eigen::Map<const Eigen::MatrixXd>(setOrig.evoked[i].data.data_handle(), static_cast<Eigen::Index>(setOrig.evoked[i].data.extent(0)), static_cast<Eigen::Index>(setOrig.evoked[i].data.extent(1))).row(c)).norm();
             MNE_VERIFY2(chDiff < 1e-3 * chNorm,
                         std::format("Evoked {} channel {} rel diff = {}", i, setOrig.info.ch_names[c], chDiff / chNorm));
         }
@@ -353,7 +353,7 @@ void TestFiffIoEvokedInfo::evokedSet_grandAverage()
     MNE_COMPARE(grandAvg.info.nchan, 374);
     MNE_VERIFY(g.info.bads.empty());
     MNE_VERIFY(!std::ranges::contains(g.info.ch_names, "MEG 2443"));
-    MNE_VERIFY(std::abs(g.data(0, 100) / -9.523296577431598e-12 - 1.0) < 1e-6);
+    MNE_VERIFY(std::abs((g.data[0, 100]) / -9.523296577431598e-12 - 1.0) < 1e-6);
     MNE_VERIFY(std::abs(g.data.norm() / 11.161421411316139 - 1.0) < 1e-6);
 }
 
@@ -391,13 +391,13 @@ void TestFiffIoEvokedInfo::evoked_combineMatchesMnePython()
         MNE_COMPARE(c.combined.info.bads.size(), 2);
         MNE_VERIFY(std::ranges::contains(c.combined.info.bads, "MEG 2443"));
         MNE_VERIFY(std::ranges::contains(c.combined.info.bads, "EEG 053"));
-        MNE_VERIFY(std::abs(c.combined.data(0, 100) / c.d0 - 1.0) < 1e-6);
-        MNE_VERIFY(std::abs(c.combined.data(315, 200) / c.d1 - 1.0) < 1e-6);
+        MNE_VERIFY(std::abs((c.combined.data[0, 100]) / c.d0 - 1.0) < 1e-6);
+        MNE_VERIFY(std::abs((c.combined.data[315, 200]) / c.d1 - 1.0) < 1e-6);
         MNE_VERIFY(std::abs(c.combined.data.norm() / c.norm - 1.0) < 1e-6);
     }
 
     // Mismatched weights are rejected.
-    MNE_VERIFY(Evoked::combine({e0, e1}, VectorXd::Ones(3)).empty());
+    MNE_VERIFY(Evoked::combine({e0, e1}, std::vector<double>(3, 1.0)).empty());
 }
 
 void TestFiffIoEvokedInfo::evoked_cropMatchesMnePython()
@@ -416,10 +416,10 @@ void TestFiffIoEvokedInfo::evoked_cropMatchesMnePython()
         MNE_COMPARE(cropped->first, c.first);
         MNE_COMPARE(cropped->last, c.last);
         MNE_COMPARE(cropped->times.size(), c.last - c.first + 1);
-        MNE_COMPARE(cropped->data.cols(), c.last - c.first + 1);
+        MNE_COMPARE(static_cast<Eigen::Index>(cropped->data.extent(1)), c.last - c.first + 1);
         MNE_COMPARE(cropped->times[0], e.times[c.first - e.first]);
-        MNE_COMPARE(cropped->data.col(0), e.data.col(c.first - e.first));
-        MNE_COMPARE(cropped->data.rows(), e.data.rows());
+        MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(cropped->data.data_handle(), static_cast<Eigen::Index>(cropped->data.extent(0)), static_cast<Eigen::Index>(cropped->data.extent(1))).col(0), Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).col(c.first - e.first));
+        MNE_COMPARE(static_cast<Eigen::Index>(cropped->data.extent(0)), static_cast<Eigen::Index>(e.data.extent(0)));
     }
     MNE_COMPARE(e.crop(0.15, 0.05).error().code, mne::ErrorCode::InvalidArgument);
     MNE_COMPARE(e.crop(1.0, 2.0).error().code, mne::ErrorCode::InvalidArgument);

@@ -160,16 +160,22 @@ public:
         cov.diag = true;
         cov.dim = 3;
         cov.names = colNames;
-        cov.data = Eigen::VectorXd::Ones(3);
+        {
+            const Eigen::MatrixXd value = Eigen::VectorXd::Ones(3);
+            cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         // (I - u u^T) I (I - u u^T) with u = (1, 1, 1) / sqrt(3) keeps 2/3 on the diagonal
         MNE_VERIFY(detail::project_noise_cov(cov, Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1)))));
         MNE_VERIFY(cov.diag);
-        MNE_VERIFY((cov.data.array() - 2.0 / 3.0).abs().maxCoeff() < 1e-6);
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))).array() - 2.0 / 3.0).abs().maxCoeff() < 1e-6);
 
         Covariance other = cov;
         other.dim = 4;
-        other.data = Eigen::VectorXd::Ones(4);
+        {
+            const Eigen::MatrixXd value = Eigen::VectorXd::Ones(4);
+            other.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         MNE_VERIFY(!detail::project_noise_cov(other, Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1)))));
     }
 

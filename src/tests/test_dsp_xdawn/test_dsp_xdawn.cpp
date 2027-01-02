@@ -72,7 +72,7 @@ SyntheticXdawnData make_synthetic_epochs()
 
 MatrixView<const double> samples_of(const EpochData& epoch)
 {
-    return MatrixView<const double>{epoch.data.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(epoch.data.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(epoch.data.extent(1)))};
+    return epoch.data;
 }
 
 double rayleigh_quotient(const Xdawn& model, std::size_t component)

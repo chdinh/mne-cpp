@@ -101,14 +101,14 @@ JSONObject values_of(const AnalyzeFileContent& content)
                 values.insert("sets", static_cast<int>(content.evoked->evoked.size()));
                 values.insert("channels", first.info.nchan);
                 values.insert("sfreq", static_cast<double>(first.info.sfreq));
-                values.insert("samples", static_cast<int>(first.data.cols()));
+                values.insert("samples", static_cast<int>(first.data.extent(1)));
                 values.insert("bads", static_cast<int>(first.info.bads.size()));
                 JSONArray naves;
                 for (const Evoked& evoked : content.evoked->evoked) {
                     naves.append(JSONValue(evoked.nave));
                 }
                 values.insert("nave", naves);
-                values.insert("abs_sum", first.data.cwiseAbs().sum());
+                values.insert("abs_sum", Eigen::Map<const Eigen::MatrixXd>(first.data.data_handle(), static_cast<Eigen::Index>(first.data.extent(0)), static_cast<Eigen::Index>(first.data.extent(1))).cwiseAbs().sum());
             }
             break;
         case AnalyzeFileKind::Covariance:

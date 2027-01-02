@@ -171,7 +171,7 @@ public:
         Expected<Evoked> plain = read_evoked(ave, std::string("Left Auditory"), {}, false);
         MNE_VERIFY(plain.has_value());
         // baseline=(None, 0)
-        Expected<Evoked> evoked = read_evoked(ave, std::string("Left Auditory"), std::make_pair(plain->times(0), 0.0f), false);
+        Expected<Evoked> evoked = read_evoked(ave, std::string("Left Auditory"), std::make_pair(plain->times[0], 0.0f), false);
         MNE_VERIFY(evoked.has_value());
         m_evoked = *evoked;
         MNE_COMPARE(m_evoked.info.ch_names, m_oracle["ch_names"].to_array().to_string_list());
@@ -194,7 +194,7 @@ public:
             const JSONValue& c = m_oracle["cases"][name];
             Evoked evoked = m_evoked;
             std::string where;
-            const double before = worst_deviation(evoked.data, evoked.info, c["before"], c["columns"], 0, &where);
+            const double before = worst_deviation(Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))), evoked.info, c["before"], c["columns"], 0, &where);
             MNE_VERIFY2(before < 1e-6, std::format("{} before: {} at {}", name, before, where));
 
             std::optional<std::vector<Projection>> projs;
@@ -206,11 +206,11 @@ public:
                 const JSONArray& o = c["origin"].to_array();
                 origin = Vector3d(o[0].to_double(), o[1].to_double(), o[2].to_double());
             }
-            const MatrixXd unchanged = evoked.data;
+            const MatrixXd unchanged = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1)));
             const Expected<std::vector<std::string>> channels = reconstruct_proj(evoked, projs, c["mode"].to_string() == "fast", origin);
             MNE_VERIFY2(channels.has_value(), channels ? std::string() : channels.error().what());
 
-            const double after = worst_deviation(evoked.data, evoked.info, c["after"], c["columns"], 0, &where);
+            const double after = worst_deviation(Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))), evoked.info, c["after"], c["columns"], 0, &where);
             MNE_VERIFY2(after < kTolerance, std::format("{} after: {} at {}", name, after, where));
             MNE_COMPARE(active_flags(evoked.info), oracle_flags(c["active"]));
 
@@ -230,9 +230,9 @@ public:
             }
             if (mode == "evoked_pca1") {
                 // The EEG and the stimulus channels are untouched: the first PCA projector covers the magnetometers
-                for (Index k = 0; k < evoked.data.rows(); ++k) {
+                for (Index k = 0; k < static_cast<Eigen::Index>(evoked.data.extent(0)); ++k) {
                     if (evoked.info.chs[k].kind != FIFFV_MEG_CH) {
-                        MNE_VERIFY(evoked.data.row(k) == unchanged.row(k));
+                        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(k) == unchanged.row(k));
                     }
                 }
             }
@@ -266,7 +266,7 @@ public:
             const Expected<std::vector<std::string>> channels = reconstruct_proj(evoked, *forward, projs, rank);
             MNE_VERIFY2(channels.has_value(), channels ? std::string() : channels.error().what());
             std::string where;
-            const double after = worst_deviation(evoked.data, evoked.info, c["after"], c["columns"], 0, &where);
+            const double after = worst_deviation(Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))), evoked.info, c["after"], c["columns"], 0, &where);
             MNE_VERIFY2(after < kTolerance, std::format("{} after: {} at {}", name, after, where));
             MNE_COMPARE(active_flags(evoked.info), oracle_flags(c["active"]));
         }
@@ -333,21 +333,21 @@ public:
     void testRefused()
     {
         Evoked evoked = m_evoked;
-        MatrixXd short_data = evoked.data.topRows(10);
+        MatrixXd short_data = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).topRows(10);
         MNE_COMPARE(reconstruct_proj(evoked.info, short_data).error().code, ErrorCode::InvalidArgument);
         // A projector that is not one of the info
         Projection foreign = evoked.info.projs.front();
         foreign.desc = "not attached";
         MNE_COMPARE(reconstruct_proj(evoked, std::vector<Projection>{foreign}).error().code, ErrorCode::InvalidArgument);
         // Nothing to do: no projectors, or an empty selection
-        const MatrixXd before = evoked.data;
+        const mne::Matrix<double> before = evoked.data;
         MNE_VERIFY(reconstruct_proj(evoked, std::vector<Projection>{}).value().empty());
         MNE_VERIFY(evoked.data == before);
         Info none = evoked.info;
         none.projs.clear();
-        MatrixXd data = before;
+        MatrixXd data = Eigen::Map<const Eigen::MatrixXd>(before.data_handle(), static_cast<Eigen::Index>(before.extent(0)), static_cast<Eigen::Index>(before.extent(1)));
         MNE_VERIFY(reconstruct_proj(none, data).value().empty());
-        MNE_VERIFY(data == before);
+        MNE_VERIFY(data == Eigen::Map<const Eigen::MatrixXd>(before.data_handle(), static_cast<Eigen::Index>(before.extent(0)), static_cast<Eigen::Index>(before.extent(1))));
     }
 };
 

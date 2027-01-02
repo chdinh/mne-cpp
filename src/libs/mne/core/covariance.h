@@ -41,12 +41,6 @@
 #include <mne/base/error.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -192,7 +186,7 @@ public:
      *
      * @return The computed noise covariance matrix, or empty Covariance on failure.
      */
-    static Covariance compute_from_epochs(const std::vector<std::vector<Eigen::MatrixXd>>& epochs,
+    static Covariance compute_from_epochs(const std::vector<std::vector<Matrix<double>>>& epochs,
                                           const Info& info,
                                           bool removeMean = true);
 
@@ -224,29 +218,18 @@ public:
      */
     static Covariance compute_grand_average(const std::vector<Covariance>& covs);
 
-    //=========================================================================================================
-    /**
-     * overloading the stream out operator<<
-     *
-     * @param[in] out           The stream to which the covariance should be assigned to.
-     * @param[in] p_Cov     Covariance which should be assigned to the stream.
-     *
-     * @return the stream with the attached covariance matrix.
-     */
-    friend std::ostream& operator<<(std::ostream& out, const mne::Covariance& p_Cov);
-
 public:
     std::int32_t kind;             /**< Covariance kind -> fiff_constants.h. */
-    Eigen::VectorXi chClass;       /**< Channel classification vector. */
+    std::vector<int> chClass;      /**< Channel classification vector. */
     bool diag;                     /**< If the covariance is stored in a diagonal order. */
     std::int32_t dim;              /**< Dimension of the covariance (dim x dim). */
     StringList names;              /**< Channel names. */
-    Eigen::MatrixXd data;          /**< Covariance data. */
+    Matrix<double> data;           /**< Covariance data. */
     std::vector<Projection> projs; /**< List of available ssp projectors. */
     StringList bads;               /**< List of bad channels. */
     std::int32_t nfree;            /**< Number of degrees of freedom. */
-    Eigen::VectorXd eig;           /**< Vector of eigenvalues. */
-    Eigen::MatrixXd eigvec;        /**< Matrix of eigenvectors (each row represents an eigenvector). */
+    std::vector<double> eig;       /**< Vector of eigenvalues. */
+    Matrix<double> eigvec;         /**< Matrix of eigenvectors (each row represents an eigenvector). */
     std::string method;            /**< The estimator that made it, as cov["method"] of MNE-Python (e.g. "shrunk"); empty if not known (not stored in files). @since 3.0.0 */
     std::optional<double> loglik;  /**< Its cross-validated log-likelihood on unseen data, as cov["loglik"] of MNE-Python; none if not computed. @since 3.0.0 */
 };
@@ -262,96 +245,15 @@ inline bool Covariance::empty() const
 
 //=============================================================================================================
 
-inline std::ostream& operator<<(std::ostream& out, const mne::Covariance& p_Cov)
-{
-    bool t_bIsShort = true;
-    out << "#### Fiff Covariance ####\n";
-    out << "\tKind: " << p_Cov.kind << std::endl;
-    out << "\tdiag: " << p_Cov.diag << std::endl;
-    out << "\tdim: " << p_Cov.dim << std::endl;
-    out << "\tnames " << p_Cov.names.size() << ":\n\t";
-
-    if (t_bIsShort) {
-        const int nchan = std::min(static_cast<int>(p_Cov.names.size()), 6);
-        for (std::int32_t i = 0; i < nchan / 2; ++i)
-            out << p_Cov.names[i].c_str() << " ";
-        out << "... ";
-        for (std::int32_t i = static_cast<int>(p_Cov.names.size()) - nchan / 2; i < static_cast<int>(p_Cov.names.size()); ++i)
-            out << p_Cov.names[i].c_str() << " ";
-        out << std::endl;
-    }
-
-    out << "\tdata " << p_Cov.data.rows() << " x " << p_Cov.data.cols() << ":\n\t";
-    if (t_bIsShort) {
-        Eigen::Index nrows = p_Cov.data.rows() > 6 ? 6 : p_Cov.data.rows();
-        Eigen::Index ncols = p_Cov.data.cols() > 6 ? 6 : p_Cov.data.cols();
-        for (Eigen::Index i = 0; i < nrows / 2; ++i) {
-            for (Eigen::Index j = 0; j < ncols / 2; ++j)
-                out << p_Cov.data(i, j) << " ";
-            out << "... ";
-            for (Eigen::Index j = p_Cov.data.cols() - ncols / 2; j < p_Cov.data.cols(); ++j)
-                out << p_Cov.data(i, j) << " ";
-            out << "\n\t";
-        }
-        out << "...\n\t";
-        for (Eigen::Index i = p_Cov.data.rows() - nrows / 2; i < p_Cov.data.rows(); ++i) {
-            for (Eigen::Index j = 0; j < ncols / 2; ++j)
-                out << p_Cov.data(i, j) << " ";
-            out << "... ";
-            for (Eigen::Index j = p_Cov.data.cols() - ncols / 2; j < p_Cov.data.cols(); ++j)
-                out << p_Cov.data(i, j) << " ";
-            out << "\n\t";
-        }
-        out << "\n";
-    }
-    //Projectors
-    out << "\tprojectors " << p_Cov.projs.size() << ":\n";
-    for (Eigen::Index i = 0; i < std::ssize(p_Cov.projs); ++i)
-        out << "\t" << p_Cov.projs[i];
-
-    //Bads
-    out << "\tbads " << p_Cov.bads.size() << ":\n\t";
-    for (Eigen::Index i = 0; i < static_cast<int>(p_Cov.bads.size()); ++i)
-        out << p_Cov.bads[i].c_str() << " ";
-
-    out << "\n\tfree: " << p_Cov.nfree << std::endl;
-
-    out << "\teig " << p_Cov.eig.size() << ":\n\t";
-    if (t_bIsShort) {
-        Eigen::Index nrows = p_Cov.eig.size() > 6 ? 6 : p_Cov.eig.size();
-        for (Eigen::Index i = 0; i < nrows / 2; ++i)
-            out << p_Cov.eig[i] << " ";
-        out << "... ";
-        for (Eigen::Index i = p_Cov.eig.size() - nrows / 2; i < p_Cov.eig.size(); ++i)
-            out << p_Cov.eig[i] << " ";
-        out << "\n\t";
-    }
-
-    out << "\n\teigvec " << p_Cov.eigvec.rows() << " x " << p_Cov.eigvec.cols() << ":\n\t";
-    if (t_bIsShort) {
-        Eigen::Index nrows = p_Cov.eigvec.rows() > 6 ? 6 : p_Cov.eigvec.rows();
-        Eigen::Index ncols = p_Cov.eigvec.cols() > 6 ? 6 : p_Cov.eigvec.cols();
-        for (Eigen::Index i = 0; i < nrows / 2; ++i) {
-            for (Eigen::Index j = 0; j < ncols / 2; ++j)
-                out << p_Cov.eigvec(i, j) << " ";
-            out << "... ";
-            for (Eigen::Index j = p_Cov.eigvec.cols() - ncols / 2; j < p_Cov.eigvec.cols(); ++j)
-                out << p_Cov.eigvec(i, j) << " ";
-            out << "\n\t";
-        }
-        out << "...\n\t";
-        for (Eigen::Index i = p_Cov.eigvec.rows() - nrows / 2; i < p_Cov.eigvec.rows(); ++i) {
-            for (Eigen::Index j = 0; j < ncols / 2; ++j)
-                out << p_Cov.eigvec(i, j) << " ";
-            out << "... ";
-            for (Eigen::Index j = p_Cov.eigvec.cols() - ncols / 2; j < p_Cov.eigvec.cols(); ++j)
-                out << p_Cov.eigvec(i, j) << " ";
-            out << "\n\t";
-        }
-        out << "\n";
-    }
-    return out;
-}
+/**
+ * Prints a short description: the kind, the names and corners of the matrices, the projectors and the bad channels.
+ *
+ * @param[in, out] out   Stream to print to.
+ * @param[in] cov        The covariance.
+ *
+ * @return @p out.
+ */
+CORESHARED_EXPORT std::ostream& operator<<(std::ostream& out, const Covariance& cov);
 } // NAMESPACE
 
 #endif // CORE_COVARIANCE_H

@@ -235,7 +235,10 @@ int main(int argc, char* argv[])
     cov.diag = false;
     cov.dim = nSel;
     cov.names = chNames;
-    cov.data = selCov;
+    {
+        const Eigen::MatrixXd value = selCov;
+        cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     cov.nfree = nFree;
 
     if (!write_cov(mne::path_from_utf8(covFile), cov)) {

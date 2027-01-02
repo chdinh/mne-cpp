@@ -175,9 +175,9 @@ static int do_compute(const CommandLineParser& parser)
         return parser.fail(evokedRead.error());
     const Evoked& evoked = *evokedRead;
     const auto& names = fwd.sol.row_names;
-    const bool diagonal = noiseCov.diag && noiseCov.data.cols() == 1;
-    if (std::ssize(names) != static_cast<Eigen::Index>(fwd.sol.data.extent(0)) || std::ssize(evoked.ch_names()) != evoked.data.rows() ||
-        std::ssize(noiseCov.names) != noiseCov.data.rows() || (!diagonal && noiseCov.data.rows() != noiseCov.data.cols()))
+    const bool diagonal = noiseCov.diag && static_cast<Eigen::Index>(noiseCov.data.extent(1)) == 1;
+    if (std::ssize(names) != static_cast<Eigen::Index>(fwd.sol.data.extent(0)) || std::ssize(evoked.ch_names()) != static_cast<Eigen::Index>(evoked.data.extent(0)) ||
+        std::ssize(noiseCov.names) != static_cast<Eigen::Index>(noiseCov.data.extent(0)) || (!diagonal && static_cast<Eigen::Index>(noiseCov.data.extent(0)) != static_cast<Eigen::Index>(noiseCov.data.extent(1))))
         return parser.fail("format", "Forward, covariance and evoked matrices must match their channel lists.");
     const int nSources = static_cast<int>(static_cast<Eigen::Index>(fwd.sol.data.extent(1)));
     const auto vertno = fwd.src.get_vertno();
@@ -192,10 +192,10 @@ static int do_compute(const CommandLineParser& parser)
             if (vertex.value() < 0 || vertex.value() >= src.rr.rows() || !src.rr.row(vertex.value()).allFinite() || src.coord_frame != fwd.coord_frame)
                 return parser.fail("format", "Invalid source vertex or coordinate frame in the forward solution.");
     }
-    if (evoked.data.cols() == 0 || evoked.times.size() != evoked.data.cols() || !evoked.times.allFinite() ||
+    if (static_cast<Eigen::Index>(evoked.data.extent(1)) == 0 || std::ssize(evoked.times) != static_cast<Eigen::Index>(evoked.data.extent(1)) || !Eigen::Map<const Eigen::RowVectorXf>(evoked.times.data(), std::ssize(evoked.times)).allFinite() ||
         !(evoked.info.sfreq > 0) || !std::isfinite(evoked.info.sfreq))
         return parser.fail("format", "Expected evoked samples with a valid time axis and positive sampling rate.");
-    const float tmin = evoked.times(0);
+    const float tmin = evoked.times[0];
     const float tstep = 1.0f / evoked.info.sfreq;
 
     // Picking a set need not reorder rows. Explicitly match each good forward
@@ -215,14 +215,14 @@ static int do_compute(const CommandLineParser& parser)
     const int nChannels = static_cast<int>(gainRows.size());
     if (nChannels == 0)
         return parser.fail("format", "No usable forward channels remain after excluding bad sensors.");
-    MatrixXd matGain(nChannels, nSources), matEvoked(nChannels, evoked.data.cols()), matNoiseCovPicked(nChannels, nChannels);
+    MatrixXd matGain(nChannels, nSources), matEvoked(nChannels, static_cast<Eigen::Index>(evoked.data.extent(1))), matNoiseCovPicked(nChannels, nChannels);
     StringList sensors;
     for (int i = 0; i < nChannels; ++i) {
         sensors.push_back(evoked.ch_names()[evokedRows[i]]);
         matGain.row(i) = Eigen::Map<const Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))).row(gainRows[i]);
-        matEvoked.row(i) = evoked.data.row(evokedRows[i]);
+        matEvoked.row(i) = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(evokedRows[i]);
         for (int j = 0; j < nChannels; ++j)
-            matNoiseCovPicked(i, j) = diagonal ? (i == j ? noiseCov.data(covRows[i], 0) : 0.0) : noiseCov.data(covRows[i], covRows[j]);
+            matNoiseCovPicked(i, j) = diagonal ? (i == j ? noiseCov.data[covRows[i], 0] : 0.0) : noiseCov.data[covRows[i], covRows[j]];
     }
     if (!matGain.allFinite() || !matEvoked.allFinite() || !matNoiseCovPicked.allFinite() ||
         (matNoiseCovPicked.diagonal().array() <= 0).any())

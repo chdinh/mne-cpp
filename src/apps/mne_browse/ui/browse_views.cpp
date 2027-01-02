@@ -103,13 +103,13 @@ std::map<int, float> evoked_scales(const std::vector<BrowseAverage>& averages, c
     int key = 0;
     for (const BrowseAverage& average : averages) {
         const Info& info = average.evoked.info;
-        for (std::size_t row = 0; row < info.chs.size() && static_cast<Eigen::Index>(row) < average.evoked.data.rows(); ++row) {
+        for (std::size_t row = 0; row < info.chs.size() && static_cast<Eigen::Index>(row) < static_cast<Eigen::Index>(average.evoked.data.extent(0)); ++row) {
             const ChannelInfo& ch = info.chs[row];
             if (!of_type(ch, type) || info.isBad(ch.ch_name)) {
                 continue;
             }
             key = evoked_scale_key(ch);
-            peaks.push_back(average.evoked.data.row(static_cast<Eigen::Index>(row)).cwiseAbs().maxCoeff());
+            peaks.push_back(Eigen::Map<const Eigen::MatrixXd>(average.evoked.data.data_handle(), static_cast<Eigen::Index>(average.evoked.data.extent(0)), static_cast<Eigen::Index>(average.evoked.data.extent(1))).row(static_cast<Eigen::Index>(row)).cwiseAbs().maxCoeff());
         }
     }
     if (!peaks.empty() && key != 0) {
@@ -696,14 +696,14 @@ void BrowseEvokedFigure::refresh()
     std::vector<Channel> channels;
     std::vector<int> rows;
     int shown = 0;
-    for (std::size_t row = 0; row < info.chs.size() && static_cast<Eigen::Index>(row) < evoked.data.rows(); ++row) {
+    for (std::size_t row = 0; row < info.chs.size() && static_cast<Eigen::Index>(row) < static_cast<Eigen::Index>(evoked.data.extent(0)); ++row) {
         const ChannelInfo& ch = info.chs[row];
         Channel channel;
         channel.kind = ch.kind;
         channel.unit = ch.unit;
         channel.bad = info.isBad(ch.ch_name);
         channel.color = with_alpha(m_theme.muted_text, 90);
-        channel.averages.push_back(Average{average.name, m_data.front().data() + row, static_cast<int>(evoked.data.cols()), static_cast<int>(evoked.data.rows())});
+        channel.averages.push_back(Average{average.name, m_data.front().data_handle() + row, static_cast<int>(evoked.data.extent(1)), static_cast<int>(evoked.data.extent(0))});
         shown += of_type(ch, type) && !channel.bad ? 1 : 0;
         rows.push_back(static_cast<int>(row));
         channels.push_back(std::move(channel));
@@ -717,7 +717,7 @@ void BrowseEvokedFigure::refresh()
     set_average_activation({{average.name, true}});
     set_average_colors({{average.name, color}});
     Timing timing;
-    timing.samples = static_cast<int>(evoked.data.cols());
+    timing.samples = static_cast<int>(static_cast<Eigen::Index>(evoked.data.extent(1)));
     timing.pre_stim_samples = static_cast<int>(std::count_if(evoked.times.begin(), evoked.times.end(), [](float t) { return t < 0.0f; }));
     timing.sfreq = info.sfreq;
     timing.baseline_from = evoked.baseline.first;
@@ -781,10 +781,10 @@ void BrowseTopographyFigure::refresh(const std::map<std::string, Color>& colors)
     }
     std::map<std::string, bool> activation;
     for (const BrowseAverage& average : averages) {
-        activation[average.name] = average.evoked.data.rows() == first.data.rows() && average.evoked.data.cols() == first.data.cols();
+        activation[average.name] = static_cast<Eigen::Index>(average.evoked.data.extent(0)) == static_cast<Eigen::Index>(first.data.extent(0)) && static_cast<Eigen::Index>(average.evoked.data.extent(1)) == static_cast<Eigen::Index>(first.data.extent(1));
     }
     const auto& layout = m_session.layout();
-    for (std::size_t row = 0; row < first.info.chs.size() && static_cast<Eigen::Index>(row) < first.data.rows(); ++row) {
+    for (std::size_t row = 0; row < first.info.chs.size() && static_cast<Eigen::Index>(row) < static_cast<Eigen::Index>(first.data.extent(0)); ++row) {
         const ChannelInfo& ch = first.info.chs[row];
         const auto position = layout.find(ch.ch_name);
         if (!of_type(ch, type) || position == layout.end()) {
@@ -801,7 +801,7 @@ void BrowseTopographyFigure::refresh(const std::map<std::string, Color>& colors)
         channel.first_sample = first.first;
         for (std::size_t c = 0; c < m_data.size(); ++c) {
             if (activation[averages[c].name]) {
-                channel.averages.push_back(Average{averages[c].name, m_data[c].data() + row, static_cast<int>(m_data[c].cols()), static_cast<int>(m_data[c].rows())});
+                channel.averages.push_back(Average{averages[c].name, m_data[c].data_handle() + row, static_cast<int>(m_data[c].extent(1)), static_cast<int>(m_data[c].extent(0))});
             }
         }
         channels.push_back(std::move(channel));
@@ -1031,7 +1031,7 @@ void BrowseCovarianceFigure::refresh()
         double diagonal = 0.0;
         for (Eigen::Index i = 0; i < n; ++i) {
             for (Eigen::Index j = 0; j < n; ++j) {
-                block(i, j) = cov.data(rows[static_cast<std::size_t>(i)], rows[static_cast<std::size_t>(j)]);
+                block(i, j) = cov.data[rows[static_cast<std::size_t>(i)], rows[static_cast<std::size_t>(j)]];
             }
             diagonal += block(i, i);
         }

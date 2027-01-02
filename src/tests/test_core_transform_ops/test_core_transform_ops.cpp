@@ -210,7 +210,10 @@ public:
         cov.names.push_back("CH1");
         cov.names.push_back("CH2");
         cov.names.push_back("CH3");
-        cov.data = MatrixXd::Identity(3, 3);
+        {
+            const Eigen::MatrixXd value = MatrixXd::Identity(3, 3);
+            cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         cov.nfree = 100;
 
         StringList include;
@@ -229,7 +232,10 @@ public:
         c1.nfree = 50;
         c1.names.push_back("A");
         c1.names.push_back("B");
-        c1.data = MatrixXd::Identity(2, 2);
+        {
+            const Eigen::MatrixXd value = MatrixXd::Identity(2, 2);
+            c1.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         c2 = c1;
         MNE_COMPARE(c2.kind, c1.kind);

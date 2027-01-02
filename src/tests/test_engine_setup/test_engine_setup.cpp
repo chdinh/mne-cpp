@@ -73,19 +73,12 @@ namespace
 {
 
 /** Whether @p a and @p b hold the same doubles bit for bit. */
-bool same_bits(const Eigen::Ref<const Eigen::MatrixXd>& a, const Eigen::Ref<const Eigen::MatrixXd>& b)
+bool same_bits(mne::MatrixView<const double> a, mne::MatrixView<const double> b)
 {
-    if (a.rows() != b.rows() || a.cols() != b.cols()) {
-        return false;
-    }
-    for (Eigen::Index c = 0; c < a.cols(); ++c) {
-        for (Eigen::Index r = 0; r < a.rows(); ++r) {
-            if (std::bit_cast<std::uint64_t>(a(r, c)) != std::bit_cast<std::uint64_t>(b(r, c))) {
-                return false;
-            }
-        }
-    }
-    return true;
+    const auto bits = [](double value) {
+        return std::bit_cast<std::uint64_t>(value);
+    };
+    return a.extents() == b.extents() && std::ranges::equal(std::span(a.data_handle(), a.size()), std::span(b.data_handle(), b.size()), {}, bits, bits);
 }
 
 /** Whether two evoked sets hold the same responses bit for bit. */
@@ -347,7 +340,7 @@ void TestEngineSetup::acceptance_engineLoadsAndRunsSetup()
         MNE_VERIFY(average);
         MNE_VERIFY2(bit_identical(average->evoked(), reference->evoked()), name);
     }
-    MNE_VERIFY(same_bits(auxBlocks[0], auxBlocks[1]));
+    MNE_VERIFY(same_bits(mne::MatrixView<const double>(auxBlocks[0].data(), static_cast<std::size_t>(auxBlocks[0].rows()), static_cast<std::size_t>(auxBlocks[0].cols())), mne::MatrixView<const double>(auxBlocks[1].data(), static_cast<std::size_t>(auxBlocks[1].rows()), static_cast<std::size_t>(auxBlocks[1].cols()))));
 
     // The first setup when no name is given
     auto first = engine.load_setup(file);

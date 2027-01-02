@@ -702,7 +702,7 @@ void TestFieldMap::testMultiEvokedMegMapping()
         MNE_VERIFY2(ci < std::ssize(m_evokedSet.evoked),
                     std::format("Condition {} out of range ({} available)", ci, m_evokedSet.evoked.size()));
         const Evoked& evoked = m_evokedSet.evoked[ci];
-        Log::debug("  C++ evoked: {} channels: {} times: {}", evoked.comment, evoked.info.chs.size(), evoked.data.cols());
+        Log::debug("  C++ evoked: {} channels: {} times: {}", evoked.comment, evoked.info.chs.size(), static_cast<Eigen::Index>(evoked.data.extent(1)));
 
         // Build channel pick indices matching Python's channel order
         std::vector<int> megPick;
@@ -723,7 +723,7 @@ void TestFieldMap::testMultiEvokedMegMapping()
         // Extract C++ channel data at peak
         VectorXf cppMeasPeak(megPick.size());
         for (int i = 0; i < static_cast<int>(megPick.size()); ++i)
-            cppMeasPeak(i) = static_cast<float>(evoked.data(megPick[i], peakIdx));
+            cppMeasPeak(i) = static_cast<float>(evoked.data[megPick[i], peakIdx]);
 
         // Apply C++ mapping
         VectorXf cppMappedPeak = (*m_megMapping) * cppMeasPeak;
@@ -776,14 +776,14 @@ void TestFieldMap::testMultiEvokedMegMapping()
             int totalElements = 0;
             double globalMaxRelErr = 0.0;
 
-            int nTimes = std::min(static_cast<int>(evoked.data.cols()),
+            int nTimes = std::min(static_cast<int>(static_cast<Eigen::Index>(evoked.data.extent(1))),
                                   static_cast<int>(pyMegMappedAll.cols()));
 
             for (int t = 0; t < nTimes; ++t) {
                 // Extract C++ data at time t
                 VectorXf cppMeas(megPick.size());
                 for (int i = 0; i < static_cast<int>(megPick.size()); ++i)
-                    cppMeas(i) = static_cast<float>(evoked.data(megPick[i], t));
+                    cppMeas(i) = static_cast<float>(evoked.data[megPick[i], t]);
 
                 VectorXf cppMapped = (*m_megMapping) * cppMeas;
                 VectorXd pyMapped = pyMegMappedAll.col(t);
@@ -851,7 +851,7 @@ void TestFieldMap::testMultiEvokedEegMapping()
 
         VectorXf cppMeasPeak(eegPick.size());
         for (int i = 0; i < static_cast<int>(eegPick.size()); ++i)
-            cppMeasPeak(i) = static_cast<float>(evoked.data(eegPick[i], peakIdx));
+            cppMeasPeak(i) = static_cast<float>(evoked.data[eegPick[i], peakIdx]);
 
         VectorXf cppMappedPeak = (*m_eegMapping) * cppMeasPeak;
 
@@ -891,13 +891,13 @@ void TestFieldMap::testMultiEvokedEegMapping()
             int totalElements = 0;
             double globalMaxRelErr = 0.0;
 
-            int nTimes = std::min(static_cast<int>(evoked.data.cols()),
+            int nTimes = std::min(static_cast<int>(static_cast<Eigen::Index>(evoked.data.extent(1))),
                                   static_cast<int>(pyEegMappedAll.cols()));
 
             for (int t = 0; t < nTimes; ++t) {
                 VectorXf cppMeas(eegPick.size());
                 for (int i = 0; i < static_cast<int>(eegPick.size()); ++i)
-                    cppMeas(i) = static_cast<float>(evoked.data(eegPick[i], t));
+                    cppMeas(i) = static_cast<float>(evoked.data[eegPick[i], t]);
 
                 VectorXf cppMapped = (*m_eegMapping) * cppMeas;
                 VectorXd pyMapped = pyEegMappedAll.col(t);
@@ -1061,7 +1061,7 @@ void TestFieldMap::testHelmetFieldMap()
         // (matching SensorFieldMapper::setEvoked behavior)
         Evoked baselinedEvoked = m_evoked;
         float tmin = baselinedEvoked.times.size() > 0
-            ? baselinedEvoked.times(0)
+            ? baselinedEvoked.times[0]
             : 0.0f;
         if (tmin < 0.0f) {
             std::pair<float, float> bl(tmin, 0.0f);
@@ -1086,7 +1086,7 @@ void TestFieldMap::testHelmetFieldMap()
                     static_cast<int>(pyMappedAll.rows()));
 
         const int nTimes = std::min(
-            static_cast<int>(baselinedEvoked.data.cols()),
+            static_cast<int>(static_cast<Eigen::Index>(baselinedEvoked.data.extent(1))),
             static_cast<int>(pyMappedAll.cols()));
         MNE_VERIFY(nTimes > 0);
 
@@ -1097,7 +1097,7 @@ void TestFieldMap::testHelmetFieldMap()
             VectorXf cppMeas(pick.size());
             for (int i = 0; i < static_cast<int>(pick.size()); ++i)
                 cppMeas(i) = static_cast<float>(
-                    baselinedEvoked.data(pick[i], t));
+                    baselinedEvoked.data[pick[i], t]);
             cppMappedAll.col(t) = ((*cppMapping) * cppMeas).cast<double>();
         }
 
@@ -1169,7 +1169,7 @@ void TestFieldMap::testHelmetFieldMap()
         // Find t=0 index
         int t0idx = 0;
         for (int t = 0; t < nTimes; ++t) {
-            if (baselinedEvoked.times(t) >= 0.0f) {
+            if (baselinedEvoked.times[t] >= 0.0f) {
                 t0idx = t;
                 break;
             }
@@ -1193,7 +1193,7 @@ void TestFieldMap::testHelmetFieldMap()
         for (int t = t0idx; t < nTimes; ++t) {
             VectorXf rawMeas(pick.size());
             for (int i = 0; i < static_cast<int>(pick.size()); ++i)
-                rawMeas(i) = static_cast<float>(m_evoked.data(pick[i], t));
+                rawMeas(i) = static_cast<float>(m_evoked.data[pick[i], t]);
             rawMappedAll.col(t - t0idx) = ((*cppMapping) * rawMeas).cast<double>();
         }
 

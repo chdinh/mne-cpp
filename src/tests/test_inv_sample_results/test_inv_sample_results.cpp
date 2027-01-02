@@ -152,7 +152,7 @@ int main()
     if (!inverse || !evoked) {
         return 1;
     }
-    evoked = read_evoked(sample / "MEG" / "sample" / "sample_audvis-ave.fif", std::string("Left Auditory"), std::pair<float, float>{evoked->times(0), 0.0f});
+    evoked = read_evoked(sample / "MEG" / "sample" / "sample_audvis-ave.fif", std::string("Left Auditory"), std::pair<float, float>{evoked->times[0], 0.0f});
     const auto lambda2 = static_cast<float>(oracle["lambda2"].to_double());
     MinimumNorm dspm(*inverse, lambda2, "dSPM");
     const SourceEstimate stc = dspm.calculateInverse(*evoked);

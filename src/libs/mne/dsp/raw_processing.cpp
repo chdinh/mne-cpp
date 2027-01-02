@@ -290,7 +290,10 @@ Covariance make_covariance(MatrixXd data, StringList names, std::vector<Projecti
     cov.diag = false;
     cov.dim = static_cast<std::int32_t>(data.rows());
     cov.names = std::move(names);
-    cov.data = std::move(data);
+    {
+        const Eigen::MatrixXd value = std::move(data);
+        cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     cov.projs = std::move(projs);
     cov.nfree = nfree;
     return cov;
@@ -400,11 +403,14 @@ Evoked mne::average_epochs(const EpochGroup& epochs, const Info& info, const Epo
     evoked.first = epochs.first;
     evoked.last = epochs.first + static_cast<int>(epochs.times.size()) - 1;
     evoked.comment = comment;
-    evoked.times = epochs.times.cast<float>();
-    evoked.data = MatrixXd::Zero(sel.size(), epochs.times.size());
+    {
+        const Eigen::RowVectorXf value = epochs.times.cast<float>();
+        evoked.times.assign(value.data(), value.data() + value.size());
+    }
+    evoked.data = mne::Matrix<double>(static_cast<std::size_t>(sel.size()), static_cast<std::size_t>(epochs.times.size()));
     if (evoked.nave > 0) {
         for (Index i = 0; i < std::ssize(sel); ++i) {
-            evoked.data.row(i) = epochs.sum.row(sel[i]) / static_cast<double>(evoked.nave);
+            Eigen::Map<Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(i) = epochs.sum.row(sel[i]) / static_cast<double>(evoked.nave);
         }
     }
     if (parameters.baseline && epochs.times.size() > 0) {

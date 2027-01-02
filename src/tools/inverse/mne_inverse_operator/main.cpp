@@ -382,11 +382,11 @@ int main(int argc, char* argv[])
             return parser.fail("format", std::format("Cannot read a FIFF source covariance from {}.", sourceFile));
         if (prior.dim != forward.nsource && (useFixed || prior.dim != 3 * static_cast<Index>(forward.nsource)))
             return parser.fail("format", std::format("Use one variance per active source ({}) or per orientation component.", forward.nsource));
-        if (!prior.diag && !prior.data.isDiagonal(0.0))
+        if (!prior.diag && !Eigen::Map<const Eigen::MatrixXd>(prior.data.data_handle(), static_cast<Eigen::Index>(prior.data.extent(0)), static_cast<Eigen::Index>(prior.data.extent(1))).isDiagonal(0.0))
             return parser.fail("format", "--srccov supports diagonal source priors only.");
         sourceVariances.resize(static_cast<std::size_t>(prior.dim));
         for (int k = 0; k < prior.dim; ++k) {
-            const double value = prior.data(k, prior.diag ? 0 : k);
+            const double value = prior.data[k, prior.diag ? 0 : k];
             if (!std::isfinite(value) || value < 0)
                 return parser.fail("format", "Source variances must be finite and nonnegative.");
             sourceVariances[k] = value;
@@ -416,23 +416,26 @@ int main(int argc, char* argv[])
     Log::info("\nReading noise covariance from {}...", parser.value("noisecov"));
 
     auto noiseCovRead = read_cov(path_from_utf8(parser.value("noisecov")));
-    if (!noiseCovRead || noiseCovRead->data.rows() == 0) {
+    if (!noiseCovRead || static_cast<Eigen::Index>(noiseCovRead->data.extent(0)) == 0) {
         return parser.fail("format", std::format("Error: Could not read noise covariance from {}", parser.value("noisecov")));
     }
     Covariance& noiseCov = *noiseCovRead;
-    if (noiseCov.dim <= 0 || noiseCov.dim != std::ssize(noiseCov.names) || noiseCov.data.rows() != noiseCov.dim ||
-        noiseCov.data.cols() != (noiseCov.diag ? 1 : noiseCov.dim) || !noiseCov.data.allFinite())
+    if (noiseCov.dim <= 0 || noiseCov.dim != std::ssize(noiseCov.names) || static_cast<Eigen::Index>(noiseCov.data.extent(0)) != noiseCov.dim ||
+        static_cast<Eigen::Index>(noiseCov.data.extent(1)) != (noiseCov.diag ? 1 : noiseCov.dim) || !Eigen::Map<const Eigen::MatrixXd>(noiseCov.data.data_handle(), static_cast<Eigen::Index>(noiseCov.data.extent(0)), static_cast<Eigen::Index>(noiseCov.data.extent(1))).allFinite())
         return parser.fail("format", "Expected a finite sensor covariance with one name per channel.");
 
     // A diagonal covariance file holds the variances only; regularisation and whitening need the full matrix
     if (noiseCov.diag) {
         Log::info("  Expanding the diagonal noise covariance to a full matrix.");
-        const VectorXd variances = noiseCov.data.col(0);
-        noiseCov.data = variances.asDiagonal();
+        const VectorXd variances = Eigen::Map<const Eigen::MatrixXd>(noiseCov.data.data_handle(), static_cast<Eigen::Index>(noiseCov.data.extent(0)), static_cast<Eigen::Index>(noiseCov.data.extent(1))).col(0);
+        {
+            const Eigen::MatrixXd value = variances.asDiagonal();
+            noiseCov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         noiseCov.diag = false;
     }
 
-    Log::info("  Noise covariance: {} x {}", static_cast<int>(noiseCov.data.rows()), static_cast<int>(noiseCov.data.cols()));
+    Log::info("  Noise covariance: {} x {}", static_cast<int>(static_cast<Eigen::Index>(noiseCov.data.extent(0))), static_cast<int>(static_cast<Eigen::Index>(noiseCov.data.extent(1))));
     if (!noiseCov.projs.empty()) {
         Log::info("  Noise covariance contains {} SSP projectors.", static_cast<long long>(noiseCov.projs.size()));
     }
@@ -488,9 +491,9 @@ int main(int argc, char* argv[])
     Log::info("\nRegularizing noise covariance (mag={:.3f}, grad={:.3f}, eeg={:.3f})...", magReg, gradReg, eegReg);
     int common = 0;
     const auto hasNoise = [&] {
-        for (Index i = 0; i < noiseCov.data.rows(); ++i) {
+        for (Index i = 0; i < static_cast<Eigen::Index>(noiseCov.data.extent(0)); ++i) {
             const auto& name = noiseCov.names[static_cast<std::size_t>(i)];
-            if (noiseCov.data(i, i) > 0 && mne::has_channel(info.ch_names, name) && !mne::has_channel(info.bads, name))
+            if (noiseCov.data[i, i] > 0 && mne::has_channel(info.ch_names, name) && !mne::has_channel(info.bads, name))
                 return true;
         }
         return false;
@@ -498,7 +501,7 @@ int main(int argc, char* argv[])
     for (int i = 0; i < noiseCov.dim; ++i) {
         const auto& name = noiseCov.names[i];
         if (mne::has_channel(info.ch_names, name) && !mne::has_channel(info.bads, name)) {
-            if (noiseCov.data(i, i) < 0)
+            if (noiseCov.data[i, i] < 0)
                 return parser.fail("format", std::format("Negative variance for channel {}.", name));
             ++common;
         }
@@ -513,9 +516,12 @@ int main(int argc, char* argv[])
     // If --diagnoise, zero out off-diagonal elements
     if (diagNoise) {
         Log::info("Using only diagonal noise covariance.");
-        MatrixXd diagCov = MatrixXd::Zero(noiseCov.data.rows(), noiseCov.data.cols());
-        diagCov.diagonal() = noiseCov.data.diagonal();
-        noiseCov.data = diagCov;
+        MatrixXd diagCov = MatrixXd::Zero(static_cast<Eigen::Index>(noiseCov.data.extent(0)), static_cast<Eigen::Index>(noiseCov.data.extent(1)));
+        diagCov.diagonal() = Eigen::Map<const Eigen::MatrixXd>(noiseCov.data.data_handle(), static_cast<Eigen::Index>(noiseCov.data.extent(0)), static_cast<Eigen::Index>(noiseCov.data.extent(1))).diagonal();
+        {
+            const Eigen::MatrixXd value = diagCov;
+            noiseCov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
     }
 
     //=========================================================================================================
@@ -537,7 +543,7 @@ int main(int argc, char* argv[])
     InverseOperator invOp =
         InverseOperator::make_inverse_operator(info, std::move(forward), noiseCov, loose, depth, useFixed, true, depthLimit, sourceVariances);
 
-    if (invOp.nsource <= 0 || !invOp.sing.size() || !invOp.sing.allFinite() || !invOp.source_cov.data.allFinite()) {
+    if (invOp.nsource <= 0 || !invOp.sing.size() || !invOp.sing.allFinite() || !Eigen::Map<const Eigen::MatrixXd>(invOp.source_cov.data.data_handle(), static_cast<Eigen::Index>(invOp.source_cov.data.extent(0)), static_cast<Eigen::Index>(invOp.source_cov.data.extent(1))).allFinite()) {
         return parser.fail("computation", "Error: Failed to assemble inverse operator.");
     }
 

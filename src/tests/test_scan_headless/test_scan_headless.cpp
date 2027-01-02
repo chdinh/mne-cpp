@@ -788,7 +788,7 @@ void TestScanHeadless::averagesTheSampleRecordingLikeTheFile()
         MNE_VERIFY2(found != ours->evoked.end(), expected.comment.c_str());
         const Evoked& average = *found;
         MNE_VERIFY2(std::abs(average.nave - expected.nave) <= kMaxEpochDifference, std::format("{}: {} epochs, the file {}", expected.comment, average.nave, expected.nave).c_str());
-        MNE_COMPARE(average.data.cols(), expected.data.cols());
+        MNE_COMPARE(static_cast<Eigen::Index>(average.data.extent(1)), static_cast<Eigen::Index>(expected.data.extent(1)));
         MNE_COMPARE(average.first, expected.first);
 
         // The good gradiometers of both, the file's baseline-corrected; the magnetometers of the file carry its SSP
@@ -806,14 +806,14 @@ void TestScanHeadless::averagesTheSampleRecordingLikeTheFile()
             fileRows.push_back(c);
         }
         MNE_COMPARE(rows.size(), std::size_t{203}); // MEG 2443 is bad
-        const Eigen::Index cols = expected.data.cols();
+        const Eigen::Index cols = static_cast<Eigen::Index>(expected.data.extent(1));
         Eigen::MatrixXd a(static_cast<Eigen::Index>(rows.size()), cols);
         Eigen::MatrixXd b(static_cast<Eigen::Index>(rows.size()), cols);
         const Eigen::Index baseline = -expected.first; // samples before the onset
         for (std::size_t i = 0; i < rows.size(); ++i) {
             const auto r = static_cast<Eigen::Index>(i);
-            a.row(r) = average.data.row(rows[i]);
-            b.row(r) = expected.data.row(fileRows[i]).array() - expected.data.row(fileRows[i]).head(baseline).mean();
+            a.row(r) = Eigen::Map<const Eigen::MatrixXd>(average.data.data_handle(), static_cast<Eigen::Index>(average.data.extent(0)), static_cast<Eigen::Index>(average.data.extent(1))).row(rows[i]);
+            b.row(r) = Eigen::Map<const Eigen::MatrixXd>(expected.data.data_handle(), static_cast<Eigen::Index>(expected.data.extent(0)), static_cast<Eigen::Index>(expected.data.extent(1))).row(fileRows[i]).array() - Eigen::Map<const Eigen::MatrixXd>(expected.data.data_handle(), static_cast<Eigen::Index>(expected.data.extent(0)), static_cast<Eigen::Index>(expected.data.extent(1))).row(fileRows[i]).head(baseline).mean();
         }
         double best = -1.0;
         int delay = 0;

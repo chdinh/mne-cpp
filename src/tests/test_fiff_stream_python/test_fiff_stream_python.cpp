@@ -646,9 +646,9 @@ void TestFiffStreamPython::readsPackedCovariance()
         MNE_VERIFY(stream.open());
         MNE_VERIFY(stream.read_cov(stream.dirtree(), FIFFV_MNE_NOISE_COV, cov));
         MNE_VERIFY(!cov.diag && cov.dim == 18);
-        MNE_COMPARE(cov.data.rows(), 18);
-        MNE_COMPARE(cov.data.cols(), 18);
-        MNE_VERIFY(cov.data.isIdentity(0.0));
+        MNE_COMPARE(static_cast<Eigen::Index>(cov.data.extent(0)), 18);
+        MNE_COMPARE(static_cast<Eigen::Index>(cov.data.extent(1)), 18);
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))).isIdentity(0.0));
     }
     for (bool diagonal : {false, true}) {
         for (int shift : {-1, 1}) {
@@ -682,11 +682,11 @@ void TestFiffStreamPython::readsFloatCovariance()
     full << 1.164402008, 0.134921417, 0.535389721,
         0.134921417, 2.983242273, -0.174825236,
         0.535389721, -0.174825236, 3.042061329;
-    MNE_VERIFY((noise.data - full).cwiseAbs().maxCoeff() < 1e-6);
-    MNE_VERIFY((noise.eig - Vector3d(1.006871979, 2.928603736, 3.254229896)).cwiseAbs().maxCoeff() < 1e-6);
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(noise.data.data_handle(), static_cast<Eigen::Index>(noise.data.extent(0)), static_cast<Eigen::Index>(noise.data.extent(1))) - full).cwiseAbs().maxCoeff() < 1e-6);
+    MNE_VERIFY((Eigen::Map<const Eigen::VectorXd>(noise.eig.data(), std::ssize(noise.eig)) - Vector3d(1.006871979, 2.928603736, 3.254229896)).cwiseAbs().maxCoeff() < 1e-6);
     // Rows of eigvec are the eigenvectors, as in mne-python (whitener = diag(1/sqrt(eig)) * eigvec).
-    MNE_COMPARE(noise.eigvec.rows(), 3);
-    MNE_VERIFY((noise.eigvec * full - noise.eig.asDiagonal() * noise.eigvec).cwiseAbs().maxCoeff() < 1e-5);
+    MNE_COMPARE(static_cast<Eigen::Index>(noise.eigvec.extent(0)), 3);
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(noise.eigvec.data_handle(), static_cast<Eigen::Index>(noise.eigvec.extent(0)), static_cast<Eigen::Index>(noise.eigvec.extent(1))) * full - Eigen::Map<const Eigen::VectorXd>(noise.eig.data(), std::ssize(noise.eig)).asDiagonal() * Eigen::Map<const Eigen::MatrixXd>(noise.eigvec.data_handle(), static_cast<Eigen::Index>(noise.eigvec.extent(0)), static_cast<Eigen::Index>(noise.eigvec.extent(1)))).cwiseAbs().maxCoeff() < 1e-5);
     MNE_COMPARE(noise.bads, StringList({"B"}));
     MNE_COMPARE(noise.projs.size(), 1);
     MNE_COMPARE(noise.projs[0].desc, std::string("ECG-1"));
@@ -699,7 +699,7 @@ void TestFiffStreamPython::readsFloatCovariance()
     MNE_VERIFY(stream.read_cov(stream.dirtree(), FIFFV_MNE_SOURCE_COV, source));
     MNE_VERIFY(source.diag);
     MNE_COMPARE(source.nfree, -1);
-    MNE_COMPARE(source.data.col(0), Vector4d(1.5, 2.5, 3.5, 4.5));
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(source.data.data_handle(), static_cast<Eigen::Index>(source.data.extent(0)), static_cast<Eigen::Index>(source.data.extent(1))).col(0), Vector4d(1.5, 2.5, 3.5, 4.5));
 
     Covariance missing;
     MNE_VERIFY(!stream.read_cov(stream.dirtree(), FIFFV_MNE_DEPTH_PRIOR_COV, missing));

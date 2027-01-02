@@ -66,8 +66,14 @@ InverseOperator diagonal_inverse()
     inv.noise_cov.names = {"MEG0111", "MEG0121"};
     inv.noise_cov.diag = inv.source_cov.diag = true;
     inv.noise_cov.dim = inv.source_cov.dim = 2;
-    inv.noise_cov.data = Eigen::Vector2d(4e-28, 16e-28);
-    inv.source_cov.data = Eigen::Vector2d(1e-16, 4e-16);
+    {
+        const Eigen::MatrixXd value = Eigen::Vector2d(4e-28, 16e-28);
+        inv.noise_cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
+    {
+        const Eigen::MatrixXd value = Eigen::Vector2d(1e-16, 4e-16);
+        inv.source_cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     inv.sing = Eigen::Vector2d(2, 1);
     inv.eigen_fields = NamedMatrix(2, 2, {}, inv.noise_cov.names, mne::identity_matrix<double>(2));
     inv.eigen_leads = NamedMatrix(2, 2, {}, {}, mne::identity_matrix<double>(2));
@@ -103,9 +109,11 @@ Evoked permuted_evoked()
         channel.unit = name == "STI 014" ? FIFF_UNIT_NONE : FIFF_UNIT_T;
         evoked.info.chs.push_back(channel);
     }
-    evoked.times = Eigen::RowVector2f(-0.002f, 0.0f);
-    evoked.data.resize(3, 2);
-    evoked.data << 60e-15, -100e-15, 1, 0, -10e-15, 20e-15;
+    {
+        const Eigen::RowVectorXf value = Eigen::RowVector2f(-0.002f, 0.0f);
+        evoked.times.assign(value.data(), value.data() + value.size());
+    }
+    evoked.data = mne::Matrix<double>{{60e-15, -100e-15}, {1, 0}, {-10e-15, 20e-15}};
     return evoked;
 }
 
@@ -157,7 +165,7 @@ public:
         // (5,10) nA m times (2/5,1/2) respectively, retaining the signs of the fixed currents.
         const Eigen::Matrix2d currents{{-2, 4}, {15, -25}};
         MNE_VERIFY(stc.data.isApprox(currents * 1e-9, 1e-12));
-        MNE_VERIFY(stc.times.isApprox(evoked.times, 1e-6f));
+        MNE_VERIFY(stc.times.isApprox(Eigen::Map<const Eigen::RowVectorXf>(evoked.times.data(), std::ssize(evoked.times)), 1e-6f));
         MNE_COMPARE(stc.nVerticesLh, 1);
         MNE_VERIFY(stc.vertices == std::vector<VertexIndex>({VertexIndex(3), VertexIndex(7)}));
         Eigen::Index row = 0, sample = 0;
@@ -190,7 +198,8 @@ public:
             bool read_segment(const Raw&, mne::Matrix<double>& data, std::vector<double>&,
                               std::int32_t, std::int32_t, std::span<const int> sel) const override
             {
-                const Eigen::MatrixXd values = permuted_evoked().data(sel, Eigen::placeholders::all);
+                const Evoked evoked = permuted_evoked();
+                const Eigen::MatrixXd values = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1)))(sel, Eigen::placeholders::all);
                 data = mne::to_matrix(mne::MatrixView<const double>(values.data(), static_cast<std::size_t>(values.rows()), static_cast<std::size_t>(values.cols())));
                 return true;
             }
@@ -230,7 +239,7 @@ public:
     {
         auto inv = diagonal_inverse();
         inv.sing.setOnes();
-        inv.source_cov.data.setConstant(1e-16);
+        Eigen::Map<Eigen::MatrixXd>(inv.source_cov.data.data_handle(), static_cast<Eigen::Index>(inv.source_cov.data.extent(0)), static_cast<Eigen::Index>(inv.source_cov.data.extent(1))).setConstant(1e-16);
         // Identical independent whitened gains give equal eLORETA weights. Trace normalization
         // makes both weighted gains unity, so at lambda²=1 the solution is half the unregularized current.
         MinimumNorm solver(inv, 1.0f, "eLORETA");
@@ -244,8 +253,11 @@ public:
         inv.source_ori = FIFFV_MNE_FREE_ORI;
         inv.source_nn = Eigen::Matrix3f::Identity().replicate(2, 1);
         inv.source_cov.dim = 6;
-        inv.source_cov.data = Eigen::VectorXd::Constant(6, 1e-16);
-        inv.source_cov.data.bottomRows(3).setConstant(4e-16);
+        {
+            const Eigen::MatrixXd value = Eigen::VectorXd::Constant(6, 1e-16);
+            inv.source_cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
+        Eigen::Map<Eigen::MatrixXd>(inv.source_cov.data.data_handle(), static_cast<Eigen::Index>(inv.source_cov.data.extent(0)), static_cast<Eigen::Index>(inv.source_cov.data.extent(1))).bottomRows(3).setConstant(4e-16);
         inv.eigen_leads = NamedMatrix(6, 2, {}, {}, mne::Matrix<double>(6, 2));
         inv.eigen_leads.data[2, 0] = inv.eigen_leads.data[5, 1] = 1.0;
         const auto evoked = permuted_evoked();
@@ -253,8 +265,11 @@ public:
         MNE_VERIFY(freeSolver.calculateInverse(evoked, true).empty());
         inv.orient_prior.dim = 6;
         inv.orient_prior.diag = true;
-        inv.orient_prior.data = Eigen::Vector3d(0.2, 0.2, 1.0).replicate(2, 1);
-        inv.source_cov.data.array() *= inv.orient_prior.data.array();
+        {
+            const Eigen::MatrixXd value = Eigen::Vector3d(0.2, 0.2, 1.0).replicate(2, 1);
+            inv.orient_prior.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
+        Eigen::Map<Eigen::MatrixXd>(inv.source_cov.data.data_handle(), static_cast<Eigen::Index>(inv.source_cov.data.extent(0)), static_cast<Eigen::Index>(inv.source_cov.data.extent(1))).array() *= Eigen::Map<const Eigen::MatrixXd>(inv.orient_prior.data.data_handle(), static_cast<Eigen::Index>(inv.orient_prior.data.extent(0)), static_cast<Eigen::Index>(inv.orient_prior.data.extent(1))).array();
         MinimumNorm looseSolver(inv, 1.0f, "MNE");
         const Eigen::Matrix2d expected{{-2, 4}, {15, -25}};
         MNE_VERIFY(looseSolver.calculateInverse(evoked, true).data.isApprox(expected * 1e-9, 1e-12));
@@ -270,7 +285,8 @@ public:
         // Asking for a loose normal on a fixed operator must not silently reuse the previous kernel.
         MNE_VERIFY(solver.calculateInverse(evoked, true).empty());
         MNE_VERIFY(solver.getKernel().size() == 0);
-        MNE_VERIFY(solver.calculateInverse(Eigen::Matrix2d::Identity(), -0.002f, 0.002f).empty());
+        const auto unit = mne::identity_matrix<double>(2);
+        MNE_VERIFY(solver.calculateInverse(unit, -0.002f, 0.002f).empty());
         evoked.nave = 0;
         MNE_VERIFY(solver.calculateInverse(evoked).empty());
         MNE_VERIFY(solver.estimateSNR(evoked).SNR.size() == 0);
@@ -283,7 +299,7 @@ public:
         auto duplicate = diagonal_inverse();
         duplicate.eigen_fields.col_names[1] = duplicate.noise_cov.names[1] = "MEG 0111";
         MNE_VERIFY(!duplicate.check_ch_names(evoked.info));
-        evoked.data.conservativeResize(2, 2);
+        evoked.data = mne::to_matrix(mne::block(evoked.data.view(), 0, 0, 2, 2));
         MNE_VERIFY(solver.calculateInverse(evoked).empty());
     }
 

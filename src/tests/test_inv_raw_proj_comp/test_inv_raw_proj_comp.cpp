@@ -677,14 +677,14 @@ void TestMneRawProjComp::evokedValues_pick()
     MNE_COMPARE(all->np, evoked.last - evoked.first + 1);
     MNE_COMPARE(all->nave, evoked.nave);
     MNE_COMPARE(all->tmin, static_cast<float>(evoked.first) / static_cast<float>(evoked.info.sfreq));
-    MNE_COMPARE(all->data.col(0), evoked.data.row(0).transpose().cast<float>());
+    MNE_COMPARE(all->data.col(0), Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(0).transpose().cast<float>());
 
     // Named channels in the order asked for; a missing one is refused
     const StringList names{evoked.info.ch_names[2], evoked.info.ch_names[0]};
     const auto two = detail::EvokedValues::pick(evoked, names);
     MNE_VERIFY(two);
     MNE_COMPARE(two->data.cols(), Index(2));
-    MNE_COMPARE(two->data.col(0), evoked.data.row(2).transpose().cast<float>());
+    MNE_COMPARE(two->data.col(0), Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(2).transpose().cast<float>());
     ScopedLogCapture capture;
     MNE_VERIFY(!detail::EvokedValues::pick(evoked, StringList{"MISSING"}));
     MNE_VERIFY(capture.contains(Log::Level::Critical, "first missing: MISSING"));
@@ -693,17 +693,17 @@ void TestMneRawProjComp::evokedValues_pick()
 void TestMneRawProjComp::evokedValues_adjustBaseline()
 {
     Evoked evoked = read_evoked(avePath(), 0, {}, false).value();
-    const MatrixXd before = evoked.data;
+    const MatrixXd before = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1)));
     detail::adjust_baseline(evoked, -0.2f, 0.0f);
 
     // The pre-stimulus mean is gone; each channel moved by a constant; the data are floats
     const int b2 = -evoked.first; // the samples before 0 s
     MNE_VERIFY(b2 > 1);
-    for (const Index c : {Index(0), Index(100), evoked.data.rows() - 1}) {
-        MNE_VERIFY(std::abs(evoked.data.row(c).head(b2).mean()) <= 1e-5 * before.row(c).cwiseAbs().maxCoeff());
-        const ArrayXd shift = (before.row(c) - evoked.data.row(c)).array();
+    for (const Index c : {Index(0), Index(100), static_cast<Eigen::Index>(evoked.data.extent(0)) - 1}) {
+        MNE_VERIFY(std::abs(Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(c).head(b2).mean()) <= 1e-5 * before.row(c).cwiseAbs().maxCoeff());
+        const ArrayXd shift = (before.row(c) - Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(c)).array();
         MNE_VERIFY((shift - shift(0)).abs().maxCoeff() <= 1e-6 * before.row(c).cwiseAbs().maxCoeff());
-        MNE_VERIFY((evoked.data.row(c).cast<float>().cast<double>().array() == evoked.data.row(c).array()).all());
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(c).cast<float>().cast<double>().array() == Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(c).array()).all());
     }
 }
 

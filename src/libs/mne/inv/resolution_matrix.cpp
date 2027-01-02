@@ -219,7 +219,7 @@ MatrixXd ResolutionMatrix::compute(const Forward& fwd,
     // A loose inverse kernel is in surface coordinates; rotate a Cartesian free forward to match
     // (mne-python _convert_forward_match_inv).
     Forward matched = fwd;
-    const bool looseInverse = inv.orient_prior.data.size() > 0 && (inv.orient_prior.data.array() < 1.0).any();
+    const bool looseInverse = inv.orient_prior.data.size() > 0 && (Eigen::Map<const Eigen::MatrixXd>(inv.orient_prior.data.data_handle(), static_cast<Eigen::Index>(inv.orient_prior.data.extent(0)), static_cast<Eigen::Index>(inv.orient_prior.data.extent(1))).array() < 1.0).any();
     if (looseInverse && !matched.isFixedOrient())
         matched.convert_to_surf_ori();
 

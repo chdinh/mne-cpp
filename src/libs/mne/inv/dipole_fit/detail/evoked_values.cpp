@@ -75,7 +75,7 @@ std::optional<EvokedValues> EvokedValues::pick(const Evoked& evoked, std::span<c
     values.nave = evoked.nave;
     values.data.resize(values.np, static_cast<Eigen::Index>(sel.size()));
     for (std::size_t k = 0; k < sel.size(); k++)
-        values.data.col(static_cast<Eigen::Index>(k)) = evoked.data.row(sel[k]).head(values.np).transpose().cast<float>();
+        values.data.col(static_cast<Eigen::Index>(k)) = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(sel[k]).head(values.np).transpose().cast<float>();
     return values;
 }
 
@@ -311,13 +311,13 @@ void mne::detail::adjust_baseline(Evoked& evoked, float bmin, float bmax)
     }
 
     if (b2 > b1) {
-        for (Eigen::Index c = 0; c < evoked.data.rows(); c++) {
+        for (Eigen::Index c = 0; c < static_cast<Eigen::Index>(evoked.data.extent(0)); c++) {
             float ave = 0.0f;
             for (int s = b1; s < b2; s++)
-                ave += static_cast<float>(evoked.data(c, s));
+                ave += static_cast<float>(evoked.data[c, s]);
             ave /= static_cast<float>(b2 - b1);
             for (int s = 0; s < np; s++)
-                evoked.data(c, s) = static_cast<double>(static_cast<float>(evoked.data(c, s)) - ave);
+                evoked.data[c, s] = static_cast<double>(static_cast<float>(evoked.data[c, s]) - ave);
         }
         mne::Log::info("\t{} : using baseline {:7.1f} ... {:7.1f} ms\n", evoked.comment.empty() ? std::string("unknown") : evoked.comment,
                        1000 * (tmin + b1 / sfreq), 1000 * (tmin + b2 / sfreq));

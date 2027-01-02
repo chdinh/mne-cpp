@@ -17,7 +17,7 @@ if(MNE_TEST_SKIPPED)
 endif()
 
 add_executable(${PROJECT_NAME} test_inv_beamformer_io_python.cpp)
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_inv mne_dsp mne_fs mne_io mne_core mne_base Eigen3::Eigen)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_math mne_inv mne_dsp mne_fs mne_io mne_core mne_base Eigen3::Eigen)
 target_compile_definitions(${PROJECT_NAME} PRIVATE BEAMFORMER_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES

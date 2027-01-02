@@ -57,7 +57,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE LOCAL FUNCTIONS
@@ -209,7 +208,7 @@ Evoked Epochs::averageEpochs(const std::vector<EpochData>& epochs,
     avg = std::move(avg) / static_cast<double>(nEpochs);
 
     // Populate the evoked
-    evoked.data = Map<const MatrixXd>(avg.data_handle(), static_cast<Index>(avg.extent(0)), static_cast<Index>(avg.extent(1)));
+    evoked.data = std::move(avg);
     evoked.nave = nEpochs;
     evoked.aspect_kind = FIFFV_ASPECT_AVERAGE;
     evoked.comment = comment;
@@ -219,10 +218,8 @@ Evoked Epochs::averageEpochs(const std::vector<EpochData>& epochs,
     evoked.first = static_cast<std::int32_t>(std::round(tmin * dSFreq));
     evoked.last = evoked.first + nTimes - 1;
 
-    RowVectorXf times(nTimes);
     for (int i = 0; i < nTimes; ++i)
-        times(i) = static_cast<float>(tmin + static_cast<double>(i) / dSFreq);
-    evoked.times = times;
+        evoked.times.push_back(static_cast<float>(tmin + static_cast<double>(i) / dSFreq));
 
     return evoked;
 }
@@ -410,9 +407,9 @@ Evoked Epochs::average(const Info& info,
 
     // Sample times relative to the event, as in readEpochs (and mne.Epochs.times)
     const long firstSample = std::lround(static_cast<float>(this->front()->tmin) * info.sfreq);
-    p_evoked.times.resize(static_cast<Eigen::Index>(this->front()->data.extent(1)));
-    for (Eigen::Index i = 0; i < p_evoked.times.size(); ++i) {
-        p_evoked.times[i] = static_cast<float>((firstSample + i) / info.sfreq);
+    p_evoked.times.resize(this->front()->data.extent(1));
+    for (std::size_t i = 0; i < p_evoked.times.size(); ++i) {
+        p_evoked.times[i] = static_cast<float>((firstSample + static_cast<long>(i)) / info.sfreq);
     }
 
     p_evoked.comment = std::to_string(this->front()->event);
@@ -422,7 +419,7 @@ Evoked Epochs::average(const Info& info,
         Log::info("[Epochs::average] SSP projectors applied to the evoked data");
     }
 
-    p_evoked.data = Map<const MatrixXd>(average.data_handle(), static_cast<Index>(average.extent(0)), static_cast<Index>(average.extent(1)));
+    p_evoked.data = std::move(average);
 
     return p_evoked;
 }

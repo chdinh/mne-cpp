@@ -277,19 +277,12 @@ std::vector<int> event_codes(const MatrixXd& data, int row)
 }
 
 /** Whether @p a and @p b hold the same doubles bit for bit. */
-bool same_bits(const Eigen::Ref<const Eigen::MatrixXd>& a, const Eigen::Ref<const Eigen::MatrixXd>& b)
+bool same_bits(mne::MatrixView<const double> a, mne::MatrixView<const double> b)
 {
-    if (a.rows() != b.rows() || a.cols() != b.cols()) {
-        return false;
-    }
-    for (Eigen::Index c = 0; c < a.cols(); ++c) {
-        for (Eigen::Index r = 0; r < a.rows(); ++r) {
-            if (std::bit_cast<std::uint64_t>(a(r, c)) != std::bit_cast<std::uint64_t>(b(r, c))) {
-                return false;
-            }
-        }
-    }
-    return true;
+    const auto bits = [](double value) {
+        return std::bit_cast<std::uint64_t>(value);
+    };
+    return a.extents() == b.extents() && std::ranges::equal(std::span(a.data_handle(), a.size()), std::span(b.data_handle(), b.size()), {}, bits, bits);
 }
 
 /** Whether two evoked sets hold the same responses bit for bit. */
@@ -734,7 +727,7 @@ void TestEngineScheduling::filterPartitionsEqualTheWholeBlock()
         MNE_VERIFY(split.process_partition(in, outB, 3, 5));
         MNE_VERIFY(split.process_partition(in, outB, 0, 1));
         MNE_VERIFY(split.process_partition(in, outB, 1, 3));
-        MNE_VERIFY(same_bits(a, b));
+        MNE_VERIFY(same_bits(mne::MatrixView<const double>(a.data(), static_cast<std::size_t>(a.rows()), static_cast<std::size_t>(a.cols())), mne::MatrixView<const double>(b.data(), static_cast<std::size_t>(b.rows()), static_cast<std::size_t>(b.cols()))));
     }
     MNE_COMPARE(split.process_partition(in, outB, 3, 2).error(), EngineErrorCode::ShapeMismatch);
     MNE_COMPARE(split.process_partition(in, outB, 0, 6).error(), EngineErrorCode::ShapeMismatch);

@@ -253,13 +253,13 @@ int main(int argc, char* argv[])
     if (FigureWriter::enabled()) {
         Index peak = 0;
         double peakRms = -1.0;
-        for (Index t = 0; t < evoked.times.size(); ++t) {
-            if (evoked.times(t) < 0.05f || evoked.times(t) > 0.2f) {
+        for (Index t = 0; t < std::ssize(evoked.times); ++t) {
+            if (evoked.times[t] < 0.05f || evoked.times[t] > 0.2f) {
                 continue;
             }
             double sum = 0.0;
             for (const int ch : magnetometers) {
-                sum += evoked.data(ch, t) * evoked.data(ch, t);
+                sum += evoked.data[ch, t] * evoked.data[ch, t];
             }
             if (sum > peakRms) {
                 peakRms = sum;
@@ -268,12 +268,12 @@ int main(int argc, char* argv[])
         }
         VectorXf measured(static_cast<Index>(magnetometers.size()));
         for (Index i = 0; i < measured.size(); ++i) {
-            measured(i) = static_cast<float>(evoked.data(magnetometers[static_cast<std::size_t>(i)], peak));
+            measured(i) = static_cast<float>(evoked.data[magnetometers[static_cast<std::size_t>(i)], peak]);
         }
         const VectorXf field = MeshInterpolation::interpolateSignal(*interpolationMatrix, measured);
         // Where the figure puts the sensors: the magnetometers in MRI coordinates, as drawn on the head surface
         FigurePlacement placement(FIFFV_COORD_MRI);
-        placement.set_time(evoked.times(peak));
+        placement.set_time(evoked.times[peak]);
         for (Index i = 0; i < megSensors.rows(); ++i) {
             placement.add("sensor").at(sensorPositions->at(i)).at_channel(evoked.info.chs[static_cast<std::size_t>(magnetometers[static_cast<std::size_t>(i)])].ch_name);
         }
@@ -283,7 +283,7 @@ int main(int argc, char* argv[])
                                          "interpolated onto the {} vertices of the head surface by inverse surface-constrained distance; from the left (anterior "
                                          "on the left), the right (anterior on the right) and above (anterior up, the left hemisphere on the left). The colour range is the 95th percentile, "
                                          "so the values at the projected sensors saturate; the face and the neck, far from every sensor, are extrapolated.",
-                                         evoked.comment, 1000.0 * evoked.times(peak), measured.size(), field.size()),
+                                         evoked.comment, 1000.0 * evoked.times[peak], measured.size(), field.size()),
                              std::move(placement));
         }
     }

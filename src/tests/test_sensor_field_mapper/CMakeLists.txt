@@ -8,6 +8,7 @@ project(test_sensor_field_mapper LANGUAGES CXX)
 add_executable(${PROJECT_NAME} test_sensor_field_mapper.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
+    mne_math
     mne_base
     mne_channels
     mne_connectivity

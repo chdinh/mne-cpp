@@ -613,7 +613,7 @@ void TestToolInverseEstimates::testMapDataMatchesPython()
         auto mapped = read_evoked(out, 0, {}, false);
         MNE_VERIFY(mapped.has_value());
         MNE_COMPARE(mapped->info.nchan, oracle["nchan"].to_int());
-        MNE_COMPARE(mapped->data.rows(), static_cast<Index>(mapped->info.nchan));
+        MNE_COMPARE(static_cast<Eigen::Index>(mapped->data.extent(0)), static_cast<Index>(mapped->info.nchan));
 
         const JSONArray& channels = oracle["channels"].to_array();
         const JSONArray& values = oracle[key].to_array();
@@ -626,7 +626,7 @@ void TestToolInverseEstimates::testMapDataMatchesPython()
             const Index row = std::distance(mapped->info.ch_names.begin(), it);
             const std::vector<double> expected = doubles(values[i]);
             for (std::size_t j = 0; j < cols.size(); ++j) {
-                maxError = std::max(maxError, std::abs(mapped->data(row, static_cast<Index>(cols[j])) - expected[j]));
+                maxError = std::max(maxError, std::abs(mapped->data[row, static_cast<Index>(cols[j])] - expected[j]));
                 maxValue = std::max(maxValue, std::abs(expected[j]));
             }
         }

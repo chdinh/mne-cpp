@@ -8,6 +8,7 @@ project(test_scan2x_references LANGUAGES CXX)
 add_executable(${PROJECT_NAME} test_scan2x_references.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
+    mne_math
     mne_base
     mne_core
     mne_io

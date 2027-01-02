@@ -521,10 +521,10 @@ void TestInvRtLibrary::rtInvOp_matchesTheBatchInverse()
                 // which with them whitens to a trace of the rank (MNE-Python's scaling of the source covariance)
                 const Covariance& noise = streaming[i].noise_covariance();
                 MNE_VERIFY(noise.names == names);
-                const double eigError = (noise.eig - inverse.noise_cov.eig).cwiseAbs().maxCoeff() / inverse.noise_cov.eig.cwiseAbs().maxCoeff();
+                const double eigError = (Eigen::Map<const Eigen::VectorXd>(noise.eig.data(), std::ssize(noise.eig)) - Eigen::Map<const Eigen::VectorXd>(inverse.noise_cov.eig.data(), std::ssize(inverse.noise_cov.eig))).cwiseAbs().maxCoeff() / Eigen::Map<const Eigen::VectorXd>(inverse.noise_cov.eig.data(), std::ssize(inverse.noise_cov.eig)).cwiseAbs().maxCoeff();
                 MNE_VERIFY2(eigError < 1e-9, std::format("noise covariance eigenvalues differ by {}", eigError));
                 const VectorXd sourceCov = streaming[i].source_covariance();
-                const VectorXd expectedSourceCov = inverse.source_cov.data.reshaped();
+                const VectorXd expectedSourceCov = Eigen::Map<const Eigen::MatrixXd>(inverse.source_cov.data.data_handle(), static_cast<Eigen::Index>(inverse.source_cov.data.extent(0)), static_cast<Eigen::Index>(inverse.source_cov.data.extent(1))).reshaped();
                 MNE_COMPARE(sourceCov.size(), expectedSourceCov.size());
                 const double sourceError = (sourceCov - expectedSourceCov).cwiseAbs().maxCoeff() / expectedSourceCov.cwiseAbs().maxCoeff();
                 MNE_VERIFY2(sourceError < 1e-6, std::format("source covariance differs by {} of the batch operator's", sourceError));
@@ -534,19 +534,19 @@ void TestInvRtLibrary::rtInvOp_matchesTheBatchInverse()
                 VectorXd scale = VectorXd::Zero(noise.eig.size());
                 Index rank = 0;
                 for (Index k = 0; k < scale.size(); ++k) {
-                    if (noise.eig(k) > 0.0) {
-                        scale(k) = 1.0 / std::sqrt(noise.eig(k));
+                    if (noise.eig[k] > 0.0) {
+                        scale(k) = 1.0 / std::sqrt(noise.eig[k]);
                         ++rank;
                     }
                 }
-                const MatrixXd whitened = scale.asDiagonal() * noise.eigvec * gain * sourceCov.cwiseSqrt().asDiagonal();
+                const MatrixXd whitened = scale.asDiagonal() * Eigen::Map<const Eigen::MatrixXd>(noise.eigvec.data_handle(), static_cast<Eigen::Index>(noise.eigvec.extent(0)), static_cast<Eigen::Index>(noise.eigvec.extent(1))) * gain * sourceCov.cwiseSqrt().asDiagonal();
                 MNE_VERIFY2(std::abs(whitened.squaredNorm() / static_cast<double>(rank) - 1.0) < 1e-9, std::format("whitened trace {} for rank {}", whitened.squaredNorm(), rank));
             }
             MatrixXd picked(std::ssize(names), block.cols());
             for (Index row = 0; row < picked.rows(); ++row) {
                 picked.row(row) = block.row(channel_index(raw.info.ch_names, names[static_cast<std::size_t>(row)]));
             }
-            const MatrixXd expected = batch.calculateInverse(picked, 0.0f, 1.0f / raw.info.sfreq, cases[i].pickNormal).data;
+            const MatrixXd expected = batch.calculateInverse(mne::MatrixView<const double>(picked.data(), static_cast<std::size_t>(picked.rows()), static_cast<std::size_t>(picked.cols())), 0.0f, 1.0f / raw.info.sfreq, cases[i].pickNormal).data;
 
             const MatrixXd result = streaming[i].apply(block, cases[i].nave);
             MNE_COMPARE(result.rows(), expected.rows());
@@ -597,7 +597,7 @@ void TestInvRtLibrary::rtAveraging_averagesTheNewestEpochs()
     MNE_COMPARE(evoked.comment, "5");
     MNE_COMPARE(evoked.nave, 2);
     for (int k = 0; k < 150; ++k)
-        MNE_VERIFY(std::fabs(evoked.data(0, k) - std::sin(2.0 * std::numbers::pi * 10.0 * (50 + k) / 1000.0)) < 1e-12);
+        MNE_VERIFY(std::fabs((evoked.data[0, k]) - std::sin(2.0 * std::numbers::pi * 10.0 * (50 + k) / 1000.0)) < 1e-12);
 }
 
 //=============================================================================================================

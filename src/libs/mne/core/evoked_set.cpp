@@ -34,12 +34,6 @@
 #include <mne/base/string_utils.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/SparseCore>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -48,6 +42,8 @@
 #include <format>
 #include <cmath>
 #include <numeric>
+#include <functional>
+#include <utility>
 #include <vector>
 #include <cstdint>
 
@@ -56,7 +52,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
@@ -129,9 +124,8 @@ bool EvokedSet::compensate_to(std::int32_t to)
         return false;
     }
 
-    const Map<const MatrixXd> compensator(ctf_comp.data.data.data_handle(), static_cast<Index>(ctf_comp.data.data.extent(0)), static_cast<Index>(ctf_comp.data.data.extent(1)));
     for (Evoked& response : evoked) {
-        response.data = compensator * response.data;
+        response.data = ctf_comp.data.data * response.data;
         response.info.set_current_comp(to);
     }
     info.set_current_comp(to);
@@ -266,8 +260,7 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
         }
 
         // Accumulator
-        MatrixXd sumData = MatrixXd::Zero(nchan, ns);
-        MatrixXd sumSqData = MatrixXd::Zero(nchan, ns);
+        mne::Matrix<double> sumData(static_cast<std::size_t>(nchan), static_cast<std::size_t>(ns));
         int nave = 0;
 
         log += std::format("\n  Category: {}\n", cat.comment);
@@ -296,15 +289,14 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
 
             // Artifact rejection
             std::string rejReason;
-            const MatrixView<const double> epoch(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1)));
-            if (!checkArtifacts(epoch, raw.info, raw.info.bads, desc.rej, rejReason)) {
+            if (!checkArtifacts(epochData.view(), raw.info, raw.info.bads, desc.rej, rejReason)) {
                 log += std::format("    {:>7} {:<10.3f} {:>3} {:>3} [{}] {} [omit]\n", evSample, static_cast<float>(evSample) / sfreq, events[k, 1], events[k, 2], cat.comment, rejReason);
                 continue;
             }
 
             // Baseline correction
             if (cat.doBaseline) {
-                subtractBaseline(MatrixView<double>(epochData.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(epochData.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(epochData.extent(1)))), bminSamp, bmaxSamp);
+                subtractBaseline(epochData.view(), bminSamp, bmaxSamp);
             }
 
             // Absolute value
@@ -313,11 +305,7 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
             }
 
             // Accumulate
-            const auto values = Eigen::Map<const Eigen::MatrixXd>(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1)));
-            sumData += values;
-            if (cat.doStdErr) {
-                sumSqData += values.cwiseProduct(values);
-            }
+            std::transform(sumData.data_handle(), sumData.data_handle() + sumData.size(), epochData.data_handle(), sumData.data_handle(), std::plus{});
             nave++;
 
             log += std::format("    {:>7} {:<10.3f} {:>3} {:>3} [{}]\n", evSample, static_cast<float>(evSample) / sfreq, events[k, 1], events[k, 2], cat.comment);
@@ -331,16 +319,10 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
         evoked.nave = nave;
 
         // Build times vector
-        RowVectorXf times(ns);
-        for (int s = 0; s < ns; ++s)
-            times(s) = static_cast<float>(minSamp + s) / sfreq;
-        evoked.times = times;
+        for (int k = 0; k < ns; ++k)
+            evoked.times.push_back(static_cast<float>(minSamp + k) / sfreq);
 
-        if (nave > 0) {
-            evoked.data = sumData / static_cast<double>(nave);
-        } else {
-            evoked.data = MatrixXd::Zero(nchan, ns);
-        }
+        evoked.data = nave > 0 ? std::move(sumData) / static_cast<double>(nave) : std::move(sumData);
 
         evoked.info = raw.info;
 

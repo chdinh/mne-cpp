@@ -55,7 +55,10 @@ Covariance fullCov(const StringList& names, const MatrixXd& data)
     cov.kind = FIFFV_MNE_NOISE_COV;
     cov.dim = static_cast<int>(names.size());
     cov.names = names;
-    cov.data = data;
+    {
+        const Eigen::MatrixXd value = data;
+        cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     return cov;
 }
 
@@ -105,15 +108,15 @@ public:
         MNE_VERIFY(picked);
         MNE_COMPARE(picked->names, names);
         MNE_COMPARE(picked->bads, cov.bads);
-        MNE_COMPARE(picked->data(0, 0), 3.0);
-        MNE_COMPARE(picked->data(0, 2), 0.2);
-        MNE_COMPARE(picked->data(2, 0), 0.2);
-        MNE_COMPARE(picked->data(0, 1), 0.0); // MEG-EEG
-        MNE_COMPARE(picked->data(1, 2), 0.0);
+        MNE_COMPARE((picked->data[0, 0]), 3.0);
+        MNE_COMPARE((picked->data[0, 2]), 0.2);
+        MNE_COMPARE((picked->data[2, 0]), 0.2);
+        MNE_COMPARE((picked->data[0, 1]), 0.0); // MEG-EEG
+        MNE_COMPARE((picked->data[1, 2]), 0.0);
 
         const auto kept = detail::pick_noise_cov(cov, names, false);
         MNE_VERIFY(kept);
-        MNE_COMPARE(kept->data(0, 1), 0.3);
+        MNE_COMPARE((kept->data[0, 1]), 0.3);
         MNE_VERIFY(!detail::pick_noise_cov(cov, StringList{"MEG 9999"}, false));
         MNE_VERIFY(!detail::pick_noise_cov(cov, StringList{}, false));
     }
@@ -131,14 +134,14 @@ public:
                                               channel("EEG 001", FIFFV_EEG_CH, FIFF_UNIT_V)};
         MNE_VERIFY(!detail::classify_noise_channels(cov, {}));
         MNE_VERIFY(detail::classify_noise_channels(cov, chs));
-        MNE_COMPARE(cov.chClass, Vector4i(FIFFV_MNE_COV_CH_MEG_MAG, FIFFV_MNE_COV_CH_MEG_GRAD, FIFFV_MNE_COV_CH_MEG_GRAD, FIFFV_MNE_COV_CH_EEG));
+        MNE_COMPARE(cov.chClass, (std::vector<int>{FIFFV_MNE_COV_CH_MEG_MAG, FIFFV_MNE_COV_CH_MEG_GRAD, FIFFV_MNE_COV_CH_MEG_GRAD, FIFFV_MNE_COV_CH_EEG}));
 
         detail::regularize_noise_cov(cov, Vector3f(0.5f, 0.1f, 0.25f));
-        MNE_VERIFY(std::abs(cov.data(0, 0) - 1.5) < 1e-6);
-        MNE_VERIFY(std::abs(cov.data(1, 1) - 3.35) < 1e-6);
-        MNE_VERIFY(std::abs(cov.data(2, 2) - 4.35) < 1e-6);
-        MNE_VERIFY(std::abs(cov.data(3, 3) - 10.0) < 1e-6);
-        MNE_COMPARE(cov.data(0, 1), 0.0);
+        MNE_VERIFY(std::abs((cov.data[0, 0]) - 1.5) < 1e-6);
+        MNE_VERIFY(std::abs((cov.data[1, 1]) - 3.35) < 1e-6);
+        MNE_VERIFY(std::abs((cov.data[2, 2]) - 4.35) < 1e-6);
+        MNE_VERIFY(std::abs((cov.data[3, 3]) - 10.0) < 1e-6);
+        MNE_COMPARE((cov.data[0, 1]), 0.0);
     }
 
     //=========================================================================================================
@@ -152,13 +155,19 @@ public:
             0.5, 9.0, 0.5,
             0.5, 0.5, 16.0;
         Covariance cov = fullCov({"a", "b", "c"}, data);
-        cov.eig = Vector3d::Ones();
-        cov.eigvec = Matrix3d::Identity();
+        {
+            const Eigen::VectorXd value = Vector3d::Ones();
+            cov.eig.assign(value.data(), value.data() + value.size());
+        }
+        {
+            const Eigen::MatrixXd value = Matrix3d::Identity();
+            cov.eigvec = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         detail::revert_noise_cov_to_diag(cov);
         MNE_VERIFY(cov.diag);
-        MNE_COMPARE(cov.data.cols(), Index{1});
-        MNE_COMPARE(VectorXd(cov.data.col(0)), Vector3d(4.0, 9.0, 16.0));
+        MNE_COMPARE(static_cast<Eigen::Index>(cov.data.extent(1)), Index{1});
+        MNE_COMPARE(VectorXd(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))).col(0)), Vector3d(4.0, 9.0, 16.0));
         MNE_COMPARE(cov.eig.size(), Index{0});
         MNE_COMPARE(detail::noise_whitener(cov).diagonal(), Vector3d(0.5, 1.0 / 3.0, 0.25));
     }
@@ -177,8 +186,8 @@ public:
         auto& original = fit.noise_orig.emplace();
         original.diag = true;
         original.dim = count;
-        original.data = VectorXd::Constant(count, 9e-12); // 3 µV single-trial standard deviation
-        original.chClass = VectorXi::Constant(count, FIFFV_MNE_COV_CH_EEG);
+        original.data = mne::filled_matrix<double>(count, 1, 9e-12); // 3 µV single-trial standard deviation
+        original.chClass.assign(count, FIFFV_MNE_COV_CH_EEG);
         for (int k = 0; k < count; ++k) {
             original.names.push_back("EEG " + std::to_string(k));
             meas.info.chs.push_back(channel("EEG " + std::to_string(count - k - 1), FIFFV_EEG_CH, FIFF_UNIT_V));
@@ -203,7 +212,7 @@ public:
         MNE_VERIFY(DipoleFitData::select_dipole_fit_noise_cov(&fit, &meas, -1, selected.data()) < 0);
         MNE_VERIFY(fit.noise);
         MNE_COMPARE(fit.nave, 4);
-        MNE_COMPARE(fit.noise->data(count - 1, 0) * 1e12, 2025.0);
+        MNE_COMPARE((fit.noise->data[count - 1, 0]) * 1e12, 2025.0);
         MNE_COMPARE(fit.whitener(count - 1, count - 1), 2e6 / 90.0);
         MNE_COMPARE(DipoleFitData::select_dipole_fit_noise_cov(&fit, nullptr, -1, nullptr), 0);
         MNE_COMPARE(fit.whitener(count - 1, count - 1), 1e6 / 3.0);
@@ -227,7 +236,7 @@ public:
         data << 4e-12, 1e-12, 1e-12, 4e-12;
         DipoleFitData fit;
         fit.noise_orig = fullCov({"EEG 1", "EEG 2"}, data);
-        fit.noise_orig->chClass = Vector2i::Constant(FIFFV_MNE_COV_CH_EEG);
+        fit.noise_orig->chClass.assign(2, FIFFV_MNE_COV_CH_EEG);
         Evoked meas;
         meas.nave = 3;
         const Vector2d field(1e-6, -1e-6);
@@ -260,7 +269,7 @@ public:
         proj << 0.5, -0.5,
             -0.5, 0.5; // removes (1, 1) / sqrt(2)
         MNE_VERIFY(detail::project_noise_cov(cov, proj));
-        MNE_VERIFY((cov.data - proj).cwiseAbs().maxCoeff() < 1e-15);
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))) - proj).cwiseAbs().maxCoeff() < 1e-15);
         MNE_VERIFY(!detail::project_noise_cov(cov, Matrix3d::Identity()));
     }
 
@@ -306,7 +315,7 @@ public:
         MNE_VERIFY(detail::noise_whitener(cov).size() == 0); // not decomposed
         MNE_VERIFY(!detail::decompose_noise_cov(cov));       // not classified
 
-        cov.chClass = Vector3i::Constant(FIFFV_MNE_COV_CH_MEG_MAG);
+        cov.chClass.assign(3, FIFFV_MNE_COV_CH_MEG_MAG);
         MNE_VERIFY(detail::decompose_noise_cov(cov));
         MNE_COMPARE(cov.eig.size(), Index{3});
         MNE_VERIFY(cov.eig[0] <= cov.eig[1] && cov.eig[1] <= cov.eig[2]);
@@ -315,14 +324,14 @@ public:
 
         // A rank-deficient one keeps a zero component, and a requested rank drops more
         Covariance deficient = fullCov({"ch1", "ch2", "ch3"}, Vector3d(1.0, 1.0, 1.0) * Vector3d(1.0, 1.0, 1.0).transpose() + Vector3d(1.0, -1.0, 0.0) * Vector3d(1.0, -1.0, 0.0).transpose());
-        deficient.chClass = Vector3i::Constant(FIFFV_MNE_COV_CH_MEG_GRAD);
+        deficient.chClass.assign(3, FIFFV_MNE_COV_CH_MEG_GRAD);
         MNE_VERIFY(detail::decompose_noise_cov(deficient));
         MNE_COMPARE(deficient.eig[0], 0.0);
         MNE_VERIFY(deficient.eig[1] > 0.0);
         MNE_COMPARE(detail::noise_whitener(deficient).row(0).norm(), 0.0);
 
         Covariance ranked = fullCov({"ch1", "ch2", "ch3"}, data);
-        ranked.chClass = Vector3i::Constant(FIFFV_MNE_COV_CH_MEG_MAG);
+        ranked.chClass.assign(3, FIFFV_MNE_COV_CH_MEG_MAG);
         MNE_VERIFY(detail::decompose_noise_cov(ranked, 2));
         MNE_COMPARE(ranked.eig[0], 0.0);
         MNE_VERIFY(ranked.eig[1] > 0.0);

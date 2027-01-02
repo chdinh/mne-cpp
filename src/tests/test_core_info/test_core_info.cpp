@@ -517,8 +517,8 @@ public:
 
         Covariance cov = read_cov(path).value();
         MNE_VERIFY(!cov.empty());
-        MNE_VERIFY(cov.data.rows() > 0);
-        MNE_COMPARE(cov.data.rows(), cov.data.cols());
+        MNE_VERIFY(static_cast<Eigen::Index>(cov.data.extent(0)) > 0);
+        MNE_COMPARE(static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1)));
         MNE_VERIFY(cov.names.size() > 0);
 
         // Pick subset

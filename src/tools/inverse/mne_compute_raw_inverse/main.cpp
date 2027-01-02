@@ -238,7 +238,7 @@ static SourceEstimate processLabel(const std::string& labelFile,
     minimumNorm.doInverseSetup(nave, pickNormal);
 
     // Compute inverse for all data
-    SourceEstimate stc = minimumNorm.calculateInverse(data, tmin, tstep, pickNormal);
+    SourceEstimate stc = minimumNorm.calculateInverse(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), tmin, tstep, pickNormal);
 
     if (stc.empty()) {
         Log::warning("Inverse computation returned empty result for label: {}", labelFile);
@@ -292,7 +292,7 @@ static SourceEstimate processLabelDir(const std::string& labelDir,
     MinimumNorm minimumNorm(invOp, lambda2, method);
     minimumNorm.doInverseSetup(nave, true);
 
-    SourceEstimate fullStc = minimumNorm.calculateInverse(data, tmin, tstep, true);
+    SourceEstimate fullStc = minimumNorm.calculateInverse(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), tmin, tstep, true);
     if (fullStc.empty()) {
         Log::warning("Full inverse computation returned empty result.");
         return SourceEstimate();
@@ -760,7 +760,7 @@ int main(int argc, char* argv[])
             MinimumNorm minimumNorm(inverseOperator, lambda2, method);
             minimumNorm.doInverseSetup(curNave, pickNormal);
 
-            SourceEstimate stc = minimumNorm.calculateInverse(inputData, tmin, tstep, pickNormal);
+            SourceEstimate stc = minimumNorm.calculateInverse(mne::MatrixView<const double>(inputData.data(), static_cast<std::size_t>(inputData.rows()), static_cast<std::size_t>(inputData.cols())), tmin, tstep, pickNormal);
 
             if (stc.empty()) {
                 return parser.fail("computation", "Error: Full source space inverse computation failed.");
@@ -898,16 +898,16 @@ int main(int argc, char* argv[])
 
             // The input can contain more channels in a different order than the inverse.
             const auto& names = inverseOperator.noise_cov.names;
-            MatrixXd inputData(std::ssize(names), evoked.data.cols());
+            MatrixXd inputData(std::ssize(names), static_cast<Eigen::Index>(evoked.data.extent(1)));
             for (int k = 0; k < std::ssize(names); ++k) {
                 const int channel = mne::channel_index(evoked.info.ch_names, names[k]);
-                if (channel < 0 || channel >= evoked.data.rows())
+                if (channel < 0 || channel >= static_cast<Eigen::Index>(evoked.data.extent(0)))
                     return parser.fail("format", std::format("Missing inverse channel {} in set {}.", names[k], setIdx));
-                inputData.row(k) = evoked.data.row(channel);
+                inputData.row(k) = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(channel);
             }
             if (evoked.times.size() == 0)
                 return parser.fail("format", "Empty response time axis.");
-            const float tmin = evoked.times(0);
+            const float tmin = evoked.times[0];
             const float tstep = 1.0f / evoked.info.sfreq;
             Log::info("  Read {} time points ({} channels)", static_cast<int>(inputData.cols()), static_cast<int>(inputData.rows()));
 

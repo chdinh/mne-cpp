@@ -78,8 +78,7 @@ set(MNE_LIBS_REQUIRED
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    ${MNE_LIBS_REQUIRED}
-    Eigen3::Eigen)
+    ${MNE_LIBS_REQUIRED})
 
 # The public headers return std::expected.
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_23)

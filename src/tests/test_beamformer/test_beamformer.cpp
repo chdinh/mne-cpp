@@ -386,7 +386,7 @@ void TestBeamformer::lcmv_makeAndApply()
     if (!std::filesystem::exists(evkFile))
         MNE_SKIP("Evoked file not found");
     Evoked evoked = read_evoked(evkPath, 0).value();
-    MNE_VERIFY(evoked.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(evoked.data.extent(0)) > 0);
     Beamformer filters = LCMV::makeLCMV(
         m_info, m_fwd, m_noiseCov, 0.05, m_noiseCov,
         BeamformerPickOri::None,
@@ -446,7 +446,7 @@ void TestBeamformer::dics_makeAndApplyCsd()
 {
     if (!hasData())
         MNE_SKIP("Required data not loaded");
-    std::vector<MatrixXd> csdMatrices;
+    std::vector<mne::Matrix<double>> csdMatrices;
     csdMatrices.push_back(m_noiseCov.data);
     VectorXd frequencies(1);
     frequencies(0) = 10.0;
@@ -473,7 +473,7 @@ void TestBeamformer::dics_multiFreq()
 {
     if (!hasData())
         MNE_SKIP("Required data not loaded");
-    std::vector<MatrixXd> csdMatrices;
+    std::vector<mne::Matrix<double>> csdMatrices;
     csdMatrices.push_back(m_noiseCov.data);
     csdMatrices.push_back(m_noiseCov.data * 2.0);
     VectorXd frequencies(2);

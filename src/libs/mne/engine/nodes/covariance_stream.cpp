@@ -200,10 +200,13 @@ Covariance CovarianceStream::make_covariance(MatrixXd data, double weight, doubl
     // As mne.compute_raw_covariance(method="empirical") gives it: neither regularized nor projected, the projectors
     // of the measurement info carried for the inverse
     Covariance cov;
-    cov.data = std::move(data);
+    {
+        const Eigen::MatrixXd value = std::move(data);
+        cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     cov.kind = FIFFV_MNE_NOISE_COV;
     cov.diag = false;
-    cov.dim = static_cast<int>(cov.data.rows());
+    cov.dim = static_cast<int>(static_cast<Eigen::Index>(cov.data.extent(0)));
     cov.names.reserve(m_picks.size());
     for (const int pick : m_picks) {
         cov.names.push_back(m_info.ch_names[static_cast<std::size_t>(pick)]);

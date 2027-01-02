@@ -221,7 +221,8 @@ void SourceEstimateStream::adopt_forward(bool pick)
     }
     m_orient.resize(0);
     if (!m_fixed) {
-        m_orient = forward.compute_orient_prior(m_settings.loose).data.col(0);
+        const mne::Matrix<double> orientation = forward.compute_orient_prior(m_settings.loose).data;
+        m_orient = Eigen::Map<const Eigen::MatrixXd>(orientation.data_handle(), static_cast<Eigen::Index>(orientation.extent(0)), static_cast<Eigen::Index>(orientation.extent(1))).col(0);
     }
     // A head-position update can change the gain without changing any channel or source index.
     ++m_shared->leadRevision;
@@ -326,7 +327,8 @@ std::shared_ptr<const SourceEstimateStream::Operator> SourceEstimateStream::buil
         }
         leads->gain = Eigen::Map<const Eigen::MatrixXd>(forward.sol.data.data_handle(), static_cast<Eigen::Index>(forward.sol.data.extent(0)), static_cast<Eigen::Index>(forward.sol.data.extent(1)))(fwdIdx, placeholders::all);
         if (m_settings.depth > 0) {
-            leads->sourcePrior = Forward::compute_depth_prior(leads->gain, m_info.pick_info(infoIdx.transpose()), m_fixed, m_settings.depth, 10.0, MatrixXd(), true).data.col(0);
+            const mne::Matrix<double> depth = Forward::compute_depth_prior(leads->gain, m_info.pick_info(infoIdx.transpose()), m_fixed, m_settings.depth, 10.0, MatrixXd(), true).data;
+            leads->sourcePrior = Eigen::Map<const Eigen::MatrixXd>(depth.data_handle(), static_cast<Eigen::Index>(depth.extent(0)), static_cast<Eigen::Index>(depth.extent(1))).col(0);
         } else {
             leads->sourcePrior = VectorXd::Ones(leads->gain.cols());
         }
@@ -364,7 +366,7 @@ std::shared_ptr<const SourceEstimateStream::Operator> SourceEstimateStream::buil
         return nullptr;
     }
     // Rows of eigvec are the eigenvectors
-    const MatrixXd whitener = scale.asDiagonal() * cov.eigvec;
+    const MatrixXd whitener = scale.asDiagonal() * Eigen::Map<const Eigen::MatrixXd>(cov.eigvec.data_handle(), static_cast<Eigen::Index>(cov.eigvec.extent(0)), static_cast<Eigen::Index>(cov.eigvec.extent(1)));
     mne::Matrix<double> proj;
     Projection::make_projector(m_info.projs, cov.names, proj);
     if (static_cast<Eigen::Index>(proj.extent(0)) != whitener.cols()) {
@@ -831,8 +833,8 @@ void SourceEstimateStream::run()
                         shared.evokedSource->latest(averages);
                         const std::string code = std::to_string(m_settings.event_code);
                         const auto evoked = std::ranges::find(averages.evoked, code, &Evoked::comment);
-                        if (evoked != averages.evoked.end() && evoked->data != shared.lastEvoked && evoked->data.rows() == std::ssize(m_info.chs)) {
-                            shared.lastEvoked = evoked->data;
+                        if (evoked != averages.evoked.end() && std::cmp_equal(evoked->data.extent(0), m_info.chs.size()) && (Eigen::Map<const Eigen::MatrixXd>(evoked->data.data_handle(), static_cast<Eigen::Index>(evoked->data.extent(0)), static_cast<Eigen::Index>(evoked->data.extent(1))).cols() != shared.lastEvoked.cols() || Eigen::Map<const Eigen::MatrixXd>(evoked->data.data_handle(), static_cast<Eigen::Index>(evoked->data.extent(0)), static_cast<Eigen::Index>(evoked->data.extent(1))).rows() != shared.lastEvoked.rows() || Eigen::Map<const Eigen::MatrixXd>(evoked->data.data_handle(), static_cast<Eigen::Index>(evoked->data.extent(0)), static_cast<Eigen::Index>(evoked->data.extent(1))) != shared.lastEvoked)) {
+                            shared.lastEvoked = Eigen::Map<const Eigen::MatrixXd>(evoked->data.data_handle(), static_cast<Eigen::Index>(evoked->data.extent(0)), static_cast<Eigen::Index>(evoked->data.extent(1)));
                             shared.lastNave = evoked->nave;
                             shared.lastFirst = evoked->first;
                             shared.lastSample = static_cast<std::uint64_t>(summary_value(*shared.evokedSource, "evoked", "sample"));

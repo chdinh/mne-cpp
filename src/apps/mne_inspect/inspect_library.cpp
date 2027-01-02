@@ -372,8 +372,8 @@ Expected<void> mne::inspect_read_metadata(InspectLibraryItem& item)
     // The time an evoked response or an epoch spans, and the length of raw data
     std::optional<double> duration;
     if (content->evoked && !content->evoked->evoked.empty() && content->evoked->evoked.front().times.size() > 1) {
-        const Eigen::RowVectorXf& times = content->evoked->evoked.front().times;
-        duration = static_cast<double>(times(times.size() - 1) - times(0));
+        const std::vector<float>& times = content->evoked->evoked.front().times;
+        duration = static_cast<double>(times.back() - times.front());
     } else if (content->epochs && content->epochs->times.size() > 1) {
         duration = content->epochs->tmax - content->epochs->tmin;
     } else if (content->raw_samples && content->info && content->info->sfreq > 0.0f) {

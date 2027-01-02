@@ -427,7 +427,7 @@ void TestScanSession::runsTheAuditorySetup()
     const auto evoked = read_evokeds(path);
     MNE_VERIFY(evoked);
     MNE_VERIFY(!evoked->evoked.empty());
-    MNE_COMPARE(evoked->evoked.front().data.rows(), Eigen::Index{376});
+    MNE_COMPARE(static_cast<Eigen::Index>(evoked->evoked.front().data.extent(0)), Eigen::Index{376});
 
     // A finished run starts again from the beginning
     const auto restarted = session.start();

@@ -144,7 +144,10 @@ bool scale_noise(Covariance& noise, int previous, int nave, MatrixXd& whitener)
     if (!noise.diag) {
         if (!detail::decompose_noise_cov(noise))
             return false;
-        noise.eig = noise.eig.cwiseMax(0.0) * ratio;
+        {
+            const Eigen::VectorXd value = Eigen::Map<const Eigen::VectorXd>(noise.eig.data(), std::ssize(noise.eig)).cwiseMax(0.0) * ratio;
+            noise.eig.assign(value.data(), value.data() + value.size());
+        }
     }
     noise.data *= ratio;
     whitener = detail::noise_whitener(noise);
@@ -382,7 +385,10 @@ Covariance DipoleFitData::ad_hoc_noise(SensorCoilSet* meg, SensorCoilSet* eeg, f
     cov.diag = true;
     cov.dim = nchan;
     cov.names = ch_names;
-    cov.data = stds;
+    {
+        const Eigen::MatrixXd value = stds;
+        cov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     cov.nfree = 1;
     return cov;
 }
@@ -434,9 +440,9 @@ int DipoleFitData::select_dipole_fit_noise_cov(DipoleFitData* f,
     const Covariance& orig = *f->noise_orig;
     Covariance noise = orig;
     noise.eig.resize(0);
-    noise.eigvec.resize(0, 0);
+    noise.eigvec = mne::Matrix<double>(0, 0);
     if (meas && sels) {
-        if (orig.chClass.size() != orig.dim || std::ssize(orig.names) != orig.dim) {
+        if (std::ssize(orig.chClass) != orig.dim || std::ssize(orig.names) != orig.dim) {
             mne::Log::critical("[DipoleFitData::select_dipole_fit_noise_cov] Noise selection needs a name and channel class for each covariance row.");
             return FAIL;
         }
@@ -483,12 +489,12 @@ int DipoleFitData::select_dipole_fit_noise_cov(DipoleFitData* f,
             if (!noise.diag) {
                 for (j = 0; j < noise.dim; j++)
                     for (k = 0; k <= j; k++) {
-                        noise.data(j, k) *= static_cast<double>(w[j]) * w[k];
-                        noise.data(k, j) = noise.data(j, k);
+                        noise.data[j, k] *= static_cast<double>(w[j]) * w[k];
+                        noise.data[k, j] = noise.data[j, k];
                     }
             } else {
                 for (j = 0; j < noise.dim; j++) {
-                    noise.data(j, 0) *= static_cast<double>(w[j]) * w[j];
+                    noise.data[j, 0] *= static_cast<double>(w[j]) * w[j];
                 }
             }
         }
@@ -744,11 +750,11 @@ DipoleFitData* DipoleFitData::setup_dipole_fit_data(const std::string& mriname,
             return nullptr;
         }
         cov = std::move(*read);
-        if (!cov->diag && cov->data.rows() != cov->dim) {
+        if (!cov->diag && static_cast<Eigen::Index>(cov->data.extent(0)) != cov->dim) {
             mne::Log::critical("The noise covariance in {} is not stored as a full or diagonal matrix", noisename);
             return nullptr;
         }
-        if (cov->data.sum() == 0.0) {
+        if (Eigen::Map<const Eigen::MatrixXd>(cov->data.data_handle(), static_cast<Eigen::Index>(cov->data.extent(0)), static_cast<Eigen::Index>(cov->data.extent(1))).sum() == 0.0) {
             mne::Log::critical("Sum of covariance matrix elements is zero!");
             return nullptr;
         }
@@ -823,7 +829,10 @@ DipoleFitData* DipoleFitData::setup_dipole_fit_data(const std::string& mriname,
         if (!detail::decompose_noise_cov(noise))
             return nullptr;
         mne::Log::info("Eigenvalue decomposition done.");
-        noise.eig = noise.eig.cwiseMax(0.0);
+        {
+            const Eigen::VectorXd value = Eigen::Map<const Eigen::VectorXd>(noise.eig.data(), std::ssize(noise.eig)).cwiseMax(0.0);
+            noise.eig.assign(value.data(), value.data() + value.size());
+        }
     } else {
         mne::Log::info("Decomposition not needed for a diagonal covariance matrix.");
     }

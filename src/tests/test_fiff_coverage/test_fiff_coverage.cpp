@@ -309,8 +309,8 @@ void TestFiffCoverage::testWriteReadEvokedSetPreserveData()
 
     // Check data dimensions match
     for (std::size_t i = 0; i < std::min(origSet.evoked.size(), readSet.evoked.size()); i++) {
-        MNE_COMPARE(readSet.evoked[i].data.rows(), origSet.evoked[i].data.rows());
-        MNE_COMPARE(readSet.evoked[i].data.cols(), origSet.evoked[i].data.cols());
+        MNE_COMPARE(static_cast<Eigen::Index>(readSet.evoked[i].data.extent(0)), static_cast<Eigen::Index>(origSet.evoked[i].data.extent(0)));
+        MNE_COMPARE(static_cast<Eigen::Index>(readSet.evoked[i].data.extent(1)), static_cast<Eigen::Index>(origSet.evoked[i].data.extent(1)));
     }
 }
 
@@ -613,8 +613,8 @@ void TestFiffCoverage::testCovarianceDimensions()
 
     Covariance cov = read_cov(covPath()).value();
     // Covariance matrix should be square
-    MNE_COMPARE(cov.data.rows(), cov.data.cols());
-    MNE_COMPARE(cov.data.rows(), (Eigen::Index)cov.names.size());
+    MNE_COMPARE(static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1)));
+    MNE_COMPARE(static_cast<Eigen::Index>(cov.data.extent(0)), (Eigen::Index)cov.names.size());
 }
 
 //=============================================================================================================

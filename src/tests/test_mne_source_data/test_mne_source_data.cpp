@@ -370,8 +370,8 @@ public:
         // Average epochs
         if (epochList.size() >= 2) {
             Evoked evoked = epochList.average(raw.info, 0, epochSamples - 1);
-            MNE_VERIFY(evoked.data.rows() > 0);
-            MNE_VERIFY(evoked.data.cols() > 0);
+            MNE_VERIFY(static_cast<Eigen::Index>(evoked.data.extent(0)) > 0);
+            MNE_VERIFY(static_cast<Eigen::Index>(evoked.data.extent(1)) > 0);
         }
     }
 
@@ -466,7 +466,7 @@ public:
         if (!fwd.empty()) {
             double loose = 0.2;
             Covariance orientPrior = fwd.compute_orient_prior(loose);
-            MNE_VERIFY(orientPrior.data.rows() > 0);
+            MNE_VERIFY(static_cast<Eigen::Index>(orientPrior.data.extent(0)) > 0);
         }
     }
 

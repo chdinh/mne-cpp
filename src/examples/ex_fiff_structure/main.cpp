@@ -160,9 +160,9 @@ int main(int argc, char* argv[])
         }
         epochChart.add_series(t, y, &epoch == &epochs.front() ? std::format("{} epochs", epochs.size()) : std::string(), viz::Color{190, 190, 190});
     }
-    std::vector<double> averageY(static_cast<std::size_t>(average.data.cols()));
+    std::vector<double> averageY(static_cast<std::size_t>(static_cast<Eigen::Index>(average.data.extent(1))));
     for (std::size_t i = 0; i < averageY.size(); ++i) {
-        averageY[i] = average.data(channel, static_cast<Eigen::Index>(i)) * toFtPerCm;
+        averageY[i] = average.data[channel, static_cast<Eigen::Index>(i)] * toFtPerCm;
     }
     epochChart.add_series(epochChart.series().front().x, averageY, "average", viz::Color{20, 90, 180});
     epochChart.set_title(std::format("{}: fixed-length epochs of 2 s and their average", raw.info.ch_names.front()));

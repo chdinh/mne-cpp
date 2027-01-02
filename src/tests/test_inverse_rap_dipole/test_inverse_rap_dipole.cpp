@@ -462,7 +462,7 @@ public:
         Evoked evoked = read_evoked(evkPath, 0).value();
         Evoked picked = evoked.pick_channels(invOp.noise_cov.names);
 
-        float tmin = picked.times(0);
+        float tmin = picked.times[0];
         float tstep = 1.0f / picked.info.sfreq;
         float lambda2 = 1.0f / 9.0f;
 
@@ -507,7 +507,7 @@ public:
         Evoked evoked = read_evoked(evkPath, 0).value();
         Evoked picked = evoked.pick_channels(invOp.noise_cov.names);
 
-        float tmin = picked.times(0);
+        float tmin = picked.times[0];
         float tstep = 1.0f / picked.info.sfreq;
         float lambda2 = 1.0f / 9.0f;
 
@@ -551,7 +551,7 @@ public:
         Evoked evoked = read_evoked(evkPath, 0).value();
         Evoked picked = evoked.pick_channels(invOp.noise_cov.names);
 
-        float tmin = picked.times(0);
+        float tmin = picked.times[0];
         float tstep = 1.0f / picked.info.sfreq;
         float lambda2 = 1.0f / 9.0f;
 
@@ -642,8 +642,8 @@ public:
         MNE_VERIFY(evokedSet.evoked.size() > 0);
 
         for (int i = 0; i < std::ssize(evokedSet.evoked); ++i) {
-            MNE_VERIFY(evokedSet.evoked[i].data.rows() > 0);
-            MNE_VERIFY(evokedSet.evoked[i].data.cols() > 0);
+            MNE_VERIFY(static_cast<Eigen::Index>(evokedSet.evoked[i].data.extent(0)) > 0);
+            MNE_VERIFY(static_cast<Eigen::Index>(evokedSet.evoked[i].data.extent(1)) > 0);
         }
     }
 

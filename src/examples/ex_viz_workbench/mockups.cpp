@@ -274,8 +274,8 @@ bool read_sample_evoked(const std::filesystem::path& file, ScreenData& data)
     }
     EvokedSet set;
     set.nave = evoked->nave;
-    for (Eigen::Index s = 0; s < evoked->times.size(); ++s) {
-        set.times.push_back(evoked->times(s));
+    for (Eigen::Index s = 0; s < std::ssize(evoked->times); ++s) {
+        set.times.push_back(evoked->times[s]);
     }
     std::vector<Eigen::Vector3f> magPositions;
     for (std::size_t c = 0; c < evoked->info.chs.size(); ++c) {
@@ -287,10 +287,10 @@ bool read_sample_evoked(const std::filesystem::path& file, ScreenData& data)
             continue;
         }
         std::vector<float> row;
-        row.reserve(static_cast<std::size_t>(evoked->data.cols()));
+        row.reserve(static_cast<std::size_t>(static_cast<Eigen::Index>(evoked->data.extent(1))));
         const bool gradiometer = ch.unit == FIFF_UNIT_T_M;
-        for (Eigen::Index s = 0; s < evoked->data.cols(); ++s) {
-            const double v = evoked->data(static_cast<Eigen::Index>(c), s);
+        for (Eigen::Index s = 0; s < static_cast<Eigen::Index>(evoked->data.extent(1)); ++s) {
+            const double v = evoked->data[static_cast<Eigen::Index>(c), s];
             row.push_back(static_cast<float>(gradiometer ? v * 1e13 : v * 1e15));
         }
         if (gradiometer) {

@@ -209,11 +209,13 @@ void TestProjectionPython::projector_isIdempotentAndSymmetric()
     // These are the defining properties of an orthogonal projector and they
     // hold whatever the data is, so they catch an error the reference numbers
     // above could only catch on this one file.
-    const double idem = Eigen::Map<const Eigen::MatrixXd>((proj * proj - proj).data_handle(), static_cast<Eigen::Index>((proj * proj - proj).extent(0)), static_cast<Eigen::Index>((proj * proj - proj).extent(1))).cwiseAbs().maxCoeff();
+    const mne::Matrix<double> again = (proj * proj - proj);
+    const double idem = Eigen::Map<const Eigen::MatrixXd>(again.data_handle(), static_cast<Eigen::Index>(again.extent(0)), static_cast<Eigen::Index>(again.extent(1))).cwiseAbs().maxCoeff();
     MNE_VERIFY2(idem < 1.0e-10,
                 std::format("P*P differs from P by up to {}, projector is not idempotent", idem));
 
-    const double asym = Eigen::Map<const Eigen::MatrixXd>((proj - proj.transpose()).data_handle(), static_cast<Eigen::Index>((proj - proj.transpose()).extent(0)), static_cast<Eigen::Index>((proj - proj.transpose()).extent(1))).cwiseAbs().maxCoeff();
+    const mne::Matrix<double> skew = (proj - proj.transpose());
+    const double asym = Eigen::Map<const Eigen::MatrixXd>(skew.data_handle(), static_cast<Eigen::Index>(skew.extent(0)), static_cast<Eigen::Index>(skew.extent(1))).cwiseAbs().maxCoeff();
     MNE_VERIFY2(asym < 1.0e-12,
                 std::format("P differs from its transpose by up to {}", asym));
 

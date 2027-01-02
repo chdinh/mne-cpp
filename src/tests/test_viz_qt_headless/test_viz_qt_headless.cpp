@@ -302,7 +302,7 @@ private slots:
         }
 
         auto evoked = BrainDataLoader::loadEvoked(evokedFile.toStdU16String(), 0);
-        QVERIFY(evoked.data.rows() > 0);
+        QVERIFY(evoked.data.extent(0) > 0);
     }
 
     void dataLoader_probeEvokedSets()

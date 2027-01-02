@@ -125,7 +125,7 @@ bool RAPMUSIC::init(Forward& p_pFwd, [[maybe_unused]] bool p_bSparsed, int p_iN,
         return false;
     }
 
-    m_iNumGridPoints = static_cast<int>(static_cast<Eigen::Index>(p_pFwd.sol.data.extent(1)) / 3);
+    m_iNumGridPoints = static_cast<int>(p_pFwd.sol.data.extent(1)) / 3;
 
     m_iNumChannels = static_cast<int>(p_pFwd.sol.data.extent(0));
 
@@ -187,8 +187,8 @@ SourceEstimate RAPMUSIC::calculateInverse(const Evoked& p_fiffEvoked, [[maybe_un
 {
     SourceEstimate p_sourceEstimate;
 
-    if (p_fiffEvoked.data.rows() != m_iNumChannels) {
-        Log::debug("Number of Evoked channels ( {} ) doesn't match the number of channels ( {} ) of the forward solution.", p_fiffEvoked.data.rows(), m_iNumChannels);
+    if (static_cast<Eigen::Index>(p_fiffEvoked.data.extent(0)) != m_iNumChannels) {
+        Log::debug("Number of Evoked channels ( {} ) doesn't match the number of channels ( {} ) of the forward solution.", static_cast<Eigen::Index>(p_fiffEvoked.data.extent(0)), m_iNumChannels);
         return p_sourceEstimate;
     }
     //    else
@@ -196,7 +196,7 @@ SourceEstimate RAPMUSIC::calculateInverse(const Evoked& p_fiffEvoked, [[maybe_un
     //
     // Rap MUSIC Source estimate
     //
-    p_sourceEstimate.data = MatrixXd::Zero(m_ForwardSolution.nsource, p_fiffEvoked.data.cols());
+    p_sourceEstimate.data = MatrixXd::Zero(m_ForwardSolution.nsource, static_cast<Eigen::Index>(p_fiffEvoked.data.extent(1)));
 
     //Results
     p_sourceEstimate.vertices = m_ForwardSolution.src.all_vertices();
@@ -205,11 +205,11 @@ SourceEstimate RAPMUSIC::calculateInverse(const Evoked& p_fiffEvoked, [[maybe_un
         p_sourceEstimate.nVerticesLh = static_cast<int>(m_ForwardSolution.src[0].vertno.size());
     }
 
-    p_sourceEstimate.times = p_fiffEvoked.times;
+    p_sourceEstimate.times = Eigen::Map<const Eigen::RowVectorXf>(p_fiffEvoked.times.data(), std::ssize(p_fiffEvoked.times));
     p_sourceEstimate.tmin = p_fiffEvoked.times[0];
     p_sourceEstimate.tstep = p_fiffEvoked.times[1] - p_fiffEvoked.times[0];
 
-    if (m_iSamplesStcWindow <= 3 || m_iSamplesStcWindow >= p_fiffEvoked.data.cols()) // no window set, or it spans the data
+    if (m_iSamplesStcWindow <= 3 || m_iSamplesStcWindow >= static_cast<Eigen::Index>(p_fiffEvoked.data.extent(1))) // no window set, or it spans the data
     {
         std::vector<MUSICDipolePair<double>> t_RapDipoles;
         calculateInverse(p_fiffEvoked.data, t_RapDipoles);
@@ -225,23 +225,20 @@ SourceEstimate RAPMUSIC::calculateInverse(const Evoked& p_fiffEvoked, [[maybe_un
                                pow(t_RapDipoles[i].m_Dipole2.phi_z(), 2)) *
                 t_RapDipoles[i].m_vCorrelation;
 
-            RowVectorXd dip1Time = RowVectorXd::Constant(p_fiffEvoked.data.cols(), dip1);
-            RowVectorXd dip2Time = RowVectorXd::Constant(p_fiffEvoked.data.cols(), dip2);
+            RowVectorXd dip1Time = RowVectorXd::Constant(static_cast<Eigen::Index>(p_fiffEvoked.data.extent(1)), dip1);
+            RowVectorXd dip2Time = RowVectorXd::Constant(static_cast<Eigen::Index>(p_fiffEvoked.data.extent(1)), dip2);
 
-            p_sourceEstimate.data.block(t_RapDipoles[i].m_iIdx1, 0, 1, p_fiffEvoked.data.cols()) = dip1Time;
-            p_sourceEstimate.data.block(t_RapDipoles[i].m_iIdx2, 0, 1, p_fiffEvoked.data.cols()) = dip2Time;
+            p_sourceEstimate.data.block(t_RapDipoles[i].m_iIdx1, 0, 1, static_cast<Eigen::Index>(p_fiffEvoked.data.extent(1))) = dip1Time;
+            p_sourceEstimate.data.block(t_RapDipoles[i].m_iIdx2, 0, 1, static_cast<Eigen::Index>(p_fiffEvoked.data.extent(1))) = dip2Time;
         }
     } else {
         bool first = true;
         bool last = false;
 
-        int t_iNumSensors = p_fiffEvoked.data.rows();
-        int t_iNumSteps = p_fiffEvoked.data.cols();
+        const int t_iNumSteps = static_cast<int>(p_fiffEvoked.data.extent(1));
 
         int t_iSamplesOverlap = static_cast<int>(floor(static_cast<float>(m_iSamplesStcWindow) * m_fStcOverlap));
         int t_iSamplesDiscard = t_iSamplesOverlap / 2;
-
-        MatrixXd data = MatrixXd::Zero(t_iNumSensors, m_iSamplesStcWindow);
 
         int curSample = 0;
         int curResultSample = 0;
@@ -250,13 +247,9 @@ SourceEstimate RAPMUSIC::calculateInverse(const Evoked& p_fiffEvoked, [[maybe_un
         while (!last) {
             std::vector<MUSICDipolePair<double>> t_RapDipoles;
 
-            //Data
-            if (curSample + m_iSamplesStcWindow >= t_iNumSteps) //last
-            {
-                last = true;
-                data = p_fiffEvoked.data.block(0, p_fiffEvoked.data.cols() - m_iSamplesStcWindow, t_iNumSensors, m_iSamplesStcWindow);
-            } else
-                data = p_fiffEvoked.data.block(0, curSample, t_iNumSensors, m_iSamplesStcWindow);
+            // The samples of this window; the last one ends with the data
+            last = curSample + m_iSamplesStcWindow >= t_iNumSteps;
+            const auto data = mne::columns(p_fiffEvoked.data, static_cast<std::size_t>(last ? t_iNumSteps - m_iSamplesStcWindow : curSample), static_cast<std::size_t>(m_iSamplesStcWindow));
 
             curSample += (m_iSamplesStcWindow - t_iSamplesOverlap);
             if (first)
@@ -299,12 +292,12 @@ SourceEstimate RAPMUSIC::calculateInverse(const Evoked& p_fiffEvoked, [[maybe_un
 
 //=============================================================================================================
 
-SourceEstimate RAPMUSIC::calculateInverse(const MatrixXd& data, float tmin, float tstep, [[maybe_unused]] bool pick_normal) const
+SourceEstimate RAPMUSIC::calculateInverse(mne::MatrixView<const double> data, float tmin, float tstep, [[maybe_unused]] bool pick_normal) const
 {
     SourceEstimate p_sourceEstimate;
 
-    if (data.rows() != m_iNumChannels) {
-        Log::debug("Number of Evoked channels ( {} ) doesn't match the number of channels ( {} ) of the forward solution.", data.rows(), m_iNumChannels);
+    if (static_cast<Eigen::Index>(data.extent(0)) != m_iNumChannels) {
+        Log::debug("Number of Evoked channels ( {} ) doesn't match the number of channels ( {} ) of the forward solution.", data.extent(0), m_iNumChannels);
         return p_sourceEstimate;
     }
     //    else
@@ -312,7 +305,8 @@ SourceEstimate RAPMUSIC::calculateInverse(const MatrixXd& data, float tmin, floa
     //
     // Rap MUSIC Source estimate
     //
-    p_sourceEstimate.data = MatrixXd::Zero(m_ForwardSolution.nsource, data.cols());
+    const auto nSamples = static_cast<Eigen::Index>(data.extent(1));
+    p_sourceEstimate.data = MatrixXd::Zero(m_ForwardSolution.nsource, nSamples);
 
     //Results
     p_sourceEstimate.vertices = m_ForwardSolution.src.all_vertices();
@@ -321,7 +315,7 @@ SourceEstimate RAPMUSIC::calculateInverse(const MatrixXd& data, float tmin, floa
         p_sourceEstimate.nVerticesLh = static_cast<int>(m_ForwardSolution.src[0].vertno.size());
     }
 
-    p_sourceEstimate.times = RowVectorXf::Zero(data.cols());
+    p_sourceEstimate.times = RowVectorXf::Zero(nSamples);
     p_sourceEstimate.times[0] = tmin;
     for (int i = 1; i < p_sourceEstimate.times.size(); ++i)
         p_sourceEstimate.times[i] = p_sourceEstimate.times[i - 1] + tstep;
@@ -342,11 +336,11 @@ SourceEstimate RAPMUSIC::calculateInverse(const MatrixXd& data, float tmin, floa
                            pow(t_RapDipoles[i].m_Dipole2.phi_z(), 2)) *
             t_RapDipoles[i].m_vCorrelation;
 
-        RowVectorXd dip1Time = RowVectorXd::Constant(data.cols(), dip1);
-        RowVectorXd dip2Time = RowVectorXd::Constant(data.cols(), dip2);
+        RowVectorXd dip1Time = RowVectorXd::Constant(nSamples, dip1);
+        RowVectorXd dip2Time = RowVectorXd::Constant(nSamples, dip2);
 
-        p_sourceEstimate.data.block(t_RapDipoles[i].m_iIdx1, 0, 1, data.cols()) = dip1Time;
-        p_sourceEstimate.data.block(t_RapDipoles[i].m_iIdx2, 0, 1, data.cols()) = dip2Time;
+        p_sourceEstimate.data.block(t_RapDipoles[i].m_iIdx1, 0, 1, nSamples) = dip1Time;
+        p_sourceEstimate.data.block(t_RapDipoles[i].m_iIdx2, 0, 1, nSamples) = dip2Time;
     }
 
     return p_sourceEstimate;
@@ -354,7 +348,7 @@ SourceEstimate RAPMUSIC::calculateInverse(const MatrixXd& data, float tmin, floa
 
 //=============================================================================================================
 
-SourceEstimate RAPMUSIC::calculateInverse(const MatrixXd& p_matMeasurement, std::vector<MUSICDipolePair<double>>& p_RapDipoles) const
+SourceEstimate RAPMUSIC::calculateInverse(mne::MatrixView<const double> p_matMeasurement, std::vector<MUSICDipolePair<double>>& p_RapDipoles) const
 {
     SourceEstimate p_SourceEstimate;
 
@@ -364,7 +358,7 @@ SourceEstimate RAPMUSIC::calculateInverse(const MatrixXd& p_matMeasurement, std:
     }
 
     //Test if data are correct
-    if (p_matMeasurement.rows() != m_iNumChannels) {
+    if (static_cast<Eigen::Index>(p_matMeasurement.extent(0)) != m_iNumChannels) {
         throw std::invalid_argument("Lead field channels do not match number of measurement channels");
     }
 
@@ -381,7 +375,7 @@ SourceEstimate RAPMUSIC::calculateInverse(const MatrixXd& p_matMeasurement, std:
 
     //Calculate the signal subspace
     MatrixXT t_matPhi_s;
-    int t_r = calcPhi_s(p_matMeasurement, t_matPhi_s);
+    int t_r = calcPhi_s(Eigen::Map<const Eigen::MatrixXd>(p_matMeasurement.data_handle(), static_cast<Eigen::Index>(p_matMeasurement.extent(0)), static_cast<Eigen::Index>(p_matMeasurement.extent(1))), t_matPhi_s);
 
     int t_iMaxSearch = m_iN < t_r ? m_iN : t_r; //The smallest of Rank and Iterations
 

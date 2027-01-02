@@ -160,9 +160,9 @@ void TestCoreCovariancePython::scalars_matchPython()
     else if (field == "n_projs")
         actual = static_cast<int>(m_cov.projs.size());
     else if (field == "rows")
-        actual = static_cast<int>(m_cov.data.rows());
+        actual = static_cast<int>(static_cast<Eigen::Index>(m_cov.data.extent(0)));
     else if (field == "cols")
-        actual = static_cast<int>(m_cov.data.cols());
+        actual = static_cast<int>(static_cast<Eigen::Index>(m_cov.data.extent(1)));
     else
         MNE_FAIL("unknown field");
 
@@ -186,14 +186,14 @@ void TestCoreCovariancePython::channelNames_matchPython()
     MNE_VERIFY(std::ranges::contains(m_cov.bads, "EEG 053"));
 
     // The name list has to line up with the matrix it describes.
-    MNE_COMPARE(m_cov.names.size(), static_cast<int>(m_cov.data.rows()));
+    MNE_COMPARE(m_cov.names.size(), static_cast<int>(static_cast<Eigen::Index>(m_cov.data.extent(0))));
 }
 
 //=============================================================================================================
 
 void TestCoreCovariancePython::data_matchesPython()
 {
-    const MatrixXd& d = m_cov.data;
+    const Eigen::Map<const Eigen::MatrixXd> d(m_cov.data.data_handle(), static_cast<Eigen::Index>(m_cov.data.extent(0)), static_cast<Eigen::Index>(m_cov.data.extent(1)));
 
     // Covariance entries here are of order 1e-23, so comparisons are relative.
     // An absolute tolerance would pass on an all zero matrix.
@@ -223,7 +223,7 @@ void TestCoreCovariancePython::data_isSymmetric()
     // A covariance matrix is symmetric by definition. The file stores only the
     // lower triangle, so this checks that the reader mirrored it correctly
     // rather than leaving half the matrix at zero.
-    const MatrixXd& d = m_cov.data;
+    const Eigen::Map<const Eigen::MatrixXd> d(m_cov.data.data_handle(), static_cast<Eigen::Index>(m_cov.data.extent(0)), static_cast<Eigen::Index>(m_cov.data.extent(1)));
     MNE_COMPARE(d.rows(), d.cols());
 
     const double asym = (d - d.transpose()).cwiseAbs().maxCoeff();
@@ -239,7 +239,7 @@ void TestCoreCovariancePython::data_isSymmetric()
     twice.nfree = 3 * m_cov.nfree;
     const Covariance grand = Covariance::compute_grand_average({m_cov, twice});
     MNE_COMPARE(grand.nfree, 4 * m_cov.nfree);
-    MNE_VERIFY(grand.data.isApprox(1.75 * d));
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(grand.data.data_handle(), static_cast<Eigen::Index>(grand.data.extent(0)), static_cast<Eigen::Index>(grand.data.extent(1))).isApprox(1.75 * d));
     MNE_COMPARE(Covariance::compute_grand_average({}).dim, -1);
     Covariance smaller = m_cov.pick_channels(StringList(m_cov.names.begin() + 0, m_cov.names.begin() + 0 + 3));
     MNE_COMPARE(Covariance::compute_grand_average({m_cov, smaller}).dim, -1);
@@ -316,27 +316,27 @@ void TestCoreCovariancePython::regularize_matchesPython()
 
     const Covariance reg = cov.regularize(info, 0.1, 0.05, 0.2, proj);
     auto at = [&](const char* a, const char* b) {
-        return reg.data(mne::index_of(reg.names, a), mne::index_of(reg.names, b));
+        return reg.data[mne::index_of(reg.names, a), mne::index_of(reg.names, b)];
     };
     auto close = [](double got, double want) {
         return std::abs(got - want) <= 1e-9 * std::abs(want);
     };
-    MNE_VERIFY2(close(reg.data.trace(), trace), std::format("trace {:.17g}", reg.data.trace()));
-    MNE_VERIFY2(close(reg.data.cwiseAbs().sum(), absSum), std::format("sum {:.17g}", reg.data.cwiseAbs().sum()));
+    MNE_VERIFY2(close(Eigen::Map<const Eigen::MatrixXd>(reg.data.data_handle(), static_cast<Eigen::Index>(reg.data.extent(0)), static_cast<Eigen::Index>(reg.data.extent(1))).trace(), trace), std::format("trace {:.17g}", Eigen::Map<const Eigen::MatrixXd>(reg.data.data_handle(), static_cast<Eigen::Index>(reg.data.extent(0)), static_cast<Eigen::Index>(reg.data.extent(1))).trace()));
+    MNE_VERIFY2(close(Eigen::Map<const Eigen::MatrixXd>(reg.data.data_handle(), static_cast<Eigen::Index>(reg.data.extent(0)), static_cast<Eigen::Index>(reg.data.extent(1))).cwiseAbs().sum(), absSum), std::format("sum {:.17g}", Eigen::Map<const Eigen::MatrixXd>(reg.data.data_handle(), static_cast<Eigen::Index>(reg.data.extent(0)), static_cast<Eigen::Index>(reg.data.extent(1))).cwiseAbs().sum()));
     MNE_VERIFY2(close(at("MEG 0111", "MEG 0111"), grad11), std::format("grad {:.17g}", at("MEG 0111", "MEG 0111")));
     MNE_VERIFY2(close(at("EEG 001", "EEG 001"), eeg1), std::format("eeg {:.17g}", at("EEG 001", "EEG 001")));
     MNE_VERIFY2(close(at("MEG 0112", "MEG 0112"), mag12), std::format("mag {:.17g}", at("MEG 0112", "MEG 0112")));
 
     // A zero amount leaves that channel type alone; excluding every EEG channel leaves EEG untouched too
     const Covariance noEeg = cov.regularize(info, 0.1, 0.05, 0.0, proj);
-    MNE_COMPARE(noEeg.data(mne::index_of(noEeg.names, "EEG 001"), mne::index_of(noEeg.names, "EEG 001")), cov.data(mne::index_of(cov.names, "EEG 001"), mne::index_of(cov.names, "EEG 001")));
+    MNE_COMPARE((noEeg.data[mne::index_of(noEeg.names, "EEG 001"), mne::index_of(noEeg.names, "EEG 001")]), (cov.data[mne::index_of(cov.names, "EEG 001"), mne::index_of(cov.names, "EEG 001")]));
     StringList eegNames;
     for (const ChannelInfo& ch : info.chs) {
         if (ch.kind == FIFFV_EEG_CH)
             eegNames.push_back(ch.ch_name);
     }
     const Covariance excluded = cov.regularize(info, 0.1, 0.05, 0.2, proj, eegNames);
-    MNE_COMPARE(excluded.data(mne::index_of(excluded.names, "EEG 001"), mne::index_of(excluded.names, "EEG 001")), cov.data(mne::index_of(cov.names, "EEG 001"), mne::index_of(cov.names, "EEG 001")));
+    MNE_COMPARE((excluded.data[mne::index_of(excluded.names, "EEG 001"), mne::index_of(excluded.names, "EEG 001")]), (cov.data[mne::index_of(cov.names, "EEG 001"), mne::index_of(cov.names, "EEG 001")]));
 }
 
 //=============================================================================================================

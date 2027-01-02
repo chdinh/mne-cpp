@@ -596,15 +596,15 @@ int main(int argc, char* argv[])
     // without a window, then the example ends; the whole epoch also holds later and slower components
     if (FigureWriter::enabled()) {
         Index first = 0;
-        while (first < evoked.times.size() && evoked.times(first) < 0.05f) {
+        while (first < std::ssize(evoked.times) && evoked.times[first] < 0.05f) {
             ++first;
         }
         Index last = first;
-        while (last < evoked.times.size() && evoked.times(last) <= 0.15f) {
+        while (last < std::ssize(evoked.times) && evoked.times[last] <= 0.15f) {
             ++last;
         }
         std::vector<MUSICDipolePair<double>> pairs;
-        t_rapMusic.calculateInverse(pickedEvoked.data.middleCols(first, last - first), pairs);
+        t_rapMusic.calculateInverse(mne::columns(pickedEvoked.data, static_cast<std::size_t>(first), static_cast<std::size_t>(last - first)), pairs);
         const bool written = writeDipolePairFigure(pairs, t_clusteredFwd, t_surfSet,
                                                    std::format("the average of {} epochs of event {}, 50 to 150 ms", vecSel.size(), event));
         return written ? 0 : 1;

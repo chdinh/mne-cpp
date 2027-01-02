@@ -176,7 +176,10 @@ int main(int argc, char* argv[])
         noiseCov.kind = FIFFV_MNE_NOISE_COV;
         noiseCov.dim = srcEvokedSet.info.nchan;
         noiseCov.names = srcEvokedSet.info.ch_names;
-        noiseCov.data = MatrixXd::Identity(noiseCov.dim, noiseCov.dim);
+        {
+            const Eigen::MatrixXd value = MatrixXd::Identity(noiseCov.dim, noiseCov.dim);
+            noiseCov.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         noiseCov.nfree = 1;
 
         invOp = InverseOperator::make_inverse_operator(
@@ -233,7 +236,7 @@ int main(int argc, char* argv[])
 
     for (int i = 0; i < std::ssize(srcEvokedSet.evoked); ++i) {
         const Evoked& srcEvoked = srcEvokedSet.evoked[i];
-        if (srcEvoked.nave <= 0 || srcEvoked.info.sfreq != outInfo.sfreq || !srcEvoked.data.allFinite() || srcEvoked.data.cols() < 1)
+        if (srcEvoked.nave <= 0 || srcEvoked.info.sfreq != outInfo.sfreq || !Eigen::Map<const Eigen::MatrixXd>(srcEvoked.data.data_handle(), static_cast<Eigen::Index>(srcEvoked.data.extent(0)), static_cast<Eigen::Index>(srcEvoked.data.extent(1))).allFinite() || static_cast<Eigen::Index>(srcEvoked.data.extent(1)) < 1)
             return parser.fail("format", std::format("Set {} needs finite samples, a positive nave and the source sampling frequency.", i + 1));
         if (preparedNave != srcEvoked.nave) {
             minimumNorm.doInverseSetup(srcEvoked.nave, false);
@@ -243,13 +246,13 @@ int main(int argc, char* argv[])
         if (kernel.rows() != sourceNn.rows() || kernel.cols() != std::ssize(invOp.noise_cov.names) || !kernel.allFinite())
             return parser.fail("computation", "Failed to assemble the inverse kernel. Check source orientations and covariance channels.");
         // pick_channels retains file order. The kernel requires the exact inverse channel order.
-        MatrixXd picked(kernel.cols(), srcEvoked.data.cols());
+        MatrixXd picked(kernel.cols(), static_cast<Eigen::Index>(srcEvoked.data.extent(1)));
         for (Index row = 0; row < kernel.cols(); ++row) {
             const auto& name = invOp.noise_cov.names[static_cast<std::size_t>(row)];
             const auto channel = mne::channel_index(srcEvoked.info.ch_names, name);
-            if (channel < 0 || channel >= srcEvoked.data.rows())
+            if (channel < 0 || channel >= static_cast<Eigen::Index>(srcEvoked.data.extent(0)))
                 return parser.fail("format", std::format("Missing {} among the inverse-operator channels in set {}.", name, i + 1));
-            picked.row(row) = srcEvoked.data.row(channel);
+            picked.row(row) = Eigen::Map<const Eigen::MatrixXd>(srcEvoked.data.data_handle(), static_cast<Eigen::Index>(srcEvoked.data.extent(0)), static_cast<Eigen::Index>(srcEvoked.data.extent(1))).row(channel);
         }
         samples += static_cast<int>(picked.cols());
         averages += preparedNave;
@@ -275,7 +278,10 @@ int main(int argc, char* argv[])
         if (!mappedData.allFinite())
             return parser.fail("computation", std::format("Mapping set {} produced nonfinite values.", i + 1));
         outEvoked.baseline = srcEvoked.baseline;
-        outEvoked.data = std::move(mappedData);
+        {
+            const Eigen::MatrixXd value = std::move(mappedData);
+            outEvoked.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         outEvokedSet.evoked.push_back(std::move(outEvoked));
 

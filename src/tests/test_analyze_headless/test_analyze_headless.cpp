@@ -442,7 +442,7 @@ void check_covariance(const char* name, const std::filesystem::path& file, const
     double worst = 0.0;
     for (std::size_t c = 0; c < channels.size() && c < cov->names.size(); ++c) {
         CHECK(cov->names[c] == channels.at(c).to_std_string());
-        worst = std::max(worst, std::abs(cov->data(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(c)) - diag[c]) / std::abs(diag[c]));
+        worst = std::max(worst, std::abs(cov->data[static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(c)] - diag[c]) / std::abs(diag[c]));
     }
     double worstRow = 0.0;
     for (const auto& [channel, row] : want["rows"].to_object(JSONObject())) {
@@ -454,7 +454,7 @@ void check_covariance(const char* name, const std::filesystem::path& file, const
         }
         const Eigen::Index r = std::distance(cov->names.begin(), found);
         const Eigen::VectorXd reference = Eigen::Map<const Eigen::VectorXd>(values.data(), std::ssize(values));
-        worstRow = std::max(worstRow, (cov->data.row(r).transpose() - reference).cwiseAbs().maxCoeff() / reference.cwiseAbs().maxCoeff());
+        worstRow = std::max(worstRow, (Eigen::Map<const Eigen::MatrixXd>(cov->data.data_handle(), static_cast<Eigen::Index>(cov->data.extent(0)), static_cast<Eigen::Index>(cov->data.extent(1))).row(r).transpose() - reference).cwiseAbs().maxCoeff() / reference.cwiseAbs().maxCoeff());
     }
     std::printf("%s: %zu channels, nfree %d (MNE-Python %lld); diagonal worst relative %.1e, rows %.1e\n", name, cov->names.size(), cov->nfree,
                 static_cast<long long>(want["nfree"].to_integer()), worst, worstRow);
@@ -526,15 +526,15 @@ void check_estimators(ControlClient& client, const std::filesystem::path& sample
         const std::vector<double> rms = doubles_of(wantEvoked["rms"]);
         const std::vector<double> gfp = doubles_of(wantEvoked["gfp"]);
         double worst = 0.0;
-        for (Eigen::Index r = 0; r < evoked->data.rows() && static_cast<std::size_t>(r) < rms.size(); ++r) {
-            worst = std::max(worst, std::abs(std::sqrt(evoked->data.row(r).squaredNorm() / static_cast<double>(evoked->data.cols())) - rms[static_cast<std::size_t>(r)]) / rms[static_cast<std::size_t>(r)]);
+        for (Eigen::Index r = 0; r < static_cast<Eigen::Index>(evoked->data.extent(0)) && static_cast<std::size_t>(r) < rms.size(); ++r) {
+            worst = std::max(worst, std::abs(std::sqrt(Eigen::Map<const Eigen::MatrixXd>(evoked->data.data_handle(), static_cast<Eigen::Index>(evoked->data.extent(0)), static_cast<Eigen::Index>(evoked->data.extent(1))).row(r).squaredNorm() / static_cast<double>(static_cast<Eigen::Index>(evoked->data.extent(1)))) - rms[static_cast<std::size_t>(r)]) / rms[static_cast<std::size_t>(r)]);
         }
-        for (Eigen::Index t = 0; t < evoked->data.cols() && static_cast<std::size_t>(t) < gfp.size(); ++t) {
-            worst = std::max(worst, std::abs(std::sqrt(evoked->data.col(t).squaredNorm() / static_cast<double>(evoked->data.rows())) - gfp[static_cast<std::size_t>(t)]) / gfp[static_cast<std::size_t>(t)]);
+        for (Eigen::Index t = 0; t < static_cast<Eigen::Index>(evoked->data.extent(1)) && static_cast<std::size_t>(t) < gfp.size(); ++t) {
+            worst = std::max(worst, std::abs(std::sqrt(Eigen::Map<const Eigen::MatrixXd>(evoked->data.data_handle(), static_cast<Eigen::Index>(evoked->data.extent(0)), static_cast<Eigen::Index>(evoked->data.extent(1))).col(t).squaredNorm() / static_cast<double>(static_cast<Eigen::Index>(evoked->data.extent(0)))) - gfp[static_cast<std::size_t>(t)]) / gfp[static_cast<std::size_t>(t)]);
         }
-        std::printf("evoked from the epochs: %lld channels x %lld samples, nave %d, RMS per channel and time to %.1e of MNE-Python's\n", static_cast<long long>(evoked->data.rows()),
-                    static_cast<long long>(evoked->data.cols()), evoked->nave, worst);
-        CHECK(static_cast<std::size_t>(evoked->data.rows()) == rms.size() && static_cast<std::size_t>(evoked->data.cols()) == gfp.size());
+        std::printf("evoked from the epochs: %lld channels x %lld samples, nave %d, RMS per channel and time to %.1e of MNE-Python's\n", static_cast<long long>(static_cast<Eigen::Index>(evoked->data.extent(0))),
+                    static_cast<long long>(static_cast<Eigen::Index>(evoked->data.extent(1))), evoked->nave, worst);
+        CHECK(static_cast<std::size_t>(static_cast<Eigen::Index>(evoked->data.extent(0))) == rms.size() && static_cast<std::size_t>(static_cast<Eigen::Index>(evoked->data.extent(1))) == gfp.size());
         CHECK(worst < 1e-5);
     }
 }
@@ -1220,9 +1220,9 @@ void check_processing_history(ControlClient& client, const std::filesystem::path
             CHECK(reproduced["result"]["epoch_samples"] == result["epoch_samples"]);
             const JSONArray accepted{4719, 4790, 4865, 4937, 4999, 5070, 5135, 5201, 5272, 5345, 5414, 5483, 5548, 5613, 5820, 5899, 5969, 6029, 6090, 6161, 6237};
             CHECK(result["epoch_samples"].to_array() == accepted && result["sfreq"].to_double() == 100.0);
-            CHECK(revised && revised->nave == 21 && revised->data.cols() == 71);
+            CHECK(revised && revised->nave == 21 && static_cast<Eigen::Index>(revised->data.extent(1)) == 71);
             const auto row = revised ? revised->info.channelIndex("EEG 001") : -1;
-            CHECK(row >= 0 && std::abs(revised->data(row, 30) + 1.69599251e-6) < 1e-11);
+            CHECK(row >= 0 && std::abs((revised->data[row, 30]) + 1.69599251e-6) < 1e-11);
         } else {
             const auto revised = read_cov(revisedFile);
             const auto fresh = read_cov(freshFile);
@@ -1232,7 +1232,7 @@ void check_processing_history(ControlClient& client, const std::filesystem::path
             CHECK(revised && revised->nfree == 440 && result["epochs"].to_integer() == 21);
             if (revised) {
                 const auto row = std::ranges::find(revised->names, "EEG 001") - revised->names.begin();
-                CHECK(row < revised->data.rows() && std::abs(revised->data(row, row) - 2.62902747639505e-11) < 1e-17);
+                CHECK(row < static_cast<Eigen::Index>(revised->data.extent(0)) && std::abs((revised->data[row, row]) - 2.62902747639505e-11) < 1e-17);
             }
         }
     }
@@ -1313,8 +1313,8 @@ void check_source_branch(ControlClient& client, const std::filesystem::path& sam
     CHECK(graph[2]["result"]["epoch_samples"][24].to_integer() == 13354 && graph[2]["result"]["epoch_samples"][31].to_integer() == 15889);
     const auto ave = read_evoked(destination / "comparison-ave.fif", 0);
     const auto cov = read_cov(destination / "comparison-cov.fif");
-    CHECK(ave && ave->info.ch_names.front() == "MEG 0113" && std::abs(ave->data(0, 31) - 4.5275829322e-12) < 1e-17);
-    CHECK(cov && cov->nfree == 2876 && cov->names.front() == "MEG 0113" && std::abs(cov->data(0, 0) - 2.5346987522e-23) < 1e-28);
+    CHECK(ave && ave->info.ch_names.front() == "MEG 0113" && std::abs((ave->data[0, 31]) - 4.5275829322e-12) < 1e-17);
+    CHECK(cov && cov->nfree == 2876 && cov->names.front() == "MEG 0113" && std::abs((cov->data[0, 0]) - 2.5346987522e-23) < 1e-28);
     const JSONObject peak{{"hemi", 0}, {"vertex", 66907}, {"label", "superiortemporal"}, {"position_mm", JSONArray{-40.8850174, -24.48256683, 31.604105}}, {"value", 23.4051741013}};
     check_peak("edited shared MEG branch", result["peak"], JSONObject{{"peak_sample", 31}, {"peak_time", 0.11}, {"peak", peak}});
     CHECK(call(client, "analyze.results.peak") == result["peak"]);

@@ -138,9 +138,10 @@ void TestInvNoiseWhitener::testWhitensNoise()
     const Covariance prepared = m_noiseCov.prepare_noise_cov(m_evoked.info, whitener.channels());
     const int rank = compute_whitener(prepared).second;
     // The whitened noise covariance is a projection of that rank: identity on the space the whitener keeps
-    MatrixXd covariance = prepared.data;
+    MatrixXd covariance = Eigen::Map<const Eigen::MatrixXd>(prepared.data.data_handle(), static_cast<Eigen::Index>(prepared.data.extent(0)), static_cast<Eigen::Index>(prepared.data.extent(1)));
     if (prepared.eig.size() > 0 && prepared.eigvec.size() > 0) {
-        covariance = prepared.eigvec.transpose() * prepared.eig.asDiagonal() * prepared.eigvec;
+        const Eigen::Map<const Eigen::MatrixXd> eigenvectors(prepared.eigvec.data_handle(), static_cast<Eigen::Index>(prepared.eigvec.extent(0)), static_cast<Eigen::Index>(prepared.eigvec.extent(1))); // one per row
+        covariance = eigenvectors.transpose() * Eigen::Map<const Eigen::VectorXd>(prepared.eig.data(), std::ssize(prepared.eig)).asDiagonal() * eigenvectors;
     }
     const MatrixXd whitened = whitener.matrix() * covariance * whitener.matrix().transpose();
     MNE_VERIFY((whitened * whitened - whitened).cwiseAbs().maxCoeff() < 1e-6);
@@ -169,7 +170,10 @@ void TestInvNoiseWhitener::testSameAsExamples()
         const Eigen::MatrixXd value = matrix * Eigen::Map<const Eigen::MatrixXd>(expectedFwd.sol.data.data_handle(), static_cast<Eigen::Index>(expectedFwd.sol.data.extent(0)), static_cast<Eigen::Index>(expectedFwd.sol.data.extent(1)));
         expectedFwd.sol.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
     }
-    expectedEvoked.data = matrix * expectedEvoked.data;
+    {
+        const Eigen::MatrixXd value = matrix * Eigen::Map<const Eigen::MatrixXd>(expectedEvoked.data.data_handle(), static_cast<Eigen::Index>(expectedEvoked.data.extent(0)), static_cast<Eigen::Index>(expectedEvoked.data.extent(1)));
+        expectedEvoked.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
 
     MNE_VERIFY(whitener.channels() == channels);
     MNE_VERIFY(whitener.matrix() == matrix);
@@ -182,9 +186,9 @@ void TestInvNoiseWhitener::testSameAsExamples()
     // Data whose rows are in reverse order, with channels that are not whitened, give the same whitened rows
     StringList reversed = m_evoked.info.ch_names;
     std::ranges::reverse(reversed);
-    const MatrixXd data = m_evoked.data.colwise().reverse();
-    const MatrixXd whitenedData = whitener.apply(data, reversed).value();
-    MNE_COMPARE(whitenedData.rows(), static_cast<Index>(channels.size()));
+    const MatrixXd data = Eigen::Map<const Eigen::MatrixXd>(m_evoked.data.data_handle(), static_cast<Eigen::Index>(m_evoked.data.extent(0)), static_cast<Eigen::Index>(m_evoked.data.extent(1))).colwise().reverse();
+    const mne::Matrix<double> whitenedData = whitener.apply(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), reversed).value();
+    MNE_COMPARE(whitenedData.extent(0), channels.size());
     MNE_VERIFY(whitenedData == expectedEvoked.data);
 }
 

@@ -81,7 +81,7 @@ Eigen::Vector3f applyTransform(const Eigen::Vector3f& point,
 void SensorFieldMapper::setEvoked(const Evoked& evoked)
 {
     m_evoked = evoked;
-    m_loaded = (m_evoked.nave != -1 && m_evoked.data.rows() > 0);
+    m_loaded = (m_evoked.nave != -1 && static_cast<Eigen::Index>(m_evoked.data.extent(0)) > 0);
 
     // Apply baseline correction if not already applied.
     // This matches MNE-Python's default baseline=(None, 0) which subtracts
@@ -91,7 +91,7 @@ void SensorFieldMapper::setEvoked(const Evoked& evoked)
     // the actual temporal evolution of the neural response.
     if (m_loaded && m_evoked.baseline.first == m_evoked.baseline.second) {
         // Find earliest time and t=0 boundaries
-        float tmin = m_evoked.times.size() > 0 ? m_evoked.times(0) : 0.0f;
+        float tmin = m_evoked.times.size() > 0 ? m_evoked.times[0] : 0.0f;
         if (tmin < 0.0f) {
             std::pair<float, float> bl(tmin, 0.0f);
             m_evoked.applyBaselineCorrection(bl);
@@ -535,9 +535,9 @@ void SensorFieldMapper::computeNormRange()
     // any time: no time point is clipped, a time point keeps its colours while the time moves, and at the peak of the
     // response vmax is MNE-Python's (plot_evoked_field takes the largest value of the field at the peak it shows)
     const auto largestMagnitude = [this](const Eigen::MatrixXf& mapping, const Eigen::VectorXi& pick) {
-        Eigen::MatrixXf measured(pick.size(), m_evoked.data.cols());
+        Eigen::MatrixXf measured(pick.size(), static_cast<Eigen::Index>(m_evoked.data.extent(1)));
         for (Eigen::Index i = 0; i < pick.size(); ++i) {
-            measured.row(i) = m_evoked.data.row(pick(i)).cast<float>();
+            measured.row(i) = Eigen::Map<const Eigen::MatrixXd>(m_evoked.data.data_handle(), static_cast<Eigen::Index>(m_evoked.data.extent(0)), static_cast<Eigen::Index>(m_evoked.data.extent(1))).row(pick(i)).cast<float>();
         }
         return measured.size() > 0 ? (mapping * measured).cwiseAbs().maxCoeff() : 0.0f;
     };
@@ -592,7 +592,7 @@ void SensorFieldMapper::apply(
         // Assemble measurement vector
         Eigen::VectorXf meas(pick.size());
         for (int i = 0; i < pick.size(); ++i)
-            meas(i) = static_cast<float>(m_evoked.data(pick(i), m_timePoint));
+            meas(i) = static_cast<float>(m_evoked.data[pick(i), m_timePoint]);
 
         Eigen::VectorXf mapped = (*mat) * meas;
 

@@ -214,12 +214,12 @@ void TestInvLoreta::eloreta_fromEvoked()
         MNE_SKIP("Evoked file not found");
 
     Evoked evoked = read_evoked(evkPath, 0).value();
-    MNE_VERIFY(evoked.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(evoked.data.extent(0)) > 0);
 
     Evoked pickedEvoked = evoked.pick_channels(m_invOp.noise_cov.names);
-    MNE_VERIFY(pickedEvoked.data.rows() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(pickedEvoked.data.extent(0)) > 0);
 
-    float tmin = pickedEvoked.times(0);
+    float tmin = pickedEvoked.times[0];
     float tstep = 1.0f / pickedEvoked.info.sfreq;
     float lambda2 = 1.0f / 9.0f;
 
@@ -254,7 +254,7 @@ void TestInvLoreta::eloreta_forceEqual()
     Evoked evoked = read_evoked(evkPath, 0).value();
     Evoked pickedEvoked = evoked.pick_channels(m_invOp.noise_cov.names);
 
-    float tmin = pickedEvoked.times(0);
+    float tmin = pickedEvoked.times[0];
     float tstep = 1.0f / pickedEvoked.info.sfreq;
     float lambda2 = 1.0f / 9.0f;
 
@@ -286,7 +286,7 @@ void TestInvLoreta::eloreta_vs_dSPM()
     Evoked evoked = read_evoked(evkPath, 0).value();
     Evoked pickedEvoked = evoked.pick_channels(m_invOp.noise_cov.names);
 
-    float tmin = pickedEvoked.times(0);
+    float tmin = pickedEvoked.times[0];
     float tstep = 1.0f / pickedEvoked.info.sfreq;
     float lambda2 = 1.0f / 9.0f;
 

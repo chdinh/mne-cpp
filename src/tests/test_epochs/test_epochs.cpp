@@ -211,9 +211,9 @@ void TestEpochs::testAverage()
     auto epochs = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), m_sFreq, 2.0);
 
     Evoked evoked = Epochs::averageEpochs(epochs, m_sFreq);
-    MNE_COMPARE(static_cast<int>(evoked.data.rows()), m_nCh);
-    MNE_COMPARE(static_cast<int>(evoked.data.cols()), 200);
-    MNE_VERIFY(evoked.data.allFinite());
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(evoked.data.extent(0))), m_nCh);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(evoked.data.extent(1))), 200);
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).allFinite());
 
     // Verify evoked metadata
     MNE_COMPARE(evoked.nave, epochs.size());
@@ -222,7 +222,7 @@ void TestEpochs::testAverage()
 
     // Verify times vector
     MNE_COMPARE(static_cast<int>(evoked.times.size()), 200);
-    MNE_VERIFY(std::abs(evoked.times(0) - static_cast<float>(epochs[0].tmin)) < 1e-5f);
+    MNE_VERIFY(std::abs(evoked.times[0] - static_cast<float>(epochs[0].tmin)) < 1e-5f);
 }
 
 //=============================================================================================================
@@ -306,7 +306,7 @@ void TestEpochs::testPickedChannels()
 
     // An average names the channels it holds
     const Evoked average = Epochs::computeAverage(raw, events.view(), -0.2f, 0.5f, 1, false, 0.0f, 0.0f, {}, {}, picks);
-    MNE_COMPARE(average.data.rows(), Eigen::Index{2});
+    MNE_COMPARE(static_cast<Eigen::Index>(average.data.extent(0)), Eigen::Index{2});
     MNE_COMPARE(average.info.ch_names, (StringList{"EOG", "Fp1"}));
     MNE_COMPARE(average.info.nchan, 2);
 }
@@ -321,7 +321,7 @@ void TestEpochs::testAverageSkipsOtherSizes()
     epochs[2].data = mne::filled_matrix<double>(2, 4, 3.0);
     const Evoked evoked = Epochs::averageEpochs(epochs, 100.0);
     MNE_COMPARE(evoked.nave, 2);
-    MNE_COMPARE(evoked.data, (MatrixXd(MatrixXd::Constant(2, 4, 2.0))));
+    MNE_COMPARE(evoked.data, mne::filled_matrix<double>(2, 4, 2.0));
 }
 
 //=============================================================================================================

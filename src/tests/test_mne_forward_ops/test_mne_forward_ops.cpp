@@ -242,7 +242,7 @@ public:
         const Evoked evoked = mne::apply_forward(m_fwd, stc, ave.info);
         MNE_COMPARE(evoked.info.ch_names.size(), 366);
         MNE_COMPARE(evoked.info.ch_names.front(), std::string("MEG 0113"));
-        MNE_VERIFY(std::abs(evoked.times(0) - 0.1f) < 1e-7f);
+        MNE_VERIFY(std::abs(evoked.times[0] - 0.1f) < 1e-7f);
         const std::vector<std::pair<std::string, std::vector<double>>> expected = {
             {"MEG 0113", {2.29908704899e-13, 5.78211973512e-14, -2.13557499523e-13}},
             {"MEG 2443", {-1.04706535856e-12, -1.61720466574e-13, 1.11124408652e-12}},
@@ -252,18 +252,18 @@ public:
             const int row = static_cast<int>(mne::index_of(evoked.info.ch_names, name));
             MNE_VERIFY2(row >= 0, name);
             for (int k = 0; k < 3; ++k) {
-                const double got = evoked.data(row, 2 * k);
+                const double got = evoked.data[row, 2 * k];
                 MNE_VERIFY2(std::abs(got - values[k]) <= 1e-5 * std::abs(values[k]),
                             std::format("{} sample {}: {:.12g} vs mne {:.12g}", name, 2 * k, got, values[k]));
             }
         }
-        MNE_VERIFY(std::abs(evoked.data.cwiseAbs().sum() - 0.000162240427669) <= 1e-5 * 0.000162240427669);
+        MNE_VERIFY(std::abs(Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).cwiseAbs().sum() - 0.000162240427669) <= 1e-5 * 0.000162240427669);
 
         // Without the split between the hemispheres the right hemisphere starts where the vertex numbers restart
         // (713 after 3046), not every row is taken for the left hemisphere
         SourceEstimate unsplit(data, make_indices<VertexIndex>(std::vector<int>{841, 3046, 713}), 0.1f, 0.002f);
         MNE_COMPARE(unsplit.nVerticesLh, -1);
-        MNE_VERIFY((mne::apply_forward(m_fwd, unsplit, ave.info).data - evoked.data).cwiseAbs().maxCoeff() == 0.0);
+        MNE_VERIFY(mne::apply_forward(m_fwd, unsplit, ave.info).data == evoked.data);
 
         // A vertex the forward does not have is refused, as with mne's on_missing="raise"
         SourceEstimate missing(data.topRows(1), std::vector<VertexIndex>{VertexIndex(842)}, 0.1f, 0.002f);
@@ -287,19 +287,21 @@ public:
         MNE_COMPARE(prior.dim, 23784);
         MNE_COMPARE(prior.kind, FIFFV_MNE_ORIENT_PRIOR_COV);
         MNE_VERIFY(prior.diag);
-        MNE_VERIFY(std::abs(prior.data.sum() - 11099.2) < 1e-3);
+        MNE_VERIFY(std::abs(Eigen::Map<const Eigen::MatrixXd>(prior.data.data_handle(), static_cast<Eigen::Index>(prior.data.extent(0)), static_cast<Eigen::Index>(prior.data.extent(1))).sum() - 11099.2) < 1e-3);
         for (int i = 0; i < 6; ++i) {
-            MNE_COMPARE(static_cast<float>(prior.data(i, 0)), i % 3 == 2 ? 1.0f : 0.2f);
+            MNE_COMPARE(static_cast<float>((prior.data[i, 0])), i % 3 == 2 ? 1.0f : 0.2f);
         }
-        MNE_COMPARE(surfOri.compute_orient_prior(1.0f).data.sum(), 23784.0);
+        const mne::Matrix<double> looseOne = surfOri.compute_orient_prior(1.0f).data;
+        MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(looseOne.data_handle(), static_cast<Eigen::Index>(looseOne.extent(0)), static_cast<Eigen::Index>(looseOne.extent(1))).sum(), 23784.0);
 
         // mne raises for a Cartesian forward with loose < 1 and for loose != 0 with fixed orientation; MNE-CPP
         // falls back to free (loose 1) and to ones
-        MNE_COMPARE(m_fwd.compute_orient_prior(0.2f).data.sum(), 23784.0);
+        const mne::Matrix<double> cartesian = m_fwd.compute_orient_prior(0.2f).data;
+        MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(cartesian.data_handle(), static_cast<Eigen::Index>(cartesian.extent(0)), static_cast<Eigen::Index>(cartesian.extent(1))).sum(), 23784.0);
         Forward fixedOri(m_sFwdFile, {.force_fixed = true});
         prior = fixedOri.compute_orient_prior(0.2f);
         MNE_COMPARE(prior.data.size(), Eigen::Index(7928));
-        MNE_COMPARE(prior.data.sum(), 7928.0);
+        MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(prior.data.data_handle(), static_cast<Eigen::Index>(prior.data.extent(0)), static_cast<Eigen::Index>(prior.data.extent(1))).sum(), 7928.0);
     }
 
     // ── compute_depth_prior ─────────────────────────────────────────────────
@@ -364,10 +366,10 @@ public:
         }
         const Info info = raw.info.pick_info(sel);
         const Covariance prior = Forward::compute_depth_prior(gain, info, fixed, 0.8, 10.0, patchAreas, limitDepthChs);
-        MNE_COMPARE(static_cast<int>(prior.data.rows()), static_cast<int>(gain.cols()));
-        MNE_VERIFY2(std::abs(prior.data.sum() - sum) < 1e-5 * sum, std::format("{:.17g}", prior.data.sum()));
-        MNE_VERIFY2(std::abs(prior.data(0, 0) - first) < 1e-5 * first, std::format("{:.17g}", prior.data(0, 0)));
-        MNE_VERIFY2(std::abs(prior.data(300, 0) - at300) < 1e-5 * at300, std::format("{:.17g}", prior.data(300, 0)));
+        MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(prior.data.extent(0))), static_cast<int>(gain.cols()));
+        MNE_VERIFY2(std::abs(Eigen::Map<const Eigen::MatrixXd>(prior.data.data_handle(), static_cast<Eigen::Index>(prior.data.extent(0)), static_cast<Eigen::Index>(prior.data.extent(1))).sum() - sum) < 1e-5 * sum, std::format("{:.17g}", Eigen::Map<const Eigen::MatrixXd>(prior.data.data_handle(), static_cast<Eigen::Index>(prior.data.extent(0)), static_cast<Eigen::Index>(prior.data.extent(1))).sum()));
+        MNE_VERIFY2(std::abs((prior.data[0, 0]) - first) < 1e-5 * first, std::format("{:.17g}", (prior.data[0, 0])));
+        MNE_VERIFY2(std::abs((prior.data[300, 0]) - at300) < 1e-5 * at300, std::format("{:.17g}", (prior.data[300, 0])));
     }
 
     // ── prepare_forward ─────────────────────────────────────────────────────
@@ -409,9 +411,9 @@ public:
         MNE_COMPARE(pcaWhitener.cols(), nChan);
         // Its rows are the eigenvectors of the non-zero eigenvalues, each scaled by 1/sqrt(eigenvalue)
         Eigen::VectorXd scale(numNonZero);
-        for (Eigen::Index i = 0, k = 0; i < outNoiseCov.eig.size(); ++i) {
-            if (outNoiseCov.eig(i) > 0)
-                scale(k++) = std::sqrt(outNoiseCov.eig(i));
+        for (Eigen::Index i = 0, k = 0; i < std::ssize(outNoiseCov.eig); ++i) {
+            if (outNoiseCov.eig[i] > 0)
+                scale(k++) = std::sqrt(outNoiseCov.eig[i]);
         }
         const Eigen::MatrixXd orthonormal = scale.asDiagonal() * pcaWhitener * pcaWhitener.transpose() * scale.asDiagonal();
         MNE_VERIFY((orthonormal - Eigen::MatrixXd::Identity(numNonZero, numNonZero)).cwiseAbs().maxCoeff() < 1e-9);

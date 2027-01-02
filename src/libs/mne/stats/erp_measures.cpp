@@ -67,7 +67,7 @@ struct WindowedData
 
 Expected<WindowedData> windowed(const Evoked& evoked, const ErpWindow& window, const char* what)
 {
-    const Index nTimes = evoked.data.cols();
+    const Index nTimes = static_cast<Eigen::Index>(evoked.data.extent(1));
     const double sfreq = evoked.info.sfreq;
     if (nTimes == 0 || !(sfreq > 0.0)) {
         return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("{}: the evoked response has no data", what)));
@@ -108,7 +108,7 @@ Expected<WindowedData> windowed(const Evoked& evoked, const ErpWindow& window, c
     WindowedData out;
     std::vector<Index> rows;
     if (window.picks.empty()) {
-        for (Index r = 0; r < evoked.data.rows(); ++r) {
+        for (Index r = 0; r < static_cast<Eigen::Index>(evoked.data.extent(0)); ++r) {
             rows.push_back(r);
         }
     } else {
@@ -125,7 +125,7 @@ Expected<WindowedData> windowed(const Evoked& evoked, const ErpWindow& window, c
     }
     out.full.resize(static_cast<Index>(rows.size()), nTimes);
     for (std::size_t k = 0; k < rows.size(); ++k) {
-        out.full.row(static_cast<Index>(k)) = evoked.data.row(rows[k]);
+        out.full.row(static_cast<Index>(k)) = Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1))).row(rows[k]);
         out.channels.push_back(rows[k] < static_cast<Index>(evoked.info.ch_names.size()) ? evoked.info.ch_names[static_cast<std::size_t>(rows[k])] : std::string());
     }
     if (window.average) {

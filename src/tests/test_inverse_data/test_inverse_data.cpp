@@ -361,7 +361,7 @@ public:
         MNE_COMPARE(static_cast<Eigen::Index>(invRead.eigen_fields.data.extent(1)), static_cast<Eigen::Index>(smallInv.eigen_fields.data.extent(1)));
 
         // Verify noise covariance dimensions
-        MNE_COMPARE(invRead.noise_cov.data.rows(), smallInv.noise_cov.data.rows());
+        MNE_COMPARE(static_cast<Eigen::Index>(invRead.noise_cov.data.extent(0)), static_cast<Eigen::Index>(smallInv.noise_cov.data.extent(0)));
 
         Log::debug("Inverse operator roundtrip: nchan= {} nsource= {} file_size= {} bytes", invRead.nchan, invRead.nsource, std::filesystem::file_size(fi));
     }
@@ -431,13 +431,13 @@ public:
             MNE_SKIP("Evoked file not found");
 
         Evoked evoked = read_evoked(evkPath, 0).value();
-        MNE_VERIFY(evoked.data.rows() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(evoked.data.extent(0)) > 0);
 
         // Pick channels matching the inverse operator's noise covariance
         Evoked pickedEvoked = evoked.pick_channels(invOp.noise_cov.names);
-        MNE_VERIFY(pickedEvoked.data.rows() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(pickedEvoked.data.extent(0)) > 0);
 
-        float tmin = pickedEvoked.times(0);
+        float tmin = pickedEvoked.times[0];
         float tstep = 1.0f / pickedEvoked.info.sfreq;
         float lambda2 = 1.0f / 9.0f;
 
@@ -473,7 +473,7 @@ public:
         Evoked evoked = read_evoked(evkPath, 0).value();
         Evoked pickedEvoked = evoked.pick_channels(invOp.noise_cov.names);
 
-        float tmin = pickedEvoked.times(0);
+        float tmin = pickedEvoked.times[0];
         float tstep = 1.0f / pickedEvoked.info.sfreq;
         float lambda2 = 1.0f / 9.0f;
 
@@ -508,7 +508,7 @@ public:
         Evoked evoked = read_evoked(evkPath, 0).value();
         Evoked pickedEvoked = evoked.pick_channels(invOp.noise_cov.names);
 
-        float tmin = pickedEvoked.times(0);
+        float tmin = pickedEvoked.times[0];
         float tstep = 1.0f / pickedEvoked.info.sfreq;
         float lambda2 = 1.0f / 9.0f;
 
@@ -572,7 +572,7 @@ public:
         Evoked evoked = read_evoked(evkPath, 0).value();
         Evoked pickedEvoked = evoked.pick_channels(invOp.noise_cov.names);
 
-        float tmin = pickedEvoked.times(0);
+        float tmin = pickedEvoked.times[0];
         float tstep = 1.0f / pickedEvoked.info.sfreq;
         float lambda2 = 1.0f / 9.0f;
 
@@ -735,10 +735,10 @@ public:
 
         for (int i = 0; i < std::ssize(evokedSet.evoked); ++i) {
             Evoked& evk = evokedSet.evoked[i];
-            MNE_VERIFY(evk.data.rows() > 0);
-            MNE_VERIFY(evk.data.cols() > 0);
+            MNE_VERIFY(static_cast<Eigen::Index>(evk.data.extent(0)) > 0);
+            MNE_VERIFY(static_cast<Eigen::Index>(evk.data.extent(1)) > 0);
             MNE_VERIFY(evk.times.size() > 0);
-            Log::debug("  condition {} : {} nave= {} nchan= {} ntimes= {}", i, evk.comment, evk.nave, evk.data.rows(), evk.data.cols());
+            Log::debug("  condition {} : {} nave= {} nchan= {} ntimes= {}", i, evk.comment, evk.nave, static_cast<Eigen::Index>(evk.data.extent(0)), static_cast<Eigen::Index>(evk.data.extent(1)));
         }
     }
 
@@ -757,10 +757,10 @@ public:
 
         Covariance cov = read_cov(path).value();
         MNE_VERIFY(!cov.empty());
-        MNE_VERIFY(cov.data.rows() > 0);
-        MNE_COMPARE(cov.data.rows(), cov.data.cols()); // Should be square
+        MNE_VERIFY(static_cast<Eigen::Index>(cov.data.extent(0)) > 0);
+        MNE_COMPARE(static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))); // Should be square
         MNE_VERIFY(cov.names.size() > 0);
-        MNE_COMPARE(cov.names.size(), (int)cov.data.rows());
+        MNE_COMPARE(cov.names.size(), (int)static_cast<Eigen::Index>(cov.data.extent(0)));
         MNE_VERIFY(cov.kind >= 0);
         MNE_VERIFY(cov.nfree > 0);
 
@@ -786,8 +786,8 @@ public:
 
         Covariance picked = cov.pick_channels(pickNames);
         MNE_COMPARE(picked.names.size(), nPick);
-        MNE_COMPARE(picked.data.rows(), (Index)nPick);
-        MNE_COMPARE(picked.data.cols(), (Index)nPick);
+        MNE_COMPARE(static_cast<Eigen::Index>(picked.data.extent(0)), (Index)nPick);
+        MNE_COMPARE(static_cast<Eigen::Index>(picked.data.extent(1)), (Index)nPick);
     }
 
     //=========================================================================

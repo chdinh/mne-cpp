@@ -226,7 +226,7 @@ public:
 private:
     const BrowseSession& m_session;
     viz::Theme m_theme;
-    std::vector<Eigen::MatrixXd> m_data;
+    std::vector<mne::Matrix<double>> m_data;
     std::map<std::string, viz::Color> m_colors;
     std::vector<std::pair<std::string, int>> m_legend;
     std::string m_header;
@@ -257,7 +257,7 @@ public:
 private:
     const BrowseSession& m_session;
     viz::Theme m_theme;
-    std::vector<Eigen::MatrixXd> m_data;
+    std::vector<mne::Matrix<double>> m_data;
     std::vector<std::pair<std::string, viz::Color>> m_legend;
 };
 

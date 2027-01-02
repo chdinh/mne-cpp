@@ -318,14 +318,14 @@ void evoked_stream_equals_averaging()
                 continue;
             }
             naveEqual = naveEqual && actual->nave == capture["results"]["nave"][expectedEvoked.comment].to_int();
-            rms.col(static_cast<Eigen::Index>(i)) = row_rms(actual->data);
+            rms.col(static_cast<Eigen::Index>(i)) = row_rms(Eigen::Map<const Eigen::MatrixXd>(actual->data.data_handle(), static_cast<Eigen::Index>(actual->data.extent(0)), static_cast<Eigen::Index>(actual->data.extent(1))));
             std::vector<int> rows;
             rows.reserve(expectedEvoked.info.ch_names.size());
             for (const std::string& name : expectedEvoked.info.ch_names) {
                 rows.push_back(index_of(data->info->ch_names, name));
             }
             std::string message;
-            fileEqual = fileEqual && scan2x::matches(actual->data(rows, Eigen::placeholders::all), expectedEvoked.data, fileTolerance, message);
+            fileEqual = fileEqual && scan2x::matches(Eigen::Map<const Eigen::MatrixXd>(actual->data.data_handle(), static_cast<Eigen::Index>(actual->data.extent(0)), static_cast<Eigen::Index>(actual->data.extent(1)))(rows, Eigen::placeholders::all), Eigen::Map<const Eigen::MatrixXd>(expectedEvoked.data.data_handle(), static_cast<Eigen::Index>(expectedEvoked.data.extent(0)), static_cast<Eigen::Index>(expectedEvoked.data.extent(1))), fileTolerance, message);
             if (!message.empty()) {
                 std::println("        code {}: {}", expectedEvoked.comment, message);
             }
@@ -345,8 +345,8 @@ void evoked_stream_equals_averaging()
             bool kept = trigger >= 0 && !latest.evoked.empty();
             for (const Evoked& evoked : latest.evoked) {
                 Eigen::Index zero = 0;
-                evoked.times.cwiseAbs().minCoeff(&zero);
-                kept = kept && evoked.data(trigger, zero) == std::stod(evoked.comment);
+                Eigen::Map<const Eigen::RowVectorXf>(evoked.times.data(), std::ssize(evoked.times)).cwiseAbs().minCoeff(&zero);
+                kept = kept && evoked.data[trigger, zero] == std::stod(evoked.comment);
             }
             check(kept, std::format("{}: the baseline leaves the code of the event on STI 014 at time zero", id));
         }
@@ -410,7 +410,7 @@ void covariance_stream_equals_covariance()
         const Covariance& cov = emitted[i];
         const std::string n = std::to_string(i + 1);
         check(cov.names == expectedNames && cov.nfree == results["nfree"][i].to_int(), std::format("emission {}: channels and nfree ({}) equal 2.x", n, cov.nfree));
-        matches_array(*ref, "default/diagonal_" + n, cov.data.diagonal());
+        matches_array(*ref, "default/diagonal_" + n, Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1))).diagonal());
         std::string error;
         const auto stored = ref->covariance("default/covariance_" + n, error);
         if (!check(stored.has_value(), std::format("emission {}: the 2.x covariance file is read{}", n, error))) {
@@ -421,7 +421,7 @@ void covariance_stream_equals_covariance()
             picks.push_back(index_of(cov.names, name));
         }
         std::string message;
-        check(scan2x::matches(cov.data(picks, picks), stored->data, ref->tolerance_of("default/covariance_" + n), message),
+        check(scan2x::matches(Eigen::Map<const Eigen::MatrixXd>(cov.data.data_handle(), static_cast<Eigen::Index>(cov.data.extent(0)), static_cast<Eigen::Index>(cov.data.extent(1)))(picks, picks), Eigen::Map<const Eigen::MatrixXd>(stored->data.data_handle(), static_cast<Eigen::Index>(stored->data.extent(0)), static_cast<Eigen::Index>(stored->data.extent(1))), ref->tolerance_of("default/covariance_" + n), message),
               std::format("emission {}: the covariance equals the 2.x file{}", n, message.empty() ? "" : ": " + message));
     }
 }

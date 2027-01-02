@@ -130,7 +130,7 @@ void TestMneCovPython::initTestCase()
     MNE_COMPARE(m_names.size(), 305);
     m_evoked = evoked.pick_channels(m_names);
     MNE_VERIFY(std::abs(m_evoked.times[200] - 0.1331968087722586) < 1e-6);
-    m_raw = m_evoked.data.col(200).cast<float>();
+    m_raw = Eigen::Map<const Eigen::MatrixXd>(m_evoked.data.data_handle(), static_cast<Eigen::Index>(m_evoked.data.extent(0)), static_cast<Eigen::Index>(m_evoked.data.extent(1))).col(200).cast<float>();
 
     auto projs = detail::read_fit_projections({mne::utf8_from_path(aveFile)}, std::span(m_evoked.info.chs).first(m_names.size()));
     MNE_VERIFY(projs && !projs->empty());
@@ -163,7 +163,7 @@ double TestMneCovPython::whitenedNorm2(const Covariance& cov, const VectorXf& da
 int TestMneCovPython::leadingZeros(const Covariance& cov)
 {
     int nzero = 0;
-    while (nzero < cov.eig.size() && cov.eig[nzero] <= 0.0)
+    while (nzero < std::ssize(cov.eig) && cov.eig[nzero] <= 0.0)
         ++nzero;
     return nzero;
 }
@@ -182,9 +182,9 @@ void TestMneCovPython::readsHeader()
     MNE_COMPARE(cov->projs.size(), std::size_t{4});
 
     // np.tril(cov.data).sum(): the lower triangle, which the file stores.
-    const double lower = MatrixXd(cov->data.triangularView<Lower>()).sum();
+    const double lower = MatrixXd(Eigen::Map<const Eigen::MatrixXd>(cov->data.data_handle(), static_cast<Eigen::Index>(cov->data.extent(0)), static_cast<Eigen::Index>(cov->data.extent(1))).triangularView<Lower>()).sum();
     MNE_VERIFY(std::abs(lower - 5.77960081287843e-10) < 1e-9 * 5.77960081287843e-10);
-    MNE_VERIFY(std::abs(cov->data.trace() - 1.1556972519969712e-09) < 1e-9 * 1.1556972519969712e-09);
+    MNE_VERIFY(std::abs(Eigen::Map<const Eigen::MatrixXd>(cov->data.data_handle(), static_cast<Eigen::Index>(cov->data.extent(0)), static_cast<Eigen::Index>(cov->data.extent(1))).trace() - 1.1556972519969712e-09) < 1e-9 * 1.1556972519969712e-09);
 }
 
 //=============================================================================================================
@@ -237,7 +237,7 @@ void TestMneCovPython::readsPrecomputedEigen()
     auto read = read_cov(path);
     MNE_VERIFY(read);
     MNE_COMPARE(static_cast<int>(read->eig.size()), 305);
-    MNE_COMPARE(static_cast<int>(read->eigvec.rows()), 305);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(read->eigvec.extent(0))), 305);
     MNE_COMPARE(leadingZeros(*read), 3);
     MNE_VERIFY(detail::decompose_noise_cov(*read)); // the decomposition read with the matrix is kept
 
@@ -261,10 +261,10 @@ void TestMneCovPython::readsDiagonal()
     adHoc.dim = static_cast<int>(m_names.size());
     adHoc.names = m_names;
     adHoc.nfree = 1;
-    adHoc.data.resize(adHoc.dim, 1);
+    adHoc.data = mne::Matrix<double>(adHoc.dim, 1);
     for (int k = 0; k < adHoc.dim; ++k) {
         const double sd = m_evoked.info.chs[k].unit == FIFF_UNIT_T ? 20e-15 : 5e-13;
-        adHoc.data(k, 0) = sd * sd;
+        adHoc.data[k, 0] = sd * sd;
     }
     const std::string path = mne::utf8_from_path(m_dir.file_path("diag-cov.fif"));
     MNE_VERIFY(write_cov(path, adHoc));
