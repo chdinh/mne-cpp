@@ -17,13 +17,7 @@
  * @c fiff_float_t, @c fiff_byte_t, @c fiff_double_t, the DAU packed
  * half-precision integer aliases, the Julian-day type, etc.) so that
  * on-disk records preserve the exact byte layout documented by the FIFF
- * specification regardless of host platform. It also publishes a handful
- * of Eigen typedefs (@c MatrixDau16, @c MatrixShort) used by the matrix
- * tag readers in @ref mne::FIFFStream and a small set of empty-default
- * sentinel objects (@c defaultMatrixXd, ...) that
- * let callers express "no value provided" on optional arguments without
- * relying on @c std::optional, matching the historical MATLAB-style
- * signatures inherited from the MNE matlab toolbox.
+ * specification regardless of host platform.
  *
  * Note: the leftover "Old fiff_type declarations - replace them"
  * heading on the previous header line reflects an in-progress cleanup
@@ -44,12 +38,6 @@
 #include "fiff_data_ref.h"
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -64,13 +52,6 @@
 
 namespace mne
 {
-
-static Eigen::MatrixXd defaultMatrixXd = Eigen::MatrixXd::Constant(1, 1, -1);
-const static Eigen::MatrixXd defaultConstMatrixXd(0, 0);
-const static Eigen::VectorXi defaultVectorXi;
-
-typedef Eigen::Matrix<std::int16_t, Eigen::Dynamic, Eigen::Dynamic> MatrixDau16;
-typedef Eigen::Matrix<short, Eigen::Dynamic, Eigen::Dynamic> MatrixShort;
 
 //=============================================================================================================
 // TYPEDEFS Primitive building blocks:

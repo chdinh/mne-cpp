@@ -345,15 +345,24 @@ static bool writeFifSurface(const std::string& filename, const MatrixX3f& rr, co
     stream->write_int(FIFF_BEM_SURF_NTRI, &val);
 
     // Vertices
-    stream->write_float_matrix(FIFF_BEM_SURF_NODES, rr);
+    {
+        const Eigen::MatrixXf value = rr;
+        stream->write_float_matrix(FIFF_BEM_SURF_NODES, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
 
     // Triangles (1-based in FIFF)
     MatrixXi tris1 = tris.array() + 1;
-    stream->write_int_matrix(FIFF_BEM_SURF_TRIANGLES, tris1);
+    {
+        const Eigen::MatrixXi value = tris1;
+        stream->write_int_matrix(FIFF_BEM_SURF_TRIANGLES, mne::MatrixView<const int>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
 
     // Normals
     MatrixX3f nn = FreeSurferSurface::compute_normals(rr, tris);
-    stream->write_float_matrix(FIFF_BEM_SURF_NORMALS, nn);
+    {
+        const Eigen::MatrixXf value = nn;
+        stream->write_float_matrix(FIFF_BEM_SURF_NORMALS, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
 
     stream->end_block(FIFFB_BEM_SURF);
     stream->end_block(FIFFB_BEM);

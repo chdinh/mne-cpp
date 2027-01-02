@@ -53,6 +53,7 @@
 #include <mne/io/fiff/fiff_trans_io.h>
 #include <mne/io/fiff/fiff_dig_io.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/math/sparse_matrix.h>
 #include <filesystem>
 #include <bit>
 #include <fstream>
@@ -1233,11 +1234,10 @@ void TestFiffFsLibrary::fiffStream_writeIntAndFloat()
 void TestFiffFsLibrary::fiffStream_writeMatrices()
 {
     auto stream = FIFFStream::start_file(std::make_unique<mne::MemoryByteStream>());
-    MatrixXf floatMat = MatrixXf::Random(3, 4);
+    const mne::Matrix<float> floatMat{{1, 2, 3, 4}, {5, 6, 7, 8}, {9, 10, 11, 12}};
     fiff_long_t pos1 = stream->write_float_matrix(FIFF_MNE_FORWARD_SOLUTION, floatMat);
     MNE_VERIFY(pos1 >= 0);
-    MatrixXi intMat(2, 3);
-    intMat << 1, 2, 3, 4, 5, 6;
+    const mne::Matrix<int> intMat{{1, 2, 3}, {4, 5, 6}};
     fiff_long_t pos2 = stream->write_int_matrix(FIFF_MNE_SOURCE_SPACE_TRIANGLES, intMat);
     MNE_VERIFY(pos2 >= 0);
     stream->end_file();
@@ -1400,12 +1400,7 @@ void TestFiffFsLibrary::fiffStream_writeRawBuffer()
 void TestFiffFsLibrary::fiffStream_writeSparseMatrix()
 {
     auto stream = FIFFStream::start_file(std::make_unique<mne::MemoryByteStream>());
-    Eigen::SparseMatrix<float> sparseMat(4, 4);
-    sparseMat.insert(0, 0) = 1.0f;
-    sparseMat.insert(1, 1) = 2.0f;
-    sparseMat.insert(2, 2) = 3.0f;
-    sparseMat.insert(3, 3) = 4.0f;
-    sparseMat.makeCompressed();
+    const mne::SparseMatrix<float> sparseMat = mne::sparse_from_entries<float>(4, 4, {{0, 0, 1.0f}, {1, 1, 2.0f}, {2, 2, 3.0f}, {3, 3, 4.0f}});
     fiff_long_t pos1 = stream->write_float_sparse_ccs(FIFF_MNE_FORWARD_SOLUTION, sparseMat);
     MNE_VERIFY(pos1 >= 0);
     fiff_long_t pos2 = stream->write_float_sparse_rcs(FIFF_MNE_FORWARD_SOLUTION_GRAD, sparseMat);

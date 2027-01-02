@@ -31,6 +31,12 @@
 #include <mne/io/fiff/fiff_stream.h>
 
 //=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Core>
+
+//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -620,21 +626,32 @@ void SourceSpaceHemisphere::writeToStream(FIFFStream& stream) const
     }
 
     stream.write_int(FIFF_MNE_SOURCE_SPACE_NPOINTS, &this->np);
-    stream.write_float_matrix(FIFF_MNE_SOURCE_SPACE_POINTS, this->rr);
-    stream.write_float_matrix(FIFF_MNE_SOURCE_SPACE_NORMALS, this->nn);
+    {
+        const Eigen::MatrixXf value = this->rr;
+        stream.write_float_matrix(FIFF_MNE_SOURCE_SPACE_POINTS, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
+    {
+        const Eigen::MatrixXf value = this->nn;
+        stream.write_float_matrix(FIFF_MNE_SOURCE_SPACE_NORMALS, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
 
     //   Which vertices are active
     stream.write_int(FIFF_MNE_SOURCE_SPACE_SELECTION, this->inuse.data(), this->inuse.size());
     stream.write_int(FIFF_MNE_SOURCE_SPACE_NUSE, &this->nuse);
 
     stream.write_int(FIFF_MNE_SOURCE_SPACE_NTRI, &this->ntri);
-    if (this->ntri > 0)
-        stream.write_int_matrix(FIFF_MNE_SOURCE_SPACE_TRIANGLES, (this->itris.array() + 1).matrix());
+    if (this->ntri > 0) {
+        const Eigen::MatrixXi value = (this->itris.array() + 1).matrix();
+        stream.write_int_matrix(FIFF_MNE_SOURCE_SPACE_TRIANGLES, mne::MatrixView<const int>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
 
     if (this->type != 2 && this->use_itris.rows() > 0) {
         //   Use triangulation
         stream.write_int(FIFF_MNE_SOURCE_SPACE_NUSE_TRI, &this->nuse_tri);
-        stream.write_int_matrix(FIFF_MNE_SOURCE_SPACE_USE_TRIANGLES, (this->use_itris.array() + 1).matrix());
+        {
+            const Eigen::MatrixXi value = (this->use_itris.array() + 1).matrix();
+            stream.write_int_matrix(FIFF_MNE_SOURCE_SPACE_USE_TRIANGLES, mne::MatrixView<const int>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
     }
 
     //   Patch-related information
@@ -648,16 +665,9 @@ void SourceSpaceHemisphere::writeToStream(FIFFStream& stream) const
     //   Distances
     if (!this->dist.empty()) {
         // Extract upper triangular portion from the dist matrix
-        const Eigen::SparseMatrix<float>& eigenDist = this->dist.eigen();
-        typedef Eigen::Triplet<float> T;
-        std::vector<T> tripletList;
-        tripletList.reserve(eigenDist.nonZeros());
-        for (int k = 0; k < eigenDist.outerSize(); ++k)
-            for (Eigen::SparseMatrix<float>::InnerIterator it(eigenDist, k); it; ++it)
-                if (it.col() >= it.row()) //only upper triangle -> todo iteration can be optimized
-                    tripletList.push_back(T(it.row(), it.col(), it.value()));
-        Eigen::SparseMatrix<float> dists(eigenDist.rows(), eigenDist.cols());
-        dists.setFromTriplets(tripletList.begin(), tripletList.end());
+        std::vector<mne::SparseEntry<float>> entries = mne::sparse_entries(this->dist.matrix());
+        std::erase_if(entries, [](const mne::SparseEntry<float>& entry) { return entry.column < entry.row; });
+        const mne::SparseMatrix<float> dists = mne::sparse_from_entries(this->dist.matrix().extent(0), this->dist.matrix().extent(1), std::move(entries));
 
         stream.write_float_sparse_rcs(FIFF_MNE_SOURCE_SPACE_DIST, dists);
         //ToDo check if write_float_matrix or write float is okay

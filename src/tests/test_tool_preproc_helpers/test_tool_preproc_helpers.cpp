@@ -1808,7 +1808,8 @@ void TestToolPreprocHelpers::testMakeDerivationsMatchesMneC()
     MNE_COMPARE(nodeInt(stream, matrices.front(), FIFF_MNE_NCOL), static_cast<int>(oracleStrings(oracle["channels"]).size()));
     const std::unique_ptr<FIFFSparseMatrix> matrix = FIFFSparseMatrix::fiff_get_float_sparse_matrix(*values);
     MNE_VERIFY(matrix);
-    const MatrixXd dense = matrix->eigen().cast<double>().toDense();
+    const mne::Matrix<float> stored = mne::to_matrix(matrix->matrix());
+    const MatrixXd dense = Eigen::Map<const Eigen::MatrixXf>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).cast<double>();
     MNE_VERIFY((dense - oracleMatrix(oracle["data"])).cwiseAbs().maxCoeff() < 1e-6);
 
     MNE_COMPARE(runTool("mne_make_derivations", {"--out", out}), 1);

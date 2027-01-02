@@ -19,12 +19,7 @@
 #include <mne/channels/channels.h>
 #include <mne/core/core.h>
 #include <mne/io/io.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/SparseCore>
+#include <mne/math/math.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -64,26 +59,25 @@ namespace
  */
 bool write_derivations(const std::filesystem::path& path, const std::vector<DerivationRule>& rules, StringList& inputs, StringList& outputs)
 {
-    std::vector<Eigen::Triplet<float>> triplets;
+    std::vector<mne::SparseEntry<float>> entries;
     outputs.reserve(rules.size());
     for (const DerivationRule& rule : rules) {
         for (const auto& [input, weight] : rule.inputWeights) {
             if (!mne::has_channel(inputs, input))
                 inputs.push_back(input);
-            triplets.emplace_back(static_cast<int>(outputs.size()), static_cast<int>(mne::channel_index(inputs, input)), static_cast<float>(weight));
+            entries.push_back({static_cast<int>(outputs.size()), static_cast<int>(mne::channel_index(inputs, input)), static_cast<float>(weight)});
         }
         outputs.push_back(rule.outputName);
     }
-    Eigen::SparseMatrix<float> data(static_cast<Eigen::Index>(outputs.size()), static_cast<Eigen::Index>(inputs.size()));
-    data.setFromTriplets(triplets.begin(), triplets.end());
+    const mne::SparseMatrix<float> data = mne::sparse_from_entries(outputs.size(), inputs.size(), std::move(entries));
 
     auto stream = FIFFStream::start_file(path);
     if (!stream)
         return false;
     stream->start_block(FIFFB_MNE_DERIVATIONS);
     stream->start_block(FIFFB_MNE_NAMED_MATRIX);
-    const fiff_int_t nrow = static_cast<fiff_int_t>(data.rows());
-    const fiff_int_t ncol = static_cast<fiff_int_t>(data.cols());
+    const fiff_int_t nrow = static_cast<fiff_int_t>(data.extent(0));
+    const fiff_int_t ncol = static_cast<fiff_int_t>(data.extent(1));
     stream->write_int(FIFF_MNE_NROW, &nrow);
     stream->write_int(FIFF_MNE_NCOL, &ncol);
     stream->write_name_list(FIFF_MNE_ROW_NAMES, outputs);

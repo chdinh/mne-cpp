@@ -27,6 +27,7 @@ set(HEADERS
   math_global.h
   geometry.h
   matrix.h
+  sparse_matrix.h
   linalg.h
   linalg_kernels.h
   numerics.h

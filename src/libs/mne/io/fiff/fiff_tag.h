@@ -85,17 +85,11 @@
 #include "fiff_types.h"
 #include "fiff_id.h"
 #include <mne/core/transform.h>
+#include <mne/math/matrix.h>
 #include <mne/core/channel_info.h>
 #include <mne/core/channel_position.h>
 #include "fiff_dir_entry.h"
 #include <mne/core/dig_point.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-#include <Eigen/SparseCore>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -388,7 +382,7 @@ public:
      *
      * @return Integer matrix.
      */
-    Eigen::MatrixXi to_int_matrix() const;
+    Matrix<int> to_int_matrix() const;
 
     //=========================================================================================================
     /**
@@ -398,7 +392,7 @@ public:
      *
      * @return the parsed float matrix.
      */
-    Eigen::MatrixXf to_float_matrix() const;
+    Matrix<float> to_float_matrix() const;
 
     //=========================================================================================================
     /**
@@ -409,7 +403,7 @@ public:
      * @return a sparse double matrix which is newly created from the parsed float; empty if the tag is
      *         no valid sparse float matrix (see FIFFSparseMatrix::fiff_get_float_sparse_matrix).
      */
-    Eigen::SparseMatrix<double> to_sparse_float_matrix() const;
+    SparseMatrix<double> to_sparse_float_matrix() const;
 
     //
     //from fiff_combat.c

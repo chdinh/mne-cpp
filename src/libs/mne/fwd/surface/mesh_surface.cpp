@@ -498,17 +498,26 @@ std::unique_ptr<MeshSurface> MeshSurface::read_bem_surface(const std::filesystem
         stream.close();
         return nullptr;
     }
-    tmp_nodes = t_pTag->to_float_matrix().transpose();
+    {
+        const mne::Matrix<float> stored = t_pTag->to_float_matrix();
+        tmp_nodes = Eigen::Map<const Eigen::MatrixXf>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).transpose();
+    }
 
     if (t_pTag = node->find_tag(stream, FIFF_BEM_SURF_NORMALS); t_pTag) {
-        tmp_node_normals = t_pTag->to_float_matrix().transpose();
+        {
+            const mne::Matrix<float> stored = t_pTag->to_float_matrix();
+            tmp_node_normals = Eigen::Map<const Eigen::MatrixXf>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).transpose();
+        }
     }
 
     if (t_pTag = node->find_tag(stream, FIFF_BEM_SURF_TRIANGLES); !t_pTag) {
         stream.close();
         return nullptr;
     }
-    tmp_triangles = t_pTag->to_int_matrix().transpose();
+    {
+        const mne::Matrix<int> stored = t_pTag->to_int_matrix();
+        tmp_triangles = Eigen::Map<const Eigen::MatrixXi>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).transpose();
+    }
 
     if (t_pTag = node->find_tag(stream, FIFF_MNE_COORD_FRAME); t_pTag) {
         coord_frame = *t_pTag->to_int();
@@ -577,8 +586,16 @@ void MeshSurface::write_to_stream(FIFFStream& stream) const
     stream.write_int(FIFF_MNE_COORD_FRAME, &this->coord_frame);
     stream.write_int(FIFF_BEM_SURF_NNODE, &this->np);
     stream.write_int(FIFF_BEM_SURF_NTRI, &this->ntri);
-    stream.write_float_matrix(FIFF_BEM_SURF_NODES, Eigen::MatrixXf(this->rr));
-    if (this->ntri > 0)
-        stream.write_int_matrix(FIFF_BEM_SURF_TRIANGLES, Eigen::MatrixXi(this->itris.array() + 1));
-    stream.write_float_matrix(FIFF_BEM_SURF_NORMALS, Eigen::MatrixXf(this->nn));
+    {
+        const Eigen::MatrixXf value = this->rr;
+        stream.write_float_matrix(FIFF_BEM_SURF_NODES, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
+    if (this->ntri > 0) {
+        const Eigen::MatrixXi value = this->itris.array() + 1;
+        stream.write_int_matrix(FIFF_BEM_SURF_TRIANGLES, mne::MatrixView<const int>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
+    {
+        const Eigen::MatrixXf value = this->nn;
+        stream.write_float_matrix(FIFF_BEM_SURF_NORMALS, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
 }

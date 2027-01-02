@@ -240,7 +240,7 @@ MorphMap MorphMap::compute(const MatrixX3f& fromRr, const MatrixX3i& fromTris, c
     MorphMap result;
     result.best.resize(to.rows());
     const SphereGrid grid(from);
-    std::vector<Triplet<float>> weights;
+    std::vector<mne::SparseEntry<float>> weights;
     weights.reserve(3 * to.rows());
     for (Index j = 0; j < to.rows(); ++j) {
         const RowVector3d r = to.row(j);
@@ -284,13 +284,11 @@ MorphMap MorphMap::compute(const MatrixX3f& fromRr, const MatrixX3i& fromTris, c
             return {};
         }
         const int row = static_cast<int>(j);
-        weights.emplace_back(row, fromTris(bestTri, 0), static_cast<float>(1.0 - bestP - bestQ));
-        weights.emplace_back(row, fromTris(bestTri, 1), static_cast<float>(bestP));
-        weights.emplace_back(row, fromTris(bestTri, 2), static_cast<float>(bestQ));
+        weights.push_back({row, fromTris(bestTri, 0), static_cast<float>(1.0 - bestP - bestQ)});
+        weights.push_back({row, fromTris(bestTri, 1), static_cast<float>(bestP)});
+        weights.push_back({row, fromTris(bestTri, 2), static_cast<float>(bestQ)});
     }
-    Eigen::SparseMatrix<float> matrix(to.rows(), from.rows());
-    matrix.setFromTriplets(weights.begin(), weights.end());
-    result.map = std::make_unique<FIFFSparseMatrix>(std::move(matrix));
+    result.map = std::make_unique<FIFFSparseMatrix>(mne::sparse_from_entries(static_cast<std::size_t>(to.rows()), static_cast<std::size_t>(from.rows()), std::move(weights)));
     return result;
 }
 
@@ -350,7 +348,7 @@ bool MorphMap::write(const std::filesystem::path& path, const std::vector<const 
         stream->write_string(FIFF_MNE_MORPH_MAP_FROM, morph->from_subj);
         stream->write_string(FIFF_MNE_MORPH_MAP_TO, morph->to_subj);
         stream->write_int(FIFF_MNE_HEMI, &kHemiKind[morph->hemi]);
-        stream->write_float_sparse_rcs(FIFF_MNE_MORPH_MAP, morph->map->eigen());
+        stream->write_float_sparse_rcs(FIFF_MNE_MORPH_MAP, morph->map->matrix());
         stream->end_block(FIFFB_MNE_MORPH_MAP);
     }
     stream->end_file();
@@ -361,5 +359,11 @@ bool MorphMap::write(const std::filesystem::path& path, const std::vector<const 
 
 Eigen::SparseMatrix<double> MorphMap::toEigen() const
 {
-    return map ? map->eigen().cast<double>() : Eigen::SparseMatrix<double>();
+    if (!map) {
+        return {};
+    }
+    const mne::SparseMatrix<float>& m = map->matrix();
+    return Eigen::Map<const Eigen::SparseMatrix<float>>(static_cast<Eigen::Index>(m.extent(0)), static_cast<Eigen::Index>(m.extent(1)), static_cast<Eigen::Index>(m.values().size()),
+                                                        m.outer_starts().data(), m.inner_indices().data(), m.values().data())
+        .cast<double>();
 }

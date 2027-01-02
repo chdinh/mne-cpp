@@ -20,6 +20,7 @@
 #include "hdf5_writer.h"
 
 #include <mne/base/json.h>
+#include <mne/math/sparse_matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -29,7 +30,6 @@
 #include <bit>
 #include <format>
 #include <limits>
-#include <numeric>
 #include <utility>
 
 //=============================================================================================================
@@ -762,13 +762,7 @@ Expected<mne::SparseMatrix<double>> H5ioValue::toSparseMatrix() const
     const auto position = [](double value) {
         return value >= 0.0 && value < 9.2e18 ? static_cast<std::size_t>(value) : std::numeric_limits<std::size_t>::max();
     };
-    struct Entry
-    {
-        int column;
-        int row;
-        double value;
-    };
-    std::vector<Entry> entries;
+    std::vector<mne::SparseEntry<double>> entries;
     entries.reserve(data->size());
     for (std::int64_t o = 0; o < outer; ++o) {
         const std::size_t begin = position((*indptr)[static_cast<std::size_t>(o)]);
@@ -785,25 +779,10 @@ Expected<mne::SparseMatrix<double>> H5ioValue::toSparseMatrix() const
             if (i >= inner) {
                 return damaged("a sparse index is outside the matrix");
             }
-            entries.push_back({static_cast<int>(csc ? o : i), static_cast<int>(csc ? i : o), (*data)[k]});
+            entries.push_back({static_cast<int>(csc ? i : o), static_cast<int>(csc ? o : i), (*data)[k]});
         }
     }
-    std::ranges::stable_sort(entries, {}, [](const Entry& entry) { return std::pair(entry.column, entry.row); });
-    std::vector<double> values;
-    std::vector<int> rows;
-    std::vector<int> starts(static_cast<std::size_t>(m_cols) + 1, 0);
-    for (std::size_t k = 0; k < entries.size(); ++k) {
-        const Entry& entry = entries[k];
-        if (k > 0 && entries[k - 1].column == entry.column && entries[k - 1].row == entry.row) {
-            values.back() += entry.value;
-            continue;
-        }
-        values.push_back(entry.value);
-        rows.push_back(entry.row);
-        ++starts[static_cast<std::size_t>(entry.column) + 1];
-    }
-    std::partial_sum(starts.begin(), starts.end(), starts.begin());
-    return mne::SparseMatrix<double>(static_cast<std::size_t>(m_rows), std::move(values), std::move(rows), std::move(starts));
+    return mne::sparse_from_entries(static_cast<std::size_t>(m_rows), static_cast<std::size_t>(m_cols), std::move(entries));
 }
 
 //=============================================================================================================

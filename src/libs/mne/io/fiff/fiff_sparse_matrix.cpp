@@ -9,7 +9,7 @@
  *           Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    2.0.0
  * @date     January 2017
- * @brief    Implementation of @ref FIFFSparseMatrix: CCS / RCS storage matching the FIFF sparse-matrix tag layout, with Eigen conversion.
+ * @brief    Implementation of @ref FIFFSparseMatrix: CCS / RCS storage matching the FIFF sparse-matrix tag layout.
  *
  * Stores values, inner indices and outer pointers exactly as the FIFF
  * stream produced them so the matrix can be re-emitted without
@@ -31,13 +31,13 @@
 //=============================================================================================================
 
 #include <memory>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
 //=============================================================================================================
 
-using namespace Eigen;
 using namespace mne;
 
 //============================= fiff_type_spec.h =============================
@@ -135,10 +135,9 @@ FIFFSparseMatrix::FIFFSparseMatrix()
 
 //=============================================================================================================
 
-FIFFSparseMatrix::FIFFSparseMatrix(Eigen::SparseMatrix<float>&& mat,
-                                   mne::fiff_int_t storage)
+FIFFSparseMatrix::FIFFSparseMatrix(mne::SparseMatrix<float> matrix, mne::fiff_int_t storage)
 : coding(storage)
-, m_eigen(std::move(mat))
+, m_matrix(std::move(matrix))
 {
 }
 
@@ -195,7 +194,7 @@ std::unique_ptr<FIFFSparseMatrix> FIFFSparseMatrix::fiff_get_float_sparse_matrix
         return nullptr;
     }
     /*
-     * Parse tag data into triplets and build Eigen sparse matrix directly
+     * Parse the tag data into entries
      */
     const float* src_data = reinterpret_cast<const float*>(tag.data());
     const int* src_inds = reinterpret_cast<const int*>(src_data + nz);
@@ -215,67 +214,14 @@ std::unique_ptr<FIFFSparseMatrix> FIFFSparseMatrix::fiff_get_float_sparse_matrix
         return nullptr;
     }
 
-    using T = Eigen::Triplet<float>;
-    std::vector<T> triplets;
-    triplets.reserve(nz);
-
-    if (cod == FIFFTS_MC_RCS) {
-        for (int row = 0; row < m; ++row) {
-            for (int j = src_ptrs[row]; j < src_ptrs[row + 1]; ++j) {
-                triplets.push_back(T(row, src_inds[j], src_data[j]));
-            }
-        }
-    } else { // CCS
-        for (int col = 0; col < n; ++col) {
-            for (int j = src_ptrs[col]; j < src_ptrs[col + 1]; ++j) {
-                triplets.push_back(T(src_inds[j], col, src_data[j]));
-            }
+    std::vector<mne::SparseEntry<float>> entries;
+    entries.reserve(static_cast<std::size_t>(nz));
+    for (int outer = 0; outer < nOuter; ++outer) {
+        for (int j = src_ptrs[outer]; j < src_ptrs[outer + 1]; ++j) {
+            entries.push_back(cod == FIFFTS_MC_RCS ? mne::SparseEntry<float>{outer, src_inds[j], src_data[j]} : mne::SparseEntry<float>{src_inds[j], outer, src_data[j]});
         }
     }
-
-    Eigen::SparseMatrix<float> eigenMat(m, n);
-    eigenMat.setFromTriplets(triplets.begin(), triplets.end());
-    eigenMat.makeCompressed();
-
-    auto res = std::make_unique<FIFFSparseMatrix>(std::move(eigenMat), cod);
-    return res;
-}
-
-//=============================================================================================================
-
-std::unique_ptr<FIFFSparseMatrix> FIFFSparseMatrix::create_sparse_rcs(int nrow, int ncol, int* nnz, int** colindex, float** vals)
-{
-    int j, k, totalNz;
-
-    for (j = 0, totalNz = 0; j < nrow; j++)
-        totalNz = totalNz + nnz[j];
-
-    if (totalNz <= 0) {
-        mne::Log::warning("[FIFFSparseMatrix::create_sparse_rcs] No nonzero elements specified.");
-        return nullptr;
-    }
-
-    using T = Eigen::Triplet<float>;
-    std::vector<T> triplets;
-    triplets.reserve(totalNz);
-
-    for (j = 0; j < nrow; j++) {
-        for (k = 0; k < nnz[j]; k++) {
-            int col = colindex[j][k];
-            if (col < 0 || col >= ncol) {
-                mne::Log::warning("[FIFFSparseMatrix::create_sparse_rcs] Column index out of range");
-                return nullptr;
-            }
-            float val = vals ? vals[j][k] : 0.0f;
-            triplets.push_back(T(j, col, val));
-        }
-    }
-
-    Eigen::SparseMatrix<float> eigenMat(nrow, ncol);
-    eigenMat.setFromTriplets(triplets.begin(), triplets.end());
-    eigenMat.makeCompressed();
-
-    return std::make_unique<FIFFSparseMatrix>(std::move(eigenMat), FIFFTS_MC_RCS);
+    return std::make_unique<FIFFSparseMatrix>(mne::sparse_from_entries(static_cast<std::size_t>(m), static_cast<std::size_t>(n), std::move(entries)), cod);
 }
 
 //=============================================================================================================
@@ -293,49 +239,13 @@ std::unique_ptr<FIFFSparseMatrix> FIFFSparseMatrix::mne_add_upper_triangle_rcs()
         return nullptr;
     }
 
-    // Build full (lower + upper) by adding transpose
-    Eigen::SparseMatrix<float> full = m_eigen + Eigen::SparseMatrix<float>(m_eigen.transpose());
-
-    // The diagonal was counted twice — fix by subtracting the diagonal once
-    for (int k = 0; k < full.outerSize(); ++k) {
-        for (Eigen::SparseMatrix<float>::InnerIterator it(full, k); it; ++it) {
-            if (it.row() == it.col()) {
-                // Original diagonal value is in m_eigen; full has 2x, so set back to 1x
-                it.valueRef() = 0.5f * it.value();
-            }
+    std::vector<mne::SparseEntry<float>> entries = mne::sparse_entries(m_matrix);
+    for (std::size_t k = 0, stored = entries.size(); k < stored; ++k) {
+        if (entries[k].row != entries[k].column) {
+            entries.push_back({entries[k].column, entries[k].row, entries[k].value});
         }
     }
-
-    full.makeCompressed();
-    return std::make_unique<FIFFSparseMatrix>(std::move(full), FIFFTS_MC_RCS);
-}
-
-//=============================================================================================================
-
-FIFFSparseMatrix FIFFSparseMatrix::fromEigenSparse(const Eigen::SparseMatrix<double>& mat)
-{
-    FIFFSparseMatrix result;
-    if (mat.nonZeros() == 0)
-        return result;
-
-    result.coding = FIFFTS_MC_RCS;
-    result.m_eigen = mat.cast<float>();
-    result.m_eigen.makeCompressed();
-    return result;
-}
-
-//=============================================================================================================
-
-FIFFSparseMatrix FIFFSparseMatrix::fromEigenSparse(const Eigen::SparseMatrix<float>& mat)
-{
-    FIFFSparseMatrix result;
-    if (mat.nonZeros() == 0)
-        return result;
-
-    result.coding = FIFFTS_MC_RCS;
-    result.m_eigen = mat;
-    result.m_eigen.makeCompressed();
-    return result;
+    return std::make_unique<FIFFSparseMatrix>(mne::sparse_from_entries(m_matrix.extent(0), m_matrix.extent(1), std::move(entries)), FIFFTS_MC_RCS);
 }
 
 //=============================================================================================================
@@ -350,21 +260,7 @@ std::unique_ptr<FIFFSparseMatrix> FIFFSparseMatrix::pickLowerTriangleRcs() const
         return nullptr;
     }
 
-    using T = Eigen::Triplet<float>;
-    std::vector<T> triplets;
-    triplets.reserve(m_eigen.nonZeros());
-
-    for (int k = 0; k < m_eigen.outerSize(); ++k) {
-        for (Eigen::SparseMatrix<float>::InnerIterator it(m_eigen, k); it; ++it) {
-            if (it.row() >= it.col()) { // lower triangle including diagonal
-                triplets.push_back(T(it.row(), it.col(), it.value()));
-            }
-        }
-    }
-
-    Eigen::SparseMatrix<float> lower(nRows, nCols);
-    lower.setFromTriplets(triplets.begin(), triplets.end());
-    lower.makeCompressed();
-
-    return std::make_unique<FIFFSparseMatrix>(std::move(lower), FIFFTS_MC_RCS);
+    std::vector<mne::SparseEntry<float>> entries = mne::sparse_entries(m_matrix);
+    std::erase_if(entries, [](const mne::SparseEntry<float>& entry) { return entry.row < entry.column; });
+    return std::make_unique<FIFFSparseMatrix>(mne::sparse_from_entries(m_matrix.extent(0), m_matrix.extent(1), std::move(entries)), FIFFTS_MC_RCS);
 }

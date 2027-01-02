@@ -51,6 +51,7 @@
 #include <mne/core/digitizer_data.h>
 #include <mne/base/log.h>
 #include <mne/math/linalg.h>
+#include <mne/math/sparse_matrix.h>
 #include <mne/math/math_global.h>
 #include <mne/base/string_utils.h>
 #include <time.h>
@@ -888,7 +889,10 @@ bool FIFFStream::read_cov(const std::shared_ptr<FIFFDirNode>& p_Node, fiff_int_t
                     return false;
                 }
                 eig = VectorXd(Map<const VectorXd>(tag1->to_double(), dim));
-                eigvec = tag2->to_float_matrix().cast<double>();
+                {
+                    const mne::Matrix<float> stored = tag2->to_float_matrix();
+                    eigvec = Eigen::Map<const Eigen::MatrixXf>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).cast<double>();
+                }
                 if (eigvec.rows() != dim || eigvec.cols() != dim) {
                     Log::warning("Covariance eigenvector dimensions do not match {} channels.", dim);
                     return false;
@@ -1557,7 +1561,8 @@ bool FIFFStream::read_named_matrix(const std::shared_ptr<FIFFDirNode>& p_Node, f
         return false;
     } else {
         // FIFF stores matrices row by row; transpose while widening, in one pass
-        const MatrixXf stored = t_pTag->to_float_matrix();
+        const mne::Matrix<float> storedStored = t_pTag->to_float_matrix();
+        const MatrixXf stored = Eigen::Map<const Eigen::MatrixXf>(storedStored.data_handle(), static_cast<Eigen::Index>(storedStored.extent(0)), static_cast<Eigen::Index>(storedStored.extent(1)));
         {
             const Eigen::MatrixXd value = stored.transpose().cast<double>();
             mat.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
@@ -1687,7 +1692,10 @@ std::vector<Projection> FIFFStream::read_proj(const std::shared_ptr<FIFFDirNode>
         t_pTag = t_pFiffDirTreeItem->find_tag(*this, FIFF_PROJ_ITEM_VECTORS);
         MatrixXd data; // = nullptr;
         if (t_pTag) {
-            data = t_pTag->to_float_matrix().cast<double>();
+            {
+                const mne::Matrix<float> stored = t_pTag->to_float_matrix();
+                data = Eigen::Map<const Eigen::MatrixXf>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).cast<double>();
+            }
             data.transposeInPlace();
         } else {
             Log::warning("Projection item data missing\n");
@@ -2280,7 +2288,10 @@ fiff_long_t FIFFStream::write_cov(const Covariance& p_Cov)
     //   Eigenvalues and vectors if present
     //
     if (p_Cov.eig.size() > 0 && p_Cov.eigvec.size() > 0) {
-        this->write_float_matrix(FIFF_MNE_COV_EIGENVECTORS, Eigen::Map<const Eigen::MatrixXd>(p_Cov.eigvec.data_handle(), static_cast<Eigen::Index>(p_Cov.eigvec.extent(0)), static_cast<Eigen::Index>(p_Cov.eigvec.extent(1))).cast<float>());
+        {
+            const Eigen::MatrixXf value = Eigen::Map<const Eigen::MatrixXd>(p_Cov.eigvec.data_handle(), static_cast<Eigen::Index>(p_Cov.eigvec.extent(0)), static_cast<Eigen::Index>(p_Cov.eigvec.extent(1))).cast<float>().cast<float>();
+            this->write_float_matrix(FIFF_MNE_COV_EIGENVECTORS, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
         this->write_double(FIFF_MNE_COV_EIGENVALUES, p_Cov.eig.data(), static_cast<fiff_int_t>(p_Cov.eig.size()));
     }
     //
@@ -2519,196 +2530,52 @@ fiff_long_t FIFFStream::write_dense_matrix(fiff_int_t kind, std::size_t rows, st
 
 //=============================================================================================================
 
-fiff_long_t FIFFStream::write_float_matrix(fiff_int_t kind, const MatrixXf& mat)
+fiff_long_t FIFFStream::write_float_matrix(fiff_int_t kind, MatrixView<const float> mat)
 {
-    const MatrixView<const float> values(mat.data(), mat.rows(), mat.cols());
-    return write_dense_matrix<float>(kind, values.extent(0), values.extent(1),
-                                     [values](std::size_t row, std::size_t col) { return values[row, col]; });
+    return write_dense_matrix<float>(kind, mat.extent(0), mat.extent(1), [mat](std::size_t row, std::size_t col) { return mat[row, col]; });
 }
 
 //=============================================================================================================
 
-fiff_long_t FIFFStream::write_float_sparse_ccs(fiff_int_t kind, const Eigen::SparseMatrix<float>& mat)
+fiff_long_t FIFFStream::write_float_sparse_ccs(fiff_int_t kind, const SparseMatrix<float>& mat)
 {
-    fiff_long_t pos = tell();
-
-    //
-    //   nnz values
-    //   nnz row indices
-    //   ncol+1 pointers
-    //   dims
-    //   nnz
-    //   ndim
-    //
-    std::int32_t nnzm = mat.nonZeros();
-    std::int32_t ncol = mat.cols();
-    fiff_int_t datasize = 4 * nnzm + 4 * nnzm + 4 * (ncol + 1) + 4 * 4;
-    //
-    //   Nonzero entries
-    //
-    using T = Eigen::Triplet<float>;
-    std::vector<T> s;
-    s.reserve(mat.nonZeros());
-    for (int k = 0; k < mat.outerSize(); ++k)
-        for (Eigen::SparseMatrix<float>::InnerIterator it(mat, k); it; ++it)
-            s.push_back(T(it.row(), it.col(), it.value()));
-
-    s = Linalg::sortrows(s, 1);
-
-    //[ rows, starts ] = unique(s(:,1),'first');
-    std::vector<std::int32_t> cols, starts;
-    std::int32_t v_old = -1;
-    std::uint32_t i = 0;
-    for (i = 0; i < s.size(); ++i) {
-        if (static_cast<signed>(s[i].col()) != v_old) {
-            v_old = s[i].col();
-            cols.push_back(s[i].col());
-            starts.push_back(i);
-        }
-    }
-
-    write(static_cast<std::int32_t>(kind));
-    write(static_cast<std::int32_t> FIFFT_CCS_MATRIX_FLOAT);
-    write(static_cast<std::int32_t>(datasize));
-    write(static_cast<std::int32_t>(FIFFV_NEXT_SEQ));
-
-    //
-    //  The data values
-    //
-    for (i = 0; i < s.size(); ++i)
-        write(s[i].value());
-
-    //
-    //  Row indices
-    //
-    for (i = 0; i < s.size(); ++i)
-        write(s[i].row());
-
-    //
-    //  Pointers
-    //
-    std::vector<int> ptrs(static_cast<std::size_t>(ncol) + 1, -1);
-    std::uint32_t k = 0;
-    for (k = 0; k < cols.size(); ++k)
-        ptrs[cols[k]] = starts[k];
-    ptrs[ncol] = nnzm;
-    //
-    //  Fill in pointers for empty columns
-    //
-    for (k = ncol; k >= 1; --k)
-        if (ptrs[k - 1] < 0)
-            ptrs[k - 1] = ptrs[k];
-    //
-    for (i = 0; i < static_cast<std::uint32_t>(ptrs.size()); ++i)
-        write(ptrs[i]);
-    //
-    //   Dimensions
-    //
-    std::int32_t dims[4];
-    dims[0] = mat.nonZeros();
-    dims[1] = mat.rows();
-    dims[2] = mat.cols();
-    dims[3] = 2;
-
-    for (i = 0; i < 4; ++i)
-        write(dims[i]);
-
-    return pos;
+    return write_compressed(kind, FIFFT_CCS_MATRIX_FLOAT, mat, mat.extent(0), mat.extent(1));
 }
 
 //=============================================================================================================
 
-fiff_long_t FIFFStream::write_float_sparse_rcs(fiff_int_t kind, const Eigen::SparseMatrix<float>& mat)
+fiff_long_t FIFFStream::write_float_sparse_rcs(fiff_int_t kind, const SparseMatrix<float>& mat)
 {
-    fiff_long_t pos = tell();
-
-    //
-    //   nnz values
-    //   nnz column indices
-    //   nrow+1 pointers
-    //   dims
-    //   nnz
-    //   ndim
-    //
-    std::int32_t nnzm = mat.nonZeros();
-    std::int32_t nrow = mat.rows();
-    fiff_int_t datasize = 4 * nnzm + 4 * nnzm + 4 * (nrow + 1) + 4 * 4;
-    //
-    //   Nonzero entries
-    //
-    using T = Eigen::Triplet<float>;
-    std::vector<T> s;
-    s.reserve(mat.nonZeros());
-    for (int k = 0; k < mat.outerSize(); ++k)
-        for (Eigen::SparseMatrix<float>::InnerIterator it(mat, k); it; ++it)
-            s.push_back(T(it.row(), it.col(), it.value()));
-
-    s = Linalg::sortrows(s);
-
-    //[ rows, starts ] = unique(s(:,1),'first');
-    std::vector<std::int32_t> rows, starts;
-    std::int32_t v_old = -1;
-    std::uint32_t i = 0;
-    for (i = 0; i < s.size(); ++i) {
-        if (static_cast<signed>(s[i].row()) != v_old) {
-            v_old = s[i].row();
-            rows.push_back(s[i].row());
-            starts.push_back(i);
-        }
+    // The transpose, compressed by columns, lists the entries by rows
+    std::vector<SparseEntry<float>> entries = sparse_entries(mat);
+    for (SparseEntry<float>& entry : entries) {
+        std::swap(entry.row, entry.column);
     }
+    return write_compressed(kind, FIFFT_RCS_MATRIX_FLOAT, sparse_from_entries(mat.extent(1), mat.extent(0), std::move(entries)), mat.extent(0), mat.extent(1));
+}
 
-    //
-    // Write tag info header
-    //
+//=============================================================================================================
+
+fiff_long_t FIFFStream::write_compressed(fiff_int_t kind, fiff_int_t type, const SparseMatrix<float>& compressed, std::size_t rows, std::size_t columns)
+{
+    const fiff_long_t pos = tell();
+    const std::size_t stored = compressed.values().size();
     write(static_cast<std::int32_t>(kind));
-    write(static_cast<std::int32_t> FIFFT_RCS_MATRIX_FLOAT);
-    write(static_cast<std::int32_t>(datasize));
+    write(static_cast<std::int32_t>(type));
+    write(static_cast<std::int32_t>(4 * (2 * stored + compressed.extent(1) + 1 + 4)));
     write(static_cast<std::int32_t>(FIFFV_NEXT_SEQ));
-
-    //
-    //  The data values
-    //
-    for (i = 0; i < s.size(); ++i)
-        write(s[i].value());
-
-    //
-    //  Column indices
-    //
-    for (i = 0; i < s.size(); ++i)
-        write(s[i].col());
-
-    //
-    //  Pointers
-    //
-    std::vector<int> ptrs(static_cast<std::size_t>(nrow) + 1, -1);
-    std::uint32_t k = 0;
-    for (k = 0; k < rows.size(); ++k)
-        ptrs[rows[k]] = starts[k];
-    ptrs[nrow] = nnzm;
-
-    //
-    //  Fill in pointers for empty rows
-    //
-    for (k = nrow; k >= 1; --k)
-        if (ptrs[k - 1] < 0)
-            ptrs[k - 1] = ptrs[k];
-
-    //
-    for (i = 0; i < static_cast<std::uint32_t>(ptrs.size()); ++i)
-        write(ptrs[i]);
-
-    //
-    //  Dimensions
-    //
-    std::int32_t dims[4];
-    dims[0] = mat.nonZeros();
-    dims[1] = mat.rows();
-    dims[2] = mat.cols();
-    dims[3] = 2;
-
-    for (i = 0; i < 4; ++i)
-        write(dims[i]);
-
+    for (const float value : compressed.values()) {
+        write(value);
+    }
+    for (const int index : compressed.inner_indices()) {
+        write(static_cast<std::int32_t>(index));
+    }
+    for (std::size_t k = 0; k <= compressed.extent(1); ++k) {
+        write(compressed.outer_starts().empty() ? std::int32_t{0} : static_cast<std::int32_t>(compressed.outer_starts()[k]));
+    }
+    for (const std::size_t size : {stored, rows, columns, std::size_t{2}}) {
+        write(static_cast<std::int32_t>(size));
+    }
     return pos;
 }
 
@@ -2833,11 +2700,9 @@ fiff_long_t FIFFStream::write_int(fiff_int_t kind, const fiff_int_t* data, fiff_
 
 //=============================================================================================================
 
-fiff_long_t FIFFStream::write_int_matrix(fiff_int_t kind, const MatrixXi& mat)
+fiff_long_t FIFFStream::write_int_matrix(fiff_int_t kind, MatrixView<const int> mat)
 {
-    const MatrixView<const int> values(mat.data(), mat.rows(), mat.cols());
-    return write_dense_matrix<fiff_int_t>(kind, values.extent(0), values.extent(1),
-                                          [values](std::size_t row, std::size_t col) { return values[row, col]; });
+    return write_dense_matrix<fiff_int_t>(kind, mat.extent(0), mat.extent(1), [mat](std::size_t row, std::size_t col) { return mat[row, col]; });
 }
 
 //=============================================================================================================
@@ -2907,7 +2772,10 @@ fiff_long_t FIFFStream::write_proj(const std::vector<Projection>& projs)
         std::int32_t bValue = static_cast<std::int32_t>(proj.active);
         this->write_int(FIFF_MNE_PROJ_ITEM_ACTIVE, &bValue);
         this->write_name_list(FIFF_PROJ_ITEM_CH_NAME_LIST, proj.data.col_names);
-        this->write_float_matrix(FIFF_PROJ_ITEM_VECTORS, Eigen::Map<const Eigen::MatrixXd>(proj.data.data.data_handle(), static_cast<Eigen::Index>(proj.data.data.extent(0)), static_cast<Eigen::Index>(proj.data.data.extent(1))).cast<float>()); //rows == length(names)
+        {
+            const Eigen::MatrixXf value = Eigen::Map<const Eigen::MatrixXd>(proj.data.data.data_handle(), static_cast<Eigen::Index>(proj.data.data.extent(0)), static_cast<Eigen::Index>(proj.data.data.extent(1))).cast<float>().cast<float>();
+            this->write_float_matrix(FIFF_PROJ_ITEM_VECTORS, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        } //rows == length(names)
         this->end_block(FIFFB_PROJ_ITEM);
     }
     this->end_block(FIFFB_PROJ);
@@ -2972,7 +2840,10 @@ fiff_long_t FIFFStream::write_evoked_set(const EvokedSet& p_EvokedSet)
             decal[k] = cal != 0.0 ? 1.0 / cal : 1.0;
         }
         Eigen::MatrixXf floatData = (decal.asDiagonal() * Eigen::Map<const Eigen::MatrixXd>(evoked.data.data_handle(), static_cast<Eigen::Index>(evoked.data.extent(0)), static_cast<Eigen::Index>(evoked.data.extent(1)))).cast<float>();
-        this->write_float_matrix(FIFF_EPOCH, floatData);
+        {
+            const Eigen::MatrixXf value = floatData;
+            this->write_float_matrix(FIFF_EPOCH, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         this->end_block(FIFFB_ASPECT);
         this->end_block(FIFFB_EVOKED);

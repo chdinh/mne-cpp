@@ -618,7 +618,7 @@ void TestMneLibrary::hemisphere_copyComparesEqual()
     // The source space has patch statistics, so its sparse distance matrix is np x np
     SourceSpaces srcSpaces(srcPath());
     const SourceSpaceHemisphere original(*srcSpaces.hemisphereAt(0));
-    MNE_VERIFY(original.dist.eigen().rows() == original.np);
+    MNE_VERIFY(original.dist.rows() == original.np);
     MNE_VERIFY(SourceSpaceHemisphere(original) == original);
 }
 

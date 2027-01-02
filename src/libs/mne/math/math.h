@@ -32,6 +32,7 @@
 #include "numerics.h"
 #include "random_state.h"
 #include "simplex_algorithm.h"
+#include "sparse_matrix.h"
 #include "sphere.h"
 #include "warp.h"
 

@@ -28,6 +28,13 @@
 #include <mne/core/channel_name.h>
 
 //=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Core>
+#include <Eigen/SparseCore>
+
+//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -444,7 +451,10 @@ Expected<Evoked> FIFFEvokedFile::read(int set, const Evoked::Baseline& baseline,
         //
         //   Only one epoch: a matrix of times x channels
         //
-        all_data = epoch[0].to_float_matrix().cast<double>();
+        {
+            const mne::Matrix<float> stored = epoch[0].to_float_matrix();
+            all_data = Eigen::Map<const Eigen::MatrixXf>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).cast<double>();
+        }
         if (all_data.size() == 0) {
             return invalid("epoch");
         }

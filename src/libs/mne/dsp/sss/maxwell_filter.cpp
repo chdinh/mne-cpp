@@ -30,6 +30,7 @@
 #include <mne/io/fiff/fiff_dir_node.h>
 #include <mne/io/fiff/fiff_stream.h>
 #include <mne/io/fiff/fiff_tag.h>
+#include <mne/math/sparse_matrix.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -487,9 +488,9 @@ Expected<MatrixXd> read_cross_talk(const std::filesystem::path& path, const std:
     if (!matrixTag || !namesTag) {
         return std::unexpected(Error(ErrorCode::Format, std::format("{} has no decoupler matrix or no channel names", utf8_from_path(path))));
     }
-    const Eigen::SparseMatrix<double> decoupler = matrixTag->to_sparse_float_matrix();
+    const mne::SparseMatrix<double> decoupler = matrixTag->to_sparse_float_matrix();
     const StringList ctcNames = split(namesTag->to_string(), ':');
-    if (decoupler.rows() != static_cast<Index>(ctcNames.size()) || decoupler.cols() != decoupler.rows()) {
+    if (decoupler.extent(0) != ctcNames.size() || decoupler.extent(1) != decoupler.extent(0)) {
         return std::unexpected(Error(ErrorCode::Format, std::format("{}: the decoupler matrix does not match its channel names", utf8_from_path(path))));
     }
     std::vector<std::string> cleaned;
@@ -504,7 +505,8 @@ Expected<MatrixXd> read_cross_talk(const std::filesystem::path& path, const std:
         }
         picks.push_back(it - cleaned.begin());
     }
-    const MatrixXd dense = MatrixXd(decoupler);
+    const mne::Matrix<double> decouplerDense = mne::to_matrix(decoupler);
+    const Eigen::Map<const Eigen::MatrixXd> dense(decouplerDense.data_handle(), static_cast<Eigen::Index>(decouplerDense.extent(0)), static_cast<Eigen::Index>(decouplerDense.extent(1)));
     MatrixXd ctc(static_cast<Index>(picks.size()), static_cast<Index>(picks.size()));
     for (std::size_t r = 0; r < picks.size(); ++r) {
         for (std::size_t c = 0; c < picks.size(); ++c) {

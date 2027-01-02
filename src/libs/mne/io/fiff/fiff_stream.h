@@ -46,13 +46,7 @@
 #include <mne/base/byte_stream.h>
 #include <mne/base/error.h>
 #include <mne/math/math_global.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-#include <Eigen/SparseCore>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -778,7 +772,7 @@ public:
      *
      * @return the position where the write_int_matrix was written to.
      */
-    fiff_long_t write_int_matrix(fiff_int_t kind, const Eigen::MatrixXi& mat);
+    fiff_long_t write_int_matrix(fiff_int_t kind, MatrixView<const int> mat);
 
     //=========================================================================================================
     /**
@@ -801,7 +795,7 @@ public:
      *
      * @return the position where the float matrix struct was written to.
      */
-    fiff_long_t write_float_matrix(fiff_int_t kind, const Eigen::MatrixXf& mat);
+    fiff_long_t write_float_matrix(fiff_int_t kind, MatrixView<const float> mat);
 
     //=========================================================================================================
     /**
@@ -814,7 +808,7 @@ public:
      *
      * @return the position where the float sparse ccs matrix struct was written to.
      */
-    fiff_long_t write_float_sparse_ccs(fiff_int_t kind, const Eigen::SparseMatrix<float>& mat);
+    fiff_long_t write_float_sparse_ccs(fiff_int_t kind, const SparseMatrix<float>& mat);
 
     //=========================================================================================================
     /**
@@ -827,7 +821,7 @@ public:
      *
      * @return the position where the float sparse rcs matrix struct was written to.
      */
-    fiff_long_t write_float_sparse_rcs(fiff_int_t kind, const Eigen::SparseMatrix<float>& mat);
+    fiff_long_t write_float_sparse_rcs(fiff_int_t kind, const SparseMatrix<float>& mat);
 
     //=========================================================================================================
     /**
@@ -1024,6 +1018,19 @@ private:
             done += n;
         }
     }
+
+    /**
+     * Writes a sparse matrix tag: the values, their inner indices, where each column (CCS) or row (RCS) starts, and the size.
+     *
+     * @param[in] kind         The tag kind.
+     * @param[in] type         FIFFT_CCS_MATRIX_FLOAT or FIFFT_RCS_MATRIX_FLOAT.
+     * @param[in] compressed   The matrix compressed by columns, or its transpose for RCS.
+     * @param[in] rows         Number of rows of the matrix.
+     * @param[in] columns      Number of columns of the matrix.
+     *
+     * @return The position the tag was written to.
+     */
+    fiff_long_t write_compressed(fiff_int_t kind, fiff_int_t type, const SparseMatrix<float>& compressed, std::size_t rows, std::size_t columns);
 
     template<typename Scalar, typename Element>
     fiff_long_t write_dense_matrix(fiff_int_t kind, std::size_t rows, std::size_t cols, Element at);

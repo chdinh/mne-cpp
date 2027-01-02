@@ -637,8 +637,8 @@ void TestFiffCoverage::testMatrixByteSwapStaysInTag()
     FIFFTag damaged = tag;
     FIFFTag::convert_tag_data(tag, FIFFV_BIG_ENDIAN, FIFFV_NATIVE_ENDIAN);
     MNE_VERIFY(std::equal(tag.data(), tag.data() + tag.size(), native.data()));
-    MNE_COMPARE(tag.to_float_matrix().rows(), Eigen::Index{2});
-    MNE_COMPARE(tag.to_float_matrix()(1, 2), 6.0F);
+    MNE_COMPARE(tag.to_float_matrix().extent(0), std::size_t{2});
+    MNE_COMPARE((tag.to_float_matrix()[1, 2]), 6.0F);
 
     // a damaged file whose matrix claims 1000 x 1000 values in these 32 bytes: nothing is swapped past the tag, and
     // the readers refuse the matrix
@@ -649,7 +649,7 @@ void TestFiffCoverage::testMatrixByteSwapStaysInTag()
     std::int32_t ndim = 0;
     std::vector<std::int32_t> dims;
     MNE_VERIFY(!damaged.matrix_dimensions(ndim, dims));
-    MNE_COMPARE(damaged.to_float_matrix().size(), Eigen::Index{0});
+    MNE_COMPARE(damaged.to_float_matrix().size(), std::size_t{0});
 }
 
 //=============================================================================================================

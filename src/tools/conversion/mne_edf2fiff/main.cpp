@@ -25,17 +25,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <filesystem>
-#include <limits>
 #include <format>
+#include <limits>
+#include <span>
 #include <string>
+#include <vector>
 
 //=============================================================================================================
 // USED NAMESPACES
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // STATIC DEFINITIONS
@@ -109,8 +111,8 @@ int main(int argc, char* argv[])
     std::vector<double> times;
     for (int firstSample = 0; firstSample < iSampleCount;) {
         const int count = std::min(iBufferSamples, iSampleCount - firstSample);
-        if (!fiffRaw.read_raw_segment(data, times, firstSample, firstSample + count - 1) || static_cast<Eigen::Index>(data.extent(1)) != count ||
-            !Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).allFinite() || Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).cwiseAbs().maxCoeff() > std::numeric_limits<float>::max())
+        if (!fiffRaw.read_raw_segment(data, times, firstSample, firstSample + count - 1) || data.extent(1) != static_cast<std::size_t>(count) ||
+            !std::ranges::all_of(std::span(data.data_handle(), data.size()), [](double value) { return std::abs(value) <= std::numeric_limits<float>::max(); }))
             return parser.fail("format", std::format("Invalid samples at {} in {}.", firstSample, sInputFile));
         if (!outfid->write_raw_buffer(data, cals))
             return parser.fail("io", std::format("Cannot write {} at sample {}.", sOutputFile, firstSample));

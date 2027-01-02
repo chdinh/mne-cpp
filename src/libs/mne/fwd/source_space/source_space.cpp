@@ -42,6 +42,12 @@
 #include <mne/io/fiff/fiff_trans_io.h>
 
 //=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Core>
+
+//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -1756,13 +1762,15 @@ int SourceSpace::read_source_spaces(const std::filesystem::path& name, std::vect
             stream.close();
             return FIFF_FAIL;
         }
-        MatrixXf tmp_rr = t_pTag->to_float_matrix().transpose();
+        const mne::Matrix<float> tmp_rrStored = t_pTag->to_float_matrix();
+        MatrixXf tmp_rr = Eigen::Map<const Eigen::MatrixXf>(tmp_rrStored.data_handle(), static_cast<Eigen::Index>(tmp_rrStored.extent(0)), static_cast<Eigen::Index>(tmp_rrStored.extent(1))).transpose();
         new_space->rr = tmp_rr;
         if (t_pTag = node->find_tag(stream, FIFF_MNE_SOURCE_SPACE_NORMALS); !t_pTag) {
             stream.close();
             return FIFF_FAIL;
         }
-        MatrixXf tmp_nn = t_pTag->to_float_matrix().transpose();
+        const mne::Matrix<float> tmp_nnStored = t_pTag->to_float_matrix();
+        MatrixXf tmp_nn = Eigen::Map<const Eigen::MatrixXf>(tmp_nnStored.data_handle(), static_cast<Eigen::Index>(tmp_nnStored.extent(0)), static_cast<Eigen::Index>(tmp_nnStored.extent(1))).transpose();
         new_space->nn = tmp_nn;
         if (t_pTag = node->find_tag(stream, FIFF_MNE_COORD_FRAME); !t_pTag) {
             new_space->coord_frame = FIFFV_COORD_MRI;
@@ -1792,7 +1800,8 @@ int SourceSpace::read_source_spaces(const std::filesystem::path& name, std::vect
                 }
             }
 
-            MatrixXi tmp_itris = t_pTag->to_int_matrix().transpose();
+            const mne::Matrix<int> tmp_itrisStored = t_pTag->to_int_matrix();
+            MatrixXi tmp_itris = Eigen::Map<const Eigen::MatrixXi>(tmp_itrisStored.data_handle(), static_cast<Eigen::Index>(tmp_itrisStored.extent(0)), static_cast<Eigen::Index>(tmp_itrisStored.extent(1))).transpose();
             tmp_itris.array() -= 1;
             new_space->itris = tmp_itris;
             new_space->ntri = ntri;
@@ -1844,7 +1853,8 @@ int SourceSpace::read_source_spaces(const std::filesystem::path& name, std::vect
                     return FIFF_FAIL;
                 }
 
-                MatrixXi tmp_itris = t_pTag->to_int_matrix().transpose();
+                const mne::Matrix<int> tmp_itrisStored = t_pTag->to_int_matrix();
+                MatrixXi tmp_itris = Eigen::Map<const Eigen::MatrixXi>(tmp_itrisStored.data_handle(), static_cast<Eigen::Index>(tmp_itrisStored.extent(0)), static_cast<Eigen::Index>(tmp_itrisStored.extent(1))).transpose();
                 tmp_itris.array() -= 1;
                 new_space->use_itris = tmp_itris;
                 new_space->nuse_tri = ntri;
@@ -2192,9 +2202,9 @@ int SourceSpace::writeVolumeInfo(FIFFStream& stream, bool selected_only) const
         const bool mriDims = hasMri && MRI_vol_dims[0] > 0 && MRI_vol_dims[1] > 0 && MRI_vol_dims[2] > 0;
         const int* dims = mriDims ? MRI_vol_dims : vol_dims;
         if (hasMri) {
-            stream.write_float_sparse_rcs(FIFF_MNE_SOURCE_SPACE_INTERPOLATOR, interpolator->eigen());
+            stream.write_float_sparse_rcs(FIFF_MNE_SOURCE_SPACE_INTERPOLATOR, interpolator->matrix());
         } else {
-            const Eigen::SparseMatrix<float> none(static_cast<Eigen::Index>(dims[0]) * dims[1] * dims[2], np);
+            const mne::SparseMatrix<float> none = mne::sparse_from_entries<float>(static_cast<std::size_t>(dims[0]) * static_cast<std::size_t>(dims[1]) * static_cast<std::size_t>(dims[2]), static_cast<std::size_t>(np), {});
             stream.write_float_sparse_rcs(FIFF_MNE_SOURCE_SPACE_INTERPOLATOR, none);
         }
         if (dims[0] > 0 && dims[1] > 0 && dims[2] > 0) {
@@ -2251,7 +2261,10 @@ int SourceSpace::writeToStream(FIFFStream& stream, bool selected_only) const
                 pp++;
             }
         }
-        stream.write_float_matrix(FIFF_MNE_SOURCE_SPACE_POINTS, sel);
+        {
+            const Eigen::MatrixXf value = sel;
+            stream.write_float_matrix(FIFF_MNE_SOURCE_SPACE_POINTS, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         for (p = 0, pp = 0; p < np; p++) {
             if (inuse[p]) {
@@ -2259,11 +2272,20 @@ int SourceSpace::writeToStream(FIFFStream& stream, bool selected_only) const
                 pp++;
             }
         }
-        stream.write_float_matrix(FIFF_MNE_SOURCE_SPACE_NORMALS, sel);
+        {
+            const Eigen::MatrixXf value = sel;
+            stream.write_float_matrix(FIFF_MNE_SOURCE_SPACE_NORMALS, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
     } else {
         stream.write_int(FIFF_MNE_SOURCE_SPACE_NPOINTS, &np);
-        stream.write_float_matrix(FIFF_MNE_SOURCE_SPACE_POINTS, Eigen::MatrixXf(rr));
-        stream.write_float_matrix(FIFF_MNE_SOURCE_SPACE_NORMALS, Eigen::MatrixXf(nn));
+        {
+            const Eigen::MatrixXf value = rr;
+            stream.write_float_matrix(FIFF_MNE_SOURCE_SPACE_POINTS, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
+        {
+            const Eigen::MatrixXf value = nn;
+            stream.write_float_matrix(FIFF_MNE_SOURCE_SPACE_NORMALS, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         if (nuse > 0 && inuse.size() > 0) {
             stream.write_int(FIFF_MNE_SOURCE_SPACE_SELECTION, inuse.data(), np);
@@ -2273,13 +2295,19 @@ int SourceSpace::writeToStream(FIFFStream& stream, bool selected_only) const
         if (ntri > 0) {
             stream.write_int(FIFF_MNE_SOURCE_SPACE_NTRI, &ntri);
             Eigen::MatrixXi file_tris = itris.array() + 1;
-            stream.write_int_matrix(FIFF_MNE_SOURCE_SPACE_TRIANGLES, file_tris);
+            {
+                const Eigen::MatrixXi value = file_tris;
+                stream.write_int_matrix(FIFF_MNE_SOURCE_SPACE_TRIANGLES, mne::MatrixView<const int>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+            }
         }
 
         if (nuse_tri > 0) {
             stream.write_int(FIFF_MNE_SOURCE_SPACE_NUSE_TRI, &nuse_tri);
             Eigen::MatrixXi file_use_tris = use_itris.array() + 1;
-            stream.write_int_matrix(FIFF_MNE_SOURCE_SPACE_USE_TRIANGLES, file_use_tris);
+            {
+                const Eigen::MatrixXi value = file_use_tris;
+                stream.write_int_matrix(FIFF_MNE_SOURCE_SPACE_USE_TRIANGLES, mne::MatrixView<const int>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+            }
         }
 
         if (!nearest.empty()) {
@@ -2299,7 +2327,7 @@ int SourceSpace::writeToStream(FIFFStream& stream, bool selected_only) const
             auto m = dist.pickLowerTriangleRcs();
             if (!m)
                 return FIFF_FAIL;
-            stream.write_float_sparse_rcs(FIFF_MNE_SOURCE_SPACE_DIST, m->eigen());
+            stream.write_float_sparse_rcs(FIFF_MNE_SOURCE_SPACE_DIST, m->matrix());
             stream.write_float(FIFF_MNE_SOURCE_SPACE_DIST_LIMIT, &dist_limit);
         }
     }

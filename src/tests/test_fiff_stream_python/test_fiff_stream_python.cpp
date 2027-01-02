@@ -51,6 +51,7 @@
 #include <mne/io/fiff/fiff_dig_io.h>
 #include <mne/io/fiff/fiff_annotations_io.h>
 #include <mne/io/fiff/fiff_raw_io.h>
+#include <mne/math/sparse_matrix.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -177,13 +178,25 @@ void TestFiffStreamPython::initTestCase()
     {
         auto w = FIFFStream::start_file(mne::path_from_utf8(m_path));
         MNE_VERIFY(w);
-        const Eigen::SparseMatrix<float> sp = sparseReference().sparseView();
+        const MatrixXf reference = sparseReference();
+        std::vector<mne::SparseEntry<float>> entries;
+        for (int row = 0; row < reference.rows(); ++row) {
+            for (int column = 0; column < reference.cols(); ++column) {
+                if (reference(row, column) != 0.0f) {
+                    entries.push_back({row, column, reference(row, column)});
+                }
+            }
+        }
+        const mne::SparseMatrix<float> sp = mne::sparse_from_entries(3, 4, entries);
         w->write_float_sparse_ccs(FIFF_MNE_FORWARD_SOLUTION, sp);
         w->write_float_sparse_rcs(FIFF_MNE_FORWARD_SOLUTION_GRAD, sp);
 
         MatrixXi im(2, 3);
         im << 1, 2, 3, 4, 5, 6;
-        w->write_int_matrix(FIFF_MNE_SOURCE_SPACE_TRIANGLES, im);
+        {
+            const Eigen::MatrixXi value = im;
+            w->write_int_matrix(FIFF_MNE_SOURCE_SPACE_TRIANGLES, mne::MatrixView<const int>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
 
         NamedMatrix named;
         named.nrow = 2;
@@ -241,7 +254,8 @@ void TestFiffStreamPython::sparseMatrices()
     const std::optional<FIFFTag> tag = m_stream->dirtree()->find_tag(*m_stream, kind);
     MNE_VERIFY(tag);
     MNE_VERIFY(tag->is_matrix());
-    const MatrixXd back = MatrixXd(tag->to_sparse_float_matrix());
+    const mne::Matrix<double> backRead = mne::to_matrix(tag->to_sparse_float_matrix());
+    const Eigen::Map<const Eigen::MatrixXd> back(backRead.data_handle(), static_cast<Eigen::Index>(backRead.extent(0)), static_cast<Eigen::Index>(backRead.extent(1)));
     MNE_COMPARE(back.rows(), 3);
     MNE_COMPARE(back.cols(), 4);
     MNE_VERIFY2((back - sparseReference().cast<double>()).cwiseAbs().maxCoeff() == 0.0,
@@ -254,11 +268,9 @@ void TestFiffStreamPython::intMatrix()
 {
     const std::optional<FIFFTag> tag = m_stream->dirtree()->find_tag(*m_stream, FIFF_MNE_SOURCE_SPACE_TRIANGLES);
     MNE_VERIFY(tag);
-    MatrixXi expected(2, 3);
-    expected << 1, 2, 3, 4, 5, 6;
     // Like the float decoders, toIntMatrix returns the transpose of the
     // stored row-major matrix; callers transpose it back.
-    MNE_COMPARE(MatrixXi(tag->to_int_matrix().transpose()), expected);
+    MNE_COMPARE(tag->to_int_matrix(), (mne::Matrix<int>{{1, 4}, {2, 5}, {3, 6}}));
 }
 
 //=============================================================================================================
@@ -381,14 +393,18 @@ void TestFiffStreamPython::matrixAcrossChunks()
         {
             auto writer = FIFFStream::start_file(path);
             MNE_VERIFY(writer);
-            writer->write_float_matrix(FIFF_EPOCH, samples);
+            {
+                const Eigen::MatrixXf value = samples;
+                writer->write_float_matrix(FIFF_EPOCH, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+            }
             writer->end_file();
         }
         FIFFStream reader(path);
         MNE_VERIFY(reader.open());
         const auto tag = reader.dirtree()->find_tag(reader, FIFF_EPOCH);
         MNE_VERIFY(tag);
-        MNE_COMPARE(MatrixXf(tag->to_float_matrix().transpose()), samples);
+        const mne::Matrix<float> read = tag->to_float_matrix().T();
+        MNE_COMPARE(MatrixXf(Map<const MatrixXf>(read.data_handle(), static_cast<Index>(read.extent(0)), static_cast<Index>(read.extent(1)))), samples);
     }
 }
 
@@ -875,7 +891,8 @@ void TestFiffStreamPython::readsTagTypes()
     for (int kind : {909, 910}) {
         t = tag(kind);
         MNE_VERIFY(t);
-        MNE_COMPARE(MatrixXd(t->to_sparse_float_matrix()), expected);
+        const mne::Matrix<double> stored = mne::to_matrix(t->to_sparse_float_matrix());
+        MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))), expected);
     }
 
     // getInfo names the type of each tag as make_tag_types_fixture.py wrote it.

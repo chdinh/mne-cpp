@@ -1308,54 +1308,24 @@ void TestFiffCorePython::channelTypes_matchPython()
 
 void TestFiffCorePython::sparse_createAndConvert()
 {
-    // create_sparse_rcs: row 0 -> (0, 2), row 1 -> (1)
-    int nnz[2] = {2, 1};
-    int row0[2] = {0, 2};
-    int row1[1] = {1};
-    float val0[2] = {1.5f, -2.0f};
-    float val1[1] = {4.0f};
-    int* cols[2] = {row0, row1};
-    float* vals[2] = {val0, val1};
-
-    const std::unique_ptr<FIFFSparseMatrix> m = FIFFSparseMatrix::create_sparse_rcs(2, 3, nnz, cols, vals);
-    MNE_VERIFY(m != nullptr);
+    // row 0 -> (0, 2), row 1 -> (1)
+    const auto m = std::make_unique<FIFFSparseMatrix>(mne::sparse_from_entries<float>(2, 3, {{0, 0, 1.5f}, {0, 2, -2.0f}, {1, 1, 4.0f}}));
     MNE_COMPARE(m->nonZeros(), 3);
-    const MatrixXf dense = MatrixXf(m->eigen());
-    MNE_COMPARE(dense(0, 2), -2.0f);
-    MNE_COMPARE(dense(1, 1), 4.0f);
-
-    // Column out of range, and no non-zeros at all.
-    int badRow[1] = {3};
-    int* badCols[2] = {row0, badRow};
-    MNE_VERIFY(FIFFSparseMatrix::create_sparse_rcs(2, 3, nnz, badCols, vals) == nullptr);
-    int none[2] = {0, 0};
-    MNE_VERIFY(FIFFSparseMatrix::create_sparse_rcs(2, 3, none, cols, vals) == nullptr);
+    const mne::Matrix<float> dense = mne::to_matrix(m->matrix());
+    MNE_COMPARE(dense, (mne::Matrix<float>{{1.5f, 0.0f, -2.0f}, {0.0f, 4.0f, 0.0f}}));
 
     // Upper triangle only makes sense for a square matrix.
     MNE_VERIFY(m->mne_add_upper_triangle_rcs() == nullptr);
 
-    Eigen::SparseMatrix<double> d(3, 3);
-    d.insert(2, 0) = 0.25;
-    d.insert(1, 1) = 3.0;
-    FIFFSparseMatrix fromD = FIFFSparseMatrix::fromEigenSparse(d);
-    MNE_COMPARE(fromD.nonZeros(), 2);
-    MNE_COMPARE(fromD.coding, FIFFTS_MC_RCS);
-    MNE_COMPARE(MatrixXf(fromD.eigen())(2, 0), 0.25f);
+    const FIFFSparseMatrix lower(mne::sparse_from_entries<float>(3, 3, {{2, 0, 0.25f}, {1, 1, 3.0f}}));
+    MNE_COMPARE(lower.coding, FIFFTS_MC_RCS);
 
     // The full symmetric matrix keeps the diagonal once.
-    const std::unique_ptr<FIFFSparseMatrix> full = fromD.mne_add_upper_triangle_rcs();
+    const std::unique_ptr<FIFFSparseMatrix> full = FIFFSparseMatrix(lower).mne_add_upper_triangle_rcs();
     MNE_VERIFY(full != nullptr);
-    const MatrixXf f = MatrixXf(full->eigen());
-    MNE_COMPARE(f(0, 2), 0.25f);
-    MNE_COMPARE(f(2, 0), 0.25f);
-    MNE_COMPARE(f(1, 1), 3.0f);
-
-    Eigen::SparseMatrix<float> s(2, 2);
-    s.insert(0, 1) = 7.0f;
-    MNE_COMPARE(MatrixXf(FIFFSparseMatrix::fromEigenSparse(s).eigen())(0, 1), 7.0f);
-
-    MNE_VERIFY(FIFFSparseMatrix::fromEigenSparse(Eigen::SparseMatrix<double>(4, 4)).empty());
-    MNE_VERIFY(FIFFSparseMatrix::fromEigenSparse(Eigen::SparseMatrix<float>(4, 4)).empty());
+    MNE_COMPARE(mne::to_matrix(full->matrix()), (mne::Matrix<float>{{0.0f, 0.0f, 0.25f}, {0.0f, 3.0f, 0.0f}, {0.25f, 0.0f, 0.0f}}));
+    MNE_COMPARE(mne::to_matrix(full->pickLowerTriangleRcs()->matrix()), mne::to_matrix(lower.matrix()));
+    MNE_VERIFY(FIFFSparseMatrix().empty());
 
     // From a tag (values, indices, pointers, then nz, rows, cols, ndim): the same matrix in row and
     // column storage; a tag of another type or size, or with indices or pointers outside the matrix
@@ -1373,9 +1343,9 @@ void TestFiffCorePython::sparse_createAndConvert()
     };
     const std::vector<float> values{1.5f, -2.0f, 4.0f};
     const std::unique_ptr<FIFFSparseMatrix> rcs = FIFFSparseMatrix::fiff_get_float_sparse_matrix(sparseTag(FIFFT_RCS_MATRIX_FLOAT, values, {0, 2, 1}, {0, 2, 3}));
-    MNE_VERIFY(rcs && MatrixXf(rcs->eigen()) == dense);
+    MNE_VERIFY(rcs && mne::to_matrix(rcs->matrix()) == dense);
     const std::unique_ptr<FIFFSparseMatrix> ccs = FIFFSparseMatrix::fiff_get_float_sparse_matrix(sparseTag(FIFFT_CCS_MATRIX_FLOAT, {1.5f, 4.0f, -2.0f}, {0, 1, 0}, {0, 1, 2, 3}));
-    MNE_VERIFY(ccs && MatrixXf(ccs->eigen()) == dense);
+    MNE_VERIFY(ccs && mne::to_matrix(ccs->matrix()) == dense);
     MNE_VERIFY(!FIFFSparseMatrix::fiff_get_float_sparse_matrix(sparseTag(FIFFT_MATRIX_FLOAT, values, {0, 2, 1}, {0, 2, 3})));
     MNE_VERIFY(!FIFFSparseMatrix::fiff_get_float_sparse_matrix(sparseTag(FIFFT_RCS_MATRIX_FLOAT, values, {0, 2, 1}, {0, 2})));
     MNE_VERIFY(!FIFFSparseMatrix::fiff_get_float_sparse_matrix(sparseTag(FIFFT_RCS_MATRIX_FLOAT, values, {0, 2, 1}, {0, 2, 3}, 3)));
@@ -1384,7 +1354,7 @@ void TestFiffCorePython::sparse_createAndConvert()
     MNE_VERIFY(!FIFFSparseMatrix::fiff_get_float_sparse_matrix(sparseTag(FIFFT_RCS_MATRIX_FLOAT, values, {0, 2, 1}, {0, 2, 9})));
     MNE_VERIFY(!FIFFSparseMatrix::fiff_get_float_sparse_matrix(sparseTag(FIFFT_RCS_MATRIX_FLOAT, values, {0, 2, 1}, {2, 0, 3})));
     MNE_VERIFY(!FIFFSparseMatrix::fiff_get_float_sparse_matrix(sparseTag(FIFFT_CCS_MATRIX_FLOAT, {1.5f, 4.0f, -2.0f}, {0, 2, 0}, {0, 1, 2, 3})));
-    MNE_COMPARE(MatrixXf(rcs->eigen()), MatrixXf(sparseTag(FIFFT_RCS_MATRIX_FLOAT, values, {0, 2, 1}, {0, 2, 3}).to_sparse_float_matrix().cast<float>()));
+    MNE_COMPARE(mne::to_matrix(sparseTag(FIFFT_RCS_MATRIX_FLOAT, values, {0, 2, 1}, {0, 2, 3}).to_sparse_float_matrix()), (mne::Matrix<double>{{1.5, 0.0, -2.0}, {0.0, 4.0, 0.0}}));
 
     // Dense tags (data, then dims and ndim) whose dimensions do not fit the data, or that are too short
     // to hold them, have none
@@ -1399,9 +1369,9 @@ void TestFiffCorePython::sparse_createAndConvert()
     std::vector<std::int32_t> dims;
     MNE_VERIFY(denseTag(FIFFT_MATRIX_FLOAT, 6, {2, 3, 2}).matrix_dimensions(ndim, dims));
     MNE_COMPARE(dims, std::vector<std::int32_t>({2, 3}));
-    MNE_COMPARE(denseTag(FIFFT_MATRIX_FLOAT, 6, {2, 3, 2}).to_float_matrix().size(), Index(6));
-    MNE_COMPARE(denseTag(FIFFT_MATRIX_FLOAT, 6, {20, 30, 2}).to_float_matrix().size(), Index(0));
-    MNE_COMPARE(denseTag(FIFFT_MATRIX_INT, 6, {-2, -3, 2}).to_int_matrix().size(), Index(0));
+    MNE_COMPARE(denseTag(FIFFT_MATRIX_FLOAT, 6, {2, 3, 2}).to_float_matrix().size(), std::size_t{6});
+    MNE_COMPARE(denseTag(FIFFT_MATRIX_FLOAT, 6, {20, 30, 2}).to_float_matrix().size(), std::size_t{0});
+    MNE_COMPARE(denseTag(FIFFT_MATRIX_INT, 6, {-2, -3, 2}).to_int_matrix().size(), std::size_t{0});
     MNE_VERIFY(!denseTag(FIFFT_MATRIX_FLOAT, 0, {1000}).matrix_dimensions(ndim, dims));
     MNE_COMPARE(ndim, 0);
     MNE_VERIFY(!denseTag(FIFFT_MATRIX_FLOAT, 0, {-5}).matrix_dimensions(ndim, dims));

@@ -196,7 +196,10 @@ void average_of(FIFFStream& stream, const MatrixXf& data)
     stream.write_int(FIFF_ASPECT_KIND, &kind);
     stream.write_int(FIFF_NAVE, &nave);
     if (data.size() > 0) {
-        stream.write_float_matrix(FIFF_EPOCH, data);
+        {
+            const Eigen::MatrixXf value = data;
+            stream.write_float_matrix(FIFF_EPOCH, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
     }
 }
 
@@ -669,12 +672,18 @@ void TestCoreEvokedPython::refusesMalformedEvokedData()
         {"last before first", [&](FIFFStream& s) { first_and_last(s, 5, 2); }, {average}, "Invalid time axis"},
         {"float aspect kind", four, {[&](FIFFStream& s) {
              s.write_float(FIFF_ASPECT_KIND, &aFloat);
-             s.write_float_matrix(FIFF_EPOCH, good);
+             {
+                 const Eigen::MatrixXf value = good;
+                 s.write_float_matrix(FIFF_EPOCH, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+             }
          }},
          "Invalid aspect kind"},
         {"float number of averages", four, {[&](FIFFStream& s) {
              s.write_float(FIFF_NAVE, &aFloat);
-             s.write_float_matrix(FIFF_EPOCH, good);
+             {
+                 const Eigen::MatrixXf value = good;
+                 s.write_float_matrix(FIFF_EPOCH, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+             }
          }},
          "Invalid number of averages"},
         {"no epoch", four, {[](FIFFStream& s) { average_of(s, {}); }}, "0 epoch tags for 2 channels"},

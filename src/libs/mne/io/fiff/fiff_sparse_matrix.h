@@ -9,7 +9,7 @@
  *           Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    2.0.0
  * @date     January 2017
- * @brief    FIFF sparse matrix: column / row-compressed sparse storage backed by Eigen::SparseMatrix.
+ * @brief    FIFF sparse matrix: column / row-compressed sparse storage.
  *
  * The FIFF matrix tag format supports three storage modes encoded in the
  * type word (see @ref fiff_tag.h): dense, column-compressed sparse
@@ -17,7 +17,7 @@
  * @ref mne::FIFFSparseMatrix is the in-memory representation of the two sparse
  * forms. It owns the value array, the index array and the pointer array
  * in the layout the FIFF stream produced, and exposes a conversion to
- * @c Eigen::SparseMatrix so downstream linear-algebra code can operate
+ * @ref SparseMatrix so downstream linear-algebra code can operate
  * on it directly. This is what backs large sparse blocks such as the
  * source-space adjacency, the SourceSpace patch matrices and the
  * volume-source-space neighbourhood matrices.
@@ -33,13 +33,7 @@
 #include <mne/io/io_global.h>
 #include "fiff_types.h"
 #include "fiff_tag.h"
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-#include <Eigen/SparseCore>
+#include <mne/math/sparse_matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -61,7 +55,7 @@ namespace mne
  * Holds the three arrays the FIFF sparse-matrix tag stores on disk
  * (values, inner indices, outer pointers) and the (nrow, ncol, nnz)
  * shape, so it can be streamed in and out without conversion. Convert to
- * an @c Eigen::SparseMatrix for arithmetic and back for serialization.
+ * an mne::SparseMatrix for arithmetic and back for serialization.
  *
  * @snippet ex_core_api/main.cpp fiff_sparse_matrix_usage
  */
@@ -76,13 +70,12 @@ public:
 
     //=========================================================================================================
     /**
-     * Constructs a FIFFSparseMatrix wrapping an existing Eigen sparse matrix.
+     * Takes a sparse matrix over for writing it.
      *
-     * @param[in] mat     Eigen sparse matrix to wrap (moved in).
-     * @param[in] storage FIFF storage coding (FIFFTS_MC_RCS or FIFFTS_MC_CCS).
+     * @param[in] matrix    The matrix.
+     * @param[in] storage   FIFF storage coding (FIFFTS_MC_RCS or FIFFTS_MC_CCS).
      */
-    explicit FIFFSparseMatrix(Eigen::SparseMatrix<float>&& mat,
-                              mne::fiff_int_t storage = FIFFTS_MC_RCS);
+    explicit FIFFSparseMatrix(mne::SparseMatrix<float> matrix, mne::fiff_int_t storage = FIFFTS_MC_RCS);
 
     //=========================================================================================================
     /**
@@ -122,59 +115,37 @@ public:
      */
     ~FIFFSparseMatrix() = default;
 
-    //============================= Eigen access =============================
-
-    /**
-     * Mutable access to the underlying Eigen sparse matrix.
-     * @return Reference to the internal Eigen::SparseMatrix<float>.
-     */
-    inline Eigen::SparseMatrix<float>& eigen()
+    /** @return The matrix, compressed by columns whatever the coding in the file is. */
+    [[nodiscard]] const mne::SparseMatrix<float>& matrix() const noexcept
     {
-        return m_eigen;
-    }
-
-    /**
-     * Const access to the underlying Eigen sparse matrix.
-     * @return Const reference to the internal Eigen::SparseMatrix<float>.
-     */
-    inline const Eigen::SparseMatrix<float>& eigen() const
-    {
-        return m_eigen;
-    }
-
-    /**
-     * Implicit conversion to const Eigen::SparseMatrix<float>&.
-     */
-    inline operator const Eigen::SparseMatrix<float>&() const
-    {
-        return m_eigen;
+        return m_matrix;
     }
 
     /**
      * Number of rows.
-     * @return Row count of the underlying Eigen sparse matrix.
+     * @return Row count of the matrix.
      */
     inline int rows() const
     {
-        return static_cast<int>(m_eigen.rows());
+        return static_cast<int>(m_matrix.extent(0));
     }
 
     /**
      * Number of columns.
-     * @return Column count of the underlying Eigen sparse matrix.
+     * @return Column count of the matrix.
      */
     inline int cols() const
     {
-        return static_cast<int>(m_eigen.cols());
+        return static_cast<int>(m_matrix.extent(1));
     }
 
     /**
      * Number of stored non-zero elements.
-     * @return Count of explicitly stored entries in the underlying Eigen sparse matrix.
+     * @return Count of explicitly stored entries in the matrix.
      */
     inline int nonZeros() const
     {
-        return static_cast<int>(m_eigen.nonZeros());
+        return static_cast<int>(m_matrix.values().size());
     }
 
     //============================= fiff_sparse.c =============================
@@ -200,23 +171,6 @@ public:
     //============================= mne_sparse_matop.c =============================
 
     /**
-     * Create a sparse RCS matrix from row-based data.
-     *
-     * @param[in] nrow      Number of rows.
-     * @param[in] ncol      Number of columns.
-     * @param[in] nnz       Number of non-zero elements on each row.
-     * @param[in] colindex  Column indices of non-zero elements on each row.
-     * @param[in] vals      Values of non-zero elements on each row.
-     *
-     * @return A unique pointer to the newly constructed FIFFSparseMatrix, or nullptr on error.
-     */
-    static std::unique_ptr<FIFFSparseMatrix> create_sparse_rcs(int nrow,
-                                                               int ncol,
-                                                               int* nnz,
-                                                               int** colindex,
-                                                               float** vals);
-
-    /**
      * Add the upper triangle to a lower-triangular sparse RCS matrix.
      *
      * @return A unique pointer to the newly constructed FIFFSparseMatrix with both triangles.
@@ -237,37 +191,11 @@ public:
      */
     inline bool empty() const;
 
-    /**
-     * Convert to Eigen::SparseMatrix<double> (cast from float).
-     *
-     * @return A double-precision copy of the internal sparse matrix.
-     */
-    inline Eigen::SparseMatrix<double> toEigenSparse() const;
-
-    /**
-     * Create a FIFFSparseMatrix from an Eigen::SparseMatrix<double>.
-     * The data is cast to float for internal storage.
-     *
-     * @param[in] mat  The Eigen sparse matrix to convert.
-     *
-     * @return The equivalent FIFFSparseMatrix.
-     */
-    static FIFFSparseMatrix fromEigenSparse(const Eigen::SparseMatrix<double>& mat);
-
-    /**
-     * Create a FIFFSparseMatrix from an Eigen::SparseMatrix<float>.
-     *
-     * @param[in] mat  The Eigen sparse matrix to wrap.
-     *
-     * @return The equivalent FIFFSparseMatrix.
-     */
-    static FIFFSparseMatrix fromEigenSparse(const Eigen::SparseMatrix<float>& mat);
-
 public:
     mne::fiff_int_t coding; /**< FIFF coding type (FIFFTS_MC_RCS or FIFFTS_MC_CCS). Used for serialization only. */
 
 private:
-    Eigen::SparseMatrix<float> m_eigen; /**< The sparse matrix data. */
+    mne::SparseMatrix<float> m_matrix; /**< The sparse matrix data. */
 };
 
 //=============================================================================================================
@@ -276,12 +204,7 @@ private:
 
 inline bool FIFFSparseMatrix::empty() const
 {
-    return m_eigen.nonZeros() <= 0;
-}
-
-inline Eigen::SparseMatrix<double> FIFFSparseMatrix::toEigenSparse() const
-{
-    return m_eigen.cast<double>();
+    return m_matrix.values().empty();
 }
 
 } // NAMESPACE mne_io

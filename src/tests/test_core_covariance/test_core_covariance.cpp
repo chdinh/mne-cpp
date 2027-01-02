@@ -31,6 +31,12 @@
 #include <mne/base/temporary_directory.h>
 
 //=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Core>
+
+//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -196,9 +202,15 @@ void TestCoreCovariance::initTestCase()
 void TestCoreCovariance::compareData()
 {
     // Each entry on the scale of its two channels, from 1e-24 T^2 to 1e-11 V^2; the reference has five digits
-    const VectorXd deviation = Eigen::Map<const Eigen::MatrixXd>(covLoaded.data.data_handle(), static_cast<Eigen::Index>(covLoaded.data.extent(0)), static_cast<Eigen::Index>(covLoaded.data.extent(1))).diagonal().cwiseSqrt();
-    MNE_VERIFY(deviation.minCoeff() > 0.0);
-    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>((covResult.data - covLoaded.data).data_handle(), static_cast<Eigen::Index>((covResult.data - covLoaded.data).extent(0)), static_cast<Eigen::Index>((covResult.data - covLoaded.data).extent(1))).cwiseAbs().cwiseQuotient(deviation * deviation.transpose()).maxCoeff() < 1e-4);
+    const auto& loaded = covLoaded.data;
+    for (std::size_t r = 0; r < loaded.extent(0); ++r) {
+        MNE_VERIFY((loaded[r, r] > 0.0));
+    }
+    for (std::size_t c = 0; c < loaded.extent(1); ++c) {
+        for (std::size_t r = 0; r < loaded.extent(0); ++r) {
+            MNE_VERIFY((std::abs(covResult.data[r, c] - loaded[r, c]) < 1e-4 * std::sqrt(loaded[r, r] * loaded[c, c])));
+        }
+    }
 }
 
 //=============================================================================================================

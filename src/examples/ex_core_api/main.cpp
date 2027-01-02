@@ -400,14 +400,11 @@ int main(int argc, char* argv[])
     ok &= expect(digData.nfids() == 3 && (Map<Vector3f>(digData.mri_fids[0].r) - Vector3f(-0.06925742f, 0.01058946f, -0.02500086f)).norm() < 1e-6f, "DigitizerData moves the 3 cardinal fiducials into MRI coordinates");
 
     //! [fiff_sparse_matrix_usage]
-    Eigen::SparseMatrix<double> eigen(3, 4);
-    eigen.insert(0, 1) = 2.0;
-    eigen.insert(2, 3) = -1.5;
-    eigen.makeCompressed();
-    const FIFFSparseMatrix fiffSparse = FIFFSparseMatrix::fromEigenSparse(eigen); // FIFF storage layout
-    const Eigen::SparseMatrix<double> backToEigen = fiffSparse.toEigenSparse();
+    // 2 in row 0, column 1 and -1.5 in row 2, column 3 of a 3 x 4 matrix
+    const mne::SparseMatrix<float> sparse = mne::sparse_from_entries<float>(3, 4, {{0, 1, 2.0f}, {2, 3, -1.5f}});
+    const FIFFSparseMatrix fiffSparse(sparse); // to be stored by rows
     //! [fiff_sparse_matrix_usage]
-    ok &= expect(backToEigen.coeff(2, 3) == -1.5 && backToEigen.nonZeros() == 2, "FIFFSparseMatrix round-trips an Eigen sparse matrix");
+    ok &= expect(fiffSparse.nonZeros() == 2 && mne::to_matrix(fiffSparse.matrix())[2, 3] == -1.5f, "FIFFSparseMatrix holds a sparse matrix and how FIFF stores it");
 
     auto badsStream = FIFFStream::open(path_from_utf8(dir + "/sample_audvis_trunc_raw.fif"));
     const StringList facadeBads = badsStream ? badsStream->read_bad_channels(badsStream->dirtree()) : StringList();

@@ -32,6 +32,12 @@
 #include <mne/base/string_utils.h>
 
 //=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Core>
+
+//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -100,17 +106,20 @@ Expected<BEMSurface> read_surface(FIFFStream& stream, const std::shared_ptr<FIFF
         return fail(ErrorCode::Format, "a BEM surface in {} has no vertices", name);
     }
     const auto coordinates = nodes->to_float_matrix();
-    if (coordinates.rows() != 3 || !coordinates.allFinite()) {
+    if (static_cast<Eigen::Index>(coordinates.extent(0)) != 3 || !Eigen::Map<const Eigen::MatrixXf>(coordinates.data_handle(), static_cast<Eigen::Index>(coordinates.extent(0)), static_cast<Eigen::Index>(coordinates.extent(1))).allFinite()) {
         return fail(ErrorCode::Format, "a BEM surface in {} requires finite XYZ coordinates", name);
     }
-    surface.rr = coordinates.transpose();
+    surface.rr = Eigen::Map<const Eigen::MatrixXf>(coordinates.data_handle(), static_cast<Eigen::Index>(coordinates.extent(0)), static_cast<Eigen::Index>(coordinates.extent(1))).transpose();
     if (surface.rr.rows() != surface.np) {
         return fail(ErrorCode::Format, "a BEM surface in {} has {} vertices instead of {}", name, surface.rr.rows(), surface.np);
     }
 
     // Stored normals are optional (mne-python, MNE-C); read() computes missing ones
     if (const auto normals = find_tag(stream, node, {FIFF_BEM_SURF_NORMALS, FIFF_MNE_SOURCE_SPACE_NORMALS})) {
-        surface.nn = normals->to_float_matrix().transpose();
+        {
+            const mne::Matrix<float> stored = normals->to_float_matrix();
+            surface.nn = Eigen::Map<const Eigen::MatrixXf>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).transpose();
+        }
         if (surface.nn.rows() != surface.np) {
             return fail(ErrorCode::Format, "a BEM surface in {} has {} normals for {} vertices", name, surface.nn.rows(), surface.np);
         }
@@ -125,10 +134,10 @@ Expected<BEMSurface> read_surface(FIFFStream& stream, const std::shared_ptr<FIFF
         }
         // Validate the on-disk indices before subtracting one or indexing the vertices in addTriangleData().
         const auto faces = triangles->to_int_matrix();
-        if (faces.rows() != 3 || faces.cols() != surface.ntri || faces.minCoeff() < 1 || faces.maxCoeff() > surface.np) {
+        if (static_cast<Eigen::Index>(faces.extent(0)) != 3 || static_cast<Eigen::Index>(faces.extent(1)) != surface.ntri || Eigen::Map<const Eigen::MatrixXi>(faces.data_handle(), static_cast<Eigen::Index>(faces.extent(0)), static_cast<Eigen::Index>(faces.extent(1))).minCoeff() < 1 || Eigen::Map<const Eigen::MatrixXi>(faces.data_handle(), static_cast<Eigen::Index>(faces.extent(0)), static_cast<Eigen::Index>(faces.extent(1))).maxCoeff() > surface.np) {
             return fail(ErrorCode::Format, "a BEM surface in {} has invalid triangle dimensions or vertex indices", name);
         }
-        surface.itris = faces.transpose().array() - 1; // 1-based in the file
+        surface.itris = Eigen::Map<const Eigen::MatrixXi>(faces.data_handle(), static_cast<Eigen::Index>(faces.extent(0)), static_cast<Eigen::Index>(faces.extent(1))).transpose().array() - 1; // 1-based in the file
     } else {
         surface.itris.resize(0, 3);
     }

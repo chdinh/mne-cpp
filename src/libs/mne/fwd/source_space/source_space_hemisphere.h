@@ -261,7 +261,7 @@ public:
     // tris / use_tris removed: now use inherited itris / use_itris (TrianglesT, row-major)
     // nearest / nearest_dist removed: now use inherited vector<NearestSource> nearest
     //   + nearestVertIdx() / nearestDistVec() accessors
-    // dist removed: now use inherited FIFFSparseMatrix dist + toEigenSparse() / fromEigenSparse()
+    // dist removed: now use inherited FIFFSparseMatrix dist
     std::vector<Eigen::VectorXi> pinfo; /**< Patch information (using option -cps during mne_setup_source_space). */
     Eigen::VectorXi patch_inds;         /**< List of neighboring vertices in the high resolution triangulation. */
 
@@ -301,17 +301,8 @@ inline bool operator==(const SourceSpaceHemisphere& a, const SourceSpaceHemisphe
 
     return (a.type == b.type && a.id == b.id && a.np == b.np && a.ntri == b.ntri && a.coord_frame == b.coord_frame && a.rr.isApprox(b.rr, 0.0001f) && a.nn.isApprox(b.nn, 0.0001f) && a.itris.isApprox(b.itris) && a.nuse == b.nuse && a.inuse.isApprox(b.inuse) && a.vertno == b.vertno && a.nuse_tri == b.nuse_tri && a.use_itris.isApprox(b.use_itris) && a.nearestVertIdx().isApprox(b.nearestVertIdx()) && a.nearestDistVec().isApprox(b.nearestDistVec(), 0.0001) && a.patch_inds.isApprox(b.patch_inds) &&
             //a.dist_limit == b.dist_limit && //TODO: We still not sure if dist_limit can also be a matrix. This needs to be debugged
-            [&a, &b]() {
-                const auto& sa = a.dist.eigen();
-                const auto& sb = b.dist.eigen();
-                if (sa.rows() != sb.rows() || sa.cols() != sb.cols())
-                    return false;
-                if (sa.nonZeros() == 0 && sb.nonZeros() == 0)
-                    return true;
-                // Sparse, not dense: a full source space has np x np distances, which would not fit in memory
-                return sa.isApprox(sb, 0.0001f);
-            }() &&
-            a.tri_cent.isApprox(b.tri_cent, 0.0001) && a.tri_nn.isApprox(b.tri_nn, 0.0001) && a.tri_area.isApprox(b.tri_area, 0.0001) && a.use_tri_cent.isApprox(b.use_tri_cent, 0.0001) && a.use_tri_nn.isApprox(b.use_tri_nn, 0.0001) && a.use_tri_area.isApprox(b.use_tri_area, 0.0001) && [&a, &b]() {
+            // Sparse, not dense: a full source space has np x np distances, which would not fit in memory
+            mne::is_approx(a.dist.matrix(), b.dist.matrix(), 0.0001f) && a.tri_cent.isApprox(b.tri_cent, 0.0001) && a.tri_nn.isApprox(b.tri_nn, 0.0001) && a.tri_area.isApprox(b.tri_area, 0.0001) && a.use_tri_cent.isApprox(b.use_tri_cent, 0.0001) && a.use_tri_nn.isApprox(b.use_tri_nn, 0.0001) && a.use_tri_area.isApprox(b.use_tri_area, 0.0001) && [&a, &b]() {
                 if (a.neighbor_tri.size() != b.neighbor_tri.size())
                     return false;
                 for (size_t i = 0; i < a.neighbor_tri.size(); ++i) {

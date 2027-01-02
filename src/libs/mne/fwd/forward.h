@@ -179,7 +179,7 @@ public:
                                                bool is_fixed_ori,
                                                double exp = 0.8,
                                                double limit = 10.0,
-                                               const Eigen::MatrixXd& patch_areas = mne::defaultConstMatrixXd,
+                                               const Eigen::MatrixXd& patch_areas = Eigen::MatrixXd(),
                                                bool limit_depth_chs = false);
 
     //=========================================================================================================

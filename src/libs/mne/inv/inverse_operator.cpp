@@ -1032,7 +1032,10 @@ Expected<InverseOperator> InverseOperator::read(const std::filesystem::path& pat
         return fail(ErrorCode::Format, "no source orientation information in {}", name);
     }
 
-    inv.source_nn = t_pTag->to_float_matrix();
+    {
+        const mne::Matrix<float> stored = t_pTag->to_float_matrix();
+        inv.source_nn = Eigen::Map<const Eigen::MatrixXf>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1)));
+    }
     inv.source_nn.transposeInPlace();
 
     Log::info("[done]\n");
@@ -1185,7 +1188,10 @@ void InverseOperator::write_to_stream(FIFFStream& stream) const
     // travelled through MNE-CPP lost information the original file carried.
     if (this->units > 0)
         stream.write_int(FIFF_MNE_INVERSE_SOURCE_UNIT, &this->units);
-    stream.write_float_matrix(FIFF_MNE_INVERSE_SOURCE_ORIENTATIONS, this->source_nn);
+    {
+        const Eigen::MatrixXf value = this->source_nn;
+        stream.write_float_matrix(FIFF_MNE_INVERSE_SOURCE_ORIENTATIONS, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+    }
     VectorXf tmp_sing = this->sing.cast<float>();
     stream.write_float(FIFF_MNE_INVERSE_SING, tmp_sing.data(), tmp_sing.size());
 

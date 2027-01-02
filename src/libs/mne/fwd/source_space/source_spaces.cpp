@@ -34,6 +34,12 @@
 #include <mne/io/fiff/fiff_trans_io.h>
 
 //=============================================================================================================
+// EIGEN INCLUDES
+//=============================================================================================================
+
+#include <Eigen/Core>
+
+//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -115,7 +121,10 @@ Expected<SourceSpaceHemisphere> read_source_space(FIFFStream& stream, const std:
         return fail(ErrorCode::Format, "a source space in {} has no vertices", name);
     }
 
-    p_Hemisphere.rr = t_pTag->to_float_matrix().transpose();
+    {
+        const mne::Matrix<float> stored = t_pTag->to_float_matrix();
+        p_Hemisphere.rr = Eigen::Map<const Eigen::MatrixXf>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).transpose();
+    }
     std::int32_t rows_rr = p_Hemisphere.rr.rows();
 
     if (rows_rr != p_Hemisphere.np) {
@@ -127,7 +136,10 @@ Expected<SourceSpaceHemisphere> read_source_space(FIFFStream& stream, const std:
         return fail(ErrorCode::Format, "a source space in {} has no vertex normals", name);
     }
 
-    p_Hemisphere.nn = t_pTag->to_float_matrix().transpose();
+    {
+        const mne::Matrix<float> stored = t_pTag->to_float_matrix();
+        p_Hemisphere.nn = Eigen::Map<const Eigen::MatrixXf>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).transpose();
+    }
     std::int32_t rows_nn = p_Hemisphere.nn.rows();
 
     if (rows_nn != p_Hemisphere.np) {
@@ -140,11 +152,17 @@ Expected<SourceSpaceHemisphere> read_source_space(FIFFStream& stream, const std:
             if (t_pTag = p_Tree->find_tag(stream, FIFF_MNE_SOURCE_SPACE_TRIANGLES); !t_pTag) {
                 return fail(ErrorCode::Format, "a source space in {} has no triangles", name);
             } else {
-                p_Hemisphere.itris = t_pTag->to_int_matrix().transpose();
+                {
+                    const mne::Matrix<int> stored = t_pTag->to_int_matrix();
+                    p_Hemisphere.itris = Eigen::Map<const Eigen::MatrixXi>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).transpose();
+                }
                 p_Hemisphere.itris.array() -= 1; //0 based indizes
             }
         } else {
-            p_Hemisphere.itris = t_pTag->to_int_matrix().transpose();
+            {
+                const mne::Matrix<int> stored = t_pTag->to_int_matrix();
+                p_Hemisphere.itris = Eigen::Map<const Eigen::MatrixXi>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).transpose();
+            }
             p_Hemisphere.itris.array() -= 1; //0 based indizes
         }
         if (p_Hemisphere.itris.rows() != p_Hemisphere.ntri) {
@@ -195,7 +213,10 @@ Expected<SourceSpaceHemisphere> read_source_space(FIFFStream& stream, const std:
         p_Hemisphere.use_itris = p_defaultMatrix;
     } else {
         p_Hemisphere.nuse_tri = *t_pTag1->to_int();
-        p_Hemisphere.use_itris = t_pTag2->to_int_matrix().transpose();
+        {
+            const mne::Matrix<int> stored = t_pTag2->to_int_matrix();
+            p_Hemisphere.use_itris = Eigen::Map<const Eigen::MatrixXi>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).transpose();
+        }
         p_Hemisphere.use_itris.array() -= 1; //0 based indizes
     }
 

@@ -754,12 +754,16 @@ int ConductorModel::fwd_bem_load_solution(const std::filesystem::path& name, int
             return NOT_FOUND;
         }
 
-        MatrixXf tmp_sol = t_pTag->to_float_matrix().transpose();
+        const mne::Matrix<float> tmp_solStored = t_pTag->to_float_matrix();
+        MatrixXf tmp_sol = Eigen::Map<const Eigen::MatrixXf>(tmp_solStored.data_handle(), static_cast<Eigen::Index>(tmp_solStored.extent(0)), static_cast<Eigen::Index>(tmp_solStored.extent(1))).transpose();
         nSolutions = dims[1];
     }
     fwd_bem_free_solution();
     sol_name = utf8_from_path(name);
-    solution = t_pTag->to_float_matrix().transpose();
+    {
+        const mne::Matrix<float> stored = t_pTag->to_float_matrix();
+        solution = Eigen::Map<const Eigen::MatrixXf>(stored.data_handle(), static_cast<Eigen::Index>(stored.extent(0)), static_cast<Eigen::Index>(stored.extent(1))).transpose();
+    }
     this->nsol = nSolutions;
     this->bem_method = method;
     stream.close();
@@ -1454,7 +1458,10 @@ int ConductorModel::fwd_bem_save_model(const std::filesystem::path& name) const
     if (solution.size() > 0) {
         int approx = (bem_method == FWD_BEM_CONSTANT_COLL) ? FIFFV_BEM_APPROX_CONST : FIFFV_BEM_APPROX_LINEAR;
         stream->write_int(FIFF_BEM_APPROX, &approx);
-        stream->write_float_matrix(FIFF_BEM_POT_SOLUTION, solution);
+        {
+            const Eigen::MatrixXf value = solution;
+            stream->write_float_matrix(FIFF_BEM_POT_SOLUTION, mne::MatrixView<const float>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
+        }
     }
     stream->end_block(FIFFB_BEM);
     stream->end_file();

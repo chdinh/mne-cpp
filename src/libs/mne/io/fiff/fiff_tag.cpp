@@ -227,10 +227,14 @@ fiff_int_t FIFFTag::data_type() const
 
 //=============================================================================================================
 
-Eigen::SparseMatrix<double> FIFFTag::to_sparse_float_matrix() const
+SparseMatrix<double> FIFFTag::to_sparse_float_matrix() const
 {
     const std::unique_ptr<FIFFSparseMatrix> mat = FIFFSparseMatrix::fiff_get_float_sparse_matrix(*this);
-    return mat ? Eigen::SparseMatrix<double>(mat->eigen().cast<double>()) : Eigen::SparseMatrix<double>();
+    if (!mat) {
+        return {};
+    }
+    const SparseMatrix<float>& stored = mat->matrix();
+    return SparseMatrix<double>(stored.extent(0), {stored.values().begin(), stored.values().end()}, {stored.inner_indices().begin(), stored.inner_indices().end()}, {stored.outer_starts().begin(), stored.outer_starts().end()});
 }
 
 //=============================================================================================================
@@ -656,10 +660,10 @@ const std::int32_t* FIFFTag::to_julian() const
 
 //=============================================================================================================
 
-Eigen::MatrixXi FIFFTag::to_int_matrix() const
+Matrix<int> FIFFTag::to_int_matrix() const
 {
     if (!this->is_matrix() || this->data_type() != FIFFT_INT || this->data() == nullptr)
-        return Eigen::MatrixXi();
+        return {};
 
     std::int32_t ndim = 0;
     std::vector<std::int32_t> dims;
@@ -667,25 +671,22 @@ Eigen::MatrixXi FIFFTag::to_int_matrix() const
 
     if (ndim != 2) {
         mne::Log::warning("Only two-dimensional matrices are supported at this time");
-        return Eigen::MatrixXi();
+        return {};
     }
 
-    // Use copy constructor instead --> slower performance but higher memory management reliability
-    Eigen::MatrixXi p_Matrix(Eigen::Map<const Eigen::MatrixXi>(reinterpret_cast<const int*>(this->data()), dims[0], dims[1]));
-
-    return p_Matrix;
+    return to_matrix(MatrixView<const int>(reinterpret_cast<const int*>(this->data()), static_cast<std::size_t>(dims[0]), static_cast<std::size_t>(dims[1])));
 }
 
 //=============================================================================================================
 
-Eigen::MatrixXf FIFFTag::to_float_matrix() const
+Matrix<float> FIFFTag::to_float_matrix() const
 {
     if (!this->is_matrix() || this->data_type() != FIFFT_FLOAT || this->data() == nullptr)
-        return Eigen::MatrixXf(); //NULL;
+        return {};
 
     if (fiff_type_matrix_coding(this->type) != FIFFTS_MC_DENSE) {
         mne::Log::warning("Error in FIFFTag::to_float_matrix(): Matrix is not dense!");
-        return Eigen::MatrixXf();
+        return {};
     }
 
     std::int32_t ndim = 0;
@@ -694,11 +695,8 @@ Eigen::MatrixXf FIFFTag::to_float_matrix() const
 
     if (ndim != 2) {
         mne::Log::warning("Only two-dimensional matrices are supported at this time");
-        return Eigen::MatrixXf();
+        return {};
     }
 
-    // Use copy constructor instead --> slower performance but higher memory management reliability
-    Eigen::MatrixXf p_Matrix(Eigen::Map<const Eigen::MatrixXf>(reinterpret_cast<const float*>(this->data()), dims[0], dims[1]));
-
-    return p_Matrix;
+    return to_matrix(MatrixView<const float>(reinterpret_cast<const float*>(this->data()), static_cast<std::size_t>(dims[0]), static_cast<std::size_t>(dims[1])));
 }

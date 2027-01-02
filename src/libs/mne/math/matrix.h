@@ -745,6 +745,9 @@ template<typename T>
 class SparseMatrix
 {
 public:
+    /** An empty matrix without rows and columns. @since 3.0.0 */
+    SparseMatrix() = default;
+
     /**
      * The number of columns is outer_starts.size() - 1. Throws std::invalid_argument for invalid CSC.
      *
@@ -784,7 +787,7 @@ public:
     }
 
 private:
-    std::size_t m_rows;
+    std::size_t m_rows = 0;
     std::vector<T> m_values;
     std::vector<int> m_indices;
     std::vector<int> m_starts;
