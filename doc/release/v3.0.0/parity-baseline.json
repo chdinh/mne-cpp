@@ -140,7 +140,6 @@
         "test_fwd_sample_forward",
         "test_fwd_source_space_ops_python",
         "test_fwd_source_space_python",
-        "test_fwd_sphere_settings",
         "test_inspect_library",
         "test_inspect_readers",
         "test_inv_beamformer_io_python",
