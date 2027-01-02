@@ -35,7 +35,10 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <cmath>
+#include <complex>
+#include <numbers>
 #include <format>
 #include <iostream>
 #include <vector>
@@ -56,6 +59,38 @@ using namespace Eigen;
  * @brief The TestFiltering class provides read filter read fiff verification tests
  *
  */
+/**
+ * The filter of the reference: the middle @p taps of the 8193 coefficients of mne.filter.design_mne_c_filter(), whose
+ * band-pass rises and falls as cos^2 over @p transition Hz. Written out as the cosine sum of its frequency response.
+ */
+RowVectorXd reference_kernel(int taps, double low, double high, double transition, double sfreq)
+{
+    constexpr int length = 8193;
+    constexpr int bins = length / 2 + 1;
+    const double perHz = (bins - 1) / (0.5 * sfreq);
+    const int width = (static_cast<int>(perHz * transition) + 1) / 2;
+    const auto response = [&](int bin) {
+        // 0 at width bins below an edge, 1 at width bins above it
+        const auto rise = [&](double edge) {
+            return std::clamp((bin - static_cast<int>(perHz * edge)) / static_cast<double>(width), -1.0, 1.0);
+        };
+        const double passes = std::pow(std::sin(std::numbers::pi / 4.0 * (rise(low) + 1.0)), 2);
+        const double stops = std::pow(std::cos(std::numbers::pi / 4.0 * (rise(high) + 1.0)), 2);
+        return passes * stops;
+    };
+    RowVectorXd kernel = RowVectorXd::Zero(taps);
+    for (int bin = 1; bin < bins; ++bin) {
+        if (const double gain = response(bin); gain != 0.0) {
+            for (int tap = 0; tap < taps; ++tap) {
+                kernel[tap] += 2.0 * gain * std::cos(2.0 * std::numbers::pi * bin * (tap - taps / 2) / length) / length;
+            }
+        }
+    }
+    return kernel;
+}
+
+//=============================================================================================================
+
 class TestFiltering
 {
 public:
@@ -65,6 +100,7 @@ public:
     void initTestCase();
     void compareData();
     void compareTimes();
+    void designsAFlatPassband();
     void cleanupTestCase();
 
 private:
@@ -97,7 +133,7 @@ void TestFiltering::initTestCase()
 
     // Filter in Python is created with following function: mne.filter.design_mne_c_filter(raw.info['sfreq'], 5, 10, 1, 1)
     // This will create a filter with with 8193 elements/taps/Order. In order to be concise with the MNE-CPP implementation
-    // the filter is cut to the Order used in mne-cpp (1024, see below).//
+    // the filter is cut to the Order used in mne-cpp (1024, see below). reference_kernel() gives the same coefficients.
     // The actual filtering was performed with the function: mne.filter._overlap_add_filter(dataIn, filter_python, phase = 'linear')
 
     // Make sure test folder exists
@@ -114,8 +150,8 @@ void TestFiltering::initTestCase()
     Raw rawFirstInRaw;
     rawFirstInRaw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").value();
 
-    // The MEG channels; the reference leaves the EEG unfiltered
-    std::vector<int> vPicks = rawFirstInRaw.info.pick_types(true, false, false);
+    // The good MEG channels; the reference leaves the EEG and the channel marked bad unfiltered
+    std::vector<int> vPicks = rawFirstInRaw.info.pick_types(true, false, false, {}, rawFirstInRaw.info.bads);
     RowVectorXd vCals;
     auto outfid = FIFFStream::start_writing_raw(t_fileOut, rawFirstInRaw.info, vCals);
 
@@ -127,7 +163,6 @@ void TestFiltering::initTestCase()
 
     // initialize filter settings
     const std::string sFilterName = "example_cosine";
-    int type = FilterKernel::filter_type_index("BPF");
     double dSFreq = rawFirstInRaw.info.sfreq;
     double dCenterfreq = 10;
     double dBandwidth = 10;
@@ -143,15 +178,10 @@ void TestFiltering::initTestCase()
 
     // Filtering
     printf("Filtering...");
-    mFirstFiltered = mne::filter_data(mFirstInData,
-                                      type,
-                                      dCenterfreq,
-                                      dBandwidth,
-                                      dTransition,
-                                      dSFreq,
-                                      1024,
-                                      mne::FilterKernel::design_method_index("Cosine"),
-                                      vPicks);
+    FilterKernel kernel;
+    kernel.set_filter_order(iOrder);
+    kernel.set_coefficients(reference_kernel(iOrder, dCenterfreq - dBandwidth / 2, dCenterfreq + dBandwidth / 2, dTransition, dSFreq));
+    mFirstFiltered = mne::filter_data(mFirstInData, kernel, vPicks);
     printf("[done]\n");
 
     // Writing
@@ -219,6 +249,26 @@ void TestFiltering::compareData()
 
 //=============================================================================================================
 
+void TestFiltering::designsAFlatPassband()
+{
+    // The filters MNE-CPP designs itself pass the band with a gain of 1 and stop what is outside
+    const FilterKernel own("own", FilterKernel::filter_type_index("BPF"), iOrder, 10.0 / 150.0, 10.0 / 150.0, 1.0 / 150.0, 300.0, FilterKernel::design_method_index("Cosine"));
+    const RowVectorXd& kernel = own.coefficients();
+    for (double hz = 0.0; hz <= 150.0; hz += 0.05) {
+        const double wanted = hz >= 7.0 && hz <= 13.0 ? 1.0 : 0.0;
+        if (wanted == 0.0 && hz > 3.0 && hz < 17.0) {
+            continue; // the slopes
+        }
+        std::complex<double> gain = 0.0;
+        for (Index tap = 0; tap < kernel.size(); ++tap) {
+            gain += kernel[tap] * std::polar(1.0, -2.0 * std::numbers::pi * hz * static_cast<double>(tap) / 300.0);
+        }
+        MNE_VERIFY2(std::abs(std::abs(gain) - wanted) < 2e-3, std::format("gain {} at {:.2f} Hz", std::abs(gain), hz));
+    }
+}
+
+//=============================================================================================================
+
 void TestFiltering::compareTimes()
 {
     MNE_COMPARE(mFirstInTimes.cols(), mRefInTimes.cols());
@@ -235,4 +285,4 @@ void TestFiltering::cleanupTestCase()
 // MAIN
 //=============================================================================================================
 
-MNE_TEST_MAIN(TestFiltering, MNE_TEST(compareData), MNE_TEST(compareTimes))
+MNE_TEST_MAIN(TestFiltering, MNE_TEST(compareData), MNE_TEST(compareTimes), MNE_TEST(designsAFlatPassband))
