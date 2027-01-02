@@ -124,15 +124,15 @@
       "mne_fs": 8,
       "mne_fwd": 30,
       "mne_inv": 47,
-      "mne_io": 20,
+      "mne_io": 14,
       "mne_ml": 0,
       "mne_mri": 0,
       "mne_stats": 7,
       "mne_viz": 46,
       "src/apps": 58,
       "src/examples": 75,
-      "src/tests": 267,
-      "src/tools": 57
+      "src/tests": 266,
+      "src/tools": 55
     },
     "eigen": {
       "$comment": "D73: installed headers directly exposing Eigen, per library. Lower on every migration; zero before the 3.0 ABI freeze.",
@@ -145,7 +145,7 @@
       "mne_fs": 7,
       "mne_fwd": 27,
       "mne_inv": 39,
-      "mne_io": 7,
+      "mne_io": 1,
       "mne_ml": 0,
       "mne_mri": 0,
       "mne_stats": 6,
