@@ -48,7 +48,7 @@ namespace
 
 MatrixView<const double> epoch_samples(const EpochData& epoch)
 {
-    return MatrixView<const double>{epoch.data.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(epoch.data.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(epoch.data.extent(1)))};
+    return epoch.data.view();
 }
 
 bool finite_samples(MatrixView<const double> samples)

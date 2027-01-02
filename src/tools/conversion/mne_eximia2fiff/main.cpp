@@ -20,12 +20,6 @@
 #include <mne/io/io.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -39,6 +33,7 @@
 #include <format>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -240,7 +235,7 @@ int main(int argc, char* argv[])
     constexpr std::int64_t kBuffer = 10000;
     const auto capacity = std::min(kBuffer, nSamples);
     std::vector<std::int16_t> samples(static_cast<std::size_t>(capacity * kChannels));
-    Eigen::MatrixXd data(kChannels, capacity);
+    mne::Matrix<double> data(static_cast<std::size_t>(kChannels), static_cast<std::size_t>(capacity));
     for (std::int64_t start = 0; start < nSamples; start += kBuffer) {
         const std::int64_t n = std::min(kBuffer, nSamples - start);
         if (!nxe.read(reinterpret_cast<char*>(samples.data()), static_cast<std::streamsize>(n * frame)))
@@ -248,10 +243,10 @@ int main(int argc, char* argv[])
         for (std::int64_t s = 0; s < n; ++s) {
             for (int c = 0; c < kChannels; ++c) {
                 const auto value = samples[static_cast<std::size_t>(s * kChannels + c)];
-                data(c, s) = mne::from_little_endian(value) * double(info.chs[c].cal);
+                data[c, s] = mne::from_little_endian(value) * double(info.chs[c].cal);
             }
         }
-        if (!stream->write_raw_buffer(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(n)), cals)) {
+        if (!stream->write_raw_buffer(mne::columns(std::as_const(data), 0, static_cast<std::size_t>(n)), cals)) {
             return parser.fail("io", std::format("Writing {} failed", outFile));
         }
     }

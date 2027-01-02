@@ -20,12 +20,6 @@
 #include <mne/io/io.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -40,6 +34,8 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <span>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -47,7 +43,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // STATIC DEFINITIONS
@@ -281,10 +276,10 @@ int main(int argc, char* argv[])
 
         // Find threshold crossings (rising edges)
         std::vector<EventEntry> events;
-        if (!Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).allFinite()) {
+        if (!std::ranges::all_of(std::span(data.data_handle(), data.size()), [](double value) { return std::isfinite(value); })) {
             return parser.fail("format", "Non-finite data on the stimulus channel.");
         }
-        for (int i = 1; i < static_cast<Eigen::Index>(data.extent(1)); ++i) {
+        for (int i = 1; std::cmp_less(i, data.extent(1)); ++i) {
             double prev = data[0, i - 1];
             double curr = data[0, i];
             if (prev < thresh && curr >= thresh) {
