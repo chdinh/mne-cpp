@@ -114,8 +114,8 @@ void TestFiltering::initTestCase()
     Raw rawFirstInRaw;
     rawFirstInRaw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").value();
 
-    // Only filter MEG channels
-    std::vector<int> vPicks = rawFirstInRaw.info.pick_types(true, true, false);
+    // The MEG channels; the reference leaves the EEG unfiltered
+    std::vector<int> vPicks = rawFirstInRaw.info.pick_types(true, false, false);
     RowVectorXd vCals;
     auto outfid = FIFFStream::start_writing_raw(t_fileOut, rawFirstInRaw.info, vCals);
 
@@ -194,16 +194,19 @@ void TestFiltering::initTestCase()
 
 void TestFiltering::compareData()
 {
-    // Only the samples after half the filter length; before them the two treat the start of the recording differently
-    const Index start = iOrder / 2;
+    // The reference was filtered causally, so it lags by half the filter length behind filter_data(), which removes the
+    // delay. Without the samples a filter length from either end, where the two continue the recording differently.
+    const Index delay = iOrder / 2;
+    const Index start = iOrder;
     MNE_COMPARE(mFirstFiltered.rows(), mRefFiltered.rows());
     MNE_COMPARE(mFirstFiltered.cols(), mRefFiltered.cols());
-    const Index length = mFirstFiltered.cols() - start;
+    const Index length = mFirstFiltered.cols() - 2 * iOrder;
+    MNE_VERIFY(length > 1000);
     // Per channel and relative: the values of MEG channels, around 1e-12 T, are all below any absolute limit
     double worst = 0.0;
     Index worstChannel = 0;
     for (Index channel = 0; channel < mFirstFiltered.rows(); ++channel) {
-        const auto reference = mRefFiltered.row(channel).segment(start, length);
+        const auto reference = mRefFiltered.row(channel).segment(start + delay, length);
         const double difference = (mFirstFiltered.row(channel).segment(start, length) - reference).norm() / reference.norm();
         MNE_VERIFY(std::isfinite(difference));
         if (difference > worst) {
