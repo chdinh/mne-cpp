@@ -5707,6 +5707,7 @@
       },
       "labels": [
         "integration",
+        "parity",
         "requires-data"
       ],
       "timeout": 900,

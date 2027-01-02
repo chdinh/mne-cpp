@@ -23,12 +23,12 @@ endif()
 # MNE-sample-data is not a REQUIRES_DATA path: CI keeps it where MNE-Python does (~/mne_data), which the test
 # finds itself and reports as skipped when it is missing.
 mne_add_test(test_engine_scan2x_equivalence
-    LABELS integration
+    LABELS integration parity
     TIMEOUT 600
     REQUIRES_DATA mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif)
 mne_add_test(test_engine_scan2x_equivalence_inverse
     COMMAND ${PROJECT_NAME} rtclustmne
-    LABELS integration
+    LABELS integration parity
     TIMEOUT 600
     REQUIRES_DATA mne-cpp-test-data/MEG/sample/test_hpiFit_raw.fif)
 mne_add_test(test_engine_scan2x_equivalence_forward
