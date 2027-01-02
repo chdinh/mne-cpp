@@ -65,7 +65,7 @@ ConnectivityNetwork Coherence::calculate(ConnectivityData& connectivitySettings)
         connectivitySettings.clearIntermediateData();
     }
 
-    finalNetwork.set_sampling_frequency(connectivitySettings.getSamplingFrequency());
+    finalNetwork.set_sampling_frequency(static_cast<float>(connectivitySettings.getSamplingFrequency()));
 
     int iNfft = connectivitySettings.getFFTSize();
     int iNFreqs = int(floor(iNfft / 2.0)) + 1;

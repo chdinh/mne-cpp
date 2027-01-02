@@ -173,9 +173,17 @@ public:
 
     const std::vector<std::string>& getConnectivityMethods() const;
 
-    void setSamplingFrequency(int iSFreq);
+    //=========================================================================================================
+    /**
+     * @param[in] sfreq   The sampling frequency of the trials in Hz, e.g. 600.615 for many MEG recordings.
+     */
+    void setSamplingFrequency(double sfreq);
 
-    int getSamplingFrequency() const;
+    //=========================================================================================================
+    /**
+     * @return The sampling frequency of the trials in Hz.
+     */
+    double getSamplingFrequency() const;
 
     void setFFTSize(int iNfft);
 
@@ -293,7 +301,7 @@ protected:
     std::string m_sWindowType;                          /**< The window type used to compute tapered spectra. */
     std::pair<Matrix<double>, Vector<double>> m_tapers; /**< Tapers and weights set with set_tapers(); empty for the window type's. */
 
-    float m_fSFreq;               /**< The sampling frequency. */
+    double m_sfreq;               /**< The sampling frequency. */
     int m_binStart = -1;          /**< First frequency bin of the spectral metrics; -1 for all. */
     int m_binCount = -1;          /**< Number of frequency bins; -1 for all. */
     bool m_keepTrialData = false; /**< Whether the per-trial spectra are kept between calls. */

@@ -59,7 +59,7 @@ ConnectivityNetwork Correlation::calculate(ConnectivityData& connectivitySetting
         return finalNetwork;
     }
 
-    finalNetwork.set_sampling_frequency(connectivitySettings.getSamplingFrequency());
+    finalNetwork.set_sampling_frequency(static_cast<float>(connectivitySettings.getSamplingFrequency()));
 
     //Create nodes
     int rows = connectivitySettings.at(0).matData.rows();

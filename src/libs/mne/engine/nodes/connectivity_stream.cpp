@@ -249,8 +249,8 @@ EngineExpected<std::vector<SignalInfo>> ConnectivityStream::prepare(std::span<co
         std::vector<int> picks(std::ssize(m_picks));
         std::ranges::copy(m_picks, picks.begin());
         m_settings.clearAllData();
-        // The 2.x plugin: the sampling rate as an integer, the spectral metrics on the first 100 bins
-        m_settings.setSamplingFrequency(static_cast<int>(info->sfreq));
+        // As the 2.x plugin, the spectral metrics on the first 100 bins
+        m_settings.setSamplingFrequency(info->sfreq);
         m_settings.set_frequency_bins(0, 100);
         // The nodes in head coordinates, MEG sensors moved from the device with the info's device to head transform.
         // Channels that cannot be placed leave the network without positions, which is computed but not drawn

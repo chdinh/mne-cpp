@@ -112,7 +112,17 @@ public:
     {
         ConnectivityData settings;
         settings.setSamplingFrequency(1000);
-        MNE_COMPARE(settings.getSamplingFrequency(), 1000);
+        MNE_COMPARE(settings.getSamplingFrequency(), 1000.0);
+
+        // The rate of a network was cut to 600 Hz, which moves all its frequencies by 0.1 %
+        settings.setSamplingFrequency(600.614990234375);
+        MNE_COMPARE(settings.getSamplingFrequency(), 600.614990234375);
+        MNE_COMPARE(settings.getFFTSize(), 600);
+        settings.append(std::vector<MatrixXd>{MatrixXd::Random(3, 600), MatrixXd::Random(3, 600)});
+        settings.setConnectivityMethods({"COH"});
+        const std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
+        MNE_COMPARE(networks.size(), std::size_t{1});
+        MNE_COMPARE(networks.front().sampling_frequency(), 600.614990234375f);
     }
 
     void testConnectivitySettingsFFTSize()
@@ -726,7 +736,7 @@ public:
         }
         const auto settingsFor = [sfreq](std::span<const MatrixXd> data, bool keep) {
             ConnectivityData settings;
-            settings.setSamplingFrequency(static_cast<int>(sfreq));
+            settings.setSamplingFrequency(sfreq);
             settings.setFFTSize(256);
             settings.setWindowType("hanning");
             settings.set_frequency_bins(24, 4);

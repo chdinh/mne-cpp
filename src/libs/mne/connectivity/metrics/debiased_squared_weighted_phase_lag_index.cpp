@@ -68,7 +68,7 @@ ConnectivityNetwork DebiasedSquaredWeightedPhaseLagIndex::calculate(Connectivity
         connectivitySettings.clearIntermediateData();
     }
 
-    finalNetwork.set_sampling_frequency(connectivitySettings.getSamplingFrequency());
+    finalNetwork.set_sampling_frequency(static_cast<float>(connectivitySettings.getSamplingFrequency()));
 
     //Create nodes
     int rows = connectivitySettings.at(0).matData.rows();

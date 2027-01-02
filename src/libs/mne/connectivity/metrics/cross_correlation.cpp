@@ -66,7 +66,7 @@ ConnectivityNetwork CrossCorrelation::calculate(ConnectivityData& connectivitySe
         return finalNetwork;
     }
 
-    finalNetwork.set_sampling_frequency(connectivitySettings.getSamplingFrequency());
+    finalNetwork.set_sampling_frequency(static_cast<float>(connectivitySettings.getSamplingFrequency()));
 
     const int rows = static_cast<int>(connectivitySettings.at(0).matData.rows());
     add_nodes(finalNetwork, rows, connectivitySettings.getNodePositions());

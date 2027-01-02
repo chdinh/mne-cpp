@@ -68,7 +68,7 @@ ConnectivityNetwork GrangerCausality::calculate(ConnectivityData& connectivitySe
         return finalNetwork;
     }
 
-    finalNetwork.set_sampling_frequency(connectivitySettings.getSamplingFrequency());
+    finalNetwork.set_sampling_frequency(static_cast<float>(connectivitySettings.getSamplingFrequency()));
 
     // All trials; averaging them first would fit their evoked part, not the process
     std::vector<MatrixXd> trials;

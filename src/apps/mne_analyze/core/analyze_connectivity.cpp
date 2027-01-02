@@ -455,7 +455,7 @@ Expected<AnalyzeConnectivity> mne::analyze_spectral_connectivity(const std::vect
         data.append(epoch);
     }
     data.setConnectivityMethods({name->second});
-    data.setSamplingFrequency(static_cast<int>(std::lround(sfreq)));
+    data.setSamplingFrequency(sfreq);
     data.setFFTSize(static_cast<int>(samples));
     data.setWindowType("hanning");
     if (mode == "multitaper") {
@@ -510,7 +510,7 @@ Expected<AnalyzeConnectivity> mne::analyze_time_connectivity(const std::vector<E
         data.append(epoch);
     }
     data.setConnectivityMethods({name->second});
-    data.setSamplingFrequency(static_cast<int>(std::lround(sfreq)));
+    data.setSamplingFrequency(sfreq);
     if (positions.rows() == epochs.front().rows()) {
         data.setNodePositions(PositionSet(mne::MatrixView<const float>(positions.data(), static_cast<std::size_t>(positions.rows()), 3), FIFFV_COORD_MRI));
     }

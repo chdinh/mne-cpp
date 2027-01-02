@@ -89,10 +89,10 @@ void subtractFromSums(ConnectivityData::IntermediateSumData& sums, const Connect
 
 ConnectivityData::ConnectivityData()
 : m_sWindowType("hanning")
-, m_fSFreq(1000.0f)
+, m_sfreq(1000.0)
 , m_fFreqResolution(1.0f)
 {
-    m_iNfft = int(m_fSFreq / m_fFreqResolution);
+    m_iNfft = static_cast<int>(m_sfreq / m_fFreqResolution);
 }
 
 //*******************************************************************************************************
@@ -230,26 +230,26 @@ const std::vector<std::string>& ConnectivityData::getConnectivityMethods() const
 
 //*******************************************************************************************************
 
-void ConnectivityData::setSamplingFrequency(int iSFreq)
+void ConnectivityData::setSamplingFrequency(double sfreq)
 {
-    if (m_fSFreq == iSFreq) {
+    if (m_sfreq == sfreq) {
         return;
     }
 
     clearIntermediateData();
 
-    m_fSFreq = iSFreq;
+    m_sfreq = sfreq;
 
     if (m_fFreqResolution != 0.0f) {
-        m_iNfft = int(m_fSFreq / m_fFreqResolution);
+        m_iNfft = static_cast<int>(m_sfreq / m_fFreqResolution);
     }
 }
 
 //*******************************************************************************************************
 
-int ConnectivityData::getSamplingFrequency() const
+double ConnectivityData::getSamplingFrequency() const
 {
-    return m_fSFreq;
+    return m_sfreq;
 }
 
 //*******************************************************************************************************
@@ -263,7 +263,7 @@ void ConnectivityData::setFFTSize(int iNfft)
     clearIntermediateData();
 
     m_iNfft = iNfft;
-    m_fFreqResolution = m_fSFreq / m_iNfft;
+    m_fFreqResolution = static_cast<float>(m_sfreq / m_iNfft);
 }
 
 //*******************************************************************************************************
