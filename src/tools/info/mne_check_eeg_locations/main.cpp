@@ -20,16 +20,11 @@
 #include <mne/io/io.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
 #include <print>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -38,7 +33,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // STATIC DEFINITIONS
@@ -101,7 +95,7 @@ int main(int argc, char* argv[])
     {
         int index;
         std::string name;
-        Vector3f pos;
+        mne::Vec3<float> pos;
     };
 
     std::vector<EegEntry> eegChannels;
@@ -111,7 +105,7 @@ int main(int argc, char* argv[])
             EegEntry e;
             e.index = k;
             e.name = ch.ch_name;
-            e.pos = Eigen::Map<const Eigen::Vector3f>(ch.chpos.r0.data());
+            e.pos = ch.chpos.r0;
             eegChannels.push_back(e);
         }
     }
@@ -128,7 +122,7 @@ int main(int argc, char* argv[])
 
     // Check 1: Undefined locations (all zeros)
     for (const auto& e : eegChannels) {
-        if (e.pos.norm() < 1e-10f) {
+        if (mne::norm(e.pos) < 1e-10f) {
             Log::warning("WARNING: {} (ch {}): location is undefined (all zeros).", e.name, e.index + 1);
             problems.append(JSONObject{{"problem", "undefined"}, {"channel", e.name}});
             ++nProblems;
@@ -138,12 +132,14 @@ int main(int argc, char* argv[])
     // Check 2: Duplicate positions (within 1mm tolerance)
     constexpr float dupTol = 0.001f; // 1 mm
     for (int i = 0; i < std::ssize(eegChannels); ++i) {
-        if (eegChannels[i].pos.norm() < 1e-10f)
+        if (mne::norm(eegChannels[i].pos) < 1e-10f)
             continue; // skip undefined
         for (int j = i + 1; j < std::ssize(eegChannels); ++j) {
-            if (eegChannels[j].pos.norm() < 1e-10f)
+            if (mne::norm(eegChannels[j].pos) < 1e-10f)
                 continue;
-            float dist = (eegChannels[i].pos - eegChannels[j].pos).norm();
+            const auto& a = eegChannels[i].pos;
+            const auto& b = eegChannels[j].pos;
+            const float dist = std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
             if (dist < dupTol) {
                 Log::warning("WARNING: {} and {} have duplicate positions (distance = {:.4f} mm).", eegChannels[i].name, eegChannels[j].name, dist * 1000.0f);
                 problems.append(JSONObject{{"problem", "duplicate"}, {"channel", eegChannels[i].name}, {"other", eegChannels[j].name}, {"distance_mm", dist * 1000.0}});
@@ -156,9 +152,9 @@ int main(int argc, char* argv[])
     constexpr float minRadius = 0.05f; // 5 cm
     constexpr float maxRadius = 0.15f; // 15 cm
     for (const auto& e : eegChannels) {
-        if (e.pos.norm() < 1e-10f)
+        if (mne::norm(e.pos) < 1e-10f)
             continue; // skip undefined
-        float r = e.pos.norm();
+        float r = mne::norm(e.pos);
         if (r < minRadius || r > maxRadius) {
             Log::warning("WARNING: {} (ch {}): distance from origin = {:.1f} mm (expected {:.0f}-{:.0f} mm).", e.name, e.index + 1, r * 1000.0f, minRadius * 1000.0f, maxRadius * 1000.0f);
             problems.append(JSONObject{{"problem", "distance"}, {"channel", e.name}, {"distance_mm", r * 1000.0}});
