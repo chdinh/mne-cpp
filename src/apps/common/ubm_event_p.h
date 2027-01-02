@@ -67,7 +67,7 @@ inline Expected<JSONArray> ubm_sensor_calibration(const UniversalBrainRecording&
         auto& sensor = current.emplace_back(UBMSensor{name, {}});
         for (int j = 0; j < features.cols(); ++j) {
             const double value = features(i, j);
-            if (j < 3 && (!std::isfinite(positions.rr()(i, j)) || value != positions.rr()(i, j))) {
+            if (j < 3 && (!std::isfinite(positions.rr()[i, j]) || value != positions.rr()[i, j])) {
                 return fail(ErrorCode::InvalidArgument, "Missing or inconsistent MNI305 position for {}. Check the montage and device-to-head transform.", name);
             }
             sensor.features.push_back(value);
