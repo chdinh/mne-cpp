@@ -22,6 +22,7 @@
 #include <mne/base/strong_index.h>
 #include <mne/inv/source_estimate.h>
 #include <mne/inv/inv_convenience.h>
+#include <mne/core/channel_name.h>
 #include <mne/core/evoked.h>
 #include <mne/core/info.h>
 #include <mne/core/covariance.h>
