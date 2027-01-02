@@ -651,7 +651,14 @@ public:
      */
     void set_steps(std::vector<WorkflowStep> steps);
 
-    /** Present long workflows as one named selector instead of numbered steps. Same step commands. @since 3.0.0 */
+    //=========================================================================================================
+    /**
+     * Shows a long workflow as one named selector instead of numbered steps. The commands of the steps stay the same.
+     *
+     * @param[in] enabled   Whether to show the selector.
+     *
+     * @since 3.0.0
+     */
     void set_step_selector(bool enabled);
 
     /** @return The workflow steps in order. @since 3.0.0 */

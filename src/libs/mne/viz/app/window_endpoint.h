@@ -142,7 +142,16 @@ public:
      */
     EngineExpected<ApplicationInstance> open(const std::string& version, bool agents_may_act = false);
 
-    /** Install the application's audit sink before opening the endpoint. Returns false while open. @since 3.0.0 */
+    //=========================================================================================================
+    /**
+     * Sets where the application records what agents do. Call it before open(), so that no action goes unrecorded.
+     *
+     * @param[in] audit   Called with every action of an agent.
+     *
+     * @return Whether it was set; false if the endpoint is open already.
+     *
+     * @since 3.0.0
+     */
     [[nodiscard]] bool set_agent_audit(ControlServer::AgentAudit audit);
 
     //=========================================================================================================
