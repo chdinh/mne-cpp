@@ -296,7 +296,7 @@ Expected<Projection> projection_from_h5io(const H5ioValue& dict)
     }
     // A one-row projector stored as a vector comes back as a column
     if (static_cast<Eigen::Index>(proj.data.data.extent(1)) == 1 && proj.data.nrow == 1 && proj.data.ncol > 1) {
-        Eigen::Map<const Eigen::MatrixXd>(proj.data.data.data_handle(), static_cast<Eigen::Index>(proj.data.data.extent(0)), static_cast<Eigen::Index>(proj.data.data.extent(1))).transposeInPlace();
+        proj.data.data = proj.data.data.T();
     }
     return proj;
 }

@@ -404,7 +404,7 @@ int main(int argc, char* argv[])
 
         // Transform to a more generic data matrix list, pick only channels of interest and remove EOG channel
         MatrixXd matData;
-        int iNumberRows = std::ssize(picks); //picks.cols() 32
+        int iNumberRows = static_cast<int>(picks.size()); //picks.cols() 32
 
         for (int i = 0; i < std::ssize(data); ++i) {
             matData.resize(iNumberRows, data.at(i)->data.cols());

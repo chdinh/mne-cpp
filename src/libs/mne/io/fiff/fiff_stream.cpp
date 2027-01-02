@@ -1555,8 +1555,8 @@ bool FIFFStream::read_named_matrix(const std::shared_ptr<FIFFDirNode>& p_Node, f
         }
     }
 
-    mat.nrow = static_cast<Eigen::Index>(mat.data.extent(0));
-    mat.ncol = static_cast<Eigen::Index>(mat.data.extent(1));
+    mat.nrow = static_cast<std::int32_t>(mat.data.extent(0));
+    mat.ncol = static_cast<std::int32_t>(mat.data.extent(1));
 
     if (t_pTag = node->find_tag(*this, FIFF_MNE_NROW); t_pTag)
         if (fiff_int_of(t_pTag) != mat.nrow) {

@@ -809,7 +809,7 @@ Forward Forward::reduce_forward_solution(std::int32_t p_iNumDipoles, MatrixXd& p
     Forward p_fwdOut = Forward(*this);
 
     bool isFixed = p_fwdOut.isFixedOrient();
-    std::int32_t np = isFixed ? static_cast<Eigen::Index>(p_fwdOut.sol.data.extent(1)) : static_cast<Eigen::Index>(p_fwdOut.sol.data.extent(1)) / 3;
+    std::int32_t np = static_cast<std::int32_t>(isFixed ? static_cast<Eigen::Index>(p_fwdOut.sol.data.extent(1)) : static_cast<Eigen::Index>(p_fwdOut.sol.data.extent(1)) / 3);
 
     if (p_iNumDipoles > np)
         return p_fwdOut;
@@ -850,7 +850,7 @@ Forward Forward::reduce_forward_solution(std::int32_t p_iNumDipoles, MatrixXd& p
     p_fwdOut.source_rr = rr;
     p_fwdOut.source_nn = nn;
 
-    p_fwdOut.sol.ncol = static_cast<Eigen::Index>(p_fwdOut.sol.data.extent(1));
+    p_fwdOut.sol.ncol = static_cast<std::int32_t>(p_fwdOut.sol.data.extent(1));
 
     p_fwdOut.nsource = p_iNumDipoles;
 
@@ -959,7 +959,7 @@ Covariance Forward::compute_depth_prior(const MatrixXd& Gain, const Info& gain_i
 Covariance Forward::compute_orient_prior(float loose)
 {
     bool is_fixed_ori = this->isFixedOrient();
-    std::int32_t n_sources = static_cast<Eigen::Index>(this->sol.data.extent(1));
+    std::int32_t n_sources = static_cast<std::int32_t>(this->sol.data.extent(1));
 
     if (0 <= loose && loose <= 1) {
         if (loose < 1 && !this->surf_ori) {
@@ -1350,21 +1350,12 @@ Expected<Forward> Forward::read(const std::filesystem::path& path, const ReadOpt
 
         fwd = Forward(megfwd);
         // The EEG channels follow the MEG channels
-        const auto stack = [](const mne::Matrix<double>& above, const mne::Matrix<double>& below) {
-            mne::Matrix<double> both(above.extent(0) + below.extent(0), above.extent(1));
-            for (std::size_t c = 0; c < both.extent(1); ++c) {
-                const auto joined = mne::column(both, c);
-                const auto next = std::ranges::copy(mne::column(above, c), joined.begin()).out;
-                std::ranges::copy(mne::column(below, c), next);
-            }
-            return both;
-        };
-        fwd.sol.data = stack(megfwd.sol.data, eegfwd.sol.data);
+        fwd.sol.data = mne::stack_rows(megfwd.sol.data, eegfwd.sol.data);
         fwd.sol.nrow = megfwd.sol.nrow + eegfwd.sol.nrow;
         fwd.sol.row_names.insert(fwd.sol.row_names.end(), eegfwd.sol.row_names.begin(), eegfwd.sol.row_names.end());
 
         if (!fwd.sol_grad.empty()) {
-            fwd.sol_grad.data = stack(megfwd.sol_grad.data, eegfwd.sol_grad.data);
+            fwd.sol_grad.data = mne::stack_rows(megfwd.sol_grad.data, eegfwd.sol_grad.data);
             fwd.sol_grad.nrow = megfwd.sol_grad.nrow + eegfwd.sol_grad.nrow;
             fwd.sol_grad.row_names.insert(fwd.sol_grad.row_names.end(), eegfwd.sol_grad.row_names.begin(), eegfwd.sol_grad.row_names.end());
         }

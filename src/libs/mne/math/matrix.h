@@ -617,6 +617,29 @@ template<typename T>
 }
 
 /**
+ * Puts one matrix below another, as numpy.vstack([above, below]), e.g. the gains of the EEG below those of the MEG.
+ *
+ * @param[in] above   The first rows.
+ * @param[in] below   The rows that follow; as many columns. Throws std::invalid_argument otherwise.
+ * @return Both in one matrix.
+ * @since 3.0.0
+ */
+template<typename T>
+[[nodiscard]] Matrix<T> stack_rows(const Matrix<T>& above, const Matrix<T>& below)
+{
+    if (above.extent(1) != below.extent(1)) {
+        throw std::invalid_argument("Matrices put below each other must have the same number of columns.");
+    }
+    Matrix<T> both(above.extent(0) + below.extent(0), above.extent(1));
+    for (std::size_t c = 0; c < both.extent(1); ++c) {
+        const auto joined = column(both, c);
+        const auto next = std::ranges::copy(column(above, c), joined.begin()).out;
+        std::ranges::copy(column(below, c), next);
+    }
+    return both;
+}
+
+/**
  * Compares two matrices relative to their size: |a - b| <= tolerance * min(|a|, |b|) in the Frobenius norm. Zeros are
  * only approximately equal to zeros, and nothing is to NaN.
  *

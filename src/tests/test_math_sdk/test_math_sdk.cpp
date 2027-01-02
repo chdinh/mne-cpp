@@ -500,6 +500,49 @@ public:
         MNE_VERIFY((single.extent(1) == 4 && single[1, 3] == 13.0f));
         MNE_VERIFY(columns(x, 4, 0).extent(1) == 0);
     }
+
+    void writesMatricesByRows()
+    {
+        const Matrix<int> events{{10, 0, 1}, {20, 1, 0}};
+        MNE_VERIFY((events.extent(0) == 2 && events.extent(1) == 3 && events[0, 2] == 1 && events[1, 0] == 20));
+        MNE_VERIFY((events == Matrix<int>{{10, 0, 1}, {20, 1, 0}}));
+        MNE_VERIFY((events != Matrix<int>{{10, 0, 1}, {20, 1, 2}}));
+        MNE_VERIFY((events != Matrix<int>{{10, 0}, {1, 20}, {1, 0}})); // the same values in another shape
+        bool refused = false;
+        try {
+            const Matrix<int> ragged{{1, 2}, {3}};
+        } catch (const std::invalid_argument&) {
+            refused = true;
+        }
+        MNE_VERIFY(refused);
+
+        const Matrix<double> gains = stack_rows(Matrix<double>{{1.0, 2.0}, {3.0, 4.0}}, Matrix<double>{{5.0, 6.0}});
+        MNE_VERIFY((gains == Matrix<double>{{1.0, 2.0}, {3.0, 4.0}, {5.0, 6.0}}));
+        MNE_VERIFY((filled_matrix<double>(1, 3, 0.5) == Matrix<double>{{0.5, 0.5, 0.5}}));
+        MNE_VERIFY((identity_matrix<double>(2) == Matrix<double>{{1.0, 0.0}, {0.0, 1.0}}));
+    }
+
+    void solvesLinearSystems()
+    {
+        // 2 x + y = 3, x + 3 y = 5 has the solution 0.8, 1.4; the first pivot of the second system is zero
+        const Matrix<double> a{{2.0, 1.0}, {1.0, 3.0}};
+        const Matrix<double> b{{3.0}, {5.0}};
+        Matrix<double> x(2, 1);
+        MNE_VERIFY(linalg::solve<double>(a, b, x));
+        MNE_VERIFY((std::abs(x[0, 0] - 0.8) < 1e-15 && std::abs(x[1, 0] - 1.4) < 1e-15));
+        const Matrix<double> exchanged{{0.0, 1.0}, {1.0, 0.0}};
+        MNE_VERIFY(linalg::solve<double>(exchanged, b, x));
+        MNE_VERIFY((x == Matrix<double>{{5.0}, {3.0}}));
+        const Matrix<double> identity = identity_matrix<double>(2);
+        Matrix<double> inverse(2, 2);
+        MNE_VERIFY(linalg::solve<double>(a, identity, inverse));
+        MNE_VERIFY(is_approx(a * inverse, identity, 1e-15));
+
+        const Matrix<double> singular{{1.0, 2.0}, {2.0, 4.0}};
+        MNE_VERIFY(!linalg::solve<double>(singular, b, x));
+        const Matrix<double> wide(2, 3);
+        MNE_VERIFY(!linalg::solve<double>(wide, b, x));
+    }
 };
 
-MNE_TEST_MAIN(TestMathSdk, MNE_TEST(storage), MNE_TEST(kernels), MNE_TEST(rankAndPseudoinverse), MNE_TEST(rectangularBlocks), MNE_TEST(invalidColumnKeys), MNE_TEST(simplexMinimum), MNE_TEST(simplexReports), MNE_TEST(simplexBudgetAndCollapse), MNE_TEST(simplexInvalidShape), MNE_TEST(offlineProducts), MNE_TEST(readableFormulas), MNE_TEST(complexTranspose), MNE_TEST(singleAndDouble), MNE_TEST(complexFactors), MNE_TEST(complexThinSvd), MNE_TEST(transforms), MNE_TEST(inverses), MNE_TEST(comparesRelativeToTheSize), MNE_TEST(borrowsPartsOfAMatrix))
+MNE_TEST_MAIN(TestMathSdk, MNE_TEST(storage), MNE_TEST(kernels), MNE_TEST(rankAndPseudoinverse), MNE_TEST(rectangularBlocks), MNE_TEST(invalidColumnKeys), MNE_TEST(simplexMinimum), MNE_TEST(simplexReports), MNE_TEST(simplexBudgetAndCollapse), MNE_TEST(simplexInvalidShape), MNE_TEST(offlineProducts), MNE_TEST(readableFormulas), MNE_TEST(complexTranspose), MNE_TEST(singleAndDouble), MNE_TEST(complexFactors), MNE_TEST(complexThinSvd), MNE_TEST(transforms), MNE_TEST(inverses), MNE_TEST(comparesRelativeToTheSize), MNE_TEST(borrowsPartsOfAMatrix), MNE_TEST(writesMatricesByRows), MNE_TEST(solvesLinearSystems))

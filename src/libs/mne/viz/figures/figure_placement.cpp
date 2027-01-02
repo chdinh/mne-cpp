@@ -64,7 +64,7 @@ mne::JSONObject point_json(const PlacementPoint& point)
         json.insert("vertex", point.vertex().value());
     }
     if (point.position()) {
-        const Eigen::Vector3d p = point.position()->r().cast<double>();
+        const Eigen::Vector3d p = Eigen::Map<const Eigen::Vector3f>(point.position()->r().data()).cast<double>();
         json.insert("position", mne::JSONArray{p.x(), p.y(), p.z()});
     }
     if (!point.channel().empty()) {

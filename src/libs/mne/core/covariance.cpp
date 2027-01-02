@@ -101,7 +101,7 @@ Covariance Covariance::pick_channels(const StringList& p_include, const StringLi
 
     res.kind = this->kind;
     res.diag = this->diag;
-    res.dim = sel.size();
+    res.dim = static_cast<std::int32_t>(sel.size());
 
     for (std::int32_t k = 0; k < std::ssize(sel); ++k)
         res.names.push_back(this->names[sel[k]]);

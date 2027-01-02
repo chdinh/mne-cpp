@@ -45,6 +45,26 @@ using namespace mne;
 using namespace Eigen;
 
 //=============================================================================================================
+// DEFINE STATIC METHODS
+//=============================================================================================================
+
+namespace
+{
+
+/** Writes @p part over the first rows of @p whole: the MEG channels come before the EEG channels. */
+void replace_first_rows(mne::Matrix<double>& whole, const mne::Matrix<double>& part)
+{
+    const auto target = mne::block(whole, 0, 0, part.extent(0), part.extent(1));
+    for (std::size_t c = 0; c < part.extent(1); ++c) {
+        for (std::size_t r = 0; r < part.extent(0); ++r) {
+            target[r, c] = part[r, c];
+        }
+    }
+}
+
+} // namespace
+
+//=============================================================================================================
 // CONSTANTS
 //=============================================================================================================
 
@@ -560,16 +580,14 @@ std::unique_ptr<Forward> ForwardSolver::calculateFwd()
 
     // Assemble combined sol
     if (iNMeg > 0 && iNEeg > 0) {
-        if (m_meg_forward.data.cols() != m_eeg_forward.data.cols()) {
+        if (m_meg_forward.data.extent(1) != m_eeg_forward.data.extent(1)) {
             mne::Log::warning("The MEG and EEG forward solutions do not match");
             return nullptr;
         }
         fwdSolution->sol.clear();
         fwdSolution->sol.nrow = m_meg_forward.nrow + m_eeg_forward.nrow;
         fwdSolution->sol.ncol = m_meg_forward.ncol;
-        fwdSolution->sol.data = MatrixXd(fwdSolution->sol.nrow, fwdSolution->sol.ncol);
-        fwdSolution->sol.data.block(0, 0, m_meg_forward.nrow, m_meg_forward.ncol) = m_meg_forward.data;
-        fwdSolution->sol.data.block(m_meg_forward.nrow, 0, m_eeg_forward.nrow, m_eeg_forward.ncol) = m_eeg_forward.data;
+        fwdSolution->sol.data = mne::stack_rows(m_meg_forward.data, m_eeg_forward.data);
         fwdSolution->sol.row_names = m_meg_forward.row_names;
         fwdSolution->sol.row_names.insert(fwdSolution->sol.row_names.end(), m_eeg_forward.row_names.begin(), m_eeg_forward.row_names.end());
         fwdSolution->sol.col_names = m_meg_forward.col_names;
@@ -581,16 +599,14 @@ std::unique_ptr<Forward> ForwardSolver::calculateFwd()
 
     if (m_pSettings->compute_grad) {
         if (iNMeg > 0 && iNEeg > 0) {
-            if (m_meg_forward_grad.data.cols() != m_eeg_forward_grad.data.cols()) {
+            if (m_meg_forward_grad.data.extent(1) != m_eeg_forward_grad.data.extent(1)) {
                 mne::Log::warning("The MEG and EEG forward solutions do not match");
                 return nullptr;
             }
             fwdSolution->sol_grad.clear();
             fwdSolution->sol_grad.nrow = m_meg_forward_grad.nrow + m_eeg_forward_grad.nrow;
             fwdSolution->sol_grad.ncol = m_meg_forward_grad.ncol;
-            fwdSolution->sol_grad.data = MatrixXd(fwdSolution->sol_grad.nrow, fwdSolution->sol_grad.ncol);
-            fwdSolution->sol_grad.data.block(0, 0, m_meg_forward_grad.nrow, m_meg_forward_grad.ncol) = m_meg_forward_grad.data;
-            fwdSolution->sol_grad.data.block(m_meg_forward_grad.nrow, 0, m_eeg_forward_grad.nrow, m_eeg_forward_grad.ncol) = m_eeg_forward_grad.data;
+            fwdSolution->sol_grad.data = mne::stack_rows(m_meg_forward_grad.data, m_eeg_forward_grad.data);
             fwdSolution->sol_grad.row_names = m_meg_forward_grad.row_names;
             fwdSolution->sol_grad.row_names.insert(fwdSolution->sol_grad.row_names.end(), m_eeg_forward_grad.row_names.begin(), m_eeg_forward_grad.row_names.end());
             fwdSolution->sol_grad.col_names = m_meg_forward_grad.col_names;
@@ -688,9 +704,9 @@ bool ForwardSolver::updateHeadPos(const mne::Transform& transDevHead, Forward& f
     fwd.info.dev_head_t = transDevHead;
 
     // update solution
-    fwd.sol.data.block(0, 0, m_meg_forward.nrow, m_meg_forward.ncol) = m_meg_forward.data;
+    replace_first_rows(fwd.sol.data, m_meg_forward.data);
     if (m_pSettings->compute_grad) {
-        fwd.sol_grad.data.block(0, 0, m_meg_forward_grad.nrow, m_meg_forward_grad.ncol) = m_meg_forward_grad.data;
+        replace_first_rows(fwd.sol_grad.data, m_meg_forward_grad.data);
     }
 
     return true;
