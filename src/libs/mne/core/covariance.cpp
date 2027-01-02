@@ -153,10 +153,10 @@ Covariance Covariance::prepare_noise_cov(const Info& p_Info, const StringList& p
     }
 
     // The projectors of the measurement and those of the covariance, as mne.cov.prepare_noise_cov
-    std::vector<Projection> projs = p_Info.projs;
-    projs.insert(projs.end(), p_NoiseCov.projs.begin(), p_NoiseCov.projs.end());
+    std::vector<Projection> allProjs = p_Info.projs;
+    allProjs.insert(allProjs.end(), p_NoiseCov.projs.begin(), p_NoiseCov.projs.end());
     mne::Matrix<double> proj;
-    std::int32_t ncomp = Projection::make_projector(projs, p_ChNames, proj, p_Info.bads);
+    std::int32_t ncomp = Projection::make_projector(allProjs, p_ChNames, proj, p_Info.bads);
 
     //Create the projection operator
     if (ncomp > 0 && std::cmp_equal(proj.extent(0), count)) {
