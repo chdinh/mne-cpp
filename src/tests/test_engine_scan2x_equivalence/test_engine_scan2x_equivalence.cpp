@@ -22,6 +22,7 @@
 
 #include "../common/scan2x_reference.h"
 #include <mne/base/string_utils.h>
+#include <mne/base/temporary_directory.h>
 #include <mne/core/constants.h>
 #include <mne/core/covariance.h>
 #include <mne/core/evoked_set.h>
@@ -37,6 +38,7 @@
 #include <mne/engine/nodes/noise_reduction_stream.h>
 #include <mne/engine/nodes/source_estimate_stream.h>
 #include <mne/fwd/forward.h>
+#include <mne/io/fiff/fiff_cov_io.h>
 #include <mne/io/fiff/fiff_raw_io.h>
 
 //=============================================================================================================
@@ -748,9 +750,24 @@ void source_estimate_stream_equals_rtclustmne()
     if (!check(data.has_value(), "the source estimate replay is read")) {
         return;
     }
-    const auto attributes_of = [&](const JSONValue& settings) {
+    // 2.x whitened without the SSP projectors: those of the recording are not active, and it did not look at those of the
+    // covariance. MNE-Python applies both, and so does the node; the comparison with 2.x leaves them out of the input.
+    const TemporaryDirectory directory("scan2x_inverse");
+    const std::filesystem::path withProjectors = data_path(input["covariance"].to_std_string());
+    const std::filesystem::path withoutProjectors = directory.file_path("without-projectors-cov.fif");
+    auto covariance = read_cov(withProjectors);
+    if (!check(covariance.has_value(), "the noise covariance is read")) {
+        return;
+    }
+    covariance->projs.clear();
+    if (!check(write_cov(withoutProjectors, *covariance).has_value(), "the noise covariance without projectors is written")) {
+        return;
+    }
+    const auto infoOf2x = std::make_shared<Info>(*data->info);
+    infoOf2x->projs.clear();
+    const auto attributes_of = [&](const JSONValue& settings, const std::filesystem::path& noise) {
         return JSONObject{{"forward", data_path(input["forward"].to_std_string()).string()},
-                          {"covariance", data_path(input["covariance"].to_std_string()).string()},
+                          {"covariance", noise.string()},
                           {"method", settings["method"].to_std_string()},
                           {"lambda2", settings["lambda2"].to_double()},
                           {"pick_normal", settings["pick_normal"].to_bool()},
@@ -762,7 +779,7 @@ void source_estimate_stream_equals_rtclustmne()
     // Raw blocks: lambda2 1 and the normal component as 2.x localized single blocks; blocks over the EOG limit dropped
     {
         const JSONValue& capture = ref->capture("raw");
-        auto node = make_node<SourceEstimateStream>("source_estimate_stream", attributes_of(capture["settings"]), data->info, blockSize);
+        auto node = make_node<SourceEstimateStream>("source_estimate_stream", attributes_of(capture["settings"], withoutProjectors), infoOf2x, blockSize);
         if (!node) {
             return;
         }
@@ -798,7 +815,7 @@ void source_estimate_stream_equals_rtclustmne()
     // Averages: lambda2 1/9 and the magnitude of free orientations, scaled by nave, at the first sample of the epoch
     {
         const JSONValue& capture = ref->capture("evoked");
-        auto node = make_node<SourceEstimateStream>("source_estimate_stream", attributes_of(capture["settings"]), data->info, blockSize);
+        auto node = make_node<SourceEstimateStream>("source_estimate_stream", attributes_of(capture["settings"], withoutProjectors), infoOf2x, blockSize);
         if (!node) {
             return;
         }
@@ -811,6 +828,24 @@ void source_estimate_stream_equals_rtclustmne()
             matches_array(*ref, "evoked/sources", every_fifth(estimates));
             matches_array(*ref, "evoked/stats", estimate_statistics(estimates));
         }
+    }
+
+    // The same two estimates with the projectors, against MNE-Python 1.13.2: make_inverse_operator(info, fwd, cov,
+    // loose=0.2, depth=0.8), then apply_inverse_raw(lambda2=1, method="dSPM", pick_ori="normal") at the first sample for
+    // source 1255 and apply_inverse(lambda2=1/9, method="dSPM") of sample 2300 with nave 4 for source 5110
+    {
+        const auto close = [](double actual, double expected) {
+            return std::abs(actual - expected) <= 1e-6 * std::abs(expected);
+        };
+        auto raw = make_node<SourceEstimateStream>("source_estimate_stream", attributes_of(ref->capture("raw")["settings"], withProjectors), data->info, blockSize);
+        auto evoked = make_node<SourceEstimateStream>("source_estimate_stream", attributes_of(ref->capture("evoked")["settings"], withProjectors), data->info, blockSize);
+        if (!raw || !evoked) {
+            return;
+        }
+        const double one = raw->apply(data->data.middleCols(0, blockSize), 1)(1255, 0);
+        const double average = evoked->apply(data->data.middleCols(2300, 300), 4)(5110, 0);
+        check(close(one, 0.348250802), std::format("raw: source 1255 is {:.9f}, 0.348250802 in MNE-Python", one));
+        check(close(average, 3.078512193), std::format("evoked: source 5110 is {:.9f}, 3.078512193 in MNE-Python", average));
     }
 }
 
