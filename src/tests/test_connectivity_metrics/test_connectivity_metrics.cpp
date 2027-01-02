@@ -123,6 +123,12 @@ public:
         const std::vector<ConnectivityNetwork> networks = compute_connectivity(settings);
         MNE_COMPARE(networks.size(), std::size_t{1});
         MNE_COMPARE(networks.front().sampling_frequency(), 600.614990234375f);
+
+        // A name the library does not know was left out without a word
+        ScopedLogCapture capture;
+        settings.setConnectivityMethods({"COH", "coh"});
+        MNE_COMPARE(compute_connectivity(settings).size(), std::size_t{1});
+        MNE_VERIFY(capture.contains(Log::Level::Warning, "There is no method coh"));
     }
 
     void testConnectivitySettingsFFTSize()

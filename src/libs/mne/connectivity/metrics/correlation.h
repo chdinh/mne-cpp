@@ -18,7 +18,7 @@
  *   r_{xy} = E[ x[t] * y[t] ]
  *
  * with output in @c [-1, 1] - the time-domain, broadband, zero-lag
- * counterpart of magnitude-squared coherence. It is the simplest possible
+ * counterpart of coherence. It is the simplest possible
  * functional-connectivity measure and is included here as a baseline:
  * it carries no spectral information, has no rejection of
  * volume-conduction / common-reference mixing, and is dominated by

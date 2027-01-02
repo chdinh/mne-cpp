@@ -17,8 +17,9 @@
  *
  *   ImCoh_{xy}(f) = Im( S_{xy}(f) / sqrt(S_{xx}(f) * S_{yy}(f)) )
  *
- * with output range @c [-1, 1] - or @c [0, 1] when reported as
- * @c |Im(Coh)|, as done here. Its key property, established by Nolte,
+ * with output range @c [-1, 1]. The sign, which tells which of the two
+ * channels leads, is kept, as by method "imcoh" of mne_connectivity. Its
+ * key property, established by Nolte,
  * Bai, Wheaton, Mari, Vorbach and Hallett (NeuroImage 2004), is that any
  * instantaneous mixing of independent sources (volume conduction,
  * common-reference, common-pickup) projects purely onto the real axis

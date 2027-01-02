@@ -10,7 +10,7 @@
  *           Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    0.1.0
  * @date     April 2018
- * @brief    Implementation of @ref mne::Coherence - magnitude-squared coherence between every channel pair, computed from the shared DPSS-tapered cross-spectral cache.
+ * @brief    Implementation of @ref mne::Coherence - coherence, the magnitude of the coherency, between every channel pair, computed from the shared DPSS-tapered cross-spectral cache.
  */
 
 //=============================================================================================================

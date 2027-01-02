@@ -26,7 +26,7 @@
  * This is the recommended PLI-family estimator whenever the trial count
  * is low (single-subject epoched MEG/EEG, sliding-window time-resolved
  * connectivity, sub-second tapered segments) and is the volume-conduction-
- * robust counterpart of magnitude-squared coherence.
+ * robust counterpart of squared coherence.
  *
  * The dwPLI is bounded in @c [0, 1] for any @c N once the analytic bias
  * is subtracted, and inherits the zero-lag rejection property of the PLI
@@ -87,7 +87,7 @@ class ConnectivityNetwork;
  * an estimator whose expectation equals @c wPLI^2 even for very small
  * trial counts. It is the preferred PLI-family metric when the number of
  * trials is low and is the volume-conduction-robust counterpart of
- * magnitude-squared coherence.
+ * squared coherence.
  *
  * @brief Debiased squared Weighted Phase Lag Index (Vinck et al. 2011); low-bias volume-conduction-robust estimator.
  *

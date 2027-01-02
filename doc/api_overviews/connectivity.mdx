@@ -86,15 +86,18 @@ Source-level connectivity works identically — pass source-localized signals in
 
 | Metric | Keyword | Domain |
 |--------|---------|--------|
-| Correlation | `cor` | Time |
-| Cross-Correlation | `xcor` | Time |
-| Coherence | `coh` | Frequency |
-| Imaginary Coherence | `imagcohy` | Frequency |
-| Phase Locking Value | `plv` | Phase |
-| Phase Lag Index | `pli` | Phase |
-| Weighted Phase Lag Index | `wpli` | Phase |
-| Unbiased Squared Phase Lag Index | `uspli` | Phase |
-| Debiased Squared Weighted Phase Lag Index | `dswpli` | Phase |
+| Correlation | `COR` | Time |
+| Cross-Correlation | `XCOR` | Time |
+| Coherence | `COH` | Frequency |
+| Imaginary Coherence | `IMAGCOH` | Frequency |
+| Phase Locking Value | `PLV` | Phase |
+| Phase Lag Index | `PLI` | Phase |
+| Weighted Phase Lag Index | `WPLI` | Phase |
+| Unbiased Squared Phase Lag Index | `USPLI` | Phase |
+| Debiased Squared Weighted Phase Lag Index | `DSWPLI` | Phase |
+| Granger Causality | `GC` | Frequency, directed |
+| Directed Transfer Function | `DTF` | Frequency, directed |
+| Partial Directed Coherence | `PDC` | Frequency, directed |
 
 ## Class Inventory
 
@@ -105,15 +108,15 @@ Every metric inherits from `ConnectivityMetric` and implements the same computat
 | Class | Description | MNE-Python (`mne-connectivity`) |
 |---|---|---|
 | `ConnectivityMetric` | Base class providing common FFT, windowing, and trial-accumulation logic | `mne_connectivity.base` |
-| `Coherence` | Frequency-domain magnitude-squared coherence | `spectral_connectivity_epochs(method='coh')` |
+| `Coherence` | Coherence, the magnitude of the coherency | `spectral_connectivity_epochs(method='coh')` |
 | `Coherency` | Complex-valued coherency (preserves phase information) | `spectral_connectivity_epochs(method='cohy')` |
-| `ImagCoherence` | Imaginary part of coherency — robust to volume-conduction artefacts | `spectral_connectivity_epochs(method='imcoh')` |
+| `ImagCoherence` | Imaginary part of coherency with its sign — robust to volume-conduction artefacts | `spectral_connectivity_epochs(method='imcoh')` |
 | `Correlation` | Pearson correlation coefficient between signal pairs | `scipy.stats.pearsonr` |
 | `CrossCorrelation` | Cross-correlation with lag analysis | `scipy.signal.correlate` |
 | `PhaseLockingValue` | Phase-locking value — consistency of phase difference across trials | `spectral_connectivity_epochs(method='plv')` |
 | `PhaseLagIndex` | Phase Lag Index — antisymmetric; insensitive to zero-lag conduction | `spectral_connectivity_epochs(method='pli')` |
 | `WeightedPhaseLagIndex` | Weighted PLI — weights by magnitude of imaginary part | `spectral_connectivity_epochs(method='wpli')` |
-| `UnbiasedSquaredPhaseLagIndex` | Variance-corrected squared PLI (uPLI²) | `spectral_connectivity_epochs(method='dpli')` |
+| `UnbiasedSquaredPhaseLagIndex` | Variance-corrected squared PLI (uPLI²) | `spectral_connectivity_epochs(method='pli2_unbiased')` |
 | `DebiasedSquaredWeightedPhaseLagIndex` | Bias-corrected squared WPLI (dWPLI²) | `spectral_connectivity_epochs(method='wpli2_debiased')` |
 | `AmplitudeEnvelopeCorrelation` | Amplitude envelope correlation (AEC) and its orthogonalized, leakage-corrected form, on matrices of band-limited signals (`connectivity/metrics/amplitude_envelope_correlation.h`) | `envelope_correlation` |
 

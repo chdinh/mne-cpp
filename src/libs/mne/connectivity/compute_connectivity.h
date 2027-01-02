@@ -51,7 +51,7 @@ class ConnectivityData;
  * @param[in, out] settings   Trials, sampling and method names; the spectral intermediate sums are cached on it.
  *
  * @return One network per requested method, in the order WPLI, USPLI, COR, XCOR, PLI, COH, IMAGCOH, PLV, DSWPLI, GC,
- *         DTF, PDC (methods not requested are skipped).
+ *         DTF, PDC (methods not requested are skipped). A name that is none of these gives a warning and no network.
  */
 CONNECTIVITYSHARED_EXPORT std::vector<ConnectivityNetwork> compute_connectivity(ConnectivityData& settings);
 

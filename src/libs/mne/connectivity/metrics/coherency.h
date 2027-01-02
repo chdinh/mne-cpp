@@ -85,12 +85,12 @@ class ConnectivityNetwork;
  * @c mne::Coherency::compute "compute" fills the per-trial DPSS spectra and accumulates the cross-
  * and auto-spectral sums in @ref ConnectivityData::IntermediateSumData.
  * The two public reductions then collapse the complex coherency to a real
- * scalar per channel pair: @ref calculateAbs returns |Coh_{xy}(f)|^2
- * (classical magnitude-squared coherence, symmetric, sensitive to
- * zero-lag mixing) and @ref calculateImag returns |Im(Coh_{xy}(f))|, the
+ * scalar per channel pair: @ref calculateAbs returns |Coh_{xy}(f)|
+ * (classical coherence, symmetric, sensitive to zero-lag mixing) and
+ * @ref calculateImag returns Im(Coh_{xy}(f)) with its sign, the
  * volume-conduction-robust imaginary coherence of Nolte et al. (2004).
  *
- * @brief Complex coherency core; produces magnitude-squared and imaginary-part reductions for downstream metrics.
+ * @brief Complex coherency core; produces magnitude and imaginary-part reductions for downstream metrics.
  *
  * @snippet ex_connectivity_metrics/main.cpp coherency_calculate_abs
  */

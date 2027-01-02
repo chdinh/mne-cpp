@@ -43,6 +43,8 @@
 #include "metrics/directed_transfer_function.h"
 #include "metrics/partial_directed_coherence.h"
 
+#include <mne/base/log.h>
+
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
@@ -81,6 +83,11 @@ std::vector<ConnectivityNetwork> mne::compute_connectivity(ConnectivityData& set
     };
 
     const std::vector<std::string>& requested = settings.getConnectivityMethods();
+    for (const std::string& name : requested) {
+        if (std::ranges::find(methods, name, &std::pair<std::string_view, Method>::first) == std::ranges::end(methods)) {
+            Log::warning("[compute_connectivity] There is no method {}; choose WPLI, USPLI, COR, XCOR, PLI, COH, IMAGCOH, PLV, DSWPLI, GC, DTF or PDC.", name);
+        }
+    }
     std::vector<ConnectivityNetwork> networks;
     networks.reserve(requested.size());
     for (const auto& [name, method] : methods) {

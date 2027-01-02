@@ -11,18 +11,21 @@
  *           Christoph Dinh <christoph.dinh@mne-cpp.org>
  * @since    0.1.0
  * @date     April 2018
- * @brief    Magnitude-squared coherence (MSC) between every channel pair, band-averaged over the selected DPSS spectral window.
+ * @brief    Coherence, the magnitude of the coherency, between every channel pair, band-averaged over the selected DPSS spectral window.
  *
  * Coherence is the canonical undirected linear measure of frequency-domain
- * coupling. It is defined as the squared magnitude of complex coherency
- * normalised by the auto-spectra,
+ * coupling. It is defined as the magnitude of complex coherency, the
+ * cross-spectrum normalised by the auto-spectra,
  *
- *   C_{xy}(f) = |S_{xy}(f)|^2 / (S_{xx}(f) * S_{yy}(f))
+ *   C_{xy}(f) = |S_{xy}(f)| / sqrt(S_{xx}(f) * S_{yy}(f))
+ *
+ * as method "coh" of mne_connectivity; its square is the magnitude-squared
+ * coherence of scipy.signal.coherence,
  *
  * where @c S_{xy} is the cross-spectral density and @c S_{xx}, @c S_{yy}
  * are the auto-spectra. Values lie in @c [0, 1]: 1 means a perfectly
  * linear, constant phase/amplitude relationship at frequency @c f and 0
- * means no linear relationship. Because the squared magnitude discards the
+ * means no linear relationship. Because the magnitude discards the
  * phase, coherence is symmetric and cannot distinguish true coupling from
  * volume-conduction / common-reference artefacts that produce instantaneous
  * (zero-lag) mixing - use @ref mne::ImagCoherence (Nolte et al., 2004) when
@@ -30,7 +33,7 @@
  *
  * This implementation delegates the per-trial FFT, tapering and CSD
  * accumulation to @ref mne::Coherency::calculateAbs "Coherency::calculateAbs", then collapses the result
- * to a scalar per channel pair by averaging |coherency|^2 over the
+ * to a scalar per channel pair by averaging |coherency| over the
  * frequency bins of @ref mne::ConnectivityData::frequency_bins.
  */
 
@@ -71,14 +74,14 @@ class ConnectivityData;
 
 //=============================================================================================================
 /**
- * Computes magnitude-squared coherence between every pair of channels.
+ * Computes the coherence between every pair of channels.
  *
  * The actual cross-spectral and auto-spectral accumulation is shared with
  * @ref Coherency; this class only wraps the absolute-value branch and
  * exposes a single @ref calculate entry point that returns a @ref ConnectivityNetwork
- * whose edge weights are the band-averaged |coherency|^2 values in [0, 1].
+ * whose edge weights are the band-averaged |coherency| values in [0, 1].
  *
- * @brief Magnitude-squared coherence estimator (symmetric, sensitive to zero-lag coupling).
+ * @brief Coherence estimator, |coherency| (symmetric, sensitive to zero-lag coupling).
  *
  * @snippet ex_connectivity_metrics/main.cpp coherence_calculate
  */
