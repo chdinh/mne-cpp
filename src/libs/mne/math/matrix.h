@@ -515,8 +515,12 @@ template<typename T>
 }
 
 /**
- * Owners deduce no view: these name it. A view of a temporary would dangle and does not compile.
+ * Borrows one column of an owning matrix, which deduces no view by itself. A view of a temporary would dangle and does
+ * not compile; the same holds for columns(), row() and block().
  *
+ * @param[in] matrix   The matrix, which must outlive the view.
+ * @param[in] index    Its column, from 0.
+ * @return The column.
  * @since 3.0.0
  */
 template<typename T>
@@ -525,7 +529,14 @@ template<typename T>
     return column(matrix.view(), index);
 }
 
-/** @copydoc column(Matrix<T>&, std::size_t) */
+/**
+ * Borrows one column of a constant matrix.
+ *
+ * @param[in] matrix   The matrix, which must outlive the view.
+ * @param[in] index    Its column, from 0.
+ * @return The column, read only.
+ * @since 3.0.0
+ */
 template<typename T>
 [[nodiscard]] VectorView<const T> column(const Matrix<T>& matrix, std::size_t index) noexcept
 {
