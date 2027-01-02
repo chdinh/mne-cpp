@@ -21,6 +21,7 @@
 //=============================================================================================================
 
 #include <mne/base/json.h>
+#include <mne/engine/control_channel.h>
 #include <mne/engine/engine_error.h>
 #include <mne/viz/viz_global.h>
 
@@ -141,6 +142,9 @@ public:
      */
     EngineExpected<ApplicationInstance> open(const std::string& version, bool agents_may_act = false);
 
+    /** Install the application's audit sink before opening the endpoint. Returns false while open. @since 3.0.0 */
+    [[nodiscard]] bool set_agent_audit(ControlServer::AgentAudit audit);
+
     //=========================================================================================================
     /**
      * Makes the endpoint follow the grant of agents remembered for another program (agents.act.\<program\> of
@@ -218,6 +222,7 @@ private:
     CommandRegistry& m_registry;
     std::string m_application;
     std::thread::id m_windowThread;
+    ControlServer::AgentAudit m_agentAudit;
     std::unique_ptr<ControlServer> m_server;
     std::unique_ptr<ApplicationInstance> m_instance;
     int m_toolsListener = 0;                                      /**< On the window's tools, which tool.* commands follow. */

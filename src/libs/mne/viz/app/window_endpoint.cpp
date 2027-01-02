@@ -675,6 +675,17 @@ ControlServer* WindowEndpoint::server() noexcept
 
 //=============================================================================================================
 
+bool WindowEndpoint::set_agent_audit(ControlServer::AgentAudit audit)
+{
+    if (m_server) {
+        return false;
+    }
+    m_agentAudit = std::move(audit);
+    return true;
+}
+
+//=============================================================================================================
+
 EngineExpected<ApplicationInstance> WindowEndpoint::open(const std::string& version, bool agents_may_act)
 {
     if (m_server) {
@@ -684,6 +695,7 @@ EngineExpected<ApplicationInstance> WindowEndpoint::open(const std::string& vers
     options.application = m_application;
     options.version = version;
     options.agents_may_act = agents_may_act;
+    options.agent_audit = m_agentAudit;
     // What agents may do: the policy and the consent switch, and the grant the operator remembered for the application
     const std::string program = m_grantProgram.empty() ? m_application : m_grantProgram;
     const AgentGrant grant = read_agent_grant(user_settings_file(), policy_files(), program);

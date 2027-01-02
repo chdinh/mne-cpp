@@ -56,6 +56,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -1935,12 +1936,20 @@ void test_remembered_grant(Application& application, ApplicationFrame& frame)
 void test_control_channel(const std::filesystem::path& dir)
 {
     // The ui.* endpoint and the common commands over a loopback ControlClient, the window's thread pumped meanwhile
+    std::atomic<int> inspections{0};
     CounterApplication counter(dir / "settings");
     Application& application = counter.application;
     ApplicationFrame frame(application, ApplicationFrame::Options{.control = true});
     counter.setup(frame);
+    CHECK(frame.endpoint().set_agent_audit([&](const ControlClientInfo&, const AgentGrant&, std::string_view method, const JSONObject&, std::string_view outcome) {
+        if (method == "ui.inspect" && (outcome.empty() || outcome == "ok")) {
+            ++inspections;
+        }
+        return true;
+    }));
     frame.start();
     CHECK(application.control_server() != nullptr);
+    CHECK(!frame.endpoint().set_agent_audit({}));
     CHECK(application.open_control().has_value());
     const std::optional<ApplicationInstance> instance = own_instance("test_viz_application");
     CHECK(instance.has_value());
@@ -1959,6 +1968,7 @@ void test_control_channel(const std::filesystem::path& dir)
     // Agents observe: ui.inspect, ui.tiles.list, ui.menus and ui.commands, not ui.invoke or the application's commands
     const CommandOutcome inspected = call_while_pumping(frame, [&]() { return a.call("ui.inspect"); });
     CHECK(inspected && (*inspected)["control"]["open"].to_bool());
+    CHECK(inspections.load() == 2);
     const CommandOutcome second = call_while_pumping(frame, [&]() { return a.call("ui.inspect", JSONObject{{"tile", "b"}}); });
     CHECK(second && (*second)["title"].to_string() == "Second");
     CHECK(call_while_pumping(frame, [&]() { return a.call("ui.inspect", JSONObject{{"tile", "zz"}}); }).error().code == "unknown_tile");
