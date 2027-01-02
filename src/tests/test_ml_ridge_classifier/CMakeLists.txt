@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.14)
 project(test_ml_ridge_classifier LANGUAGES CXX)
 
 add_executable(${PROJECT_NAME} test_ml_ridge_classifier.cpp)
-target_link_libraries(${PROJECT_NAME} PRIVATE mne_ml)
+target_link_libraries(${PROJECT_NAME} PRIVATE mne_ml mne_math)
 if(NOT BUILD_SHARED_LIBS)
     target_compile_definitions(${PROJECT_NAME} PRIVATE STATICBUILD)
 endif()
