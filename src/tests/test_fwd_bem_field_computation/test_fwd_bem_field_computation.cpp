@@ -801,8 +801,8 @@ public:
         MNE_VERIFY(pFwd != nullptr);
         MNE_VERIFY(pFwd->nsource > 0);
         MNE_VERIFY(pFwd->nchan > 0);
-        MNE_VERIFY(pFwd->sol.data.rows() > 0);
-        MNE_VERIFY(pFwd->sol.data.cols() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(pFwd->sol.data.extent(0)) > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(pFwd->sol.data.extent(1)) > 0);
 
         // Test updateHeadPos
         bool updated = pFwdComputer->updateHeadPos(raw.info.dev_head_t, *pFwd);

@@ -348,7 +348,7 @@ void TestFwdPython::labelForward_free()
     MNE_COMPARE(fwd->src[1].nuse, 0);
     MNE_COMPARE(fwd->nchan, m_ref.nchan);
     MNE_COMPARE(fwd->sol.row_names, m_ref.sol.row_names);
-    MNE_COMPARE(static_cast<int>(fwd->sol.data.cols()), 3 * 70);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(fwd->sol.data.extent(1))), 3 * 70);
     MNE_COMPARE(static_cast<int>(fwd->source_rr.rows()), 70);
     MNE_COMPARE(static_cast<int>(fwd->source_nn.rows()), 3 * 70);
 
@@ -358,18 +358,18 @@ void TestFwdPython::labelForward_free()
     // solution, and a column from a neighbouring source differs by >10%.
     for (int i = 0; i < 70; ++i) {
         for (int c = 0; c < 3; ++c) {
-            const VectorXd ref = m_ref.sol.data.col(3 * m_v1Sel(i) + c);
-            const VectorXd got = fwd->sol.data.col(3 * i + c);
+            const VectorXd ref = Eigen::Map<const Eigen::MatrixXd>(m_ref.sol.data.data_handle(), static_cast<Eigen::Index>(m_ref.sol.data.extent(0)), static_cast<Eigen::Index>(m_ref.sol.data.extent(1))).col(3 * m_v1Sel(i) + c);
+            const VectorXd got = Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).col(3 * i + c);
             MNE_VERIFY2((got - ref).norm() <= 1e-4 * ref.norm(), std::format("source {} component {} differs by {}", i, c, (got - ref).norm() / ref.norm()));
         }
         MNE_VERIFY((fwd->source_rr.row(i) - m_ref.source_rr.row(m_v1Sel(i))).norm() < 1e-6f);
     }
 
     // Position derivatives: three per dipole component, nine per source.
-    MNE_COMPARE(static_cast<int>(fwd->sol_grad.data.rows()), fwd->nchan);
-    MNE_COMPARE(static_cast<int>(fwd->sol_grad.data.cols()), 9 * 70);
-    for (int k = 0; k < fwd->sol_grad.data.cols(); ++k) {
-        MNE_VERIFY2(fwd->sol_grad.data.col(k).norm() > 0.0, std::format("gradient column {} is empty", k));
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(fwd->sol_grad.data.extent(0))), fwd->nchan);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(fwd->sol_grad.data.extent(1))), 9 * 70);
+    for (int k = 0; k < static_cast<Eigen::Index>(fwd->sol_grad.data.extent(1)); ++k) {
+        MNE_VERIFY2(Eigen::Map<const Eigen::MatrixXd>(fwd->sol_grad.data.data_handle(), static_cast<Eigen::Index>(fwd->sol_grad.data.extent(0)), static_cast<Eigen::Index>(fwd->sol_grad.data.extent(1))).col(k).norm() > 0.0, std::format("gradient column {} is empty", k));
     }
 
     // Threads split the work by source space and dipole component; without threads it is done in one pass
@@ -388,27 +388,27 @@ void TestFwdPython::labelForward_free()
     {
         MNE_VERIFY(fwd->write(path));
     }
-    const MatrixXd G = fwd->sol.data;
-    const MatrixXd dG = fwd->sol_grad.data;
+    const MatrixXd G = Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1)));
+    const MatrixXd dG = Eigen::Map<const Eigen::MatrixXd>(fwd->sol_grad.data.data_handle(), static_cast<Eigen::Index>(fwd->sol_grad.data.extent(0)), static_cast<Eigen::Index>(fwd->sol_grad.data.extent(1)));
     {
         const Forward back(path);
         MNE_COMPARE(back.sol.row_names, fwd->sol.row_names);
         MNE_COMPARE(back.sol_grad.row_names, fwd->sol_grad.row_names);
-        MNE_VERIFY((back.sol.data - G).norm() <= 1e-6 * G.norm());
-        MNE_COMPARE(static_cast<int>(back.sol_grad.data.rows()), static_cast<int>(dG.rows()));
-        MNE_VERIFY((back.sol_grad.data - dG).norm() <= 1e-6 * dG.norm());
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(back.sol.data.data_handle(), static_cast<Eigen::Index>(back.sol.data.extent(0)), static_cast<Eigen::Index>(back.sol.data.extent(1))) - G).norm() <= 1e-6 * G.norm());
+        MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(back.sol_grad.data.extent(0))), static_cast<int>(dG.rows()));
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(back.sol_grad.data.data_handle(), static_cast<Eigen::Index>(back.sol_grad.data.extent(0)), static_cast<Eigen::Index>(back.sol_grad.data.extent(1))) - dG).norm() <= 1e-6 * dG.norm());
     }
 
     // Fixed orientation: G n and, per position derivative d, dG_d n (mne-python's kron(fix_rot, eye(3))).
     {
         const Forward fixed(path, {.force_fixed = true});
-        MNE_COMPARE(static_cast<int>(fixed.sol_grad.data.cols()), 3 * 70);
+        MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(fixed.sol_grad.data.extent(1))), 3 * 70);
         for (int i = 0; i < 70; ++i) {
             const Vector3d n = fixed.source_nn.row(i).cast<double>().transpose();
-            MNE_VERIFY((fixed.sol.data.col(i) - G.middleCols(3 * i, 3) * n).norm() <= 1e-6 * G.middleCols(3 * i, 3).norm());
+            MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(fixed.sol.data.data_handle(), static_cast<Eigen::Index>(fixed.sol.data.extent(0)), static_cast<Eigen::Index>(fixed.sol.data.extent(1))).col(i) - G.middleCols(3 * i, 3) * n).norm() <= 1e-6 * G.middleCols(3 * i, 3).norm());
             for (int d = 0; d < 3; ++d) {
                 const VectorXd want = dG.col(9 * i + d) * n(0) + dG.col(9 * i + 3 + d) * n(1) + dG.col(9 * i + 6 + d) * n(2);
-                MNE_VERIFY((fixed.sol_grad.data.col(3 * i + d) - want).norm() <= 1e-6 * want.norm());
+                MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(fixed.sol_grad.data.data_handle(), static_cast<Eigen::Index>(fixed.sol_grad.data.extent(0)), static_cast<Eigen::Index>(fixed.sol_grad.data.extent(1))).col(3 * i + d) - want).norm() <= 1e-6 * want.norm());
             }
         }
     }
@@ -422,7 +422,7 @@ void TestFwdPython::labelForward_fixed()
     MNE_VERIFY(fwd != nullptr);
     MNE_VERIFY(fwd->isFixedOrient());
     MNE_COMPARE(fwd->nsource, 70);
-    MNE_COMPARE(static_cast<int>(fwd->sol.data.cols()), 70);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(fwd->sol.data.extent(1))), 70);
     MNE_COMPARE(static_cast<int>(fwd->source_nn.rows()), 70);
     // Fixed orientation: each normal must be the source-space normal of that vertex.
     for (int i = 0; i < 70; ++i) {
@@ -442,13 +442,13 @@ void TestFwdPython::labelForward_fixed()
     }
 
     // mne-python's fixed conversion of the MNE-C reference: G_free * normal.
-    const double absSum = fwd->sol.data.cwiseAbs().sum();
+    const double absSum = Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).cwiseAbs().sum();
     MNE_VERIFY2(std::fabs(absSum - 165133.28497793473) < 1e-4 * 165133.28497793473, std::format("fixed gain abs sum {:.17g}, mne-python 165133.28497793473", absSum));
 
     for (int i = 0; i < 70; ++i) {
         const Vector3d nn = m_ref.src[0].nn.row(m_ref.src[0].vertno[static_cast<std::size_t>(m_v1Sel(i))].value()).cast<double>().transpose();
-        const VectorXd ref = m_ref.sol.data.middleCols(3 * m_v1Sel(i), 3) * nn;
-        MNE_VERIFY((fwd->sol.data.col(i) - ref).norm() <= 1e-4 * ref.norm());
+        const VectorXd ref = Eigen::Map<const Eigen::MatrixXd>(m_ref.sol.data.data_handle(), static_cast<Eigen::Index>(m_ref.sol.data.extent(0)), static_cast<Eigen::Index>(m_ref.sol.data.extent(1))).middleCols(3 * m_v1Sel(i), 3) * nn;
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).col(i) - ref).norm() <= 1e-4 * ref.norm());
     }
 }
 
@@ -515,22 +515,22 @@ void TestFwdPython::labelForward_variants()
     const int first = meg ? 0 : 306;
     const int nChan = (meg ? 306 : 0) + (eeg ? 60 : 0);
     const Matrix3d R = mriFrame ? Matrix3d(Eigen::Map<const Eigen::Matrix4f>(m_ref.mri_head_t.trans.data()).topLeftCorner<3, 3>().cast<double>()) : Matrix3d::Identity();
-    MNE_COMPARE(static_cast<int>(fwd->sol.data.rows()), nChan);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(fwd->sol.data.extent(0))), nChan);
     MNE_COMPARE(fwd->sol.row_names, StringList(m_ref.sol.row_names.begin() + first, m_ref.sol.row_names.begin() + first + nChan));
     auto check = [&]() {
         for (int i = 0; i < 70; ++i) {
-            MatrixXd ref = m_ref.sol.data.block(first, 3 * m_v1Sel(i), nChan, 3) * R;
+            MatrixXd ref = Eigen::Map<const Eigen::MatrixXd>(m_ref.sol.data.data_handle(), static_cast<Eigen::Index>(m_ref.sol.data.extent(0)), static_cast<Eigen::Index>(m_ref.sol.data.extent(1))).block(first, 3 * m_v1Sel(i), nChan, 3) * R;
             if (fixedOri) {
                 ref = ref * m_ref.src[0].nn.row(m_ref.src[0].vertno[static_cast<std::size_t>(m_v1Sel(i))].value()).cast<double>().transpose();
             }
-            const MatrixXd got = fwd->sol.data.middleCols(ref.cols() * i, ref.cols());
+            const MatrixXd got = Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).middleCols(ref.cols() * i, ref.cols());
             MNE_VERIFY2((got - ref).norm() <= 1e-4 * ref.norm(), std::format("source {} differs by {}", i, (got - ref).norm() / ref.norm()));
         }
     };
     check();
     if (grad) {
-        MNE_COMPARE(static_cast<int>(fwd->sol_grad.data.rows()), nChan);
-        MNE_COMPARE(static_cast<int>(fwd->sol_grad.data.cols()), (fixedOri ? 3 : 9) * 70);
+        MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(fwd->sol_grad.data.extent(0))), nChan);
+        MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(fwd->sol_grad.data.extent(1))), (fixedOri ? 3 : 9) * 70);
     }
     if (fixedOri) {
         // Position derivatives of the normal dipole: dG_d n from the free solution (mne-python kron(fix_rot, eye(3)))
@@ -538,12 +538,12 @@ void TestFwdPython::labelForward_variants()
         free->solname = mne::utf8_from_path(m_dir.file_path("free-for-fixed-fwd.fif"));
         auto freeFwd = std::make_shared<ForwardSolver>(free)->calculateFwd();
         MNE_VERIFY(freeFwd != nullptr);
-        const MatrixXd& dG = freeFwd->sol_grad.data;
+        const Eigen::Map<const Eigen::MatrixXd> dG(freeFwd->sol_grad.data.data_handle(), static_cast<Eigen::Index>(freeFwd->sol_grad.data.extent(0)), static_cast<Eigen::Index>(freeFwd->sol_grad.data.extent(1)));
         for (int i = 0; i < 70; ++i) {
             const Vector3d n = fwd->source_nn.row(i).cast<double>().transpose();
             for (int d = 0; d < 3; ++d) {
                 const VectorXd want = dG.col(9 * i + d) * n(0) + dG.col(9 * i + 3 + d) * n(1) + dG.col(9 * i + 6 + d) * n(2);
-                MNE_VERIFY2((fwd->sol_grad.data.col(3 * i + d) - want).norm() <= 1e-5 * want.norm(),
+                MNE_VERIFY2((Eigen::Map<const Eigen::MatrixXd>(fwd->sol_grad.data.data_handle(), static_cast<Eigen::Index>(fwd->sol_grad.data.extent(0)), static_cast<Eigen::Index>(fwd->sol_grad.data.extent(1))).col(3 * i + d) - want).norm() <= 1e-5 * want.norm(),
                             std::format("source {} derivative {}", i, d));
             }
         }
@@ -596,7 +596,7 @@ void TestFwdPython::sphereForward()
     Vector3d meg;
     Vector3d eeg;
     for (int c = 0; c < 3; ++c) {
-        const VectorXd col = fwd->sol.data.col(3 * source + c);
+        const VectorXd col = Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).col(3 * source + c);
         meg[c] = col.head(306).norm();
         eeg[c] = col.tail(60).norm();
     }
@@ -654,7 +654,7 @@ void TestFwdPython::sphereForward_modelFile()
     s->eeg_model_name = "Three";
     auto fwd = std::make_shared<ForwardSolver>(s)->calculateFwd();
     MNE_VERIFY(fwd != nullptr);
-    MNE_COMPARE(static_cast<int>(fwd->sol.data.rows()), 60);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(fwd->sol.data.extent(0))), 60);
 
     const std::vector<std::pair<int, Vector3d>> refs{
         {28, Vector3d(370.27074684018515, 345.1938826601203, 349.37989001470487)},
@@ -664,7 +664,7 @@ void TestFwdPython::sphereForward_modelFile()
     for (const auto& [source, norms] : refs) {
         Vector3d got;
         for (int c = 0; c < 3; ++c)
-            got[c] = fwd->sol.data.col(3 * source + c).norm();
+            got[c] = Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).col(3 * source + c).norm();
         MNE_VERIFY2((got - norms).cwiseAbs().maxCoeff() < 1e-3 * norms.maxCoeff(),
                     std::format("source {}: {:.10g} {:.10g} {:.10g}", source, got[0], got[1], got[2]));
     }
@@ -711,9 +711,9 @@ void TestFwdPython::ctfCompensatedForward()
     s->checkIntegrity();
     auto fwd = std::make_shared<ForwardSolver>(s)->calculateFwd();
     MNE_VERIFY(fwd != nullptr);
-    MNE_COMPARE(static_cast<int>(fwd->sol.data.rows()), 7);
-    MNE_COMPARE(static_cast<int>(fwd->sol.data.cols()), 6);
-    const double err = (fwd->sol.data - ref).norm() / ref.norm();
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(fwd->sol.data.extent(0))), 7);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(fwd->sol.data.extent(1))), 6);
+    const double err = (Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))) - ref).norm() / ref.norm();
     MNE_VERIFY2(err < 1e-4, std::format("gain differs from mne-python by {}", err));
 
     // Compensated position derivatives (fwd_comp_field_grad): column 9 s + 3 c + d is dG_c / dr_d of
@@ -726,7 +726,7 @@ void TestFwdPython::ctfCompensatedForward()
             for (int c = 0; c < 18; ++c)
                 in >> refGrad(r, c);
     }
-    const MatrixXd& dG = fwd->sol_grad.data;
+    const Eigen::Map<const Eigen::MatrixXd> dG(fwd->sol_grad.data.data_handle(), static_cast<Eigen::Index>(fwd->sol_grad.data.extent(0)), static_cast<Eigen::Index>(fwd->sol_grad.data.extent(1)));
     MNE_COMPARE(static_cast<int>(dG.cols()), 18);
     const double gradErr = (dG - refGrad).norm() / refGrad.norm();
     MNE_VERIFY2(gradErr < 1e-3, std::format("gradient differs by {}", gradErr));
@@ -735,7 +735,7 @@ void TestFwdPython::ctfCompensatedForward()
     s->compute_grad = false;
     auto vecFwd = std::make_shared<ForwardSolver>(s)->calculateFwd();
     MNE_VERIFY(vecFwd != nullptr);
-    const double vecErr = (vecFwd->sol.data - ref).norm() / ref.norm();
+    const double vecErr = (Eigen::Map<const Eigen::MatrixXd>(vecFwd->sol.data.data_handle(), static_cast<Eigen::Index>(vecFwd->sol.data.extent(0)), static_cast<Eigen::Index>(vecFwd->sol.data.extent(1))) - ref).norm() / ref.norm();
     MNE_VERIFY2(vecErr < 1e-4, std::format("vector-field gain differs by {}", vecErr));
 
     // The BEM takes the single-orientation path (fwd_comp_field); mne-python on the one-layer BEM of the fixture.
@@ -758,7 +758,7 @@ void TestFwdPython::ctfCompensatedForward()
     MNE_VERIFY(std::filesystem::copy_file(MNE_FWD_DATA_DIR "/one-layer-bem.fif", bemDir.file_path("one-layer-bem-sol.fif"), copyError));
     auto bemFwd = std::make_shared<ForwardSolver>(s)->calculateFwd();
     MNE_VERIFY(bemFwd != nullptr);
-    const double bemErr = (bemFwd->sol.data - bemRef).norm() / bemRef.norm();
+    const double bemErr = (Eigen::Map<const Eigen::MatrixXd>(bemFwd->sol.data.data_handle(), static_cast<Eigen::Index>(bemFwd->sol.data.extent(0)), static_cast<Eigen::Index>(bemFwd->sol.data.extent(1))) - bemRef).norm() / bemRef.norm();
     MNE_VERIFY2(bemErr < 1e-3, std::format("BEM gain differs from mne-python by {}", bemErr));
 }
 

@@ -136,10 +136,10 @@ int main(int argc, char* argv[])
         return parser.fail(fwd0Read.error());
     }
     Forward& fwd0 = *fwd0Read;
-    Log::info("  [1] {}: {} channels x {} lead-field columns (weight={:.4f})", fwdFiles[0], static_cast<int>(fwd0.sol.data.rows()), static_cast<int>(fwd0.sol.data.cols()), weights[0]);
+    Log::info("  [1] {}: {} channels x {} lead-field columns (weight={:.4f})", fwdFiles[0], static_cast<int>(static_cast<Eigen::Index>(fwd0.sol.data.extent(0))), static_cast<int>(static_cast<Eigen::Index>(fwd0.sol.data.extent(1))), weights[0]);
 
-    const auto nChan = static_cast<int>(fwd0.sol.data.rows());
-    const auto nColumns = static_cast<int>(fwd0.sol.data.cols());
+    const auto nChan = static_cast<int>(static_cast<Eigen::Index>(fwd0.sol.data.extent(0)));
+    const auto nColumns = static_cast<int>(static_cast<Eigen::Index>(fwd0.sol.data.extent(1)));
 
     // Weighted sum
     fwd0.sol.data *= weights[0];
@@ -152,8 +152,8 @@ int main(int argc, char* argv[])
         }
         Forward& fwdi = *fwdiRead;
 
-        if (fwdi.sol.data.rows() != nChan || fwdi.sol.data.cols() != nColumns) {
-            return parser.fail("format", std::format("Forward solution dimension mismatch in {}: {}x{} vs {}x{}", fwdFiles[i], static_cast<int>(fwdi.sol.data.rows()), static_cast<int>(fwdi.sol.data.cols()), nChan, nColumns));
+        if (static_cast<Eigen::Index>(fwdi.sol.data.extent(0)) != nChan || static_cast<Eigen::Index>(fwdi.sol.data.extent(1)) != nColumns) {
+            return parser.fail("format", std::format("Forward solution dimension mismatch in {}: {}x{} vs {}x{}", fwdFiles[i], static_cast<int>(static_cast<Eigen::Index>(fwdi.sol.data.extent(0))), static_cast<int>(static_cast<Eigen::Index>(fwdi.sol.data.extent(1))), nChan, nColumns));
         }
 
         // Matching matrix sizes alone do not establish channel order, source identity or orientation.
@@ -165,7 +165,7 @@ int main(int argc, char* argv[])
                 return parser.fail("format", std::format("Source vertex mismatch in {}.", fwdFiles[i]));
             }
         }
-        if (fwdi.sol_grad.data.rows() != fwd0.sol_grad.data.rows() || fwdi.sol_grad.data.cols() != fwd0.sol_grad.data.cols() || fwdi.sol_grad.row_names != fwd0.sol_grad.row_names) {
+        if (static_cast<Eigen::Index>(fwdi.sol_grad.data.extent(0)) != static_cast<Eigen::Index>(fwd0.sol_grad.data.extent(0)) || static_cast<Eigen::Index>(fwdi.sol_grad.data.extent(1)) != static_cast<Eigen::Index>(fwd0.sol_grad.data.extent(1)) || fwdi.sol_grad.row_names != fwd0.sol_grad.row_names) {
             return parser.fail("format", std::format("Gradient mismatch in {}.", fwdFiles[i]));
         }
 
@@ -178,7 +178,7 @@ int main(int argc, char* argv[])
     Log::info("Averaged forward solution: {} channels x {} lead-field columns", nChan, nColumns);
 
     // Write averaged forward solution
-    if (!fwd0.sol.data.allFinite() || !fwd0.sol_grad.data.allFinite()) {
+    if (!Eigen::Map<const Eigen::MatrixXd>(fwd0.sol.data.data_handle(), static_cast<Eigen::Index>(fwd0.sol.data.extent(0)), static_cast<Eigen::Index>(fwd0.sol.data.extent(1))).allFinite() || !Eigen::Map<const Eigen::MatrixXd>(fwd0.sol_grad.data.data_handle(), static_cast<Eigen::Index>(fwd0.sol_grad.data.extent(0)), static_cast<Eigen::Index>(fwd0.sol_grad.data.extent(1))).allFinite()) {
         return parser.fail("format", "The averaged forward solution contains non-finite values.");
     }
 
@@ -190,7 +190,7 @@ int main(int argc, char* argv[])
     parser.print_result(JSONObject{{"file", outFile},
                                    {"channels", fwd0.nchan},
                                    {"sources", fwd0.nsource},
-                                   {"lead_field_columns", static_cast<int>(fwd0.sol.data.cols())},
+                                   {"lead_field_columns", static_cast<int>(static_cast<Eigen::Index>(fwd0.sol.data.extent(1)))},
                                    {"fiff_coord_frame", fwd0.coord_frame},
                                    {"fixed_orientation", fwd0.isFixedOrient()},
                                    {"gradients", !fwd0.sol_grad.empty()},

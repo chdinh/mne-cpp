@@ -138,7 +138,7 @@ int main()
 
     // The channels: MEG first, then EEG, bad channels included, as mne.make_forward_solution keeps them
     const JSONArray channels = oracle["channels"].to_array();
-    CHECK(fwd->sol.data.rows() == static_cast<Eigen::Index>(channels.size()));
+    CHECK(static_cast<Eigen::Index>(fwd->sol.data.extent(0)) == static_cast<Eigen::Index>(channels.size()));
     CHECK(fwd->sol.row_names.size() == channels.size());
     for (std::size_t c = 0; c < channels.size() && c < fwd->sol.row_names.size(); ++c) {
         CHECK(fwd->sol.row_names[c] == channels.at(c).to_std_string());
@@ -175,10 +175,10 @@ int main()
         CHECK(differing == 0);
     }
     CHECK(fwd->nsource == static_cast<int>(sources.size()));
-    CHECK(fwd->sol.data.cols() == 3 * static_cast<Eigen::Index>(sources.size()));
+    CHECK(static_cast<Eigen::Index>(fwd->sol.data.extent(1)) == 3 * static_cast<Eigen::Index>(sources.size()));
     CHECK(fwd->coord_frame == FIFFV_COORD_HEAD);
     CHECK(fwd->source_ori == FIFFV_MNE_FREE_ORI);
-    if (fwd->sol.data.cols() != 3 * static_cast<Eigen::Index>(sources.size()) || fwd->sol.data.rows() != static_cast<Eigen::Index>(channels.size())) {
+    if (static_cast<Eigen::Index>(fwd->sol.data.extent(1)) != 3 * static_cast<Eigen::Index>(sources.size()) || static_cast<Eigen::Index>(fwd->sol.data.extent(0)) != static_cast<Eigen::Index>(channels.size())) {
         return 1;
     }
 
@@ -190,7 +190,7 @@ int main()
     double worstEeg = 0.0;
     for (std::size_t i = 0; i < normMeg.size(); ++i) {
         const Eigen::Index s = static_cast<Eigen::Index>(i) * every;
-        const auto block = fwd->sol.data.middleCols(3 * s, 3);
+        const auto block = Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).middleCols(3 * s, 3);
         worstMeg = std::max(worstMeg, std::abs(block.topRows(nmeg).norm() - normMeg[i]) / normMeg[i]);
         worstEeg = std::max(worstEeg, std::abs(block.bottomRows(block.rows() - nmeg).norm() - normEeg[i]) / normEeg[i]);
     }
@@ -216,7 +216,7 @@ int main()
         for (int k = 0; k < 3; ++k) {
             const std::vector<double> values = doubles_of(gain.at(static_cast<std::size_t>(k)));
             const Eigen::VectorXd reference = Eigen::Map<const Eigen::VectorXd>(values.data(), static_cast<Eigen::Index>(values.size()));
-            const Eigen::VectorXd got = fwd->sol.data.col(3 * s + k);
+            const Eigen::VectorXd got = Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).col(3 * s + k);
             worstColumnMeg = std::max(worstColumnMeg, relative_difference(got.head(nmeg), reference.head(nmeg)));
             worstColumnEeg = std::max(worstColumnEeg, relative_difference(got.tail(got.size() - nmeg), reference.tail(reference.size() - nmeg)));
         }
@@ -234,9 +234,9 @@ int main()
         given->mri_head_t = *mriHead;
         CHECK(given->checkIntegrity());
         std::unique_ptr<Forward> same = ForwardSolver(given).calculateFwd();
-        CHECK(same != nullptr && same->sol.data.rows() == fwd->sol.data.rows() && same->sol.data.cols() == fwd->sol.data.cols());
-        if (same && same->sol.data.cols() == fwd->sol.data.cols() && same->sol.data.rows() == fwd->sol.data.rows()) {
-            const double difference = (same->sol.data - fwd->sol.data).cwiseAbs().maxCoeff();
+        CHECK(same != nullptr && static_cast<Eigen::Index>(same->sol.data.extent(0)) == static_cast<Eigen::Index>(fwd->sol.data.extent(0)) && static_cast<Eigen::Index>(same->sol.data.extent(1)) == static_cast<Eigen::Index>(fwd->sol.data.extent(1)));
+        if (same && static_cast<Eigen::Index>(same->sol.data.extent(1)) == static_cast<Eigen::Index>(fwd->sol.data.extent(1)) && static_cast<Eigen::Index>(same->sol.data.extent(0)) == static_cast<Eigen::Index>(fwd->sol.data.extent(0))) {
+            const double difference = Eigen::Map<const Eigen::MatrixXd>((same->sol.data - fwd->sol.data).data_handle(), static_cast<Eigen::Index>((same->sol.data - fwd->sol.data).extent(0)), static_cast<Eigen::Index>((same->sol.data - fwd->sol.data).extent(1))).cwiseAbs().maxCoeff();
             std::printf("transform in memory: largest gain difference %.2e\n", difference);
             CHECK(difference == 0.0);
         }

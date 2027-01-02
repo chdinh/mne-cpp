@@ -95,8 +95,8 @@ int main(int argc, char* argv[])
     const std::size_t directions = fwd.isFixedOrient() ? 1 : 3;
     const auto allVertices = fwd.src.all_vertices();
     if (nSourcePoints <= 0 || std::ssize(allVertices) != nSourcePoints || fwd.source_rr.rows() != nSourcePoints ||
-        !fwd.source_rr.allFinite() || static_cast<std::size_t>(gain.cols()) != directions * static_cast<std::size_t>(nSourcePoints) ||
-        std::ssize(fwd.sol.row_names) != gain.rows() || !gain.allFinite())
+        !fwd.source_rr.allFinite() || static_cast<std::size_t>(static_cast<Eigen::Index>(gain.extent(1))) != directions * static_cast<std::size_t>(nSourcePoints) ||
+        std::ssize(fwd.sol.row_names) != static_cast<Eigen::Index>(gain.extent(0)) || !Eigen::Map<const Eigen::MatrixXd>(gain.data_handle(), static_cast<Eigen::Index>(gain.extent(0)), static_cast<Eigen::Index>(gain.extent(1))).allFinite())
         return parser.fail("format", "Forward gain, channel names and source geometry must agree.");
     if (method != "norm" && method != "svd")
         return parser.fail("usage", std::format("Unknown method: {} (use 'norm' or 'svd')", method));
@@ -107,7 +107,7 @@ int main(int argc, char* argv[])
     for (const std::string candidate : {"grad", "mag", "eeg"}) {
         if (!kind.empty() && candidate != kind)
             continue;
-        for (int i = 0; i < gain.rows(); ++i) {
+        for (int i = 0; i < static_cast<Eigen::Index>(gain.extent(0)); ++i) {
             const auto& name = fwd.sol.row_names[i];
             const int channel = fwd.info.channelIndex(name);
             if (channel < 0)
@@ -131,7 +131,7 @@ int main(int argc, char* argv[])
         double energy = 0;
         for (std::size_t k = 0; k < directions; ++k)
             for (std::size_t i = 0; i < rows.size(); ++i) {
-                const double value = gain(rows[i], directions * s + k);
+                const double value = gain[rows[i], directions * s + k];
                 block[i, k] = value;
                 energy += value * value;
             }

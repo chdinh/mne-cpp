@@ -161,14 +161,14 @@ void TestFwdForward::computeForward()
     MNE_VERIFY(m_pFwdMEGEEGRead->sol.ncol == m_pFwdMEGEEGRef->sol.ncol);
     MNE_VERIFY(sameChannels(m_pFwdMEGEEGRead->sol.row_names, m_pFwdMEGEEGRef->sol.row_names));
     MNE_VERIFY(m_pFwdMEGEEGRead->sol.col_names == m_pFwdMEGEEGRef->sol.col_names);
-    for (Eigen::Index r = 0; r < m_pFwdMEGEEGRead->sol.data.rows(); ++r) {
-        MNE_VERIFY(m_pFwdMEGEEGRead->sol.data.row(r).isApprox(m_pFwdMEGEEGRef->sol.data.row(r), 0.0001));
+    for (Eigen::Index r = 0; r < static_cast<Eigen::Index>(m_pFwdMEGEEGRead->sol.data.extent(0)); ++r) {
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(m_pFwdMEGEEGRead->sol.data.data_handle(), static_cast<Eigen::Index>(m_pFwdMEGEEGRead->sol.data.extent(0)), static_cast<Eigen::Index>(m_pFwdMEGEEGRead->sol.data.extent(1))).row(r).isApprox(Eigen::Map<const Eigen::MatrixXd>(m_pFwdMEGEEGRef->sol.data.data_handle(), static_cast<Eigen::Index>(m_pFwdMEGEEGRef->sol.data.extent(0)), static_cast<Eigen::Index>(m_pFwdMEGEEGRef->sol.data.extent(1))).row(r), 0.0001));
     }
 
     // sol_grad may not be present in the forward solution files
     if (m_pFwdMEGEEGRead->sol_grad.nrow > 0 && m_pFwdMEGEEGRef->sol_grad.nrow > 0) {
-        for (Eigen::Index r = 0; r < m_pFwdMEGEEGRead->sol_grad.data.rows(); ++r) {
-            MNE_VERIFY(m_pFwdMEGEEGRead->sol_grad.data.row(r).isApprox(m_pFwdMEGEEGRef->sol_grad.data.row(r), 0.0001));
+        for (Eigen::Index r = 0; r < static_cast<Eigen::Index>(m_pFwdMEGEEGRead->sol_grad.data.extent(0)); ++r) {
+            MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(m_pFwdMEGEEGRead->sol_grad.data.data_handle(), static_cast<Eigen::Index>(m_pFwdMEGEEGRead->sol_grad.data.extent(0)), static_cast<Eigen::Index>(m_pFwdMEGEEGRead->sol_grad.data.extent(1))).row(r).isApprox(Eigen::Map<const Eigen::MatrixXd>(m_pFwdMEGEEGRef->sol_grad.data.data_handle(), static_cast<Eigen::Index>(m_pFwdMEGEEGRef->sol_grad.data.extent(0)), static_cast<Eigen::Index>(m_pFwdMEGEEGRef->sol_grad.data.extent(1))).row(r), 0.0001));
         }
     }
 

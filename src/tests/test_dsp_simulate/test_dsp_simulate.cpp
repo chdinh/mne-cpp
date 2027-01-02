@@ -215,7 +215,8 @@ public:
         const int nTimes = 50;
 
         Forward fwd;
-        fwd.sol.data = MatrixXd::Random(nChan, nSrc);
+        const MatrixXd gain = MatrixXd::Random(nChan, nSrc);
+        fwd.sol.data = mne::to_matrix(mne::MatrixView<const double>(gain.data(), nChan, nSrc));
 
         // Create source estimate
         VectorXi verts(nSrc);
@@ -250,7 +251,8 @@ public:
         const int nTimes = 4;
 
         Forward fwd;
-        fwd.sol.data = MatrixXd::Identity(nChan, nSrc).block(0, 0, nChan, nSrc);
+        const MatrixXd gain = MatrixXd::Identity(nChan, nSrc);
+        fwd.sol.data = mne::to_matrix(mne::MatrixView<const double>(gain.data(), nChan, nSrc));
         // G = [[1,0],[0,1],[0,0]]
 
         VectorXi verts(nSrc);
@@ -288,7 +290,8 @@ public:
         const int nTimes = 100;
 
         Forward fwd;
-        fwd.sol.data = MatrixXd::Random(nChan, nSrc) * 0.1;
+        const MatrixXd gain = MatrixXd::Random(nChan, nSrc) * 0.1;
+        fwd.sol.data = mne::to_matrix(mne::MatrixView<const double>(gain.data(), nChan, nSrc));
 
         VectorXi verts(nSrc);
         for (int i = 0; i < nSrc; ++i)
@@ -358,7 +361,7 @@ public:
         cov.data = (a.transpose() * a).cwiseProduct(scale * scale.transpose());
 
         Forward fwd;
-        fwd.sol.data = MatrixXd::Zero(nChan, 1);
+        fwd.sol.data = mne::Matrix<double>(static_cast<std::size_t>(nChan), static_cast<std::size_t>(1));
         const SourceEstimate stc(MatrixXd::Zero(1, nTimes), {VertexIndex(0)}, 0.0f, 0.001f);
 
         const Evoked evoked = simulate_evoked(fwd, stc, info, cov, nave, 7);

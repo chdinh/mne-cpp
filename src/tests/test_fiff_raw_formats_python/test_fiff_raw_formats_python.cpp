@@ -329,7 +329,7 @@ void TestFiffRawFormatsPython::projectsAcrossSkip()
     MNE_VERIFY(mne);
     const auto avref = detail::average_eeg_reference(mne->info.chs);
     MNE_VERIFY(avref);
-    Matrix<double> projector;
+    mne::Matrix<double> projector;
     MNE_COMPARE(Projection::make_projector({*avref}, mne->ch_names, projector), 1);
     mne->proj = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1)));
 

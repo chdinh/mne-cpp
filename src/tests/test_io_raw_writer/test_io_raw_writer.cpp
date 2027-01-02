@@ -652,7 +652,7 @@ void TestIoRawWriter::readsTimeWindows()
     };
 
     // Sample numbers above 2^24 are not exact as float: the window began and ended one sample off
-    Raw late = make_recording(1000);
+    Raw late = mne::test::make_recording(1000);
     late.first_samp = 20'000'000;
     late.last_samp = late.first_samp + 999;
     MNE_VERIFY(window(late, 20000.001, 20000.011) == std::pair(20'000'001L, 20'000'011L));
@@ -660,7 +660,7 @@ void TestIoRawWriter::readsTimeWindows()
     MNE_VERIFY(window(late, 20000.0014, 20000.0106) == std::pair(20'000'001L, 20'000'011L)); // every sample touched
 
     // Times computed in float, as info.sfreq is, still mean the sample they were computed from
-    Raw early = make_recording(3500);
+    Raw early = mne::test::make_recording(3500);
     early.info.sfreq = 600.614990234375f;
     for (const int sample : {500, 601, 1777, 3999}) {
         const float time = static_cast<float>(sample) / early.info.sfreq;
@@ -668,7 +668,7 @@ void TestIoRawWriter::readsTimeWindows()
     }
 
     // Windows are cut at the ends of the recording; one that misses it is refused, not replaced by all of it
-    const Raw raw = make_recording(1000); // 0.5 s to 1.499 s
+    const Raw raw = mne::test::make_recording(1000); // 0.5 s to 1.499 s
     MNE_VERIFY(window(raw, 0.0, 0.51) == std::pair(500L, 510L));
     MNE_VERIFY(window(raw, 1.49, 60.0) == std::pair(1490L, 1499L));
     MNE_VERIFY(window(raw, -1.0, 1e12) == std::pair(500L, 1499L));
@@ -686,7 +686,7 @@ void TestIoRawWriter::writesTheLastSample()
         mne::TemporaryDirectory directory;
         const auto path = directory.file_path("blocks_raw.fif");
         FIFFFile file;
-        file.raw.push_back(std::make_shared<Raw>(make_recording(samples)));
+        file.raw.push_back(std::make_shared<Raw>(mne::test::make_recording(samples)));
         const Raw& raw = *file.raw.front();
         MNE_VERIFY(file.write_raw(path, 0));
         const auto copy = read_raw_fif(path);

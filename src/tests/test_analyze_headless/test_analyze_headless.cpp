@@ -575,7 +575,7 @@ void check_cookbook(ControlClient& client, const std::filesystem::path& sample, 
             for (std::size_t k = 0; k < 3; ++k) {
                 const std::vector<double> values = doubles_of(column["gain"].to_array().at(k));
                 const Eigen::VectorXd reference = Eigen::Map<const Eigen::VectorXd>(values.data(), std::ssize(values));
-                const Eigen::VectorXd got = fwd->sol.data.col(3 * source + static_cast<Eigen::Index>(k));
+                const Eigen::VectorXd got = Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).col(3 * source + static_cast<Eigen::Index>(k));
                 if (got.size() != reference.size()) {
                     CHECK(false);
                     continue;
@@ -584,12 +584,12 @@ void check_cookbook(ControlClient& client, const std::filesystem::path& sample, 
                 worst = std::max(worst, (got.tail(got.size() - nmeg) - reference.tail(got.size() - nmeg)).cwiseAbs().maxCoeff() / reference.tail(got.size() - nmeg).cwiseAbs().maxCoeff());
             }
         }
-        std::printf("forward step: %lld x %lld gain, columns of %zu sources to %.1e of the largest entry of MNE-Python's\n", static_cast<long long>(fwd->sol.data.rows()),
-                    static_cast<long long>(fwd->sol.data.cols()), forwardOracle["columns"].to_array().size(), worst);
+        std::printf("forward step: %lld x %lld gain, columns of %zu sources to %.1e of the largest entry of MNE-Python's\n", static_cast<long long>(static_cast<Eigen::Index>(fwd->sol.data.extent(0))),
+                    static_cast<long long>(static_cast<Eigen::Index>(fwd->sol.data.extent(1))), forwardOracle["columns"].to_array().size(), worst);
         CHECK(worst < 2e-5);
         // The norms of the MEG and of the EEG gain the result gives are those of the file
-        const double megNorm = fwd->sol.data.topRows(nmeg).norm();
-        const double eegNorm = fwd->sol.data.bottomRows(fwd->sol.data.rows() - nmeg).norm();
+        const double megNorm = Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).topRows(nmeg).norm();
+        const double eegNorm = Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).bottomRows(static_cast<Eigen::Index>(fwd->sol.data.extent(0)) - nmeg).norm();
         CHECK(near(fwdResult["gain_norm"]["meg"].to_double(), megNorm, 1e-6 * megNorm) && near(fwdResult["gain_norm"]["eeg"].to_double(), eegNorm, 1e-6 * eegNorm));
     }
 

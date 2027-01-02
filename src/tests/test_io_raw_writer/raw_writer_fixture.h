@@ -75,7 +75,7 @@ public:
             data = m_data.middleCols(first, count);
         } else {
             data.resize(sel.size(), count);
-            for (Eigen::Index i = 0; i < sel.size(); ++i) {
+            for (Eigen::Index i = 0; i < std::ssize(sel); ++i) {
                 data.row(i) = m_data.row(sel[i]).segment(first, count);
             }
         }

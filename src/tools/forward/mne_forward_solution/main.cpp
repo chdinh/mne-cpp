@@ -236,7 +236,7 @@ int main(int argc, char* argv[])
 
     ForwardSolver computer(settings);
     auto fwdSolution = computer.calculateFwd();
-    if (!fwdSolution || fwdSolution->nsource <= 0 || fwdSolution->nchan <= 0 || fwdSolution->sol.data.rows() != fwdSolution->nchan || fwdSolution->sol.data.cols() != static_cast<std::int64_t>(fwdSolution->nsource) * (fwdSolution->isFixedOrient() ? 1 : 3) || !fwdSolution->sol.data.allFinite() || !fwdSolution->sol_grad.data.allFinite()) {
+    if (!fwdSolution || fwdSolution->nsource <= 0 || fwdSolution->nchan <= 0 || static_cast<Eigen::Index>(fwdSolution->sol.data.extent(0)) != fwdSolution->nchan || static_cast<Eigen::Index>(fwdSolution->sol.data.extent(1)) != static_cast<std::int64_t>(fwdSolution->nsource) * (fwdSolution->isFixedOrient() ? 1 : 3) || !Eigen::Map<const Eigen::MatrixXd>(fwdSolution->sol.data.data_handle(), static_cast<Eigen::Index>(fwdSolution->sol.data.extent(0)), static_cast<Eigen::Index>(fwdSolution->sol.data.extent(1))).allFinite() || !Eigen::Map<const Eigen::MatrixXd>(fwdSolution->sol_grad.data.data_handle(), static_cast<Eigen::Index>(fwdSolution->sol_grad.data.extent(0)), static_cast<Eigen::Index>(fwdSolution->sol_grad.data.extent(1))).allFinite()) {
         return parser.fail("computation", "The forward solution could not be computed.");
     }
 
@@ -247,7 +247,7 @@ int main(int argc, char* argv[])
     parser.print_result(JSONObject{{"file", settings->solname},
                                    {"channels", fwdSolution->nchan},
                                    {"sources", fwdSolution->nsource},
-                                   {"lead_field_columns", static_cast<int>(fwdSolution->sol.data.cols())},
+                                   {"lead_field_columns", static_cast<int>(static_cast<Eigen::Index>(fwdSolution->sol.data.extent(1)))},
                                    {"fiff_coord_frame", fwdSolution->coord_frame},
                                    {"fixed_orientation", fwdSolution->isFixedOrient()},
                                    {"gradients", !fwdSolution->sol_grad.empty()}});

@@ -75,7 +75,7 @@ MatrixXd makeLeadField()
 Forward makeForward(const MatrixXd& G)
 {
     Forward fwd;
-    fwd.sol.data = G;
+    fwd.sol.data = mne::to_matrix(mne::MatrixView<const double>(G.data(), static_cast<std::size_t>(G.rows()), static_cast<std::size_t>(G.cols())));
     fwd.sol.nrow = static_cast<int>(G.rows());
     fwd.sol.ncol = static_cast<int>(G.cols());
     fwd.nsource = kSources;

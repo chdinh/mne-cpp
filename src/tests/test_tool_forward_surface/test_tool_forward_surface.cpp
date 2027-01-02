@@ -1108,24 +1108,24 @@ void TestToolForwardSurface::compareForward(const std::string& made, const std::
     auto ref = mne::Forward::read(fsPath(reference));
     MNE_VERIFY(ref.has_value());
     MNE_COMPARE(fwd->nsource, ref->nsource);
-    MNE_COMPARE(fwd->sol.data.rows(), ref->sol.data.rows());
+    MNE_COMPARE(static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(ref->sol.data.extent(0)));
     MNE_VERIFY(fwd->sol.row_names == ref->sol.row_names);
 
     // MNE-Python's free solution, or its component along the source normals (0, 0, 1) for a fixed one
-    Eigen::MatrixXd expected = ref->sol.data;
+    Eigen::MatrixXd expected = Eigen::Map<const Eigen::MatrixXd>(ref->sol.data.data_handle(), static_cast<Eigen::Index>(ref->sol.data.extent(0)), static_cast<Eigen::Index>(ref->sol.data.extent(1)));
     if (fixed) {
-        expected.resize(ref->sol.data.rows(), ref->nsource);
+        expected.resize(static_cast<Eigen::Index>(ref->sol.data.extent(0)), ref->nsource);
         for (int k = 0; k < ref->nsource; ++k)
-            expected.col(k) = ref->sol.data.col(3 * k + 2);
+            expected.col(k) = Eigen::Map<const Eigen::MatrixXd>(ref->sol.data.data_handle(), static_cast<Eigen::Index>(ref->sol.data.extent(0)), static_cast<Eigen::Index>(ref->sol.data.extent(1))).col(3 * k + 2);
     }
     // MEG in the sphere is exact (1e-5 of the row maximum); EEG uses fitted Berg dipoles, which MNE-C and MNE-Python
     // fit with different optimisers, so it agrees to 3e-3
-    MNE_COMPARE(fwd->sol.data.cols(), expected.cols());
+    MNE_COMPARE(static_cast<Eigen::Index>(fwd->sol.data.extent(1)), expected.cols());
     for (Eigen::Index r = 0; r < expected.rows(); ++r) {
         const std::string& name = ref->sol.row_names[static_cast<std::size_t>(r)];
         const double tolerance = name.starts_with("EEG") ? 3e-3 : 1e-5;
         const double scale = expected.row(r).cwiseAbs().maxCoeff();
-        MNE_VERIFY2((fwd->sol.data.row(r) - expected.row(r)).cwiseAbs().maxCoeff() < tolerance * scale, name.c_str());
+        MNE_VERIFY2((Eigen::Map<const Eigen::MatrixXd>(fwd->sol.data.data_handle(), static_cast<Eigen::Index>(fwd->sol.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(1))).row(r) - expected.row(r)).cwiseAbs().maxCoeff() < tolerance * scale, name.c_str());
     }
 }
 
@@ -1148,8 +1148,8 @@ void TestToolForwardSurface::testForwardSolution()
     compareForward(fixed, dataFile("fwd_a-fwd.fif"), true);
     auto fwd = mne::Forward::read(fsPath(fixed));
     MNE_VERIFY(fwd.has_value());
-    MNE_COMPARE(fwd->sol_grad.data.rows(), fwd->sol.data.rows());
-    MNE_COMPARE(fwd->sol_grad.data.cols(), 3 * fwd->nsource);
+    MNE_COMPARE(static_cast<Eigen::Index>(fwd->sol_grad.data.extent(0)), static_cast<Eigen::Index>(fwd->sol.data.extent(0)));
+    MNE_COMPARE(static_cast<Eigen::Index>(fwd->sol_grad.data.extent(1)), 3 * fwd->nsource);
 }
 
 //=============================================================================================================
@@ -1222,8 +1222,8 @@ void TestToolForwardSurface::testAverageForward()
     const auto gradMean = mne::Forward::read(fsPath(combined));
     MNE_VERIFY(gradA && gradB && gradMean);
     MNE_VERIFY(!gradA->sol_grad.empty());
-    MNE_VERIFY(!gradA->sol_grad.data.isApprox(gradB->sol_grad.data, 1e-5));
-    MNE_VERIFY(gradMean->sol_grad.data.isApprox(0.25 * gradA->sol_grad.data + 0.75 * gradB->sol_grad.data, 1e-7));
+    MNE_VERIFY(!mne::is_approx(gradA->sol_grad.data, gradB->sol_grad.data, 1e-5));
+    MNE_VERIFY(mne::is_approx(gradMean->sol_grad.data, 0.25 * gradA->sol_grad.data + 0.75 * gradB->sol_grad.data, 1e-7));
 
     // A fixed-orientation solution has other dimensions
     const std::string fixed = mne::utf8_from_path(m_tempDir.file_path("avg-fixed-fwd.fif"));

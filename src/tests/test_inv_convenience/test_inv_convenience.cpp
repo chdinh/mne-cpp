@@ -226,7 +226,7 @@ public:
         fwd.source_ori = FIFFV_MNE_FREE_ORI;
         fwd.nchan = 1;
         fwd.nsource = 8;
-        fwd.sol.data = MatrixXd::Ones(1, 24);
+        fwd.sol.data = mne::filled_matrix<double>(1, 24, 1.0);
         fwd.sol.nrow = 1;
         fwd.sol.ncol = 24;
         fwd.source_rr = MatrixX3f::Zero(8, 3);
@@ -253,7 +253,7 @@ public:
         InverseOperator inv;
         inv.source_ori = fwd.source_ori;
         inv.src = fwd.src;
-        inv.getKernel() = fwd.sol.data.transpose();
+        inv.getKernel() = Eigen::Map<const MatrixXd>(fwd.sol.data.data_handle(), static_cast<Index>(fwd.sol.data.extent(0)), static_cast<Index>(fwd.sol.data.extent(1))).transpose();
 
         // Identical rows still have real members under singleton repair. Vertex zero is not a source.
         ScopedLogCapture capture;
@@ -287,16 +287,16 @@ public:
         MNE_COMPARE(D.size(), 0);
         MNE_VERIFY(capture.contains(Log::Level::Critical, "outside the annotation"));
         capture.clear();
-        MNE_COMPARE(inv.cluster_kernel(truncated, 2, inverseD), fwd.sol.data);
+        MNE_COMPARE(inv.cluster_kernel(truncated, 2, inverseD), (MatrixXd(Eigen::Map<const MatrixXd>(fwd.sol.data.data_handle(), static_cast<Index>(fwd.sol.data.extent(0)), static_cast<Index>(fwd.sol.data.extent(1))))));
         MNE_COMPARE(inverseD.size(), 0);
         MNE_VERIFY(capture.contains(Log::Level::Critical, "outside the annotation"));
         capture.clear();
 
         // Only the right fit fails: its squared distances overflow for every start. Do not retain the left
         // clusters or a previously successful operator. The full input data must survive in both paths.
-        fwd.sol.data.rightCols(12).setConstant(1e200);
-        fwd.sol.data.rightCols(6).setConstant(-1e200);
-        inv.getKernel() = fwd.sol.data.transpose();
+        Eigen::Map<Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))).rightCols(12).setConstant(1e200);
+        Eigen::Map<Eigen::MatrixXd>(fwd.sol.data.data_handle(), static_cast<Eigen::Index>(fwd.sol.data.extent(0)), static_cast<Eigen::Index>(fwd.sol.data.extent(1))).rightCols(6).setConstant(-1e200);
+        inv.getKernel() = Eigen::Map<const MatrixXd>(fwd.sol.data.data_handle(), static_cast<Index>(fwd.sol.data.extent(0)), static_cast<Index>(fwd.sol.data.extent(1))).transpose();
         const Forward failed = fwd.cluster_forward_solution(atlas, 4, D, Covariance(), Info(), "sqeuclidean");
         MNE_VERIFY(!failed.isClustered());
         MNE_COMPARE(failed.nsource, 8);
@@ -304,7 +304,7 @@ public:
         MNE_COMPARE(D.size(), 0);
         MNE_VERIFY(capture.contains(Log::Level::Warning, "cortex"));
         const MatrixXd failedKernel = inv.cluster_kernel(atlas, 4, inverseD, "sqeuclidean");
-        MNE_COMPARE(failedKernel, fwd.sol.data);
+        MNE_COMPARE(failedKernel, (MatrixXd(Eigen::Map<const MatrixXd>(fwd.sol.data.data_handle(), static_cast<Index>(fwd.sol.data.extent(0)), static_cast<Index>(fwd.sol.data.extent(1))))));
         MNE_COMPARE(inverseD.size(), 0);
         MNE_VERIFY(capture.contains(Log::Level::Critical, "cortex"));
 
@@ -345,7 +345,7 @@ public:
         fwd.source_ori = FIFFV_MNE_FREE_ORI;
         fwd.nchan = 1;
         fwd.nsource = 4;
-        fwd.sol.data = MatrixXd::Ones(1, 12);
+        fwd.sol.data = mne::filled_matrix<double>(1, 12, 1.0);
         fwd.sol.nrow = 1;
         fwd.sol.ncol = 12;
         SourceSpaceHemisphere right;
@@ -368,7 +368,7 @@ public:
         InverseOperator inv;
         inv.source_ori = fwd.source_ori;
         inv.src = fwd.src;
-        inv.getKernel() = fwd.sol.data.transpose();
+        inv.getKernel() = Eigen::Map<const MatrixXd>(fwd.sol.data.data_handle(), static_cast<Index>(fwd.sol.data.extent(0)), static_cast<Index>(fwd.sol.data.extent(1))).transpose();
         ScopedLogCapture capture;
         MNE_VERIFY(inv.cluster_kernel(atlas, 2, D).cols() > 0 && D.cols() > 0);
         MNE_VERIFY(!capture.contains(Log::Level::Critical, "outside the annotation"));

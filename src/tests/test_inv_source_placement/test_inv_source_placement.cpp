@@ -295,7 +295,7 @@ void TestInvSourcePlacement::testClusteredForwardWritten()
     const Forward read(path);
     MNE_VERIFY(!read.empty());
     MNE_COMPARE(read.nsource, clustered.nsource);
-    MNE_COMPARE(read.sol.data.rows(), clustered.sol.data.rows());
+    MNE_COMPARE(static_cast<Eigen::Index>(read.sol.data.extent(0)), static_cast<Eigen::Index>(clustered.sol.data.extent(0)));
     Index offset = 0;
     Index readOffset = 0;
     for (int h = 0; h < 2; ++h) {
@@ -307,8 +307,8 @@ void TestInvSourcePlacement::testClusteredForwardWritten()
         MNE_COMPARE(static_cast<std::size_t>(read.src[h].inuse.sum()), centroids.size());
         for (std::size_t k = 0; k < centroids.size(); ++k) {
             const auto at = std::ranges::find(read.src[h].vertno, centroids[k]) - read.src[h].vertno.begin();
-            const MatrixXd written = read.sol.data.middleCols(3 * (readOffset + at), 3);
-            const MatrixXd gain = clustered.sol.data.middleCols(3 * (offset + static_cast<Index>(k)), 3);
+            const MatrixXd written = Eigen::Map<const Eigen::MatrixXd>(read.sol.data.data_handle(), static_cast<Eigen::Index>(read.sol.data.extent(0)), static_cast<Eigen::Index>(read.sol.data.extent(1))).middleCols(3 * (readOffset + at), 3);
+            const MatrixXd gain = Eigen::Map<const Eigen::MatrixXd>(clustered.sol.data.data_handle(), static_cast<Eigen::Index>(clustered.sol.data.extent(0)), static_cast<Eigen::Index>(clustered.sol.data.extent(1))).middleCols(3 * (offset + static_cast<Index>(k)), 3);
             MNE_VERIFY2((written - gain).cwiseAbs().maxCoeff() <= 1e-6 * gain.cwiseAbs().maxCoeff(),
                         std::format("{} centroid {} does not carry its gain", h == 0 ? "lh" : "rh", centroids[k].value()));
         }

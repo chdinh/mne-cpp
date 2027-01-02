@@ -229,7 +229,7 @@ int main(int argc, char* argv[])
 
     if (t_Fwd.source_ori != -1) {
         std::cout << "\nfirst 10 rows and columns of the Gain Matrix:\n"
-                  << t_Fwd.sol.data.block(0, 0, 10, 10) << std::endl;
+                  << Eigen::Map<Eigen::MatrixXd>(t_Fwd.sol.data.data_handle(), static_cast<Eigen::Index>(t_Fwd.sol.data.extent(0)), static_cast<Eigen::Index>(t_Fwd.sol.data.extent(1))).block(0, 0, 10, 10) << std::endl;
         std::cout << "\nfirst 10 dipole coordinates:\n"
                   << t_Fwd.source_rr.block(0, 0, 10, 3) << std::endl;
         std::cout << "\nfirst 10 dipole normales:\n"
@@ -253,7 +253,7 @@ int main(int argc, char* argv[])
     Log::debug("{}", join(t_clusteredFwd.sol.col_names, " "));
     Log::debug("write fwd data to ./test_fwd.txt ...");
     const auto& clusteredData = t_clusteredFwd.sol.data;
-    mne::write_matrix(MatrixView<const double>(clusteredData.data(), clusteredData.rows(), clusteredData.cols()), std::filesystem::temp_directory_path() / "ex_read_fwd-clustered.txt");
+    mne::write_matrix(MatrixView<const double>(clusteredData.data_handle(), static_cast<Eigen::Index>(clusteredData.extent(0)), static_cast<Eigen::Index>(clusteredData.extent(1))), std::filesystem::temp_directory_path() / "ex_read_fwd-clustered.txt");
     Log::debug("[done]");
 
     if (viz::FigureWriter::enabled()) {
