@@ -773,15 +773,15 @@ InverseOperator InverseOperator::make_inverse_operator(const Info& info, Forward
         const Eigen::MatrixXd value = Map<const MatrixXd>(svd.U.data_handle(), static_cast<Index>(svd.U.extent(0)), static_cast<Index>(svd.U.extent(1))).transpose();
         inv.eigen_fields.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
     }
-    inv.eigen_fields.nrow = static_cast<Eigen::Index>(inv.eigen_fields.data.extent(0));
-    inv.eigen_fields.ncol = static_cast<Eigen::Index>(inv.eigen_fields.data.extent(1));
+    inv.eigen_fields.nrow = static_cast<std::int32_t>(inv.eigen_fields.data.extent(0));
+    inv.eigen_fields.ncol = static_cast<std::int32_t>(inv.eigen_fields.data.extent(1));
     inv.eigen_fields.col_names = gain_info.ch_names;
     {
         const Eigen::MatrixXd value = Map<const MatrixXd>(svd.V.data_handle(), static_cast<Index>(svd.V.extent(0)), static_cast<Index>(svd.V.extent(1)));
         inv.eigen_leads.data = mne::to_matrix(mne::MatrixView<const double>(value.data(), static_cast<std::size_t>(value.rows()), static_cast<std::size_t>(value.cols())));
     }
-    inv.eigen_leads.nrow = static_cast<Eigen::Index>(inv.eigen_leads.data.extent(0));
-    inv.eigen_leads.ncol = static_cast<Eigen::Index>(inv.eigen_leads.data.extent(1));
+    inv.eigen_leads.nrow = static_cast<std::int32_t>(inv.eigen_leads.data.extent(0));
+    inv.eigen_leads.ncol = static_cast<std::int32_t>(inv.eigen_leads.data.extent(1));
     Log::info("\tlargest singular value = {:f}\n", inv.sing.maxCoeff());
     Log::info("\tscaling factor to adjust the trace = {:f}\n", trace_GRGT);
 

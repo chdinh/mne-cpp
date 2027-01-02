@@ -125,9 +125,9 @@ bool RAPMUSIC::init(Forward& p_pFwd, [[maybe_unused]] bool p_bSparsed, int p_iN,
         return false;
     }
 
-    m_iNumGridPoints = static_cast<Eigen::Index>(p_pFwd.sol.data.extent(1)) / 3;
+    m_iNumGridPoints = static_cast<int>(static_cast<Eigen::Index>(p_pFwd.sol.data.extent(1)) / 3);
 
-    m_iNumChannels = static_cast<Eigen::Index>(p_pFwd.sol.data.extent(0));
+    m_iNumChannels = static_cast<int>(p_pFwd.sol.data.extent(0));
 
     //    m_pMappedMatLeadField = new Eigen::Map<MatrixXT>
     //        (   p_pMatLeadField->data(),
