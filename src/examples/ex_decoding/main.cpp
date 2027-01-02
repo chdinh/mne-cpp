@@ -28,6 +28,7 @@
 #include <mne/dsp/decoder_io.h>
 #include <mne/io/hdf5/hdf5_file.h>
 #include <mne/math/math.h>
+#include <mne/ml/decoding/ridge_classifier.h>
 #include <mne/ml/decoding/riemannian_mdm.h>
 #include <mne/ml/ml.h>
 #include <mne/viz/viz.h>
@@ -375,6 +376,23 @@ int main()
         adaptive.updateSupervised(covariance, classes[trial], 0.1);
     }
     //! [riemannian_mdm]
+
+    // scikit-learn: cross_val_score(make_pipeline(StandardScaler(), RidgeClassifierCV(alphas)), x, y, cv=StratifiedKFold(5, shuffle=True, random_state=0))
+    //! [ridge_cross_validation]
+    Matrix<float> x(covariances.size(), covariances.front().size()); // trials x features: every entry of the covariances
+    for (std::size_t trial = 0; trial < x.extent(0); ++trial) {
+        for (std::size_t feature = 0; feature < x.extent(1); ++feature) {
+            x[trial, feature] = static_cast<float>(covariances[trial].data_handle()[feature]);
+        }
+    }
+    const std::vector<int> y(classes.begin(), classes.end());
+    const std::vector<int> folds = stratified_folds(y, 5, 0).value();
+    const auto decoded = cross_validate_ridge_classifier(x, y, folds, std::array{1.0, 10.0, 100.0, 1000.0});
+    if (decoded) {
+        std::println("Ridge classifier: {:.0f} % +- {:.0f} % of the held-out trials, chance is 50 %", 100.0 * decoded->mean(), 100.0 * decoded->standard_deviation());
+    }
+    //! [ridge_cross_validation]
+    ok &= expect(decoded && decoded->mean() > 0.8, "The ridge classifier tells held-out trials apart");
 
     // SPoC: the variance of source 2 tracks a continuous target
     std::vector<Matrix<double>> spocEpochs;

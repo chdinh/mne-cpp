@@ -44,6 +44,8 @@ namespace mne
 /**
  * @brief How well a classifier predicts trials it was not fitted on.
  *
+ * @snippet ex_decoding/main.cpp ridge_cross_validation
+ *
  * @since 3.0.0
  */
 struct MLSHARED_EXPORT CrossValidation
