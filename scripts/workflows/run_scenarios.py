@@ -1086,11 +1086,17 @@ def run_scenario(path: Path, mcp: Path, out_root: Path, timeout_s: float) -> Sce
             for step in scenario["steps"]:
                 report.steps.append(run.run_step(step))
     finally:
-        if run.operator is not None:
-            run.operator.close()
-            run.operator = None
+        # The runner owns this service. An agent may have lost its grant during the journey;
+        # asking it to quit would time out, force termination and lose coverage and final writes.
+        operator = run.operator
         if service is not None:
-            service.stop(lambda: run.call(SERVICE_QUIT[application]))
+            try:
+                service.stop((lambda: operator.call(SERVICE_QUIT[application])) if operator is not None else None)
+            except (RunnerError, OSError):
+                service.stop(None)
+        if operator is not None:
+            operator.close()
+            run.operator = None
         session.close()
         log = session.log_file(run.application)
         if log.exists():

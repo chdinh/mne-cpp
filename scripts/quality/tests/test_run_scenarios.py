@@ -240,6 +240,20 @@ class TestScan(unittest.TestCase):
             with self.assertRaisesRegex(runner.RunnerError, "opened no control channel in 0 s"):
                 runner.Service(program, ["-c", "import time; time.sleep(60)"], ended, "mne_scan", {}, 0.5)
 
+    def test_service_shutdown_does_not_require_an_agent_grant(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, patch.object(runner, "find_program", return_value=Path("mne_scan")), \
+                patch.object(runner, "McpSession") as mcp, patch.object(runner, "Service") as service, \
+                patch.object(runner, "OperatorClient") as operator:
+            root = Path(folder)
+            scenario = root / "quit.json"
+            scenario.write_text('{"id":"quit","title":"Quit","application":{"name":"mne_scan"},"steps":[]}', encoding="utf-8")
+            mcp.return_value.log_file.return_value = root / "absent.log"
+            service.return_value.stop.side_effect = lambda quit_call: quit_call()
+            runner.run_scenario(scenario, root / "mne_mcp", root, 10.0)
+            operator.return_value.call.assert_called_once_with("scan.quit")
+            operator.return_value.close.assert_called_once()
+            mcp.return_value.call.assert_not_called()
+
     def test_a_scan_scenario_needs_mne_scan(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             mcp = Path(folder) / "mne_mcp"
