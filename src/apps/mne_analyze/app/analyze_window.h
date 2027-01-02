@@ -35,6 +35,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -150,6 +151,7 @@ struct AnalyzeWindowProfile
     std::vector<std::string> file_actions{};     /**< Registry commands offered under the opened files, e.g. handing them over to another application. */
     AnalyzeWindowExtension* extension = nullptr; /**< What the application adds to the window; it outlives the window. @since 3.0.0 */
     std::string layout{};                        /**< Explicit TileLayout JSON; empty for the cookbook's steps or the viewer's content-based arrangement. @since 3.0.0 */
+    std::function<void(viz::WelcomeContent&)> edit_welcome{}; /**< Customize the assembled welcome screen without replacing the views or their commands. @since 3.0.0 */
 };
 
 //=============================================================================================================

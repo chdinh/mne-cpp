@@ -545,7 +545,14 @@ int main(int argc, char* argv[])
     // The window outlives its frame, as in mne_analyze
     std::unique_ptr<AnalyzeWindow> owner;
     ApplicationFrame frame(application, ApplicationFrame::Options{});
-    owner = std::make_unique<AnalyzeWindow>(frame, application, session);
+    bool customized = false;
+    AnalyzeWindowProfile profile;
+    profile.edit_welcome = [&](WelcomeContent& welcome) {
+        customized = !welcome.presets.empty() && welcome.presets.front().id == "sample" && !welcome.footer.empty();
+        welcome.subtitle = "Test analysis workspace";
+    };
+    owner = std::make_unique<AnalyzeWindow>(frame, application, session, std::move(profile));
+    CHECK(customized);
     AnalyzeWindow& window = *owner;
     frame.start();
     frame.update(now_ms());

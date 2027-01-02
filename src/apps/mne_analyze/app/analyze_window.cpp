@@ -1442,6 +1442,9 @@ void AnalyzeWindow::update_welcome()
     } else {
         welcome.footer = "Choose Open File or Open Library from the File menu, or press Ctrl+K for the palette.";
     }
+    if (m_profile.edit_welcome) {
+        m_profile.edit_welcome(welcome);
+    }
     m_frame.shell().set_welcome(std::move(welcome));
 }
 
