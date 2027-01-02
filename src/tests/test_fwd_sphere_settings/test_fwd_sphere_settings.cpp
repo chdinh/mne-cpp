@@ -274,7 +274,7 @@ public:
         ch.chpos.coil_type = FIFFV_COIL_EEG;
         MNE_VERIFY(ChannelInfo::checkEegLocations({ch}, 1));
 
-        // The rule of MNE-Python (_loc_to_eeg_loc): a reference of zeros or NaN is none, with one the weights are 1 and -1
+        // A reference stored as zeros or NaN is none: one electrode of weight 1. With a reference the weights are 1 and -1
         for (const Vec3<float>& unknown : {Vec3<float>{0.0f, 0.0f, 0.0f}, Vec3<float>{nan, nan, nan}, Vec3<float>{0.1f, nan, 0.0f}}) {
             ch.chpos.ex = unknown;
             const std::unique_ptr<SensorCoil> el = SensorCoil::create_eeg_el(ch);
