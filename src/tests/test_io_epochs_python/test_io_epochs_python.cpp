@@ -88,9 +88,9 @@ std::vector<double> flat_data(const EpochsFile& e)
 {
     std::vector<double> out;
     for (const auto& epoch : e.epochs) {
-        for (Eigen::Index c = 0; c < epoch->data.rows(); ++c) {
-            for (Eigen::Index s = 0; s < epoch->data.cols(); ++s) {
-                out.push_back(epoch->data(c, s));
+        for (Eigen::Index c = 0; c < static_cast<Eigen::Index>(epoch->data.extent(0)); ++c) {
+            for (Eigen::Index s = 0; s < static_cast<Eigen::Index>(epoch->data.extent(1)); ++s) {
+                out.push_back(epoch->data[c, s]);
             }
         }
     }

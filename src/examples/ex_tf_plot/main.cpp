@@ -115,7 +115,7 @@ int main(int argc, char* argv[])
 
     // Spectrogram of one trial of one channel; time 0 is the stimulus
     const auto spectrogram = [&](int trial, int row) {
-        const VectorXd signal = trials[static_cast<std::size_t>(trial)]->data.row(row).transpose();
+        const VectorXd signal = Eigen::Map<const Eigen::MatrixXd>(trials[static_cast<std::size_t>(trial)]->data.data_handle(), static_cast<Eigen::Index>(trials[static_cast<std::size_t>(trial)]->data.extent(0)), static_cast<Eigen::Index>(trials[static_cast<std::size_t>(trial)]->data.extent(1))).row(row).transpose();
         const MatrixXd power = Spectrogram::make_spectrogram(signal, windowSize);
         ImagePlot plot;
         plot.set_colormap("jet");

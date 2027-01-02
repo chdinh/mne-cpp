@@ -341,7 +341,7 @@ public:
     void testInfoWriteToStream()
     {
         Info info = createSyntheticInfo(5);
-        RowVectorXd cals;
+        std::vector<double> cals;
         auto pStream = FIFFStream::start_writing_raw(std::make_unique<mne::MemoryByteStream>(), info, cals);
         MNE_VERIFY(pStream);
         pStream->finish_writing_raw();
@@ -487,11 +487,11 @@ public:
         }
         Raw raw = read_raw_fif(rawPath).value();
 
-        MatrixXd data;
-        MatrixXd times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 999);
-        MNE_COMPARE(data.cols(), 1000);
-        MNE_COMPARE(data.rows(), raw.info.nchan);
+        MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), 1000);
+        MNE_COMPARE(static_cast<Eigen::Index>(data.extent(0)), raw.info.nchan);
     }
 
     void testRawReadSegmentWithPicks()
@@ -505,11 +505,11 @@ public:
         std::vector<int> sel(5);
         sel = {0, 1, 2, 3, 4};
 
-        MatrixXd data;
-        MatrixXd times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 499, sel);
-        MNE_COMPARE(data.rows(), 5);
-        MNE_COMPARE(data.cols(), 500);
+        MNE_COMPARE(static_cast<Eigen::Index>(data.extent(0)), 5);
+        MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), 500);
     }
 
     void testRawSaveInfo()

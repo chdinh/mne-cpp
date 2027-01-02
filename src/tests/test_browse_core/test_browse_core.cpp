@@ -420,7 +420,7 @@ void test_raw_exports(const std::filesystem::path& dir)
             ch.cal = i == 2 ? 1.0F : 1e-6F;
             info.chs.push_back(ch);
         }
-        Eigen::RowVectorXd cals;
+        std::vector<double> cals;
         auto stream = FIFFStream::start_writing_raw(source, info, cals, {}, true, FIFFT_INT);
         CHECK(stream);
         if (!stream) {

@@ -50,10 +50,10 @@ struct RecordingSource::Impl
     Index total = 0;    /**< Samples of the recording. */
     Index position = 0; /**< Next sample to acquire. */
     Index blockSize = 0;
-    MatrixXd block;          /**< Block read from the file. */
-    MatrixXd times;          /**< Times of the block, unused. */
-    Index acquired = 0;      /**< Samples of the acquired block. */
-    Index acquiredFirst = 0; /**< Its first sample. */
+    mne::Matrix<double> block; /**< Block read from the file. */
+    std::vector<double> times; /**< Times of the block, unused. */
+    Index acquired = 0;        /**< Samples of the acquired block. */
+    Index acquiredFirst = 0;   /**< Its first sample. */
 };
 
 //=============================================================================================================
@@ -114,7 +114,7 @@ EngineExpected<std::vector<SignalInfo>> RecordingSource::prepare(std::span<const
     }
     m_impl->blockSize = max_samples;
     if (m_impl->raw) {
-        m_impl->block = MatrixXd::Zero(m_impl->channels, max_samples);
+        m_impl->block = mne::Matrix<double>(static_cast<std::size_t>(m_impl->channels), static_cast<std::size_t>(max_samples));
     }
     return std::vector<SignalInfo>{{.channels = m_impl->channels, .sfreq = m_impl->sfreq, .info = m_impl->info, .geometry = {}, .replay_first_sample = m_impl->raw ? std::optional(m_impl->raw->first_samp) : std::nullopt}};
 }
@@ -147,7 +147,7 @@ BlockResult RecordingSource::acquire_samples(Index count, std::chrono::nanosecon
         try {
             const auto from = static_cast<std::int32_t>(d.raw->first_samp + d.position);
             const auto to = static_cast<std::int32_t>(from + samples - 1);
-            if (!d.raw->read_raw_segment(d.block, d.times, from, to) || d.block.cols() != samples || d.block.rows() != d.channels) {
+            if (!d.raw->read_raw_segment(d.block, d.times, from, to) || std::cmp_not_equal(d.block.extent(1), samples) || std::cmp_not_equal(d.block.extent(0), d.channels)) {
                 return std::unexpected(EngineErrorCode::Source);
             }
         } catch (const std::exception&) {
@@ -169,7 +169,7 @@ BlockResult RecordingSource::process(std::span<const BlockView> /*inputs*/, std:
         return std::unexpected(EngineErrorCode::NotPrepared);
     }
     if (d.raw) {
-        outputs.front().data() = d.block.leftCols(d.acquired);
+        outputs.front().data() = Eigen::Map<const MatrixXd>(d.block.data_handle(), d.channels, d.acquired);
     } else {
         outputs.front().data() = d.memory.middleCols(d.acquiredFirst, d.acquired);
     }

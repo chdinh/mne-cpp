@@ -75,9 +75,9 @@ JSONDocument read_oracle()
 
 MatrixXd read_all(const Raw& raw)
 {
-    MatrixXd data;
-    MatrixXd times;
-    return raw.read_raw_segment(data, times, raw.first_samp, raw.last_samp) ? data : MatrixXd();
+    mne::Matrix<double> data;
+    std::vector<double> times;
+    return raw.read_raw_segment(data, times, raw.first_samp, raw.last_samp) ? MatrixXd(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)))) : MatrixXd();
 }
 
 } // namespace

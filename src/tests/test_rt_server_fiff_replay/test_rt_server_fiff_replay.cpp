@@ -336,9 +336,10 @@ std::string simulatorConfig()
 /** @return Samples @p b * @p bufsize ... of @p raw as the server sends them: calibrated, as float. */
 Eigen::MatrixXf segment(const Raw& raw, int b, int bufsize)
 {
-    Eigen::MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     const fiff_int_t first = raw.first_samp + b * bufsize;
-    return raw.read_raw_segment(data, times, first, first + bufsize - 1) ? Eigen::MatrixXf(data.cast<float>()) : Eigen::MatrixXf();
+    return raw.read_raw_segment(data, times, first, first + bufsize - 1) ? Eigen::MatrixXf(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).cast<float>()) : Eigen::MatrixXf();
 }
 
 /** A tag as it arrives on the data port: the header fields and the payload in network byte order. */

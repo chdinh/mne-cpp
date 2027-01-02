@@ -75,7 +75,7 @@ CommandError cancelled_error()
 struct LoadedRaw
 {
     Info info;
-    MatrixXd data;
+    mne::Matrix<double> data;
     int first_samp = 0;
     Annotations annotations; /**< As Raw::annotations, written back with the data as raw.save does. */
 };
@@ -87,7 +87,7 @@ std::expected<LoadedRaw, CommandError> read_recording(const std::filesystem::pat
         return std::unexpected(analyze_error_of(raw.error()));
     }
     LoadedRaw recording;
-    MatrixXd times;
+    std::vector<double> times;
     if (raw->last_samp < raw->first_samp || !raw->read_raw_segment(recording.data, times, raw->first_samp, raw->last_samp)) {
         return std::unexpected(CommandError{"failed", std::format("the data of {} cannot be read", utf8_from_path(path.filename())), {}});
     }
@@ -99,7 +99,7 @@ std::expected<LoadedRaw, CommandError> read_recording(const std::filesystem::pat
 
 Outcome write_recording(const LoadedRaw& recording, const std::filesystem::path& path)
 {
-    if (Expected<void> written = save_raw(path, recording.info, recording.first_samp, recording.data, recording.annotations); !written) {
+    if (Expected<void> written = save_raw(path, recording.info, recording.first_samp, recording.data.view(), recording.annotations); !written) {
         return std::unexpected(analyze_error_of(written.error()));
     }
     return JSONValue(utf8_from_path(path));
@@ -400,7 +400,7 @@ void AnalyzeCommands::register_preprocess_commands()
             job.progress(0.3, "Filtering");
             JSONObject result{{"method", method}, {"channels", static_cast<std::int64_t>(picks.size())}};
             auto& data = recording->data;
-            const auto designed = filter_raw_in_place(MatrixView<double>(data.data(), data.rows(), data.cols()), sfreq, settings, picks);
+            const auto designed = filter_raw_in_place(MatrixView<double>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), sfreq, settings, picks);
             if (!designed) {
                 return std::unexpected(CommandError{"invalid_params", designed.error().what(), "keep the band and the notches below the Nyquist frequency of the recording"});
             }
@@ -476,9 +476,11 @@ void AnalyzeCommands::register_preprocess_commands()
                 return std::unexpected(cancelled_error());
             }
             job.progress(0.3, "Resampling");
-            if (Expected<void> resampled = resample_raw(recording->info, recording->data, recording->first_samp, sfreq, nullptr, method); !resampled) {
+            MatrixXd values = Eigen::Map<const Eigen::MatrixXd>(recording->data.data_handle(), static_cast<Eigen::Index>(recording->data.extent(0)), static_cast<Eigen::Index>(recording->data.extent(1)));
+            if (Expected<void> resampled = resample_raw(recording->info, values, recording->first_samp, sfreq, nullptr, method); !resampled) {
                 return std::unexpected(analyze_error_of(resampled.error()));
             }
+            recording->data = mne::to_matrix(mne::MatrixView<const double>(values.data(), static_cast<std::size_t>(values.rows()), static_cast<std::size_t>(values.cols())));
             if (job.cancelled()) {
                 return std::unexpected(cancelled_error());
             }
@@ -489,7 +491,7 @@ void AnalyzeCommands::register_preprocess_commands()
             }
             return JSONValue(JSONObject{{"file", utf8_from_path(out)},
                                         {"sfreq", static_cast<double>(recording->info.sfreq)},
-                                        {"n_times", static_cast<std::int64_t>(recording->data.cols())},
+                                        {"n_times", static_cast<std::int64_t>(static_cast<Eigen::Index>(recording->data.extent(1)))},
                                         {"first_samp", recording->first_samp}});
         };
         return plan;
@@ -897,7 +899,7 @@ void AnalyzeCommands::register_cleaning_commands()
                     const int index = clean.channelIndex(name);
                     return index >= 0 && clean.chs[static_cast<std::size_t>(index)].kind == FIFFV_MEG_CH;
                 });
-                Expected<BadChannelsMaxwell> found = BadChannelsMaxwell::find(recording->data, clean, search);
+                Expected<BadChannelsMaxwell> found = BadChannelsMaxwell::find(Eigen::Map<const Eigen::MatrixXd>(recording->data.data_handle(), static_cast<Eigen::Index>(recording->data.extent(0)), static_cast<Eigen::Index>(recording->data.extent(1))), clean, search);
                 if (!found) {
                     return std::unexpected(analyze_error_of(found.error()));
                 }
@@ -922,11 +924,11 @@ void AnalyzeCommands::register_cleaning_commands()
                 }
             }
             Info filtered;
-            Expected<MatrixXd> data = maxwell_filter(recording->info, recording->data, settings, &filtered);
+            Expected<MatrixXd> data = maxwell_filter(recording->info, Eigen::Map<const Eigen::MatrixXd>(recording->data.data_handle(), static_cast<Eigen::Index>(recording->data.extent(0)), static_cast<Eigen::Index>(recording->data.extent(1))), settings, &filtered);
             if (!data) {
                 return std::unexpected(analyze_error_of(data.error()));
             }
-            recording->data = std::move(*data);
+            recording->data = mne::to_matrix(mne::MatrixView<const double>((*data).data(), static_cast<std::size_t>((*data).rows()), static_cast<std::size_t>((*data).cols())));
             recording->info = std::move(filtered);
             if (job.cancelled()) {
                 return std::unexpected(cancelled_error());
@@ -1009,9 +1011,9 @@ void AnalyzeCommands::register_cleaning_commands()
             }
             job.progress(0.4, "Finding the events and averaging");
             const std::vector<int> events =
-                kind == "ecg" ? ArtifactDetector::detectEcg(recording->data, info, info.sfreq) : ArtifactDetector::detectEog(recording->data, info, info.sfreq);
-            std::vector<Projection> projs = kind == "ecg" ? ArtifactDetector::computeProjEcg(recording->data, info, info.sfreq, settings)
-                                                          : ArtifactDetector::computeProjEog(recording->data, info, info.sfreq, settings);
+                kind == "ecg" ? ArtifactDetector::detectEcg(Eigen::Map<const Eigen::MatrixXd>(recording->data.data_handle(), static_cast<Eigen::Index>(recording->data.extent(0)), static_cast<Eigen::Index>(recording->data.extent(1))), info, info.sfreq) : ArtifactDetector::detectEog(Eigen::Map<const Eigen::MatrixXd>(recording->data.data_handle(), static_cast<Eigen::Index>(recording->data.extent(0)), static_cast<Eigen::Index>(recording->data.extent(1))), info, info.sfreq);
+            std::vector<Projection> projs = kind == "ecg" ? ArtifactDetector::computeProjEcg(Eigen::Map<const Eigen::MatrixXd>(recording->data.data_handle(), static_cast<Eigen::Index>(recording->data.extent(0)), static_cast<Eigen::Index>(recording->data.extent(1))), info, info.sfreq, settings)
+                                                          : ArtifactDetector::computeProjEog(Eigen::Map<const Eigen::MatrixXd>(recording->data.data_handle(), static_cast<Eigen::Index>(recording->data.extent(0)), static_cast<Eigen::Index>(recording->data.extent(1))), info, info.sfreq, settings);
             projs.erase(projs.begin(), projs.begin() + static_cast<std::ptrdiff_t>(std::min(projs.size(), info.projs.size())));
             if (projs.empty()) {
                 return std::unexpected(CommandError{"not_found", std::format("no {} event or epoch to compute projectors from", kind), "use the other kind or another recording"});
@@ -1099,7 +1101,7 @@ void AnalyzeCommands::register_cleaning_commands()
                 return std::unexpected(recording.error());
             }
             const Info& info = recording->info;
-            MatrixXd filtered = recording->data;
+            MatrixXd filtered = Eigen::Map<const Eigen::MatrixXd>(recording->data.data_handle(), static_cast<Eigen::Index>(recording->data.extent(0)), static_cast<Eigen::Index>(recording->data.extent(1)));
             if (lFreq > 0.0) {
                 if (job.cancelled()) {
                     return std::unexpected(cancelled_error());
@@ -1130,7 +1132,7 @@ void AnalyzeCommands::register_cleaning_commands()
                     return std::unexpected(cancelled_error());
                 }
                 job.progress(0.7, "Finding the EOG components");
-                if (Expected<ICABads> eog = fitted->find_bads_eog(info, recording->data); eog) {
+                if (Expected<ICABads> eog = fitted->find_bads_eog(info, Eigen::Map<const Eigen::MatrixXd>(recording->data.data_handle(), static_cast<Eigen::Index>(recording->data.extent(0)), static_cast<Eigen::Index>(recording->data.extent(1)))); eog) {
                     removed.insert(eog->indices.begin(), eog->indices.end());
                     result.insert("eog", ints_json(eog->indices));
                 } else {
@@ -1142,7 +1144,7 @@ void AnalyzeCommands::register_cleaning_commands()
                     return std::unexpected(cancelled_error());
                 }
                 job.progress(0.75, "Finding the ECG components");
-                if (Expected<ICABads> ecg = fitted->find_bads_ecg(info, recording->data, {}, -1.0, ecgMethod); ecg) {
+                if (Expected<ICABads> ecg = fitted->find_bads_ecg(info, Eigen::Map<const Eigen::MatrixXd>(recording->data.data_handle(), static_cast<Eigen::Index>(recording->data.extent(0)), static_cast<Eigen::Index>(recording->data.extent(1))), {}, -1.0, ecgMethod); ecg) {
                     removed.insert(ecg->indices.begin(), ecg->indices.end());
                     result.insert("ecg", ints_json(ecg->indices));
                 } else {
@@ -1154,11 +1156,11 @@ void AnalyzeCommands::register_cleaning_commands()
                 return std::unexpected(cancelled_error());
             }
             job.progress(0.8, "Removing the components");
-            Expected<MatrixXd> cleaned = fitted->apply(info, recording->data, excluded);
+            Expected<MatrixXd> cleaned = fitted->apply(info, Eigen::Map<const Eigen::MatrixXd>(recording->data.data_handle(), static_cast<Eigen::Index>(recording->data.extent(0)), static_cast<Eigen::Index>(recording->data.extent(1))), excluded);
             if (!cleaned) {
                 return std::unexpected(analyze_error_of(cleaned.error()));
             }
-            recording->data = std::move(*cleaned);
+            recording->data = mne::to_matrix(mne::MatrixView<const double>((*cleaned).data(), static_cast<std::size_t>((*cleaned).rows()), static_cast<std::size_t>((*cleaned).cols())));
             // Where each removed component lands: the channels of its largest weights
             const MatrixXd components = fitted->get_components();
             JSONArray described;
@@ -1230,7 +1232,9 @@ void AnalyzeCommands::register_cleaning_commands()
                 return std::unexpected(cancelled_error());
             }
             job.progress(0.5, "Interpolating");
-            Expected<std::vector<std::string>> interpolated = interpolate_bads(recording->info, recording->data, reset);
+            MatrixXd values = Eigen::Map<const Eigen::MatrixXd>(recording->data.data_handle(), static_cast<Eigen::Index>(recording->data.extent(0)), static_cast<Eigen::Index>(recording->data.extent(1)));
+            Expected<std::vector<std::string>> interpolated = interpolate_bads(recording->info, values, reset);
+            recording->data = mne::to_matrix(mne::MatrixView<const double>(values.data(), static_cast<std::size_t>(values.rows()), static_cast<std::size_t>(values.cols())));
             if (!interpolated) {
                 return std::unexpected(analyze_error_of(interpolated.error()));
             }

@@ -182,14 +182,15 @@ public:
 
         Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
 
-        MatrixXd data, times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         fiff_int_t from = raw.first_samp;
         fiff_int_t to = std::min(raw.first_samp + (fiff_int_t)(raw.info.sfreq), raw.last_samp);
 
         MNE_VERIFY(raw.read_raw_segment(data, times, from, to));
-        MNE_COMPARE(data.rows(), (Index)raw.info.nchan);
-        MNE_VERIFY(data.cols() > 0);
-        MNE_COMPARE(times.cols(), data.cols());
+        MNE_COMPARE(static_cast<Eigen::Index>(data.extent(0)), (Index)raw.info.nchan);
+        MNE_VERIFY(static_cast<Eigen::Index>(data.extent(1)) > 0);
+        MNE_COMPARE(std::ssize(times), static_cast<Eigen::Index>(data.extent(1)));
     }
 
     void fiffRawData_readSegmentWithPicks()
@@ -203,12 +204,13 @@ public:
         std::vector<int> picks = raw.info.pick_types(true, false, false);
         MNE_VERIFY(picks.size() > 0);
 
-        MatrixXd data, times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         fiff_int_t from = raw.first_samp;
         fiff_int_t to = std::min(raw.first_samp + (fiff_int_t)(raw.info.sfreq), raw.last_samp);
 
         MNE_VERIFY(raw.read_raw_segment(data, times, from, to, picks));
-        MNE_COMPARE(data.rows(), (Index)picks.size());
+        MNE_COMPARE(static_cast<Eigen::Index>(data.extent(0)), (Index)picks.size());
     }
 
     void fiffRawData_readMultipleSegments()
@@ -225,9 +227,10 @@ public:
 
         while (from <= raw.last_samp) {
             fiff_int_t to = std::min(from + quantum - 1, raw.last_samp);
-            MatrixXd data, times;
+            mne::Matrix<double> data;
+            std::vector<double> times;
             MNE_VERIFY(raw.read_raw_segment(data, times, from, to));
-            MNE_VERIFY(data.cols() > 0);
+            MNE_VERIFY(static_cast<Eigen::Index>(data.extent(1)) > 0);
             nChunks++;
             from = to + 1;
         }
@@ -293,12 +296,13 @@ public:
         const mne::TemporaryDirectory dir{"test_fiff_raw_io"};
         const std::filesystem::path tmpFile = dir.file_path("raw.fif");
 
-        RowVectorXd cals;
+        std::vector<double> cals;
         auto outStream = FIFFStream::start_writing_raw(tmpFile, raw.info, cals);
         MNE_VERIFY(outStream != nullptr);
 
         // Read and write first 1 second
-        MatrixXd data, times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         fiff_int_t from = raw.first_samp;
         fiff_int_t to = std::min(raw.first_samp + (fiff_int_t)raw.info.sfreq, raw.last_samp);
         raw.read_raw_segment(data, times, from, to);
@@ -312,11 +316,12 @@ public:
         MNE_COMPARE(raw2.info.nchan, raw.info.nchan);
         MNE_VERIFY(raw2.info.sfreq == raw.info.sfreq);
 
-        MatrixXd data2, times2;
+        mne::Matrix<double> data2;
+        std::vector<double> times2;
         raw2.read_raw_segment(data2, times2, raw2.first_samp,
                               std::min(raw2.first_samp + (fiff_int_t)raw2.info.sfreq, raw2.last_samp));
         // Verify data dimensions match
-        MNE_COMPARE(data2.rows(), data.rows());
+        MNE_COMPARE(static_cast<Eigen::Index>(data2.extent(0)), static_cast<Eigen::Index>(data.extent(0)));
     }
 
     //=========================================================================
@@ -517,7 +522,8 @@ public:
         MNE_VERIFY(raw.info.sfreq > 0);
 
         // Read a segment
-        MatrixXd data, times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         fiff_int_t from = raw.first_samp;
         fiff_int_t to = std::min(raw.first_samp + (fiff_int_t)(raw.info.sfreq * 0.5), raw.last_samp);
         MNE_VERIFY(raw.read_raw_segment(data, times, from, to));
@@ -699,7 +705,8 @@ public:
         Raw raw = read_raw_fif(path).value();
         MNE_VERIFY(raw.info.nchan > 0);
 
-        MatrixXd data, times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         fiff_int_t from = raw.first_samp;
         fiff_int_t to = std::min(raw.first_samp + (fiff_int_t)raw.info.sfreq, raw.last_samp);
         MNE_VERIFY(raw.read_raw_segment(data, times, from, to));
@@ -753,15 +760,16 @@ public:
         MNE_VERIFY(!raw.empty());
 
         // Read a 1-second segment
-        MatrixXd data, times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         fiff_int_t from = raw.first_samp;
         fiff_int_t to = std::min(raw.first_samp + (fiff_int_t)(raw.info.sfreq),
                                  raw.last_samp);
         bool ok = raw.read_raw_segment(data, times, from, to);
 
         MNE_VERIFY2(ok, "read_raw_segment failed with persistent file handle");
-        MNE_VERIFY(data.rows() > 0);
-        MNE_VERIFY(data.cols() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(data.extent(0)) > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(data.extent(1)) > 0);
     }
 
     //=========================================================================
@@ -785,7 +793,7 @@ public:
         const std::filesystem::path path = dir.file_path("empty_raw.fif");
 
         {
-            RowVectorXd cals;
+            std::vector<double> cals;
             auto outStream = FIFFStream::start_writing_raw(path, src.info, cals);
             MNE_VERIFY(outStream);
             // Deliberately write no raw buffers before finishing.

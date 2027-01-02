@@ -193,8 +193,10 @@ public:
         m_raw = read_raw(sample_raw()).value();
         m_first = static_cast<int>(m_oracle["raw"]["first_samp"].to_integer());
         const int nTimes = static_cast<int>(m_oracle["raw"]["n_times"].to_integer());
-        MatrixXd times;
-        MNE_VERIFY(m_raw.read_raw_segment(m_data, times, m_first, m_first + nTimes - 1));
+        std::vector<double> times;
+        mne::Matrix<double> samples;
+        MNE_VERIFY(m_raw.read_raw_segment(samples, times, m_first, m_first + nTimes - 1));
+        m_data = Eigen::Map<const Eigen::MatrixXd>(samples.data_handle(), static_cast<Eigen::Index>(samples.extent(0)), static_cast<Eigen::Index>(samples.extent(1)));
         m_info = m_raw.info;
         m_sfreq = m_info.sfreq;
         m_stride = static_cast<int>(m_oracle["stride"].to_integer());
@@ -452,8 +454,8 @@ public:
         // compute_proj_ecg / compute_proj_eog(raw, n_grad=1, n_mag=1, n_eeg=1, reject=None) on 60 s
         const JSONValue& ssp = m_oracle["ssp"];
         const int first = static_cast<int>(ssp["first_samp"].to_integer());
-        MatrixXd data;
-        MatrixXd times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         MNE_VERIFY(m_raw.read_raw_segment(data, times, first, first + static_cast<int>(ssp["n_times"].to_integer()) - 1));
         for (const bool ecg : {true, false}) {
             ArtifactProjectionParams params = ecg ? ArtifactProjectionParams::ecg() : ArtifactProjectionParams::eog();
@@ -466,13 +468,13 @@ public:
             params.dEogReject = 0.0;
             const JSONValue& expected = ssp[ecg ? "ecg" : "eog"];
             // The events: find_ecg_events / find_eog_events
-            std::vector<int> found = ecg ? ArtifactDetector::detectEcg(data, m_info, m_sfreq) : ArtifactDetector::detectEog(data, m_info, m_sfreq);
+            std::vector<int> found = ecg ? ArtifactDetector::detectEcg(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), m_info, m_sfreq) : ArtifactDetector::detectEog(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), m_info, m_sfreq);
             for (int& sample : found) {
                 sample += first;
             }
             MNE_COMPARE(found, ints_of(expected["events"]));
-            const std::vector<Projection> projs = ecg ? ArtifactDetector::computeProjEcg(data, m_info, m_sfreq, params)
-                                                      : ArtifactDetector::computeProjEog(data, m_info, m_sfreq, params);
+            const std::vector<Projection> projs = ecg ? ArtifactDetector::computeProjEcg(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), m_info, m_sfreq, params)
+                                                      : ArtifactDetector::computeProjEog(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), m_info, m_sfreq, params);
             const std::size_t existing = static_cast<std::size_t>(ssp["n_projs"].to_integer());
             const JSONArray& expectedProjs = expected["projs"].to_array();
             MNE_COMPARE(projs.size(), existing + expectedProjs.size());
@@ -500,13 +502,13 @@ public:
         // raw.add_proj and raw.del_proj with the ECG projectors
         const JSONValue& ssp = m_oracle["ssp"];
         const int first = static_cast<int>(ssp["first_samp"].to_integer());
-        MatrixXd data;
-        MatrixXd times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         MNE_VERIFY(m_raw.read_raw_segment(data, times, first, first + static_cast<int>(ssp["n_times"].to_integer()) - 1));
         ArtifactProjectionParams params = ArtifactProjectionParams::ecg();
         params.nGrad = params.nMag = params.nEeg = 1;
         params.dGradReject = params.dMagReject = params.dEegReject = params.dEogReject = 0.0;
-        std::vector<Projection> ecg = ArtifactDetector::computeProjEcg(data, m_info, m_sfreq, params);
+        std::vector<Projection> ecg = ArtifactDetector::computeProjEcg(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), m_info, m_sfreq, params);
         ecg.erase(ecg.begin(), ecg.begin() + static_cast<std::ptrdiff_t>(m_info.projs.size()));
         const JSONValue& steps = m_oracle["proj_ops"];
         const auto descs = [](const Info& info) {
@@ -563,12 +565,12 @@ public:
         // create_ecg_epochs and create_eog_epochs on 60 s: the events and the epochs of the picks
         const JSONValue& ssp = m_oracle["ssp"];
         const int first = static_cast<int>(ssp["first_samp"].to_integer());
-        MatrixXd data;
-        MatrixXd times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         MNE_VERIFY(m_raw.read_raw_segment(data, times, first, first + static_cast<int>(ssp["n_times"].to_integer()) - 1));
         for (const bool ecg : {true, false}) {
             const JSONValue& expected = m_oracle["create_epochs"][ecg ? "ecg" : "eog"];
-            const std::vector<EpochData> epochs = ecg ? create_ecg_epochs(data, m_info, m_sfreq) : create_eog_epochs(data, m_info, m_sfreq);
+            const std::vector<EpochData> epochs = ecg ? create_ecg_epochs(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), m_info, m_sfreq) : create_eog_epochs(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), m_info, m_sfreq);
             std::vector<int> events;
             for (const EpochData& epoch : epochs) {
                 events.push_back(epoch.eventSample);
@@ -577,8 +579,8 @@ public:
             const Index samples = static_cast<Index>(expected["n_times"].to_integer());
             MatrixXd joined(m_picks.size(), samples * static_cast<Index>(epochs.size()));
             for (std::size_t e = 0; e < epochs.size(); ++e) {
-                MNE_COMPARE(epochs[e].data.cols(), samples);
-                joined.middleCols(static_cast<Index>(e) * samples, samples) = rows(epochs[e].data, m_picks);
+                MNE_COMPARE(static_cast<Eigen::Index>(epochs[e].data.extent(1)), samples);
+                joined.middleCols(static_cast<Index>(e) * samples, samples) = rows(Eigen::Map<const Eigen::MatrixXd>(epochs[e].data.data_handle(), static_cast<Eigen::Index>(epochs[e].data.extent(0)), static_cast<Eigen::Index>(epochs[e].data.extent(1))), m_picks);
             }
             const double error = deviation(joined, expected["data"], m_stride);
             MNE_VERIFY2(error < 1e-12, std::format("create_{}_epochs: {}", ecg ? "ecg" : "eog", error));

@@ -247,16 +247,16 @@ Expected<RasterImage> raw_preview(const InspectLibraryItem& item, int width, int
         return fail(ErrorCode::Format, "{} has no samples", utf8_from_path(item.path.filename()));
     }
     const int last = std::min(raw->last_samp, raw->first_samp + static_cast<int>(std::lround(kExcerptSeconds * sfreq)) - 1);
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (!raw->read_raw_segment(data, times, raw->first_samp, last)) {
         return fail(ErrorCode::Io, "cannot read the first seconds of {}", utf8_from_path(item.path.filename()));
     }
-    const std::vector<Band> bands = bands_of(raw->info, data);
+    const std::vector<Band> bands = bands_of(raw->info, Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))));
     if (bands.empty()) {
         return fail(ErrorCode::NotFound, "{} has no good channel to draw", utf8_from_path(item.path.filename()));
     }
-    Canvas canvas = canvas_of(width, height, std::format("0\xE2\x80\x93{:.1f} s \xC2\xB7 {:g} Hz", static_cast<double>(data.cols()) / sfreq, std::round(sfreq * 10.0) / 10.0));
+    Canvas canvas = canvas_of(width, height, std::format("0\xE2\x80\x93{:.1f} s \xC2\xB7 {:g} Hz", static_cast<double>(static_cast<Eigen::Index>(data.extent(1))) / sfreq, std::round(sfreq * 10.0) / 10.0));
     // A blink or a jump may leave its band: the 99.9th percentile fills it
     draw_bands(canvas, Rect{2.0, 2.0, static_cast<double>(width) - 4.0, static_cast<double>(height) - 16.0}, bands, std::nullopt, 0.999);
     return raster_of(canvas);

@@ -137,10 +137,12 @@ std::optional<Replay> replay(const char* file, Eigen::Index samples)
     Replay result;
     result.info = std::make_shared<Info>(raw->info);
     result.first = raw->first_samp;
-    Eigen::MatrixXd times;
-    if (!raw->read_raw_segment(result.data, times, raw->first_samp, static_cast<int>(raw->first_samp + samples - 1))) {
+    mne::Matrix<double> recorded;
+    std::vector<double> times;
+    if (!raw->read_raw_segment(recorded, times, raw->first_samp, static_cast<int>(raw->first_samp + samples - 1))) {
         return std::nullopt;
     }
+    result.data = Eigen::Map<const Eigen::MatrixXd>(recorded.data_handle(), static_cast<Eigen::Index>(recorded.extent(0)), static_cast<Eigen::Index>(recorded.extent(1)));
     return result;
 }
 

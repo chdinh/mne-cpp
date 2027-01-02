@@ -298,7 +298,7 @@ struct FIFFRawWriter::Impl
     {
         auto memory = std::make_unique<MemoryByteStream>();
         const MemoryByteStream& written = *memory;
-        Eigen::RowVectorXd ignored;
+        std::vector<double> ignored;
         auto tags = FIFFStream::start_writing_raw(std::move(memory), info, ignored, {}, false, fiff_type(options.sampleType));
         if (firstTag != 0) {
             const auto value = static_cast<fiff_int_t>(firstTag);

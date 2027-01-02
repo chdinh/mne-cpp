@@ -700,7 +700,7 @@ void TestBids::testReadEdf()
     MNE_COMPARE(data.raw.info.meas_date[1], 0);
     MNE_COMPARE(data.raw.first_samp, 0);
     MNE_COMPARE(data.raw.last_samp, 1227); // mne raw.last_samp is inclusive
-    Eigen::MatrixXd times, samples = data.reader->read_raw_segment(0, 1228).cast<double>();
+    const Eigen::MatrixXd samples = data.reader->read_raw_segment(0, 1228).cast<double>();
     MNE_COMPARE(samples.rows(), Eigen::Index(25));
     MNE_VERIFY(std::abs(samples(0, 0) - 0.175940656291) < 1e-7);
     MNE_VERIFY(std::abs(samples(5, 101) - 0.175486234485) < 1e-7);
@@ -716,10 +716,12 @@ void TestBids::testReadEdf()
     // Beyond 2^24, adjacent sample numbers collapse if converted to float.
     data.raw.first_samp = 16777216;
     data.raw.last_samp = data.raw.first_samp + 1227;
-    MNE_VERIFY(data.raw.read_raw_segment(samples, times, data.raw.first_samp, data.raw.first_samp + 1));
-    MNE_COMPARE(times(0, 0), 16777216.0 / data.raw.info.sfreq);
-    MNE_COMPARE(times(0, 1), 16777217.0 / data.raw.info.sfreq);
-    MNE_VERIFY(times(0, 1) > times(0, 0));
+    Matrix<double> late;
+    std::vector<double> times;
+    MNE_VERIFY(data.raw.read_raw_segment(late, times, data.raw.first_samp, data.raw.first_samp + 1));
+    MNE_COMPARE(times[0], 16777216.0 / data.raw.info.sfreq);
+    MNE_COMPARE(times[1], 16777217.0 / data.raw.info.sfreq);
+    MNE_VERIFY(times[1] > times[0]);
     data.clear();
     MNE_COMPARE(format->read_raw_segment_double(10, 12)(0, 0), (physical[0, 0]));
 

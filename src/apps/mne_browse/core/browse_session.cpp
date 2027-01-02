@@ -311,15 +311,15 @@ Expected<void> BrowseSession::open(const std::filesystem::path& path)
         return std::unexpected(read.error());
     }
     auto raw = std::make_shared<Raw>(std::move(*read));
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (raw->last_samp < raw->first_samp || !raw->read_raw_segment(data, times, raw->first_samp, raw->last_samp)) {
         return fail(ErrorCode::Format, "the data of {} cannot be read", utf8_from_path(path));
     }
     reset();
     m_file = path;
     m_info = raw->info;
-    m_data = std::make_shared<const MatrixXd>(std::move(data));
+    m_data = std::make_shared<const MatrixXd>(Eigen::Map<const MatrixXd>(data.data_handle(), static_cast<Index>(data.extent(0)), static_cast<Index>(data.extent(1))));
     m_raw = std::move(raw);
     for (Projection& proj : m_info.projs) {
         proj.active = true;
@@ -333,7 +333,7 @@ Expected<void> BrowseSession::open(const std::filesystem::path& path)
     const auto [onsets, ends] = m_raw->get_annotation_spans();
     for (std::size_t k = 0; k < m_raw->annotations.size(); ++k) {
         Annotation annotation = m_raw->annotations[k];
-        annotation.onset = onsets(static_cast<Eigen::Index>(k));
+        annotation.onset = onsets[k];
         m_annotations.push_back(std::move(annotation));
     }
     bool eventsRead = false;
@@ -1941,7 +1941,7 @@ Expected<BrowseRawExport> BrowseSession::write_raw(const std::filesystem::path& 
             info.lowpass = static_cast<float>(std::min<double>(info.lowpass, m_filter.lowpass));
         }
     }
-    RowVectorXd cals;
+    std::vector<double> cals;
     std::unique_ptr<FIFFStream> stream = FIFFStream::start_writing_raw(path, info, cals, {}, true, double_precision ? FIFFT_DOUBLE : FIFFT_FLOAT);
     if (!stream) {
         return fail(ErrorCode::Io, "cannot write {}", utf8_from_path(path));
@@ -1951,7 +1951,7 @@ Expected<BrowseRawExport> BrowseSession::write_raw(const std::filesystem::path& 
 
     const FilteredSamples source(*m_data, filtered ? data_channel_picks(m_info, true) : std::vector<int>{}, sfreq(), m_filter);
     const bool applyProjector = projected && std::ranges::any_of(m_info.projs, [](const Projection& p) { return p.active; });
-    const RowVectorXd inverse = cals.cwiseInverse();
+    const RowVectorXd inverse = Map<const RowVectorXd>(cals.data(), std::ssize(cals)).cwiseInverse();
     constexpr Index kBlock = 2000;
     for (Index from = 0; from < columns; from += processing_columns) {
         const Index width = std::min(processing_columns, columns - from);

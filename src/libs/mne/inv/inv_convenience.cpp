@@ -169,8 +169,9 @@ SourceEstimate mne::apply_inverse_raw(
     }
 
     const std::vector<int> picks = rows;
-    MatrixXd data, times;
-    if (!raw.read_raw_segment(data, times, from, to, picks) || data.cols() == 0) {
+    mne::Matrix<double> data;
+    std::vector<double> times;
+    if (!raw.read_raw_segment(data, times, from, to, picks) || static_cast<Eigen::Index>(data.extent(1)) == 0) {
         mne::Log::warning("[apply_inverse_raw] No data read from raw file.");
         return SourceEstimate();
     }
@@ -182,7 +183,7 @@ SourceEstimate mne::apply_inverse_raw(
     MinimumNorm mn(inverse, lambda2, method);
     mn.doInverseSetup(1, pickNormal);
 
-    return mn.calculateInverse(data, tmin, tstep, pickNormal);
+    return mn.calculateInverse(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), tmin, tstep, pickNormal);
 }
 
 //=============================================================================================================

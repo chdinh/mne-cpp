@@ -301,7 +301,7 @@ Expected<EpochsFile> mne::read_epochs(const std::filesystem::path& path, bool pr
     const bool project = proj && !all.empty() && Projection::make_projector(all, out.info.ch_names, projector, out.info.bads) > 0;
     for (std::size_t e = 0; e < nepochs; ++e) {
         auto epoch = std::make_shared<EpochData>();
-        epoch->data.resize(static_cast<Eigen::Index>(nchan), static_cast<Eigen::Index>(nsamp));
+        epoch->data = mne::Matrix<double>(static_cast<Eigen::Index>(nchan), static_cast<Eigen::Index>(nsamp));
         for (std::size_t c = 0; c < nchan; ++c) {
             const double cal = static_cast<double>(out.info.chs[c].cal);
             for (std::size_t s = 0; s < nsamp; ++s) {
@@ -314,11 +314,11 @@ Expected<EpochsFile> mne::read_epochs(const std::filesystem::path& path, bool pr
                 } else {
                     std::memcpy(&value, data->data() + at * 8, 8);
                 }
-                epoch->data(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)) = value * cal;
+                epoch->data[static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)] = value * cal;
             }
         }
         if (project) {
-            epoch->data = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * epoch->data;
+            epoch->data = projector * epoch->data;
         }
         epoch->event = out.events[e, 2];
         epoch->eventSample = out.events[e, 0];

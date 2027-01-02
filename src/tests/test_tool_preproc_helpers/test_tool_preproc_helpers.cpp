@@ -663,12 +663,12 @@ std::string ctfPath(int grade)
 /** @return All samples of @p raw, channels x samples. */
 MatrixXd rawSamples(const Raw& raw)
 {
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (!raw.read_raw_segment(data, times)) {
         return {};
     }
-    return data;
+    return Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
 }
 
 /** @return The events of the oracle entry @p value, events x [sample, before, after]. */
@@ -994,7 +994,8 @@ void TestToolPreprocHelpers::testProcessRawEventFilesAndDecimation()
     const std::string filtered = dir + "/filtered-raw.fif";
     Annotations boundaries;
     boundaries.append((input.first_samp + original.cols()) / static_cast<double>(input.info.sfreq), 0.0, "EDGE boundary");
-    MNE_VERIFY(save_raw(path_from_utf8(joined), input.info, input.first_samp, original.replicate(1, 2), boundaries).has_value());
+    const MatrixXd twice = original.replicate(1, 2);
+    MNE_VERIFY(save_raw(path_from_utf8(joined), input.info, input.first_samp, mne::MatrixView<const double>(twice.data(), static_cast<std::size_t>(twice.rows()), static_cast<std::size_t>(twice.cols())), boundaries).has_value());
     MNE_COMPARE(runTool("mne_process_raw", {"--raw", joined, "--save", filtered, "--filtersize", "660", "--highpass", "2", "--lowpass", "35", "--highpassw", "1", "--lowpassw", "5"}), 0);
     const Raw band = read_raw_fif(path_from_utf8(filtered)).value();
     MNE_COMPARE(band.info.highpass, 2.0f);

@@ -540,11 +540,14 @@ public:
         // mne.Epochs(tmin=-0.1, tmax=0.3, baseline=(-0.1, 0)) at 300 Hz averages samples -30..0 (31 samples),
         // the stimulus sample included; a ramp's baseline mean is then 15
         EpochData ramp;
-        ramp.data = RowVectorXd::LinSpaced(121, 0.0, 120.0);
+        ramp.data = mne::Matrix<double>(1, 121);
+        for (std::size_t i = 0; i < 121; ++i) {
+            ramp.data[0, i] = static_cast<double>(i);
+        }
         ramp.tmin = -0.1f;
         ramp.tmax = 0.3f;
         ramp.applyBaselineCorrection(std::pair<float, float>(-0.1f, 0.0f));
-        MNE_COMPARE(ramp.data(0, 0), -15.0);
+        MNE_COMPARE((ramp.data[0, 0]), -15.0);
 
         std::string avePath = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis-ave.fif";
         if (!std::filesystem::exists(mne::path_from_utf8(avePath))) {
@@ -557,13 +560,13 @@ public:
 
         Evoked ev = es.evoked[0];
         std::shared_ptr<EpochData> epoch(new EpochData());
-        epoch->data = ev.data;
+        epoch->data = mne::to_matrix(mne::MatrixView<const double>(ev.data.data(), static_cast<std::size_t>(ev.data.rows()), static_cast<std::size_t>(ev.data.cols())));
         epoch->tmin = ev.times(0);
         epoch->tmax = ev.times(ev.times.size() - 1);
         epoch->bReject = false;
 
-        MNE_VERIFY(epoch->data.rows() > 0);
-        MNE_VERIFY(epoch->data.cols() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(epoch->data.extent(0)) > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(epoch->data.extent(1)) > 0);
 
         epoch->applyBaselineCorrection(std::pair<float, float>(epoch->tmin, 0.0f));
     }
@@ -741,7 +744,8 @@ public:
         MNE_VERIFY(list.empty());
 
         std::shared_ptr<EpochData> epoch(new EpochData());
-        epoch->data = MatrixXd::Random(5, 10);
+        const MatrixXd random = MatrixXd::Random(5, 10);
+        epoch->data = mne::to_matrix(mne::MatrixView<const double>(random.data(), 5, 10));
         epoch->tmin = 0.0;
         epoch->tmax = 0.01f;
         epoch->bReject = false;

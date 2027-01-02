@@ -448,9 +448,11 @@ void TestInvEloretaPython::applyInverseRaw_matchesPython()
 
     // mne.minimum_norm.apply_inverse_epochs uses nave=1 like apply_inverse_raw, so an epoch holding these samples
     // gets the same values; the second epoch is the same data with the opposite sign
-    MatrixXd segment, times;
+    mne::Matrix<double> segment;
+    std::vector<double> times;
     raw.read_raw_segment(segment, times, from, from + 99, Info::pick_channels(raw.info.ch_names, m_loose.noise_cov.names));
-    const std::vector<SourceEstimate> epochs = apply_inverse_epochs({segment, -segment}, m_loose, 1.0f / 9.0f, method, -0.1f, 0.002f);
+    const MatrixXd values = Eigen::Map<const Eigen::MatrixXd>(segment.data_handle(), static_cast<Eigen::Index>(segment.extent(0)), static_cast<Eigen::Index>(segment.extent(1)));
+    const std::vector<SourceEstimate> epochs = apply_inverse_epochs({values, -values}, m_loose, 1.0f / 9.0f, method, -0.1f, 0.002f);
     MNE_COMPARE(epochs.size(), std::size_t{2});
     for (const SourceEstimate& epoch : epochs) {
         MNE_COMPARE(epoch.tmin, -0.1f);

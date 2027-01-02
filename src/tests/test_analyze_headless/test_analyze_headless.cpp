@@ -825,15 +825,15 @@ double raw_difference(const std::filesystem::path& file, const Eigen::MatrixXd& 
     if (!raw) {
         return std::numeric_limits<double>::infinity();
     }
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
-    if (!raw->read_raw_segment(data, times, raw->first_samp, raw->last_samp) || data.cols() != expected.cols()) {
+    mne::Matrix<double> data;
+    std::vector<double> times;
+    if (!raw->read_raw_segment(data, times, raw->first_samp, raw->last_samp) || static_cast<Eigen::Index>(data.extent(1)) != expected.cols()) {
         return std::numeric_limits<double>::infinity();
     }
     double worst = 0.0;
     for (const int row : rows) {
         const double scale = expected.row(row).cwiseAbs().maxCoeff();
-        worst = std::max(worst, (data.row(row) - expected.row(row)).cwiseAbs().maxCoeff() / scale);
+        worst = std::max(worst, (Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(row) - expected.row(row)).cwiseAbs().maxCoeff() / scale);
     }
     return worst;
 }
@@ -888,14 +888,15 @@ void check_processing_history(ControlClient& client, const std::filesystem::path
     const int eeg = recording->info.channelIndex("EEG 001");
     const int trigger = recording->info.channelIndex("STI 014");
     CHECK(eeg >= 0 && trigger >= 0);
-    Eigen::MatrixXd samples, times;
+    mne::Matrix<double> samples;
+    std::vector<double> times;
     if (eeg < 0 || trigger < 0 || !recording->read_raw_segment(samples, times, recording->first_samp, recording->last_samp)) {
         CHECK(false);
         return;
     }
-    CHECK(std::abs(samples(eeg, 100) - (-3.77435066e-6)) < 1e-11);
-    CHECK(std::abs(samples(eeg, 500) - 9.08783186e-6) < 1e-11);
-    CHECK(samples(trigger, 4657 - recording->first_samp) == 0.0 && samples(trigger, 4658 - recording->first_samp) == 2.0);
+    CHECK(std::abs((samples[eeg, 100]) - (-3.77435066e-6)) < 1e-11);
+    CHECK(std::abs((samples[eeg, 500]) - 9.08783186e-6) < 1e-11);
+    CHECK((samples[trigger, 4657 - recording->first_samp]) == 0.0 && (samples[trigger, 4658 - recording->first_samp]) == 2.0);
 
     // MNE-Python 1.13.2: bypass the filter, then move it after resampling and re-enable it at 30 Hz.
     const auto sourceCopy = dir / "controls_raw.fif";
@@ -910,8 +911,8 @@ void check_processing_history(ControlClient& client, const std::filesystem::path
         auto read = read_raw(dir / name);
         CHECK(read && read->first_samp == 4296 && read->last_samp == 6295 && read->info.ch_names == recording->info.ch_names);
         if (read && read->read_raw_segment(samples, times, read->first_samp, read->last_samp)) {
-            CHECK(std::abs(samples(eeg, 100) - first) < 1e-11 && std::abs(samples(eeg, 500) - second) < 1e-11);
-            CHECK(samples(trigger, 361) == 0.0 && samples(trigger, 362) == 2.0);
+            CHECK(std::abs((samples[eeg, 100]) - first) < 1e-11 && std::abs((samples[eeg, 500]) - second) < 1e-11);
+            CHECK((samples[trigger, 361]) == 0.0 && (samples[trigger, 362]) == 2.0);
         } else {
             CHECK(false);
         }
@@ -1245,7 +1246,8 @@ void check_source_branch(ControlClient& client, const std::filesystem::path& sam
     const auto relabelled = dir / "swapped_raw.fif";
     {
         auto raw = read_raw(meg / "sample_audvis_raw.fif");
-        Eigen::MatrixXd samples, times;
+        mne::Matrix<double> samples;
+        std::vector<double> times;
         if (!raw || !raw->read_raw_segment(samples, times, 25800, 97874) || !save_raw(original, raw->info, 25800, samples, raw->annotations)) {
             CHECK(false);
             return;
@@ -1257,8 +1259,8 @@ void check_source_branch(ControlClient& client, const std::filesystem::path& sam
             CHECK(false);
             return;
         }
-        for (Eigen::Index t = 0; t < samples.cols(); ++t) {
-            double& code = samples(stimulus, t);
+        for (Eigen::Index t = 0; t < static_cast<Eigen::Index>(samples.extent(1)); ++t) {
+            double& code = samples[stimulus, t];
             if (code == 1.0 || code == 2.0) {
                 code = 3.0 - code;
             }
@@ -1561,8 +1563,8 @@ void check_preprocess(ControlClient& client, const std::filesystem::path& dir)
     if (!input) {
         return;
     }
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     CHECK(input->read_raw_segment(data, times, input->first_samp, input->last_samp));
     const Info& info = input->info;
     const std::vector<int> picks = data_channel_picks(info, true);
@@ -1594,16 +1596,16 @@ void check_preprocess(ControlClient& client, const std::filesystem::path& dir)
     CHECK(filtered["state"].to_std_string() == "done");
     const std::string filteredId = filtered["result"]["id"].to_std_string();
     CHECK(is_open(client, filteredId));
-    Eigen::MatrixXd expected = data;
+    Eigen::MatrixXd expected = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
     {
-        Matrix<double> block(picks.size(), data.cols());
-        for (Eigen::Index t = 0; t < data.cols(); ++t) {
+        Matrix<double> block(picks.size(), static_cast<Eigen::Index>(data.extent(1)));
+        for (Eigen::Index t = 0; t < static_cast<Eigen::Index>(data.extent(1)); ++t) {
             for (std::size_t k = 0; k < picks.size(); ++k) {
-                block[k, t] = data(picks[k], t);
+                block[k, t] = data[picks[k], t];
             }
         }
         block = filter_raw(block, info.sfreq, RawFilter{.highpass = 1.0, .lowpass = 40.0, .notch = {}, .active = true});
-        for (Eigen::Index t = 0; t < data.cols(); ++t) {
+        for (Eigen::Index t = 0; t < static_cast<Eigen::Index>(data.extent(1)); ++t) {
             for (std::size_t k = 0; k < picks.size(); ++k) {
                 expected(picks[k], t) = block[k, t];
             }
@@ -1665,15 +1667,15 @@ void check_preprocess(ControlClient& client, const std::filesystem::path& dir)
         settings.lowpass = 40.0;
         settings.design.window = FilterWindow::Blackman;
         settings.design.phase = FilterPhase::Minimum;
-        Matrix<double> block(picks.size(), data.cols());
-        for (Eigen::Index t = 0; t < data.cols(); ++t) {
+        Matrix<double> block(picks.size(), static_cast<Eigen::Index>(data.extent(1)));
+        for (Eigen::Index t = 0; t < static_cast<Eigen::Index>(data.extent(1)); ++t) {
             for (std::size_t k = 0; k < picks.size(); ++k) {
-                block[k, t] = data(picks[k], t);
+                block[k, t] = data[picks[k], t];
             }
         }
         block = filter_raw(block, info.sfreq, settings);
-        Eigen::MatrixXd minimumExpected = data;
-        for (Eigen::Index t = 0; t < data.cols(); ++t) {
+        Eigen::MatrixXd minimumExpected = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
+        for (Eigen::Index t = 0; t < static_cast<Eigen::Index>(data.extent(1)); ++t) {
             for (std::size_t k = 0; k < picks.size(); ++k) {
                 minimumExpected(picks[k], t) = block[k, t];
             }
@@ -1686,7 +1688,7 @@ void check_preprocess(ControlClient& client, const std::filesystem::path& dir)
     // analyze.preprocess.resample: raw.resample(100)
     const JSONValue resampled = run_job(client, "analyze.preprocess.resample", JSONObject{{"measurement", utf8_from_path(raw)}, {"sfreq", 100.0}, {"file", utf8_from_path(dir / "trunc_resamp_raw.fif")}});
     CHECK(resampled["state"].to_std_string() == "done" && resampled["result"]["sfreq"].to_double() == 100.0);
-    CHECK(resampled["result"]["n_times"].to_integer() == Resample::resampledLength(data.cols(), 100.0, info.sfreq));
+    CHECK(resampled["result"]["n_times"].to_integer() == Resample::resampledLength(static_cast<Eigen::Index>(data.extent(1)), 100.0, info.sfreq));
     const JSONValue polyphase = run_job(client, "analyze.preprocess.resample",
                                         JSONObject{{"measurement", utf8_from_path(raw)}, {"sfreq", 200.0}, {"method", "polyphase"}, {"file", utf8_from_path(dir / "trunc_poly_raw.fif")}});
     CHECK(polyphase["state"].to_std_string() == "done" && polyphase["result"]["sfreq"].to_double() == 200.0);
@@ -1741,7 +1743,7 @@ void check_preprocess(ControlClient& client, const std::filesystem::path& dir)
     CHECK(interpolated["state"].to_std_string() == "done");
     CHECK(interpolated["result"]["interpolated"].to_array(JSONArray()).size() == 1 && interpolated["result"]["interpolated"].to_array(JSONArray()).at(0).to_std_string() == "EEG 053");
     Info interpolatedInfo = info;
-    Eigen::MatrixXd interpolatedData = data;
+    Eigen::MatrixXd interpolatedData = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
     CHECK(interpolate_bads(interpolatedInfo, interpolatedData).has_value());
     const double interpolationError = raw_difference(dir / "trunc_interp_raw.fif", interpolatedData, {info.channelIndex("EEG 053")});
     CHECK(interpolationError < 1e-6);

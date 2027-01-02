@@ -248,7 +248,8 @@ MatrixXd nirs_data()
  */
 Expected<void> write_streams(const std::filesystem::path& path, const Raw& source)
 {
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (!source.read_raw_segment(data, times)) {
         return fail(ErrorCode::Io, "cannot read the recording");
     }
@@ -264,7 +265,7 @@ Expected<void> write_streams(const std::filesystem::path& path, const Raw& sourc
     }
     for (Index block = 0; block < 7; ++block) {
         const double t = 1000.0 + 0.5 * static_cast<double>(block);
-        if (auto e = writer.append(0, RawBlockView::of(data.middleCols(block * 500, 500), RawBlockUnits::Physical).with_time(t)); !e) {
+        if (auto e = writer.append(0, RawBlockView::of(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(block * 500, 500), RawBlockUnits::Physical).with_time(t)); !e) {
             return e;
         }
         if (auto e = writer.append(1, RawBlockView::of(hb.middleCols(block * 5, 5), RawBlockUnits::Physical).with_time(t - 0.25)); !e) {
@@ -285,19 +286,20 @@ Expected<void> write_streams(const std::filesystem::path& path, const Raw& sourc
 bool use_reference_samples(Raw& synthetic, const std::filesystem::path& file)
 {
     const auto reference = read_raw_fif(file);
-    MatrixXd expected, generated, times;
+    mne::Matrix<double> expected, generated;
+    std::vector<double> times;
     if (!reference || reference->first_samp != synthetic.first_samp || reference->last_samp != synthetic.last_samp ||
         reference->info.ch_names != synthetic.info.ch_names || !reference->read_raw_segment(expected, times) ||
-        !synthetic.read_raw_segment(generated, times) || expected.rows() != generated.rows() || expected.cols() != generated.cols()) {
+        !synthetic.read_raw_segment(generated, times) || static_cast<Eigen::Index>(expected.extent(0)) != static_cast<Eigen::Index>(generated.extent(0)) || static_cast<Eigen::Index>(expected.extent(1)) != static_cast<Eigen::Index>(generated.extent(1))) {
         return false;
     }
-    for (Index row = 0; row < expected.rows(); ++row) {
-        const double tolerance = 8.0 * std::numeric_limits<double>::epsilon() * expected.row(row).cwiseAbs().maxCoeff();
-        if (!((generated.row(row) - expected.row(row)).cwiseAbs().array() <= tolerance).all()) {
+    for (Index row = 0; row < static_cast<Eigen::Index>(expected.extent(0)); ++row) {
+        const double tolerance = 8.0 * std::numeric_limits<double>::epsilon() * Eigen::Map<const Eigen::MatrixXd>(expected.data_handle(), static_cast<Eigen::Index>(expected.extent(0)), static_cast<Eigen::Index>(expected.extent(1))).row(row).cwiseAbs().maxCoeff();
+        if (!((Eigen::Map<const Eigen::MatrixXd>(generated.data_handle(), static_cast<Eigen::Index>(generated.extent(0)), static_cast<Eigen::Index>(generated.extent(1))).row(row) - Eigen::Map<const Eigen::MatrixXd>(expected.data_handle(), static_cast<Eigen::Index>(expected.extent(0)), static_cast<Eigen::Index>(expected.extent(1))).row(row)).cwiseAbs().array() <= tolerance).all()) {
             return false;
         }
     }
-    synthetic.source = std::make_unique<test::MatrixRawSource>(std::move(expected));
+    synthetic.source = std::make_unique<test::MatrixRawSource>(Eigen::Map<const Eigen::MatrixXd>(expected.data_handle(), static_cast<Eigen::Index>(expected.extent(0)), static_cast<Eigen::Index>(expected.extent(1))));
     return true;
 }
 
@@ -366,7 +368,8 @@ void TestIoRawWriterPython::writesTheCommittedFiles()
     }
     // A recording cut off by a crash: an EDF file before finish(), -1 data records in its header.
     {
-        MatrixXd data, times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         MNE_VERIFY(source.read_raw_segment(data, times));
         EDFWriter writer;
         RawWriterOptions options;
@@ -374,13 +377,14 @@ void TestIoRawWriterPython::writesTheCommittedFiles()
         MNE_VERIFY(writer.begin(m_dir.file_path("unfinished.edf"), source.info, options).has_value());
         const std::vector<Annotation> annotations(source.annotations.begin(), source.annotations.end());
         MNE_VERIFY(writer.annotate(annotations).has_value()); // into the next data record written
-        MNE_VERIFY(writer.append(0, RawBlockView::of(data.leftCols(2500), RawBlockUnits::Physical)).has_value());
+        MNE_VERIFY(writer.append(0, RawBlockView::of(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(2500), RawBlockUnits::Physical)).has_value());
         MNE_VERIFY(write_file_bytes(out / "mnecpp_unfinished.edf", read_file_bytes(m_dir.file_path("unfinished.edf")).value()).has_value());
         MNE_VERIFY(read_file_bytes(out / "mnecpp_unfinished.edf").value() == read_file_bytes(kData / "mnecpp_unfinished.edf").value());
     }
     // The FIFF files hold the time they were written in their file id: their data must not change.
     for (const char* fif : {"mnecpp_truth_raw.fif", "mnecpp_raw.fif", "mnecpp_nirs_truth_raw.fif"}) {
-        MatrixXd written, committed, times;
+        mne::Matrix<double> written, committed;
+        std::vector<double> times;
         MNE_VERIFY(read_raw_fif(out / fif).value().read_raw_segment(written, times));
         MNE_VERIFY(read_raw_fif(kData / fif).value().read_raw_segment(committed, times));
         MNE_VERIFY2(written == committed, std::string(fif) + ": the data changed; regenerate the fixtures and the oracle");
@@ -394,7 +398,8 @@ void TestIoRawWriterPython::mnePythonReadsTheRecording()
     const JSONDocument oracle = load(kData / "raw_writer_oracle.json");
     MNE_VERIFY2(oracle.is_object(), "raw_writer_oracle.json is missing");
     const Raw source = test::make_recording();
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(source.read_raw_segment(data, times));
     // The samples of the float32 BrainVision file are those mne.export.export_raw writes through pybv, byte for byte.
     MNE_COMPARE(to_hex(SHA256::hash(read_file_bytes(kData / "mnecpp_float32.eeg").value())), std::string(oracle.object()["pybv_eeg_sha256"].to_string()));
@@ -429,8 +434,8 @@ void TestIoRawWriterPython::mnePythonReadsTheRecording()
         }
         MNE_VERIFY(std::string(unfinished["warning"].to_string()).find("Number of records from the header does not match the file size") != std::string::npos);
         const JSONArray& errors = unfinished["max_abs_error"].to_array();
-        for (Index c = 0; c < data.rows(); ++c) {
-            MNE_VERIFY2(errors[static_cast<std::size_t>(c)].to_double() <= half_step(data.row(c), 65534.0) * 2e3,
+        for (Index c = 0; c < static_cast<Eigen::Index>(data.extent(0)); ++c) {
+            MNE_VERIFY2(errors[static_cast<std::size_t>(c)].to_double() <= half_step(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(c), 65534.0) * 2e3,
                         std::format("unfinished channel {}: error {}", c, errors[static_cast<std::size_t>(c)].to_double()));
         }
     }
@@ -485,12 +490,12 @@ void TestIoRawWriterPython::mnePythonReadsTheRecording()
         }
         // Every channel within the resolution: the largest error MNE-Python sees against the recording.
         const JSONArray& errors = read["max_abs_error"].to_array();
-        for (Index c = 0; c < data.rows(); ++c) {
+        for (Index c = 0; c < static_cast<Eigen::Index>(data.extent(0)); ++c) {
             if (std::find(e.exact.begin(), e.exact.end(), c) != e.exact.end()) {
                 continue;
             }
             const double error = errors[static_cast<std::size_t>(c)].to_double();
-            const double allowed = e.tolerance(data.row(c));
+            const double allowed = e.tolerance(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(c));
             MNE_VERIFY2(error <= allowed, std::format("{} channel {}: error {} above {}", e.file, c, error, allowed));
         }
     }
@@ -507,7 +512,8 @@ void TestIoRawWriterPython::pyxdfReadsTheStreams()
     const JSONDocument oracle = load(kData / "xdf_oracle.json");
     MNE_VERIFY2(oracle.is_object(), "xdf_oracle.json is missing");
     const Raw source = test::make_recording();
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(source.read_raw_segment(data, times));
     const MatrixXd hb = nirs_data();
     const std::vector<std::string> types = {"EEG", "EEG", "EEG", "EEG", "EOG", "Stim"};
@@ -522,7 +528,7 @@ void TestIoRawWriterPython::pyxdfReadsTheStreams()
             MNE_COMPARE(std::string(stream["types"].to_array()[c].to_string()), types[c]);
             MNE_COMPARE(std::string(stream["units"].to_array()[c].to_string()), std::string(c < 5 ? "microvolts" : "n/a"));
             const double scale = c < 5 ? 1e6 : 1.0;
-            MNE_VERIFY2(stream["max_abs_error"].to_array()[c].to_double() <= data.row(static_cast<Index>(c)).cwiseAbs().maxCoeff() * scale * 0x1p-24,
+            MNE_VERIFY2(stream["max_abs_error"].to_array()[c].to_double() <= Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(static_cast<Index>(c)).cwiseAbs().maxCoeff() * scale * 0x1p-24,
                         std::format("channel {}", c));
         }
     };

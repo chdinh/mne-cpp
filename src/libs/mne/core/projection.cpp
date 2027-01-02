@@ -370,7 +370,8 @@ std::vector<Projection> Projection::compute_from_raw(const Raw& raw,
         if (epochStart < raw.first_samp || epochEnd > raw.last_samp)
             continue;
 
-        MatrixXd epochData, epochTimes;
+        mne::Matrix<double> epochData;
+        std::vector<double> epochTimes;
         if (!raw.read_raw_segment(epochData, epochTimes, epochStart, epochEnd))
             continue;
 
@@ -379,7 +380,7 @@ std::vector<Projection> Projection::compute_from_raw(const Raw& raw,
         for (int c = 0; c < nchan && ok; ++c) {
             if (has_channel(raw.info.bads, raw.info.ch_names[c]))
                 continue;
-            double pp = epochData.row(c).maxCoeff() - epochData.row(c).minCoeff();
+            double pp = Eigen::Map<const Eigen::MatrixXd>(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1))).row(c).maxCoeff() - Eigen::Map<const Eigen::MatrixXd>(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1))).row(c).minCoeff();
             if (raw.info.chs[c].kind == FIFFV_MEG_CH) {
                 if (raw.info.chs[c].unit == FIFF_UNIT_T && magReject > 0 && pp > magReject)
                     ok = false;
@@ -392,7 +393,7 @@ std::vector<Projection> Projection::compute_from_raw(const Raw& raw,
         if (!ok)
             continue;
 
-        epochs.push_back(epochData);
+        epochs.emplace_back(Eigen::Map<const Eigen::MatrixXd>(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1))));
     }
 
     if (epochs.empty()) {

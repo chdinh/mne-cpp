@@ -107,13 +107,13 @@ private:
     double dEpsilon;
     int iOrder;
 
-    MatrixXd mFirstInData;
-    MatrixXd mFirstInTimes;
-    MatrixXd mFirstFiltered;
+    mne::Matrix<double> mFirstInData;
+    std::vector<double> mFirstInTimes;
+    mne::Matrix<double> mFirstFiltered;
 
     MatrixXd mRefInData;
-    MatrixXd mRefInTimes;
-    MatrixXd mRefFiltered;
+    std::vector<double> mRefInTimes;
+    mne::Matrix<double> mRefFiltered;
 };
 
 //=============================================================================================================
@@ -152,7 +152,7 @@ void TestFiltering::initTestCase()
 
     // The good MEG channels; the reference leaves the EEG and the channel marked bad unfiltered
     std::vector<int> vPicks = rawFirstInRaw.info.pick_types(true, false, false, {}, rawFirstInRaw.info.bads);
-    RowVectorXd vCals;
+    std::vector<double> vCals;
     auto outfid = FIFFStream::start_writing_raw(t_fileOut, rawFirstInRaw.info, vCals);
 
     //   Set up the reading parameters
@@ -181,13 +181,13 @@ void TestFiltering::initTestCase()
     FilterKernel kernel;
     kernel.set_filter_order(iOrder);
     kernel.set_coefficients(reference_kernel(iOrder, dCenterfreq - dBandwidth / 2, dCenterfreq + dBandwidth / 2, dTransition, dSFreq));
-    mFirstFiltered = mne::filter_data(mFirstInData, kernel, vPicks);
+    const MatrixXd filtered = mne::filter_data(Eigen::Map<const Eigen::MatrixXd>(mFirstInData.data_handle(), static_cast<Eigen::Index>(mFirstInData.extent(0)), static_cast<Eigen::Index>(mFirstInData.extent(1))), kernel, vPicks);
     printf("[done]\n");
 
     // Writing
     printf("Writing...");
     outfid->write_int(FIFF_FIRST_SAMPLE, &from);
-    outfid->write_raw_buffer(mFirstFiltered, vCals);
+    MNE_VERIFY(outfid->write_raw_buffer(mne::MatrixView<const double>(filtered.data(), static_cast<std::size_t>(filtered.rows()), static_cast<std::size_t>(filtered.cols())), vCals));
     printf("[done]\n");
 
     outfid->finish_writing_raw();
@@ -228,16 +228,18 @@ void TestFiltering::compareData()
     // delay. Without the samples a filter length from either end, where the two continue the recording differently.
     const Index delay = iOrder / 2;
     const Index start = iOrder;
-    MNE_COMPARE(mFirstFiltered.rows(), mRefFiltered.rows());
-    MNE_COMPARE(mFirstFiltered.cols(), mRefFiltered.cols());
-    const Index length = mFirstFiltered.cols() - 2 * iOrder;
+    const Eigen::Map<const Eigen::MatrixXd> filtered(mFirstFiltered.data_handle(), static_cast<Eigen::Index>(mFirstFiltered.extent(0)), static_cast<Eigen::Index>(mFirstFiltered.extent(1)));
+    const Eigen::Map<const Eigen::MatrixXd> references(mRefFiltered.data_handle(), static_cast<Eigen::Index>(mRefFiltered.extent(0)), static_cast<Eigen::Index>(mRefFiltered.extent(1)));
+    MNE_COMPARE(filtered.rows(), references.rows());
+    MNE_COMPARE(filtered.cols(), references.cols());
+    const Index length = filtered.cols() - 2 * iOrder;
     MNE_VERIFY(length > 1000);
     // Per channel and relative: the values of MEG channels, around 1e-12 T, are all below any absolute limit
     double worst = 0.0;
     Index worstChannel = 0;
-    for (Index channel = 0; channel < mFirstFiltered.rows(); ++channel) {
-        const auto reference = mRefFiltered.row(channel).segment(start + delay, length);
-        const double difference = (mFirstFiltered.row(channel).segment(start, length) - reference).norm() / reference.norm();
+    for (Index channel = 0; channel < filtered.rows(); ++channel) {
+        const auto reference = references.row(channel).segment(start + delay, length);
+        const double difference = (filtered.row(channel).segment(start, length) - reference).norm() / reference.norm();
         MNE_VERIFY(std::isfinite(difference));
         if (difference > worst) {
             worst = difference;
@@ -271,8 +273,8 @@ void TestFiltering::designsAFlatPassband()
 
 void TestFiltering::compareTimes()
 {
-    MNE_COMPARE(mFirstInTimes.cols(), mRefInTimes.cols());
-    MNE_VERIFY((mFirstInTimes - mRefInTimes).cwiseAbs().maxCoeff() < dEpsilon);
+    MNE_COMPARE(std::ssize(mFirstInTimes), std::ssize(mRefInTimes));
+    MNE_VERIFY((Map<const VectorXd>(mFirstInTimes.data(), std::ssize(mFirstInTimes)) - Map<const VectorXd>(mRefInTimes.data(), std::ssize(mRefInTimes))).cwiseAbs().maxCoeff() < dEpsilon);
 }
 
 void TestFiltering::cleanupTestCase()

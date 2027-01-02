@@ -314,8 +314,8 @@ public:
         MNE_VERIFY(recording.has_value());
         const int first = static_cast<int>(raw["first_samp"].to_integer());
         const int samples = static_cast<int>(raw["n_times"].to_integer());
-        MatrixXd all;
-        MatrixXd times;
+        mne::Matrix<double> all;
+        std::vector<double> times;
         MNE_VERIFY(recording->read_raw_segment(all, times, first, first + samples - 1));
         const double sfreq = raw["sfreq"].to_double();
         MNE_COMPARE(static_cast<double>(recording->info.sfreq), sfreq);
@@ -324,10 +324,10 @@ public:
             picks.push_back(recording->info.channelIndex(channel.to_std_string()));
             MNE_VERIFY(picks.back() >= 0);
         }
-        Matrix<double> x(picks.size(), all.cols());
-        for (Index t = 0; t < all.cols(); ++t) {
+        Matrix<double> x(picks.size(), static_cast<Eigen::Index>(all.extent(1)));
+        for (Index t = 0; t < static_cast<Eigen::Index>(all.extent(1)); ++t) {
             for (std::size_t k = 0; k < picks.size(); ++k) {
-                x[k, t] = all(picks[k], t);
+                x[k, t] = all[picks[k], t];
             }
         }
         const int stride = static_cast<int>(raw["stride"].to_integer());

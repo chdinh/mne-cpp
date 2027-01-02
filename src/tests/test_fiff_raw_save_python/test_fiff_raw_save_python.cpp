@@ -139,23 +139,23 @@ void TestFiffRawSavePython::savesSubRange()
     MNE_COMPARE(back.last_samp - back.first_samp + 1, nsamp);
     MNE_VERIFY(std::abs(back.info.sfreq - 300.3074951171875 / decim) < 1e-3);
 
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(back.read_raw_segment(data, times, back.first_samp, back.last_samp));
-    MNE_COMPARE(static_cast<int>(data.cols()), nsamp);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(data.extent(1))), nsamp);
 
     double sum = 0.0;
     for (int c : {0, 1, 2, 3, 5})
-        sum += data.row(c).cwiseAbs().sum();
+        sum += Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(c).cwiseAbs().sum();
     MNE_VERIFY2(std::abs(sum - dataAbsSum) < 1e-5 * dataAbsSum, std::format("data abs sum {:.12g}", sum));
 
     // The trigger keeps its integer codes.
-    MNE_VERIFY((data.row(4).array() == data.row(4).array().round()).all());
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(4).array() == Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(4).array().round()).all());
     if (stimNonZero >= 0)
-        MNE_COMPARE(static_cast<int>((data.row(4).array() != 0.0).count()), stimNonZero);
+        MNE_COMPARE(static_cast<int>((Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(4).array() != 0.0).count()), stimNonZero);
 
     // Times start at the first written sample.
-    MNE_COMPARE(times(0, 0), static_cast<double>(back.first_samp) / back.info.sfreq);
+    MNE_COMPARE((times[0]), static_cast<double>(back.first_samp) / back.info.sfreq);
 }
 
 //=============================================================================================================
@@ -166,7 +166,7 @@ void TestFiffRawSavePython::preservesWideTriggers()
     const auto dest = m_dir.file_path("cropped_raw.fif");
     const auto selected = picks();
     // Use the fixture's real FIFF channel calibrations and a trigger wider than float32.
-    RowVectorXd cals;
+    std::vector<double> cals;
     auto stream = FIFFStream::start_writing_raw(src, m_raw.info, cals, selected, false, FIFFT_INT);
     MNE_VERIFY(stream && cals[4] == 1.0);
     const fiff_int_t first = 13900;

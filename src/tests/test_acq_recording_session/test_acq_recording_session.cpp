@@ -256,23 +256,24 @@ void TestRecordingSession::recordsEegAndFnirs()
     // UTC. Opening separate files must not shift one stream relative to the other.
     MNE_COMPARE(eegRaw.info.meas_date[0], nirsRaw.info.meas_date[0]);
     MNE_COMPARE(eegRaw.info.meas_date[1], nirsRaw.info.meas_date[1]);
-    Eigen::MatrixXd eegData, nirsData, times;
+    mne::Matrix<double> eegData, nirsData;
+    std::vector<double> times;
     MNE_VERIFY(eegRaw.read_raw_segment(eegData, times));
     MNE_VERIFY(nirsRaw.read_raw_segment(nirsData, times));
-    MNE_COMPARE(eegData.cols(), Eigen::Index(12000));
-    MNE_COMPARE(nirsData.cols(), Eigen::Index(120));
-    for (Eigen::Index s = 0; s < eegData.cols(); ++s) {
-        for (Eigen::Index c = 0; c < eegData.rows(); ++c) {
+    MNE_COMPARE(static_cast<Eigen::Index>(eegData.extent(1)), Eigen::Index(12000));
+    MNE_COMPARE(static_cast<Eigen::Index>(nirsData.extent(1)), Eigen::Index(120));
+    for (Eigen::Index s = 0; s < static_cast<Eigen::Index>(eegData.extent(1)); ++s) {
+        for (Eigen::Index c = 0; c < static_cast<Eigen::Index>(eegData.extent(0)); ++c) {
             const double want = carried[0].physical[static_cast<std::size_t>(s) * carried[0].channels + static_cast<std::size_t>(c)];
             const double tolerance = fiff ? 0.0 : std::abs(want) * 0x1p-23 + 1e-15;
-            if (std::abs(eegData(c, s) - want) > tolerance) {
-                MNE_FAIL(std::format("EEG sample {} channel {}: {} != {}", s, c, eegData(c, s), want));
+            if (std::abs(eegData[c, s] - want) > tolerance) {
+                MNE_FAIL(std::format("EEG sample {} channel {}: {} != {}", s, c, (eegData[c, s]), want));
             }
         }
     }
-    for (Eigen::Index s = 0; s < nirsData.cols(); ++s) {
-        for (Eigen::Index c = 0; c < nirsData.rows(); ++c) {
-            MNE_COMPARE(nirsData(c, s), carried[1].physical[static_cast<std::size_t>(s) * carried[1].channels + static_cast<std::size_t>(c)]);
+    for (Eigen::Index s = 0; s < static_cast<Eigen::Index>(nirsData.extent(1)); ++s) {
+        for (Eigen::Index c = 0; c < static_cast<Eigen::Index>(nirsData.extent(0)); ++c) {
+            MNE_COMPARE((nirsData[c, s]), carried[1].physical[static_cast<std::size_t>(s) * carried[1].channels + static_cast<std::size_t>(c)]);
         }
     }
 
@@ -504,11 +505,12 @@ void TestRecordingSession::sharesReplayBackpressure()
     MNE_COMPARE(recorded.stats.samples, std::uint64_t(8192));
     const auto raw = read_raw_fif(recorded.file);
     MNE_VERIFY(raw);
-    Eigen::MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw->read_raw_segment(data, times));
-    MNE_COMPARE(data.cols(), Eigen::Index(8192));
-    for (Eigen::Index i = 0; i < data.cols(); ++i) {
-        MNE_COMPARE(data(0, i), static_cast<double>(i + 64));
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), Eigen::Index(8192));
+    for (Eigen::Index i = 0; i < static_cast<Eigen::Index>(data.extent(1)); ++i) {
+        MNE_COMPARE((data[0, i]), static_cast<double>(i + 64));
     }
 }
 

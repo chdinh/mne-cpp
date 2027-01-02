@@ -209,7 +209,8 @@ std::string compareRecording(const std::string& path, const std::string& uri, in
     if (raw.last_samp - raw.first_samp + 1 != samples) {
         return std::format("the file has {} samples, not {}", raw.last_samp - raw.first_samp + 1, samples);
     }
-    Eigen::MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (!raw.read_raw_segment(data, times)) {
         return std::format("cannot read {}", path);
     }
@@ -224,7 +225,7 @@ std::string compareRecording(const std::string& path, const std::string& uri, in
         }
         for (std::size_t s = 0; s < static_cast<std::size_t>(samples); ++s) {
             const double want = expected[s * names.size() + c];
-            const double got = data(row, static_cast<Eigen::Index>(s));
+            const double got = data[row, static_cast<Eigen::Index>(s)];
             if (std::abs(got - want) > 1e-6 * std::max(1e-12, std::abs(want))) {
                 return std::format("{} sample {}: {} != {}", names[c].c_str(), s, got, want);
             }

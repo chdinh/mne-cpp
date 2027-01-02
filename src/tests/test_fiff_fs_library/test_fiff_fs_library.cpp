@@ -336,14 +336,15 @@ void TestFiffFsLibrary::fiff_readRawSegment()
         MNE_SKIP("No test data");
     Raw raw = read_raw_fif(rawPath()).value();
 
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     fiff_int_t from = raw.first_samp;
     fiff_int_t to = from + 999;
 
     bool ok = raw.read_raw_segment(data, times, from, to);
     MNE_VERIFY(ok);
-    MNE_COMPARE((int)data.cols(), 1000);
-    MNE_VERIFY(data.rows() > 0);
+    MNE_COMPARE((int)static_cast<Eigen::Index>(data.extent(1)), 1000);
+    MNE_VERIFY(static_cast<Eigen::Index>(data.extent(0)) > 0);
 }
 
 void TestFiffFsLibrary::fiff_readRawSegmentWithSel()
@@ -357,14 +358,15 @@ void TestFiffFsLibrary::fiff_readRawSegmentWithSel()
     for (int i = 0; i < nPick; i++)
         sel[i] = i;
 
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     fiff_int_t from = raw.first_samp;
     fiff_int_t to = from + 499;
 
     bool ok = raw.read_raw_segment(data, times, from, to, sel);
     MNE_VERIFY(ok);
-    MNE_COMPARE((int)data.rows(), nPick);
-    MNE_COMPARE((int)data.cols(), 500);
+    MNE_COMPARE((int)static_cast<Eigen::Index>(data.extent(0)), nPick);
+    MNE_COMPARE((int)static_cast<Eigen::Index>(data.extent(1)), 500);
 }
 
 void TestFiffFsLibrary::fiff_readRawSegmentTimes()
@@ -373,12 +375,13 @@ void TestFiffFsLibrary::fiff_readRawSegmentTimes()
         MNE_SKIP("No test data");
     Raw raw = read_raw_fif(rawPath()).value();
 
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     float tmin = (float)(raw.first_samp + 10) / raw.info.sfreq;
     float tmax = (float)(raw.first_samp + 310) / raw.info.sfreq;
     bool ok = raw.read_raw_segment_times(data, times, tmin, tmax);
     MNE_VERIFY(ok);
-    MNE_VERIFY(data.cols() > 0);
+    MNE_VERIFY(static_cast<Eigen::Index>(data.extent(1)) > 0);
 }
 
 //=============================================================================================================
@@ -1085,9 +1088,10 @@ void TestFiffFsLibrary::fiffRaw_copyConstructor()
     MNE_VERIFY(!raw2.empty());
     MNE_COMPARE(raw2.info.nchan, nchan);
     MNE_COMPARE(raw2.first_samp, firstSamp);
-    Eigen::MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw2.read_raw_segment(data, times, firstSamp, firstSamp + 9));
-    MNE_COMPARE(data.cols(), Eigen::Index(10));
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), Eigen::Index(10));
     static_assert(!std::is_copy_constructible_v<Raw>);
 }
 
@@ -1374,16 +1378,18 @@ void TestFiffFsLibrary::fiffStream_writeRawBuffer()
 {
     auto stream = FIFFStream::start_file(std::make_unique<mne::MemoryByteStream>());
     stream->start_block(FIFFB_RAW_DATA);
-    MatrixXd rawBuf = MatrixXd::Random(5, 100);
+    mne::Matrix<double> samples(5, 100);
+    for (std::size_t t = 0; t < 100; ++t) {
+        for (std::size_t channel = 0; channel < 5; ++channel) {
+            samples[channel, t] = std::sin(0.1 * static_cast<double>(t * (channel + 1)));
+        }
+    }
+    const mne::MatrixView<const double> rawBuf = samples.view();
     bool ok1 = stream->write_raw_buffer(rawBuf);
     MNE_VERIFY(ok1);
-    RowVectorXd cals = RowVectorXd::Ones(5) * 1e-12;
+    const std::vector<double> cals(5, 1e-12);
     bool ok2 = stream->write_raw_buffer(rawBuf, cals);
     MNE_VERIFY(ok2);
-    Eigen::SparseMatrix<double> mult(5, 5);
-    mult.setIdentity();
-    bool ok3 = stream->write_raw_buffer(rawBuf, mult);
-    MNE_VERIFY(ok3);
     stream->end_block(FIFFB_RAW_DATA);
     stream->end_file();
 }

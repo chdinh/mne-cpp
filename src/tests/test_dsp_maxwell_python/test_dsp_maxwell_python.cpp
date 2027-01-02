@@ -173,8 +173,10 @@ public:
         MNE_VERIFY(raw.has_value());
         const int first = static_cast<int>(m_oracle["raw"]["first_samp"].to_integer());
         const int nTimes = static_cast<int>(m_oracle["raw"]["n_times"].to_integer());
-        MatrixXd times;
-        MNE_VERIFY(raw->read_raw_segment(m_data, times, first, first + nTimes - 1));
+        std::vector<double> times;
+        mne::Matrix<double> samples;
+        MNE_VERIFY(raw->read_raw_segment(samples, times, first, first + nTimes - 1));
+        m_data = Eigen::Map<const Eigen::MatrixXd>(samples.data_handle(), static_cast<Eigen::Index>(samples.extent(0)), static_cast<Eigen::Index>(samples.extent(1)));
         m_info = raw->info;
         MNE_COMPARE(m_info.bads, strings_of(m_oracle["raw"]["bads"]));
         m_params.calibration = sss_file("sss_cal_mgh.dat");

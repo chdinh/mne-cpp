@@ -325,23 +325,24 @@ int main(int argc, char* argv[])
         info.ch_names.push_back(ch.ch_name);
     }
     info.nchan += nRefCh;
-    RowVectorXd cals;
+    std::vector<double> cals;
     auto stream = FIFFStream::start_writing_raw(path_from_utf8(outFile), info, cals);
     if (!stream)
         return parser.fail("io", std::format("Cannot create output file {}.", outFile));
     fiff_int_t first = raw.first_samp;
     stream->write_int(FIFF_FIRST_SAMPLE, &first);
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     const int chunk = std::max(1, 1000000 / info.nchan);
     for (int offset = 0; offset < nRefSamp;) {
         const int count = std::min(chunk, nRefSamp - offset);
         const int start = first + offset;
-        if (!raw.read_raw_segment(data, times, start, start + (count - 1)) || data.cols() != count || data.rows() != raw.info.nchan)
+        if (!raw.read_raw_segment(data, times, start, start + (count - 1)) || static_cast<Eigen::Index>(data.extent(1)) != count || static_cast<Eigen::Index>(data.extent(0)) != raw.info.nchan)
             return parser.fail("io", std::format("Cannot read {} samples at {} from {}.", count, start, inFile));
         MatrixXd merged(info.nchan, count);
-        merged.topRows(raw.info.nchan) = data;
+        merged.topRows(raw.info.nchan) = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
         merged.bottomRows(nRefCh) = refData.middleCols(offset, count).cast<double>();
-        if (!stream->write_raw_buffer(merged, cals))
+        if (!stream->write_raw_buffer(mne::MatrixView<const double>(merged.data(), static_cast<std::size_t>(merged.rows()), static_cast<std::size_t>(merged.cols())), cals))
             return parser.fail("io", std::format("Cannot write the merged samples at {} to {}.", start, outFile));
         offset += count;
     }

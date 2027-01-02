@@ -347,8 +347,8 @@ struct TraceScene
         const std::vector<int> picks = raw->info.pick_types(true, true, false, {}, raw->info.bads);
         const Eigen::Index channels = std::min<Eigen::Index>(60, picks.size());
         sfreq = raw->info.sfreq;
-        Eigen::MatrixXd data;
-        Eigen::MatrixXd times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         if (!raw->read_raw_segment(data, times, raw->first_samp, raw->first_samp + static_cast<int>(20.0 * sfreq) - 1, std::span(picks).first(static_cast<std::size_t>(channels)))) {
             std::fprintf(stderr, "trace_view: cannot read %s\n", utf8_from_path(file).c_str());
             return;
@@ -364,8 +364,8 @@ struct TraceScene
         }
         buffer.set_channels(std::move(specs));
         buffer.set_sample_rate(static_cast<float>(sfreq));
-        buffer.set_capacity(static_cast<int>(data.cols()));
-        buffer.set_data(data, 0);
+        buffer.set_capacity(static_cast<int>(static_cast<Eigen::Index>(data.extent(1))));
+        buffer.set_data(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), 0);
         TraceView& view = client.view();
         view.set_sfreq(sfreq);
         view.set_first_file_sample(0);

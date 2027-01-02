@@ -170,17 +170,18 @@ void TestCrossvalCovariance::computeCppCovariance()
     fiff_int_t from = raw.first_samp;
     fiff_int_t to = std::min(raw.first_samp + static_cast<fiff_int_t>(raw.info.sfreq), raw.last_samp);
 
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     raw.read_raw_segment(data, times, from, to, picks);
 
-    MNE_COMPARE(data.rows(), static_cast<int>(m_nChannels));
-    MNE_VERIFY(data.cols() > 0);
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(0)), static_cast<int>(m_nChannels));
+    MNE_VERIFY(static_cast<Eigen::Index>(data.extent(1)) > 0);
 
     // 4. Zero-mean the data (required by Ledoit-Wolf)
-    data.colwise() -= data.rowwise().mean();
+    Eigen::Map<Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).colwise() -= Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).rowwise().mean();
 
     // 5. Compute Ledoit-Wolf covariance
-    auto [cov, alpha] = CovarianceEstimator::ledoitWolf(data);
+    auto [cov, alpha] = CovarianceEstimator::ledoitWolf(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))));
     m_cppCov = cov;
     m_cppAlpha = alpha;
 
@@ -188,7 +189,7 @@ void TestCrossvalCovariance::computeCppCovariance()
     MNE_COMPARE(m_cppCov.cols(), m_nChannels);
     MNE_VERIFY(m_cppAlpha >= 0.0 && m_cppAlpha <= 1.0);
 
-    Log::debug("C++ Ledoit-Wolf: channels = {} , samples = {} , shrinkage = {}", m_nChannels, data.cols(), m_cppAlpha);
+    Log::debug("C++ Ledoit-Wolf: channels = {} , samples = {} , shrinkage = {}", m_nChannels, static_cast<Eigen::Index>(data.extent(1)), m_cppAlpha);
 }
 
 //=============================================================================================================

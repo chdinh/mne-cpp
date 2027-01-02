@@ -160,9 +160,9 @@ int convert_brain_vision(const std::filesystem::path& header, const std::filesys
 /** @return The samples of a raw FIFF file in SI units, empty if it cannot be read. */
 Eigen::MatrixXd read_si(const mne::Raw& raw)
 {
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
-    return raw.read_raw_segment(data, times, raw.first_samp, raw.last_samp) ? data : Eigen::MatrixXd();
+    mne::Matrix<double> data;
+    std::vector<double> times;
+    return raw.read_raw_segment(data, times, raw.first_samp, raw.last_samp) ? Eigen::MatrixXd(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)))) : Eigen::MatrixXd();
 }
 
 } // namespace

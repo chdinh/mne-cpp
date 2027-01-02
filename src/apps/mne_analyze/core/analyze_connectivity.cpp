@@ -275,8 +275,8 @@ Expected<AnalyzeLabelEpochs> mne::analyze_label_epochs(const AnalyzeLabelEpochsR
     if (!read) {
         return std::unexpected(read.error());
     }
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (read->last_samp < read->first_samp || !read->read_raw_segment(data, times, read->first_samp, read->last_samp)) {
         return fail(ErrorCode::Io, "the data of {} cannot be read", utf8_from_path(request.raw.filename()));
     }
@@ -297,7 +297,7 @@ Expected<AnalyzeLabelEpochs> mne::analyze_label_epochs(const AnalyzeLabelEpochsR
         band.highpass = request.l_freq;
         band.lowpass = request.h_freq;
         const auto picks = data_channel_picks(read->info, true);
-        const auto designed = filter_raw_in_place(MatrixView<double>(data.data(), data.rows(), data.cols()), read->info.sfreq, band, picks);
+        const auto designed = filter_raw_in_place(MatrixView<double>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), read->info.sfreq, band, picks);
         if (!designed) {
             return std::unexpected(designed.error());
         }
@@ -329,14 +329,14 @@ Expected<AnalyzeLabelEpochs> mne::analyze_label_epochs(const AnalyzeLabelEpochsR
     double tmin = 0.0;
     int dropped = 0;
     for (const int id : request.events) {
-        EpochGroup group = cut_epochs(data, info, read->first_samp, found->events, id, request.epochs, projector, {}, true);
+        EpochGroup group = cut_epochs(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), info, read->first_samp, found->events, id, request.epochs, projector, {}, true);
         dropped += static_cast<int>(group.dropped.size());
         tmin = group.times.size() > 0 ? group.times(0) : tmin;
         for (Eigen::MatrixXd& epoch : group.data) {
             epochs.push_back(std::move(epoch));
         }
     }
-    data.resize(0, 0);
+    data = mne::Matrix<double>(0, 0);
     if (epochs.empty()) {
         return fail(ErrorCode::NotFound, "no good epoch of the events {} in {}", request.events.size() == 1 ? std::to_string(request.events.front()) : std::string("asked for"),
                     utf8_from_path(request.raw.filename()));

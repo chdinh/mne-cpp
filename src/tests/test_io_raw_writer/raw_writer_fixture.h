@@ -26,7 +26,6 @@
 //=============================================================================================================
 
 #include <Eigen/Core>
-#include <Eigen/SparseCore>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -40,6 +39,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 //=============================================================================================================
 // DEFINE NAMESPACE mne::test
@@ -61,8 +61,8 @@ public:
     {
     }
 
-    bool read_segment(const Raw& raw, Eigen::MatrixXd& data, Eigen::MatrixXd& times, Eigen::SparseMatrix<double>& multSegment,
-                      std::int32_t from, std::int32_t to, std::span<const int> sel, bool /*do_debug*/) const override
+    bool read_segment(const Raw& raw, mne::Matrix<double>& data, std::vector<double>& times,
+                      std::int32_t from, std::int32_t to, std::span<const int> sel) const override
     {
         from = from < 0 ? raw.first_samp : from;
         to = to < 0 ? raw.last_samp : to;
@@ -70,21 +70,13 @@ public:
             return false;
         }
         const Eigen::Index first = from - raw.first_samp;
-        const Eigen::Index count = to - from + 1;
-        if (sel.size() == 0) {
-            data = m_data.middleCols(first, count);
-        } else {
-            data.resize(sel.size(), count);
-            for (Eigen::Index i = 0; i < std::ssize(sel); ++i) {
-                data.row(i) = m_data.row(sel[i]).segment(first, count);
+        data = mne::Matrix<double>(sel.empty() ? static_cast<std::size_t>(m_data.rows()) : sel.size(), static_cast<std::size_t>(to - from + 1));
+        for (std::size_t t = 0; t < data.extent(1); ++t) {
+            for (std::size_t row = 0; row < data.extent(0); ++row) {
+                data[row, t] = m_data(sel.empty() ? static_cast<Eigen::Index>(row) : sel[row], first + static_cast<Eigen::Index>(t));
             }
         }
-        times.resize(1, count);
-        for (Eigen::Index i = 0; i < count; ++i) {
-            times(0, i) = static_cast<double>(from + i) / static_cast<double>(raw.info.sfreq);
-        }
-        multSegment.resize(data.rows(), data.rows());
-        multSegment.setIdentity();
+        times = raw.sample_times(from, data.extent(1));
         return true;
     }
 
@@ -117,7 +109,7 @@ inline Raw make_recording(Eigen::Index samples = 3500)
     raw.info.set_meas_date(std::chrono::sys_days{std::chrono::year{2026} / 12 / 21} + std::chrono::hours{12} + std::chrono::microseconds{123456});
     raw.first_samp = 500;
     raw.last_samp = 500 + static_cast<std::int32_t>(samples) - 1;
-    raw.cals = Eigen::RowVectorXd::Ones(6);
+    raw.cals.assign(6, 1.0);
     Eigen::MatrixXd data(6, samples);
     std::uint32_t state = 12345;
     for (Eigen::Index s = 0; s < samples; ++s) {
@@ -170,7 +162,7 @@ inline Raw make_nirs_recording()
     raw.info.set_meas_date(std::chrono::sys_days{std::chrono::year{2026} / 12 / 21} + std::chrono::hours{12} + std::chrono::microseconds{123456});
     raw.first_samp = 20;
     raw.last_samp = 20 + 120 - 1;
-    raw.cals = Eigen::RowVectorXd::Ones(4);
+    raw.cals.assign(static_cast<std::size_t>(4), 1.0);
     Eigen::MatrixXd data(4, 120);
     for (Eigen::Index s = 0; s < 120; ++s) {
         const double t = static_cast<double>(s) / 10.0;

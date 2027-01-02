@@ -419,7 +419,7 @@ int main(int argc, char* argv[])
     Evoked evoked = epochs.average(raw.info, raw.first_samp, raw.last_samp);
     //! [epochs_read_usage]
     // mne.Epochs(event_id=1, tmin=-0.1, tmax=0.3, baseline=None, proj=False): 6 epochs of 376 x 121, MEG 0113 first sample -2.4857e-11 T/m
-    ok &= expect(epochs.size() == 6 && firstEpoch.eventSample == 14385 && firstEpoch.data.rows() == 376 && firstEpoch.data.cols() == 121 && near(firstEpoch.data(0, 0), -2.4856977661053185e-11, 1e-6) && near(firstEpoch.data.topRows(306).norm(), 2.312112435473983e-09, 1e-6),
+    ok &= expect(epochs.size() == 6 && firstEpoch.eventSample == 14385 && static_cast<Eigen::Index>(firstEpoch.data.extent(0)) == 376 && static_cast<Eigen::Index>(firstEpoch.data.extent(1)) == 121 && near(firstEpoch.data[0, 0], -2.4856977661053185e-11, 1e-6) && near(Eigen::Map<const Eigen::MatrixXd>(firstEpoch.data.data_handle(), static_cast<Eigen::Index>(firstEpoch.data.extent(0)), static_cast<Eigen::Index>(firstEpoch.data.extent(1))).topRows(306).norm(), 2.312112435473983e-09, 1e-6),
                  "Epochs/EpochData: 6 epochs of event 1 match mne.Epochs");
     // mne Epochs.average(): |MEG| = 1.9923e-09 over 6 epochs, times from -99.898 to 299.693 ms with 0 at sample 30
     ok &= expect(evoked.nave == 6 && near(evoked.data.topRows(306).norm(), 1.992333437051348e-09, 1e-6) && evoked.times.size() == 121 && near(evoked.times[0], -0.09989760657919393, 1e-6) && near(evoked.times[120], 0.2996928197375818, 1e-6) && evoked.times[30] == 0.0f,
@@ -450,11 +450,12 @@ int main(int argc, char* argv[])
     const int storedGrade = ctfRaw.info.get_current_comp();
     ctfRaw.activate_projections();
     const bool switched = ctfRaw.apply_gradient_compensation(0).has_value();
-    MatrixXd ctf, ctfTimes;
+    mne::Matrix<double> ctf;
+    std::vector<double> ctfTimes;
     const bool readCtf = ctfRaw.read_raw_segment(ctf, ctfTimes);
     //! [ctf_compensation_usage]
     // raw.apply_gradient_compensation(0): sum |MEG| over the 7 MEG channels 2.45885e-10 (1.47942e-11 as stored)
-    ok &= expect(ctfComps.size() == 5 && storedGrade == 3 && switched && readCtf && third != ctfComps.end() && static_cast<Eigen::Index>(third->data.data.extent(0)) == 7 && near(ctf.topRows(7).cwiseAbs().sum(), 2.4588499274586883e-10, 1e-5),
+    ok &= expect(ctfComps.size() == 5 && storedGrade == 3 && switched && readCtf && third != ctfComps.end() && static_cast<Eigen::Index>(third->data.data.extent(0)) == 7 && near(Eigen::Map<const Eigen::MatrixXd>(ctf.data_handle(), static_cast<Eigen::Index>(ctf.extent(0)), static_cast<Eigen::Index>(ctf.extent(1))).topRows(7).cwiseAbs().sum(), 2.4588499274586883e-10, 1e-5),
                  "Compensation: grade 3 -> 0 like raw.apply_gradient_compensation");
 
     //! [mne_average_description_usage]
@@ -546,12 +547,13 @@ int main(int argc, char* argv[])
     const std::vector<DerivationRule> derivations = ChannelDerivation::readDefinitionFile(montage);
     std::vector<int> inputs(2);
     inputs = {mne::index_of(raw.info.ch_names, "EEG 001"), mne::index_of(raw.info.ch_names, "EEG 002")};
-    MatrixXd inputData, inputTimes;
+    mne::Matrix<double> inputData;
+    std::vector<double> inputTimes;
     ok &= raw.read_raw_segment(inputData, inputTimes, raw.first_samp + 2990, raw.first_samp + 3014, inputs);
-    const auto [derived, derivedNames] = ChannelDerivation::apply(inputData, {"EEG 001", "EEG 002"}, derivations);
+    const auto [derived, derivedNames] = ChannelDerivation::apply(Eigen::Map<const Eigen::MatrixXd>(inputData.data_handle(), static_cast<Eigen::Index>(inputData.extent(0)), static_cast<Eigen::Index>(inputData.extent(1))), {"EEG 001", "EEG 002"}, derivations);
     //! [mne_derivation_usage]
     // The derived channel is the difference of its inputs
-    ok &= expect(derivations.size() == 1 && derivedNames == StringList{"EEG 001-EEG 002"} && derived.row(0).isApprox(inputData.row(0) - inputData.row(1), 1e-6),
+    ok &= expect(derivations.size() == 1 && derivedNames == StringList{"EEG 001-EEG 002"} && derived.row(0).isApprox(Eigen::Map<const Eigen::MatrixXd>(inputData.data_handle(), static_cast<Eigen::Index>(inputData.extent(0)), static_cast<Eigen::Index>(inputData.extent(1))).row(0) - Eigen::Map<const Eigen::MatrixXd>(inputData.data_handle(), static_cast<Eigen::Index>(inputData.extent(0)), static_cast<Eigen::Index>(inputData.extent(1))).row(1), 1e-6),
                  "ChannelDerivation/DerivationRule: MNE-C montage file applied to channels read from the raw data");
 
     //! [mne_layout_usage]

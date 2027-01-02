@@ -96,14 +96,15 @@ bool has_average_reference(const std::vector<Projection>& projs, const StringLis
 //=============================================================================================================
 
 /** The projected data, the rows of the channels of @p info. */
-void apply_projector(const std::vector<Projection>& projs, const Info& info, const std::vector<MatrixXd*>& blocks)
+void apply_projector(const std::vector<Projection>& projs, const Info& info, const std::vector<MatrixView<double>>& blocks)
 {
     mne::Matrix<double> projector;
     if (Projection::make_projector(activated(projs), info.ch_names, projector, info.bads) == 0) {
         return;
     }
-    for (MatrixXd* block : blocks) {
-        *block = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * *block;
+    for (const MatrixView<double>& values : blocks) {
+        Eigen::Map<MatrixXd> block(values.data_handle(), static_cast<Index>(values.extent(0)), static_cast<Index>(values.extent(1)));
+        block = Eigen::Map<const Eigen::MatrixXd>(projector.data_handle(), static_cast<Eigen::Index>(projector.extent(0)), static_cast<Eigen::Index>(projector.extent(1))) * block;
     }
 }
 
@@ -256,16 +257,16 @@ Expected<MatrixXd> sphere_mapping(const Info& info,
 //=============================================================================================================
 
 Expected<std::vector<std::string>> reconstruct(Info& info,
-                                               const std::vector<MatrixXd*>& blocks,
+                                               const std::vector<MatrixView<double>>& blocks,
                                                const std::optional<std::vector<Projection>>& projs,
                                                bool fast,
                                                const std::optional<Vector3d>& origin,
                                                const Forward* forward = nullptr,
                                                const ReconstructionRank& rank = {})
 {
-    for (const MatrixXd* block : blocks) {
-        if (block->rows() != info.nchan) {
-            return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("reconstruct_proj: {} rows of data for {} channels", block->rows(), info.nchan)));
+    for (const MatrixView<double>& block : blocks) {
+        if (std::cmp_not_equal(block.extent(0), info.nchan)) {
+            return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("reconstruct_proj: {} rows of data for {} channels", block.extent(0), info.nchan)));
         }
     }
     if (info.ch_names.empty()) {
@@ -373,9 +374,10 @@ Expected<std::vector<std::string>> reconstruct(Info& info,
             return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("reconstruct_proj: no field mapping of the {} channels", meg ? "MEG" : "EEG")));
         }
 
-        for (MatrixXd* block : blocks) {
-            const MatrixXd picked = (*block)(picks, Eigen::placeholders::all);
-            (*block)(picks, Eigen::placeholders::all) = mapping * picked;
+        for (const MatrixView<double>& values : blocks) {
+            Eigen::Map<MatrixXd> block(values.data_handle(), static_cast<Index>(values.extent(0)), static_cast<Index>(values.extent(1)));
+            const MatrixXd picked = block(picks, Eigen::placeholders::all);
+            block(picks, Eigen::placeholders::all) = mapping * picked;
         }
         reconstructed.insert(reconstructed.end(), names.begin(), names.end());
     }
@@ -384,12 +386,12 @@ Expected<std::vector<std::string>> reconstruct(Info& info,
 
 //=============================================================================================================
 
-std::vector<MatrixXd*> epoch_blocks(Epochs& epochs)
+std::vector<MatrixView<double>> epoch_blocks(Epochs& epochs)
 {
-    std::vector<MatrixXd*> blocks;
+    std::vector<MatrixView<double>> blocks;
     for (const std::shared_ptr<EpochData>& epoch : epochs) {
         if (epoch) {
-            blocks.push_back(&epoch->data);
+            blocks.push_back(epoch->data.view());
         }
     }
     return blocks;
@@ -403,14 +405,14 @@ std::vector<MatrixXd*> epoch_blocks(Epochs& epochs)
 
 Expected<std::vector<std::string>> mne::reconstruct_proj(Info& info, MatrixXd& data, const std::optional<std::vector<Projection>>& projs, bool fast, const std::optional<Vector3d>& origin)
 {
-    return reconstruct(info, {&data}, projs, fast, origin);
+    return reconstruct(info, {MatrixView<double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols()))}, projs, fast, origin);
 }
 
 //=============================================================================================================
 
 Expected<std::vector<std::string>> mne::reconstruct_proj(Evoked& evoked, const std::optional<std::vector<Projection>>& projs, bool fast, const std::optional<Vector3d>& origin)
 {
-    return reconstruct(evoked.info, {&evoked.data}, projs, fast, origin);
+    return reconstruct(evoked.info, {MatrixView<double>(evoked.data.data(), static_cast<std::size_t>(evoked.data.rows()), static_cast<std::size_t>(evoked.data.cols()))}, projs, fast, origin);
 }
 
 //=============================================================================================================
@@ -424,14 +426,14 @@ Expected<std::vector<std::string>> mne::reconstruct_proj(Epochs& epochs, Info& i
 
 Expected<std::vector<std::string>> mne::reconstruct_proj(Info& info, MatrixXd& data, const Forward& forward, const std::optional<std::vector<Projection>>& projs, const ReconstructionRank& rank)
 {
-    return reconstruct(info, {&data}, projs, false, std::nullopt, &forward, rank);
+    return reconstruct(info, {MatrixView<double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols()))}, projs, false, std::nullopt, &forward, rank);
 }
 
 //=============================================================================================================
 
 Expected<std::vector<std::string>> mne::reconstruct_proj(Evoked& evoked, const Forward& forward, const std::optional<std::vector<Projection>>& projs, const ReconstructionRank& rank)
 {
-    return reconstruct(evoked.info, {&evoked.data}, projs, false, std::nullopt, &forward, rank);
+    return reconstruct(evoked.info, {MatrixView<double>(evoked.data.data(), static_cast<std::size_t>(evoked.data.rows()), static_cast<std::size_t>(evoked.data.cols()))}, projs, false, std::nullopt, &forward, rank);
 }
 
 //=============================================================================================================

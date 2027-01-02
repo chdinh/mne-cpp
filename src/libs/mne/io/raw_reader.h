@@ -49,7 +49,6 @@
 //=============================================================================================================
 
 #include <Eigen/Core>
-#include <Eigen/SparseCore>
 
 //=============================================================================================================
 // STL INCLUDES
@@ -152,8 +151,8 @@ public:
         raw.info = info();
         raw.first_samp = 0;
         raw.last_samp = static_cast<int>(sample_count()) - 1;
-        raw.cals.resize(static_cast<Eigen::Index>(raw.info.chs.size()));
-        for (Eigen::Index i = 0; i < raw.cals.size(); ++i) {
+        raw.cals.resize(raw.info.chs.size());
+        for (std::size_t i = 0; i < raw.cals.size(); ++i) {
             raw.cals[i] = raw.info.chs[static_cast<std::size_t>(i)].cal;
         }
         return raw;
@@ -196,22 +195,18 @@ public:
      * @param[in] raw          The raw data the source belongs to.
      * @param[out] data        The data matrix (channels x samples).
      * @param[out] times       The time values corresponding to the samples.
-     * @param[out] multSegment The multiplication matrix used (compensator and projection).
      * @param[in] from         First sample to include; -1 for the first sample of the data.
      * @param[in] to           Last sample to include; -1 for the last sample of the data.
      * @param[in] sel          Channel selection; empty for all channels.
-     * @param[in] do_debug     Unused; the readers have no diagnostic output.
      *
      * @return Whether the segment could be read.
      */
     bool read_segment(const Raw& raw,
-                      Eigen::MatrixXd& data,
-                      Eigen::MatrixXd& times,
-                      Eigen::SparseMatrix<double>& multSegment,
+                      Matrix<double>& data,
+                      std::vector<double>& times,
                       std::int32_t from,
                       std::int32_t to,
-                      std::span<const int> sel,
-                      bool do_debug) const override;
+                      std::span<const int> sel) const override;
 
 private:
     std::unique_ptr<RawReader> m_reader; /**< The opened reader. */

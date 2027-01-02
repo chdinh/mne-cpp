@@ -369,7 +369,8 @@ public:
         Epochs list;
         for (int i = 0; i < 5; ++i) {
             std::shared_ptr<EpochData> e = std::make_shared<EpochData>();
-            e->data = MatrixXd::Random(2, 10);
+            const MatrixXd random = MatrixXd::Random(2, 10);
+            e->data = mne::to_matrix(mne::MatrixView<const double>(random.data(), 2, 10));
             e->bReject = (i == 1 || i == 3); // reject epochs 1 and 3
             list.push_back(e);
         }
@@ -383,7 +384,8 @@ public:
         Epochs list;
         for (int i = 0; i < 3; ++i) {
             std::shared_ptr<EpochData> e = std::make_shared<EpochData>();
-            e->data = MatrixXd::Random(5, 10); // 5 channels, 10 samples
+            const MatrixXd random = MatrixXd::Random(5, 10); // 5 channels, 10 samples
+            e->data = mne::to_matrix(mne::MatrixView<const double>(random.data(), 5, 10));
             list.push_back(e);
         }
 
@@ -392,14 +394,15 @@ public:
         list.pick_channels(sel);
 
         for (int i = 0; i < std::ssize(list); ++i) {
-            MNE_COMPARE(list[i]->data.rows(), (Eigen::Index)2);
+            MNE_COMPARE(static_cast<Eigen::Index>(list[i]->data.extent(0)), (Eigen::Index)2);
         }
 
         // One channel too many was read past the end of the data, and larger numbers left rows of random values
         for (const int wrong : {5, 6, -1}) {
             EpochData epoch;
-            epoch.data = MatrixXd::Random(5, 10);
-            const MatrixXd before = epoch.data;
+            const MatrixXd random = MatrixXd::Random(5, 10);
+            epoch.data = mne::to_matrix(mne::MatrixView<const double>(random.data(), 5, 10));
+            const mne::Matrix<double> before = epoch.data;
             std::string message;
             try {
                 epoch.pick_channels(std::vector<int>{0, wrong});
@@ -636,7 +639,8 @@ public:
         Epochs epochList;
         int nEpochs = 0;
         while (from + epochSamples <= raw.last_samp && nEpochs < 5) {
-            MatrixXd data, times;
+            mne::Matrix<double> data;
+            std::vector<double> times;
             if (raw.read_raw_segment(data, times, from, from + epochSamples - 1)) {
                 std::shared_ptr<EpochData> epoch = std::make_shared<EpochData>();
                 epoch->data = data;
@@ -669,7 +673,8 @@ public:
 
         Epochs epochList;
         for (int i = 0; i < 5 && from + epochSamples <= raw.last_samp; ++i) {
-            MatrixXd data, times;
+            mne::Matrix<double> data;
+            std::vector<double> times;
             if (raw.read_raw_segment(data, times, from, from + epochSamples - 1)) {
                 std::shared_ptr<EpochData> epoch = std::make_shared<EpochData>();
                 epoch->data = data;
@@ -697,7 +702,8 @@ public:
 
         Epochs epochList;
         for (int i = 0; i < 3 && from + epochSamples <= raw.last_samp; ++i) {
-            MatrixXd data, times;
+            mne::Matrix<double> data;
+            std::vector<double> times;
             if (raw.read_raw_segment(data, times, from, from + epochSamples - 1)) {
                 std::shared_ptr<EpochData> epoch = std::make_shared<EpochData>();
                 epoch->data = data;
@@ -712,7 +718,7 @@ public:
             sel[i] = i;
         epochList.pick_channels(sel);
         for (int i = 0; i < std::ssize(epochList); ++i)
-            MNE_COMPARE(epochList[i]->data.rows(), (Eigen::Index)10);
+            MNE_COMPARE(static_cast<Eigen::Index>(epochList[i]->data.extent(0)), (Eigen::Index)10);
     }
 
     //=========================================================================

@@ -384,10 +384,10 @@ int main()
     if (!raw) {
         return 1;
     }
-    MatrixXd all;
-    MatrixXd times;
+    mne::Matrix<double> all;
+    std::vector<double> times;
     CHECK(raw->read_raw_segment(all, times));
-    CHECK(all.cols() == oracle["n_times"].to_integer());
+    CHECK(static_cast<Eigen::Index>(all.extent(1)) == oracle["n_times"].to_integer());
     CHECK(static_cast<double>(raw->info.sfreq) == sfreq);
 
     // head -> MRI (coregistration), surface RAS -> RAS (COR.fif) and RAS -> MNI305 (talairach.xfm)
@@ -406,8 +406,8 @@ int main()
     }
     CHECK((*head)[0].coord_frame == FIFFV_COORD_MRI);
 
-    compare_device("eeg", UniversalBrainDevice::Eeg, oracle, *raw, all, subjectHeadToMni305, (*head)[0]);
-    compare_device("meg", UniversalBrainDevice::Meg, oracle, *raw, all, subjectHeadToMni305, (*head)[0]);
+    compare_device("eeg", UniversalBrainDevice::Eeg, oracle, *raw, Eigen::Map<const Eigen::MatrixXd>(all.data_handle(), static_cast<Eigen::Index>(all.extent(0)), static_cast<Eigen::Index>(all.extent(1))), subjectHeadToMni305, (*head)[0]);
+    compare_device("meg", UniversalBrainDevice::Meg, oracle, *raw, Eigen::Map<const Eigen::MatrixXd>(all.data_handle(), static_cast<Eigen::Index>(all.extent(0)), static_cast<Eigen::Index>(all.extent(1))), subjectHeadToMni305, (*head)[0]);
 
     // MNE-Python 1.13.2: filter and resample the two crops separately, RobustScaler.fit on the first only.
     const UniversalBrainPreprocessor eeg(UniversalBrainDevice::Eeg);

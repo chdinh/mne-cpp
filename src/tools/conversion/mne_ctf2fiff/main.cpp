@@ -597,7 +597,7 @@ int main(int argc, char* argv[])
     }
 
     // Write FIFF output
-    Eigen::RowVectorXd cals;
+    std::vector<double> cals;
     auto stream = FIFFStream::start_writing_raw(mne::path_from_utf8(outFile), fiffInfo, cals);
     if (!stream) {
         return parser.fail("io", std::format("Cannot open output: {}", outFile));
@@ -608,7 +608,7 @@ int main(int argc, char* argv[])
     for (int start = 0; start < nSamples; start += chunkSize) {
         int end = std::min(start + chunkSize, nSamples);
         MatrixXd chunk = data.block(0, start, nChan, end - start);
-        if (!stream->write_raw_buffer(chunk))
+        if (!stream->write_raw_buffer(mne::MatrixView<const double>(chunk.data(), static_cast<std::size_t>(chunk.rows()), static_cast<std::size_t>(chunk.cols()))))
             return parser.fail("io", std::format("Cannot write raw data beginning at sample {}.", start));
     }
 

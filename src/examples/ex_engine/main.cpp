@@ -300,13 +300,13 @@ int main(int argc, char* argv[])
         std::println(stderr, "Cannot read {}: {}", path, raw.error().what());
         return EXIT_FAILURE;
     }
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     ok &= raw->read_raw_segment(data, times);
     const auto trigger = static_cast<int>(std::distance(raw->info.ch_names.begin(), std::ranges::find(raw->info.ch_names, "STI 014")));
-    const std::vector<int> codes = event_codes(data, trigger);
+    const std::vector<int> codes = event_codes(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), trigger);
     const double sfreq = raw->info.sfreq;
-    std::println("{}: {} channels, {} samples at {:.1f} Hz, {} event codes", path, raw->info.chs.size(), data.cols(), sfreq, codes.size());
+    std::println("{}: {} channels, {} samples at {:.1f} Hz, {} event codes", path, raw->info.chs.size(), static_cast<Eigen::Index>(data.extent(1)), sfreq, codes.size());
 
     //! [engine_graph]
     // replay -> causal band-pass 1-40 Hz -> moving average of the newest 50 epochs of every event code (more than the
@@ -340,7 +340,7 @@ int main(int argc, char* argv[])
     const auto t0 = std::chrono::steady_clock::now();
     const auto offlineStats = BlockExecutor(*offline).run();
     const double offlineSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    ok &= expect(offlineStats && offlineStats->samples == static_cast<std::uint64_t>(data.cols()) && (*offline)->allocation_free(),
+    ok &= expect(offlineStats && offlineStats->samples == static_cast<std::uint64_t>(static_cast<Eigen::Index>(data.extent(1))) && (*offline)->allocation_free(),
                  std::format("Offline: {} blocks of 64 samples in {:.3f} s; every node allocation-free per block", offlineStats ? offlineStats->blocks : 0,
                              offlineSeconds));
 
@@ -375,7 +375,7 @@ int main(int argc, char* argv[])
     const auto swapped = next ? executor.swap(*next) : EngineExpected<void>(std::unexpected(next.error()));
     runner.join();
     //! [engine_run]
-    ok &= expect(swapped && liveStats && liveStats->samples == static_cast<std::uint64_t>(data.cols()) && liveStats->gaps == 0 && liveStats->lost == 0 &&
+    ok &= expect(swapped && liveStats && liveStats->samples == static_cast<std::uint64_t>(static_cast<Eigen::Index>(data.extent(1))) && liveStats->gaps == 0 && liveStats->lost == 0 &&
                      liveStats->swaps == 1,
                  std::format("Real time at {}x: {} samples, {} swap, {} gaps, {} lost", speed, liveStats ? liveStats->samples : 0, liveStats ? liveStats->swaps : 0,
                              liveStats ? liveStats->gaps : 0, liveStats ? liveStats->lost : 0));

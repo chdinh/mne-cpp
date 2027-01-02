@@ -166,13 +166,13 @@ private:
 
     Raw rawFirstInRaw;
 
-    MatrixXd mFirstInData;
-    MatrixXd mFirstInTimes;
+    mne::Matrix<double> mFirstInData;
+    std::vector<double> mFirstInTimes;
 
     Raw rawSecondInRaw;
 
-    MatrixXd mSecondInData;
-    MatrixXd mSecondInTimes;
+    mne::Matrix<double> mSecondInData;
+    std::vector<double> mSecondInTimes;
 };
 
 //=============================================================================================================
@@ -219,7 +219,7 @@ void TestFiffRWR::initTestCase()
         }
     }
     //
-    RowVectorXd vCals;
+    std::vector<double> vCals;
 
     auto outfid = FIFFStream::start_writing_raw(m_tempDir.file_path("sample_audvis_trunc_raw_test_rwr_out.fif"), rawFirstInRaw.info, vCals /*, vPicks*/);
 
@@ -317,11 +317,11 @@ void TestFiffRWR::initTestCase()
 void TestFiffRWR::compareData()
 {
     // Per channel, since MEG, EEG and trigger values differ by many orders of magnitude; stored as float
-    MNE_COMPARE(mSecondInData.rows(), mFirstInData.rows());
-    MNE_COMPARE(mSecondInData.cols(), mFirstInData.cols());
-    for (Index channel = 0; channel < mFirstInData.rows(); ++channel) {
-        const double largest = mFirstInData.row(channel).cwiseAbs().maxCoeff();
-        MNE_VERIFY((mFirstInData.row(channel) - mSecondInData.row(channel)).cwiseAbs().maxCoeff() <= 1e-6 * largest);
+    MNE_COMPARE(static_cast<Eigen::Index>(mSecondInData.extent(0)), static_cast<Eigen::Index>(mFirstInData.extent(0)));
+    MNE_COMPARE(static_cast<Eigen::Index>(mSecondInData.extent(1)), static_cast<Eigen::Index>(mFirstInData.extent(1)));
+    for (Index channel = 0; channel < static_cast<Eigen::Index>(mFirstInData.extent(0)); ++channel) {
+        const double largest = Eigen::Map<const Eigen::MatrixXd>(mFirstInData.data_handle(), static_cast<Eigen::Index>(mFirstInData.extent(0)), static_cast<Eigen::Index>(mFirstInData.extent(1))).row(channel).cwiseAbs().maxCoeff();
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(mFirstInData.data_handle(), static_cast<Eigen::Index>(mFirstInData.extent(0)), static_cast<Eigen::Index>(mFirstInData.extent(1))).row(channel) - Eigen::Map<const Eigen::MatrixXd>(mSecondInData.data_handle(), static_cast<Eigen::Index>(mSecondInData.extent(0)), static_cast<Eigen::Index>(mSecondInData.extent(1))).row(channel)).cwiseAbs().maxCoeff() <= 1e-6 * largest);
     }
 }
 
@@ -329,8 +329,8 @@ void TestFiffRWR::compareData()
 
 void TestFiffRWR::compareTimes()
 {
-    MNE_COMPARE(mSecondInTimes.cols(), mFirstInTimes.cols());
-    MNE_VERIFY((mFirstInTimes - mSecondInTimes).cwiseAbs().maxCoeff() < dEpsilon);
+    MNE_COMPARE(std::ssize(mSecondInTimes), std::ssize(mFirstInTimes));
+    MNE_VERIFY((Map<const VectorXd>(mFirstInTimes.data(), std::ssize(mFirstInTimes)) - Map<const VectorXd>(mSecondInTimes.data(), std::ssize(mSecondInTimes))).cwiseAbs().maxCoeff() < dEpsilon);
 }
 
 //=============================================================================================================
@@ -432,15 +432,13 @@ void TestFiffRWR::readsASegmentStartingOnTheLastSampleOfABuffer()
     const fiff_int_t from = buffer.last;
     const fiff_int_t to = from + 3;
 
-    MatrixXd wide, times, data;
+    mne::Matrix<double> wide, data;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(wide, times, buffer.first, to));
-    const MatrixXd expected = wide.rightCols(to - from + 1);
+    const MatrixXd expected = Eigen::Map<const Eigen::MatrixXd>(wide.data_handle(), static_cast<Eigen::Index>(wide.extent(0)), static_cast<Eigen::Index>(wide.extent(1))).rightCols(to - from + 1);
 
     MNE_VERIFY(raw.read_raw_segment(data, times, from, to));
-    MNE_VERIFY(data == expected);
-    Eigen::SparseMatrix<double> mult;
-    MNE_VERIFY(raw.read_raw_segment(data, times, mult, from, to));
-    MNE_VERIFY(data == expected);
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))) == expected);
 }
 
 //=============================================================================================================
@@ -456,7 +454,8 @@ void TestFiffRWR::readsRawByPathAndStream()
     const Raw inMemory = read_raw_fif(std::make_unique<mne::MemoryByteStream>(std::move(*fileBytes))).value();
     const fiff_int_t from = byPath.first_samp + 1000;
     const fiff_int_t to = from + 2 * static_cast<fiff_int_t>(byPath.info.sfreq);
-    MatrixXd expected, times, data;
+    mne::Matrix<double> expected, data;
+    std::vector<double> times;
     MNE_VERIFY(byPath.read_raw_segment(expected, times, from, to));
     MNE_VERIFY(byPath.read_raw_segment(data, times, from, to));
     MNE_VERIFY(data == expected);
@@ -471,16 +470,16 @@ void TestFiffRWR::readsRawByPathAndStream()
 
     // Writing to a file and to bytes in memory gives the same bytes
     const std::string outPath = mne::utf8_from_path(m_tempDir.file_path("written_raw.fif"));
-    RowVectorXd cals;
+    std::vector<double> cals;
     auto toFile = FIFFStream::start_writing_raw(outPath, byPath.info, cals);
     MNE_VERIFY(toFile);
-    toFile->write_raw_buffer(expected, cals);
+    toFile->write_raw_buffer(expected.view(), cals);
     toFile->finish_writing_raw();
     auto memory = std::make_unique<mne::MemoryByteStream>();
     const mne::MemoryByteStream& written = *memory;
     auto toMemory = FIFFStream::start_writing_raw(std::move(memory), byPath.info, cals);
     MNE_VERIFY(toMemory);
-    toMemory->write_raw_buffer(expected, cals);
+    toMemory->write_raw_buffer(expected.view(), cals);
     toMemory->finish_writing_raw();
     const std::string fileOut = readFile(mne::path_from_utf8(outPath));
     MNE_VERIFY(!fileOut.empty());
@@ -492,7 +491,7 @@ void TestFiffRWR::readsRawByPathAndStream()
     MNE_VERIFY(write_raw_fif(savedPath, byPath, std::vector<int>(), 1, from, to));
     const Raw back = read_raw_fif(savedPath).value();
     MNE_VERIFY(back.read_raw_segment(data, times, from, to));
-    MNE_VERIFY(data.isApprox(expected, 1e-6));
+    MNE_VERIFY(mne::is_approx(data, expected, 1e-6));
 }
 
 //=============================================================================================================
@@ -860,7 +859,8 @@ void TestFiffRWR::replacesBadChannelsInPlace()
 {
     // A raw file with annotations after the data and no bad channels, as MNE Browse saves it
     const Raw source = read_raw_fif(testDataDir() + "/MEG/sample/sample_audvis_trunc_raw.fif").value();
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(source.read_raw_segment(data, times, source.first_samp, source.first_samp + 999));
     Info info = source.info;
     info.bads.clear();
@@ -868,7 +868,7 @@ void TestFiffRWR::replacesBadChannelsInPlace()
     annotations.append(source.first_samp / static_cast<double>(info.sfreq) + 1.0, 0.5, "BAD_blink"); // from the measurement date, as raw.annotations
     const std::filesystem::path path = m_tempDir.file_path("bads_raw.fif");
     {
-        RowVectorXd cals;
+        std::vector<double> cals;
         auto stream = FIFFStream::start_writing_raw(path, info, cals);
         MNE_VERIFY(stream);
         stream->write_int(FIFF_FIRST_SAMPLE, &source.first_samp);
@@ -918,9 +918,9 @@ void TestFiffRWR::replacesBadChannelsInPlace()
     MNE_COMPARE(kept.size(), std::size_t{1});
     MNE_COMPARE(kept[0].description, std::string("BAD_blink"));
     const Raw reread = read_raw_fif(mne::utf8_from_path(path)).value();
-    MatrixXd again;
+    mne::Matrix<double> again;
     MNE_VERIFY(reread.read_raw_segment(again, times, reread.first_samp, reread.first_samp + 999));
-    MNE_VERIFY((again - data).cwiseAbs().maxCoeff() <= 1e-6 * data.cwiseAbs().maxCoeff());
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>((again - data).data_handle(), static_cast<Eigen::Index>((again - data).extent(0)), static_cast<Eigen::Index>((again - data).extent(1))).cwiseAbs().maxCoeff() <= 1e-6 * Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).cwiseAbs().maxCoeff());
     MNE_COMPARE(reread.annotations.size(), std::size_t{1});
 
     // A block: its old list becomes free space, the new list is linked in after the block start

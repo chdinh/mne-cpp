@@ -124,7 +124,7 @@ public:
 private:
     JSONDocument m_oracle;
     Raw m_raw;
-    Eigen::MatrixXd m_data;
+    mne::Matrix<double> m_data;
 };
 
 //=============================================================================================================
@@ -135,9 +135,9 @@ void TestDspFindBlinks::initTestCase()
     m_raw = read_raw(data_file("eyelink_pupil_raw.fif")).value();
     MNE_COMPARE(static_cast<std::int64_t>(m_raw.first_samp), m_oracle["first_samp"].to_integer());
     MNE_COMPARE(static_cast<double>(m_raw.info.sfreq), m_oracle["sfreq"].to_double());
-    Eigen::MatrixXd times;
+    std::vector<double> times;
     MNE_VERIFY(m_raw.read_raw_segment(m_data, times, m_raw.first_samp, m_raw.last_samp));
-    MNE_COMPARE(static_cast<std::int64_t>(m_data.cols()), m_oracle["n_times"].to_integer());
+    MNE_COMPARE(static_cast<std::int64_t>(static_cast<Eigen::Index>(m_data.extent(1))), m_oracle["n_times"].to_integer());
     // The FIFF file keeps the eye-tracking channel kind and the pupil coil
     const std::vector<std::string> types = names(m_oracle["channel_types"]);
     for (std::size_t c = 0; c < types.size(); ++c) {
@@ -162,7 +162,7 @@ void TestDspFindBlinks::testCases()
         } else if (entry["chs_dest"].is_array()) {
             params.destination = names(entry["chs_dest"]);
         }
-        const Expected<Annotations> found = find_blinks(m_data, m_raw.info, m_raw.info.sfreq, params);
+        const Expected<Annotations> found = find_blinks(Eigen::Map<const Eigen::MatrixXd>(m_data.data_handle(), static_cast<Eigen::Index>(m_data.extent(0)), static_cast<Eigen::Index>(m_data.extent(1))), m_raw.info, m_raw.info.sfreq, params);
         MNE_VERIFY2(found.has_value(), found ? "" : found.error().what());
         std::printf("%s: %zu blinks\n", entry["name"].to_std_string().c_str(), found->size());
         MNE_VERIFY(same(*found, entry["annotations"]));
@@ -176,7 +176,7 @@ void TestDspFindBlinks::testCases()
 void TestDspFindBlinks::testWhereTheTrackerMarkedBlinks()
 {
     // Every blink found in the dropouts of both pupils starts with a blink the EyeLink tracker marked (to a sample)
-    const Annotations found = find_blinks(m_data, m_raw.info, m_raw.info.sfreq, FindBlinksParams{{}, 0.0, "BAD_blink", std::nullopt}).value();
+    const Annotations found = find_blinks(Eigen::Map<const Eigen::MatrixXd>(m_data.data_handle(), static_cast<Eigen::Index>(m_data.extent(0)), static_cast<Eigen::Index>(m_data.extent(1))), m_raw.info, m_raw.info.sfreq, FindBlinksParams{{}, 0.0, "BAD_blink", std::nullopt}).value();
     MNE_VERIFY(found.size() >= 5);
     for (const Annotation& blink : found) {
         bool marked = false;
@@ -193,17 +193,17 @@ void TestDspFindBlinks::testWhereTheTrackerMarkedBlinks()
 void TestDspFindBlinks::testNotANumber()
 {
     // The same dropouts as NaN, the default dropout value, give the same blinks
-    Eigen::MatrixXd withNan = m_data;
+    Eigen::MatrixXd withNan = Eigen::Map<const Eigen::MatrixXd>(m_data.data_handle(), static_cast<Eigen::Index>(m_data.extent(0)), static_cast<Eigen::Index>(m_data.extent(1)));
     withNan = (withNan.array() == 0.0).select(std::numeric_limits<double>::quiet_NaN(), withNan);
     const Expected<Annotations> found = find_blinks(withNan, m_raw.info, m_raw.info.sfreq);
     MNE_VERIFY(found.has_value());
     MNE_VERIFY(same(*found, m_oracle["cases"].to_array().at(0)["annotations"]));
 
     // A dropout in the last sample: the annotation ends at the last sample (_annotations_from_mask)
-    Eigen::MatrixXd tail = m_data;
+    Eigen::MatrixXd tail = Eigen::Map<const Eigen::MatrixXd>(m_data.data_handle(), static_cast<Eigen::Index>(m_data.extent(0)), static_cast<Eigen::Index>(m_data.extent(1)));
     tail.rightCols(3).setConstant(0.0);
     const Annotations last = find_blinks(tail, m_raw.info, m_raw.info.sfreq, FindBlinksParams{{}, 0.0, "BAD_blink", std::nullopt}).value();
-    const double end = static_cast<double>(m_data.cols() - 1) / m_raw.info.sfreq;
+    const double end = static_cast<double>(static_cast<Eigen::Index>(m_data.extent(1)) - 1) / m_raw.info.sfreq;
     MNE_VERIFY(std::abs(last[last.size() - 1].onset - (end - 2.0 / m_raw.info.sfreq)) < 1e-9);
     MNE_VERIFY(std::abs(last[last.size() - 1].duration - 2.0 / m_raw.info.sfreq) < 1e-9);
 }
@@ -214,16 +214,16 @@ void TestDspFindBlinks::testRefused()
 {
     FindBlinksParams unknown;
     unknown.sources = {"pupil_middle"};
-    MNE_COMPARE(find_blinks(m_data, m_raw.info, m_raw.info.sfreq, unknown).error().code, ErrorCode::InvalidArgument);
+    MNE_COMPARE(find_blinks(Eigen::Map<const Eigen::MatrixXd>(m_data.data_handle(), static_cast<Eigen::Index>(m_data.extent(0)), static_cast<Eigen::Index>(m_data.extent(1))), m_raw.info, m_raw.info.sfreq, unknown).error().code, ErrorCode::InvalidArgument);
     FindBlinksParams nowhere;
     nowhere.destination = std::vector<std::string>{"EEG 001"};
-    MNE_COMPARE(find_blinks(m_data, m_raw.info, m_raw.info.sfreq, nowhere).error().code, ErrorCode::InvalidArgument);
+    MNE_COMPARE(find_blinks(Eigen::Map<const Eigen::MatrixXd>(m_data.data_handle(), static_cast<Eigen::Index>(m_data.extent(0)), static_cast<Eigen::Index>(m_data.extent(1))), m_raw.info, m_raw.info.sfreq, nowhere).error().code, ErrorCode::InvalidArgument);
     // No pupil channel and no source named
     Info noPupils = m_raw.info;
     for (ChannelInfo& channel : noPupils.chs) {
         channel.kind = FIFFV_MISC_CH;
     }
-    MNE_COMPARE(find_blinks(m_data, noPupils, m_raw.info.sfreq).error().code, ErrorCode::InvalidArgument);
+    MNE_COMPARE(find_blinks(Eigen::Map<const Eigen::MatrixXd>(m_data.data_handle(), static_cast<Eigen::Index>(m_data.extent(0)), static_cast<Eigen::Index>(m_data.extent(1))), noPupils, m_raw.info.sfreq).error().code, ErrorCode::InvalidArgument);
 }
 
 //=============================================================================================================

@@ -231,16 +231,16 @@ void TestEngineRecordingOutput::recordsTheInputWithAPauseAndAnnotations()
     MNE_COMPARE(recorded->info.meas_date[1], original->info.meas_date[1]);
     MNE_COMPARE(recorded->first_samp, original->first_samp);
     MNE_COMPARE(recorded->last_samp, original->first_samp + 1999);
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(recorded->read_raw_segment(data, times));
-    Eigen::MatrixXd before;
-    Eigen::MatrixXd after;
+    mne::Matrix<double> before;
+    mne::Matrix<double> after;
     MNE_VERIFY(original->read_raw_segment(before, times, original->first_samp, original->first_samp + 999));
     MNE_VERIFY(original->read_raw_segment(after, times, original->first_samp + 1500, original->first_samp + 1999));
-    MNE_VERIFY(data.leftCols(1000) == before);
-    MNE_VERIFY(data.middleCols(1000, 500).isZero(0.0));
-    MNE_VERIFY(data.rightCols(500) == after);
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(1000) == Eigen::Map<const Eigen::MatrixXd>(before.data_handle(), static_cast<Eigen::Index>(before.extent(0)), static_cast<Eigen::Index>(before.extent(1))));
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(1000, 500).isZero(0.0));
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).rightCols(500) == Eigen::Map<const Eigen::MatrixXd>(after.data_handle(), static_cast<Eigen::Index>(after.extent(0)), static_cast<Eigen::Index>(after.extent(1))));
 
     // The annotations at their samples of the file
     FIFFStream stream(file.u16string());
@@ -368,11 +368,11 @@ void TestEngineRecordingOutput::refusesWhatItCannotDo()
     auto recorded = read_raw_fif(file);
     MNE_VERIFY(recorded);
     MNE_COMPARE(recorded->info.ch_names.front(), std::string("CH 001"));
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(recorded->read_raw_segment(data, times));
-    MNE_COMPARE(data.cols(), Eigen::Index{10});
-    MNE_COMPARE(data(1, 9), 1.5);
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), Eigen::Index{10});
+    MNE_COMPARE((data[1, 9]), 1.5);
 }
 
 //=============================================================================================================

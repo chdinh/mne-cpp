@@ -293,16 +293,17 @@ public:
         MNE_VERIFY(r["mne_python_raw_raises"].to_bool());
         const auto first = static_cast<std::int32_t>(r["first_samp"].to_integer());
         const auto n_times = static_cast<std::int32_t>(r["n_times"].to_integer());
-        MatrixXd data;
-        MatrixXd times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         MNE_VERIFY(raw.read_raw_segment(data, times, first, first + n_times - 1));
         Info info = raw.info;
         std::string where;
-        const double before = worst_deviation(data, info, r["before"], r["columns"], 0, &where);
+        const double before = worst_deviation(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), info, r["before"], r["columns"], 0, &where);
         MNE_VERIFY2(before < 1e-6, std::format("raw before: {} at {}", before, where));
-        const Expected<std::vector<std::string>> channels = reconstruct_proj(info, data);
+        MatrixXd values = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
+        const Expected<std::vector<std::string>> channels = reconstruct_proj(info, values);
         MNE_VERIFY2(channels.has_value(), channels ? std::string() : channels.error().what());
-        const double after = worst_deviation(data, info, r["after"], r["columns"], 0, &where);
+        const double after = worst_deviation(values, info, r["after"], r["columns"], 0, &where);
         MNE_VERIFY2(after < kTolerance, std::format("raw after: {} at {}", after, where));
         MNE_COMPARE(active_flags(info), oracle_flags(r["active"]));
 
@@ -324,7 +325,7 @@ public:
         MNE_VERIFY(reconstructed.has_value());
         MNE_COMPARE(*reconstructed, *channels);
         for (std::size_t k = 0; k < epochs.size(); ++k) {
-            const double deviation = worst_deviation(epochs[k]->data, epochs_info, e["after"], e["columns"], k, &where);
+            const double deviation = worst_deviation(Eigen::Map<const Eigen::MatrixXd>(epochs[k]->data.data_handle(), static_cast<Eigen::Index>(epochs[k]->data.extent(0)), static_cast<Eigen::Index>(epochs[k]->data.extent(1))), epochs_info, e["after"], e["columns"], k, &where);
             MNE_VERIFY2(deviation < kTolerance, std::format("epoch {}: {} at {}", k, deviation, where));
         }
     }

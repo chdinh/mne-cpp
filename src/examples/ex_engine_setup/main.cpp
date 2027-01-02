@@ -155,11 +155,11 @@ int main(int argc, char* argv[])
         std::println(stderr, "Cannot read {}: {}", path, raw.error().what());
         return EXIT_FAILURE;
     }
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     ok &= raw->read_raw_segment(data, times);
     const auto trigger = static_cast<int>(std::distance(raw->info.ch_names.begin(), std::ranges::find(raw->info.ch_names, "STI 014")));
-    const std::vector<int> codes = event_codes(data, trigger);
+    const std::vector<int> codes = event_codes(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), trigger);
     const double sfreq = raw->info.sfreq;
 
     //! [engine_setup_sources]
@@ -259,7 +259,7 @@ int main(int argc, char* argv[])
         const bool isParallel = name == setup.name;
         seconds[isParallel ? 1 : 0] = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         const SourceStats second = compiled->graph->source_stats("aux");
-        ok &= expect(stats && stats->samples == static_cast<std::uint64_t>(data.cols()) && stats->errors == 0 && second.samples > 0,
+        ok &= expect(stats && stats->samples == static_cast<std::uint64_t>(static_cast<Eigen::Index>(data.extent(1))) && stats->errors == 0 && second.samples > 0,
                      std::format("{}: {} blocks on {} lane(s), filters in teams of {}; the 250 Hz stream delivered {} samples ({} aligned)", name,
                                  stats ? stats->blocks : 0, compiled->graph->lanes(), compiled->graph->team("alpha"), second.samples,
                                  second.exact ? "exactly" : "nominally"));

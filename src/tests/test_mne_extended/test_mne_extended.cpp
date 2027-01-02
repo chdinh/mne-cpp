@@ -93,8 +93,8 @@ public:
     void epochData_defaultCtor()
     {
         EpochData e;
-        MNE_COMPARE(e.data.rows(), 0);
-        MNE_COMPARE(e.data.cols(), 0);
+        MNE_COMPARE(static_cast<Eigen::Index>(e.data.extent(0)), 0);
+        MNE_COMPARE(static_cast<Eigen::Index>(e.data.extent(1)), 0);
         MNE_COMPARE(e.event, -1);
         MNE_COMPARE(e.tmin, -1.0);
         MNE_COMPARE(e.tmax, -1.0);
@@ -104,7 +104,8 @@ public:
     void epochData_copyCtor()
     {
         EpochData e;
-        e.data = MatrixXd::Random(3, 100);
+        const MatrixXd random = MatrixXd::Random(3, 100);
+        e.data = mne::to_matrix(mne::MatrixView<const double>(random.data(), 3, 100));
         e.event = 1;
         e.tmin = -0.2f;
         e.tmax = 0.5f;
@@ -112,7 +113,7 @@ public:
 
         EpochData copy(e);
         MNE_VERIFY(copy == e);
-        MNE_VERIFY(copy.data.isApprox(e.data));
+        MNE_VERIFY(mne::is_approx(copy.data, e.data, 1e-12));
         MNE_COMPARE(copy.bReject, true);
     }
 
@@ -120,7 +121,7 @@ public:
     {
         EpochData e;
         // 2 channels, 10 time points
-        e.data = MatrixXd::Ones(2, 10) * 5.0;
+        e.data = mne::filled_matrix<double>(2, 10, 5.0);
         e.tmin = 0.0f;
         e.tmax = 0.9f;
 
@@ -132,7 +133,7 @@ public:
         // Original was all 5s, mean is 5, so result should be ~0
         for (int ch = 0; ch < 2; ++ch) {
             for (int s = 0; s < 10; ++s) {
-                MNE_VERIFY(std::abs(e.data(ch, s)) < 1e-10);
+                MNE_VERIFY(std::abs((e.data[ch, s])) < 1e-10);
             }
         }
     }
@@ -140,7 +141,8 @@ public:
     void epochData_pickChannels()
     {
         EpochData e;
-        e.data = MatrixXd::Random(5, 20);
+        const MatrixXd random = MatrixXd::Random(5, 20);
+        e.data = mne::to_matrix(mne::MatrixView<const double>(random.data(), 5, 20));
         e.event = 2;
         e.tmin = -0.1f;
         e.tmax = 0.3f;
@@ -149,14 +151,14 @@ public:
         sel = {1, 3};
         e.pick_channels(sel);
 
-        MNE_COMPARE(e.data.rows(), (Eigen::Index)2);
-        MNE_COMPARE(e.data.cols(), (Eigen::Index)20);
+        MNE_COMPARE(static_cast<Eigen::Index>(e.data.extent(0)), (Eigen::Index)2);
+        MNE_COMPARE(static_cast<Eigen::Index>(e.data.extent(1)), (Eigen::Index)20);
     }
 
     void epochData_equality()
     {
         EpochData a, b;
-        a.data = MatrixXd::Ones(2, 5);
+        a.data = mne::filled_matrix<double>(2, 5, 1.0);
         a.event = 1;
         a.tmin = 0.0f;
         a.tmax = 0.5f;
@@ -184,7 +186,7 @@ public:
         Epochs list;
         for (int i = 0; i < 3; ++i) {
             auto ep = std::make_shared<EpochData>();
-            ep->data = MatrixXd::Ones(2, 10) * (i + 1.0);
+            ep->data = mne::filled_matrix<double>(2, 10, (i + 1.0));
             ep->tmin = 0.0f;
             ep->tmax = 0.9f;
             ep->event = 1;
@@ -197,9 +199,9 @@ public:
 
         // All epochs should now be zero-mean in baseline window
         for (const auto& ep : list) {
-            for (int ch = 0; ch < ep->data.rows(); ++ch) {
-                for (int s = 0; s < ep->data.cols(); ++s) {
-                    MNE_VERIFY(std::abs(ep->data(ch, s)) < 1e-10);
+            for (int ch = 0; ch < static_cast<Eigen::Index>(ep->data.extent(0)); ++ch) {
+                for (int s = 0; s < static_cast<Eigen::Index>(ep->data.extent(1)); ++s) {
+                    MNE_VERIFY(std::abs((ep->data[ch, s])) < 1e-10);
                 }
             }
         }
@@ -210,7 +212,8 @@ public:
         Epochs list;
         for (int i = 0; i < 5; ++i) {
             auto ep = std::make_shared<EpochData>();
-            ep->data = MatrixXd::Random(2, 10);
+            const MatrixXd random = MatrixXd::Random(2, 10);
+            ep->data = mne::to_matrix(mne::MatrixView<const double>(random.data(), 2, 10));
             ep->event = 1;
             ep->tmin = 0.0f;
             ep->tmax = 0.5f;
@@ -228,7 +231,8 @@ public:
         Epochs list;
         for (int i = 0; i < 3; ++i) {
             auto ep = std::make_shared<EpochData>();
-            ep->data = MatrixXd::Random(5, 10);
+            const MatrixXd random = MatrixXd::Random(5, 10);
+            ep->data = mne::to_matrix(mne::MatrixView<const double>(random.data(), 5, 10));
             ep->event = 1;
             ep->tmin = 0.0f;
             ep->tmax = 0.5f;
@@ -241,7 +245,7 @@ public:
         list.pick_channels(sel);
 
         for (const auto& ep : list) {
-            MNE_COMPARE(ep->data.rows(), (Eigen::Index)2);
+            MNE_COMPARE(static_cast<Eigen::Index>(ep->data.extent(0)), (Eigen::Index)2);
         }
     }
 
@@ -263,19 +267,19 @@ public:
         std::map<std::string, double> mapReject;
         mapReject["mag"] = 5e-12;
 
-        bool hasArtifact = Epochs::checkForArtifact(dataOk, info, mapReject);
+        bool hasArtifact = Epochs::checkForArtifact(mne::MatrixView<const double>(dataOk.data(), static_cast<std::size_t>(dataOk.rows()), static_cast<std::size_t>(dataOk.cols())), info, mapReject);
         MNE_COMPARE(hasArtifact, false);
 
         // Data exceeding threshold (peak-to-peak = 2e-10 >> 5e-12)
         MatrixXd dataBad = MatrixXd::Zero(1, 100);
         dataBad(0, 0) = -1e-10;
         dataBad(0, 99) = 1e-10;
-        hasArtifact = Epochs::checkForArtifact(dataBad, info, mapReject);
+        hasArtifact = Epochs::checkForArtifact(mne::MatrixView<const double>(dataBad.data(), static_cast<std::size_t>(dataBad.rows()), static_cast<std::size_t>(dataBad.cols())), info, mapReject);
         MNE_COMPARE(hasArtifact, true);
 
         // A limit for gradiometers only leaves the magnetometer unchecked, like mne.Epochs(reject=dict(grad=...))
         ScopedLogCapture capture;
-        MNE_COMPARE(Epochs::checkForArtifact(dataBad, info, {{"grad", 5e-12}}), false);
+        MNE_COMPARE(Epochs::checkForArtifact(mne::MatrixView<const double>(dataBad.data(), static_cast<std::size_t>(dataBad.rows()), static_cast<std::size_t>(dataBad.cols())), info, {{"grad", 5e-12}}), false);
         MNE_VERIFY2(capture.contains(mne::Log::Level::Warning, "No channels found"), capture.dump().c_str());
     }
 
@@ -296,7 +300,7 @@ public:
         Epochs list;
         for (int i = 0; i < 4; ++i) {
             auto ep = std::make_shared<EpochData>();
-            ep->data = MatrixXd::Ones(1, 50) * (i + 1.0);
+            ep->data = mne::filled_matrix<double>(1, 50, (i + 1.0));
             ep->event = 1;
             ep->tmin = 0.0f;
             ep->tmax = 0.49f;

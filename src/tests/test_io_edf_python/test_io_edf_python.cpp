@@ -156,21 +156,21 @@ void TestIoEdfPython::readsEveryChannelAtTheHighestRate()
     }
     MNE_COMPARE(raw->info.ch_names, names);
 
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw->read_raw_segment(data, times, raw->first_samp, raw->last_samp));
     const JSONArray indices = m_expected.value("indices").to_array();
     double worst = 0.0;
     for (std::size_t k = 0; k < names.size(); ++k) {
         const JSONObject wanted = m_expected.value("channels").to_object().value(names[k]).to_object();
-        const double scale = wanted.value("abs_sum").to_double() / static_cast<double>(data.cols());
+        const double scale = wanted.value("abs_sum").to_double() / static_cast<double>(static_cast<Eigen::Index>(data.extent(1)));
         for (std::size_t i = 0; i < indices.size(); ++i) {
-            const double got = data(static_cast<Eigen::Index>(k), indices.at(i).to_int());
+            const double got = data[static_cast<Eigen::Index>(k), indices.at(i).to_int()];
             const double want = wanted.value("samples").to_array().at(i).to_double();
             worst = std::max(worst, std::abs(got - want) / std::max(scale, 1e-300));
         }
-        const double absSum = data.row(static_cast<Eigen::Index>(k)).cwiseAbs().sum();
-        const double squareSum = data.row(static_cast<Eigen::Index>(k)).squaredNorm();
+        const double absSum = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(static_cast<Eigen::Index>(k)).cwiseAbs().sum();
+        const double squareSum = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(static_cast<Eigen::Index>(k)).squaredNorm();
         MNE_VERIFY2(std::abs(absSum - wanted.value("abs_sum").to_double()) <= 1e-9 * wanted.value("abs_sum").to_double() &&
                         std::abs(squareSum - wanted.value("square_sum").to_double()) <= 1e-9 * wanted.value("square_sum").to_double(),
                     std::format("{}: sum |x| {} vs {}", names[k], absSum, wanted.value("abs_sum").to_double()));
@@ -295,15 +295,16 @@ void TestIoEdfPython::recoversBdfTimingAndAnnotations()
     MNE_COMPARE(raw->info.sfreq, 8.0f);
     MNE_COMPARE(raw->info.ch_names, (StringList{"EMG A", "EOG B", "Status"}));
     constexpr std::array codes{131071, 29, 65536, 0}; // low 17 raw bits, regardless of BDF calibration
-    Eigen::MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw->read_raw_segment(data, times));
-    MNE_COMPARE(data.rows(), 3);
-    MNE_COMPARE(data.cols(), 8);
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(0)), 3);
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), 8);
     for (int i = 0; i < 8; ++i) {
-        MNE_COMPARE(times(0, i), i / 8.0);
-        MNE_COMPARE(data(0, i), counts[i % 4] * 1e-6);
-        MNE_COMPARE(data(1, i), (i - 4) * 0.25e-3);
-        MNE_COMPARE(data(2, i), static_cast<double>(codes[i % 4]));
+        MNE_COMPARE((times[i]), i / 8.0);
+        MNE_COMPARE((data[0, i]), counts[i % 4] * 1e-6);
+        MNE_COMPARE((data[1, i]), (i - 4) * 0.25e-3);
+        MNE_COMPARE((data[2, i]), static_cast<double>(codes[i % 4]));
     }
 
     // MNE-Python 1.13.2 read_raw_bdf: crop both edges, preserve duplicate cues, merge channel tags.

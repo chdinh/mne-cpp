@@ -221,16 +221,16 @@ int main(int argc, char* argv[])
     // HPI: track the head from the four coils of the test recording
     Raw hpiRaw = read_raw_fif(dataDir + "/MEG/sample/test_hpiFit_raw.fif").value();
     const std::shared_ptr<Info> hpiInfo = std::make_shared<Info>(hpiRaw.info);
-    MatrixXd hpiData;
-    MatrixXd hpiTimes;
+    mne::Matrix<double> hpiData;
+    std::vector<double> hpiTimes;
     ok &= hpiRaw.read_raw_segment(hpiData, hpiTimes, hpiRaw.first_samp, hpiRaw.first_samp + 1999);
 
     //! [rt_hpi_usage]
     // Fit the newest 400 samples every 200 samples, each fit starting from the last good head position
     HeadPositionStream rtHpi(hpiInfo, {.coil_frequencies = {166, 154, 161, 158}, .window = 400, .hop = 200});
     std::optional<HPIFit> fit;
-    for (Index start = 0; start < hpiData.cols(); start += 100) {
-        if (auto latest = rtHpi.update(hpiData.middleCols(start, 100))) { // a fit once a hop has arrived
+    for (Index start = 0; start < static_cast<Eigen::Index>(hpiData.extent(1)); start += 100) {
+        if (auto latest = rtHpi.update(Eigen::Map<const Eigen::MatrixXd>(hpiData.data_handle(), static_cast<Eigen::Index>(hpiData.extent(0)), static_cast<Eigen::Index>(hpiData.extent(1))).middleCols(start, 100))) { // a fit once a hop has arrived
             fit = std::move(latest);
         }
     }
@@ -243,8 +243,8 @@ int main(int argc, char* argv[])
     Raw raw = read_raw_fif(dataDir + "/MEG/sample/sample_audvis_trunc_raw.fif").value();
     std::shared_ptr<Info> rawInfo = std::make_shared<Info>(raw.info);
     std::shared_ptr<Forward> fwd = std::make_shared<Forward>(path_from_utf8(dataDir + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif"));
-    MatrixXd rawData;
-    MatrixXd rawTimes;
+    mne::Matrix<double> rawData;
+    std::vector<double> rawTimes;
     ok &= raw.read_raw_segment(rawData, rawTimes, raw.first_samp, raw.first_samp + 5999);
     const Forward megFwd = fwd->pick_types(true, false);
 
@@ -252,8 +252,8 @@ int main(int argc, char* argv[])
     CovarianceStream rtNoise(*rawInfo, 2.0);                                         // noise covariance with a 2 s half-life
     SourceEstimateStream rtInvOp(*rawInfo, megFwd, {.method = InverseMethod::dSPM}); // forward-only work happens on the first update
     MatrixXd sources;
-    for (Index start = 0; start + 600 <= rawData.cols(); start += 600) { // 1 s blocks
-        const MatrixXd block = rawData.middleCols(start, 600);
+    for (Index start = 0; start + 600 <= static_cast<Eigen::Index>(rawData.extent(1)); start += 600) { // 1 s blocks
+        const MatrixXd block = Eigen::Map<const Eigen::MatrixXd>(rawData.data_handle(), static_cast<Eigen::Index>(rawData.extent(0)), static_cast<Eigen::Index>(rawData.extent(1))).middleCols(start, 600);
         rtNoise.update(block);
         if (const auto noiseCov = rtNoise.covariance(); noiseCov && rtInvOp.update(*noiseCov)) {
             sources = rtInvOp.apply(block); // dSPM of the normal component, one row per source

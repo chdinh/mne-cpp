@@ -62,78 +62,41 @@ RawReaderSource::RawReaderSource(std::unique_ptr<RawReader> reader)
 
 //=============================================================================================================
 
-bool RawReaderSource::read_segment(const Raw& raw,
-                                   MatrixXd& data,
-                                   MatrixXd& times,
-                                   Eigen::SparseMatrix<double>& multSegment,
-                                   std::int32_t from,
-                                   std::int32_t to,
-                                   std::span<const int> sel,
-                                   bool /*do_debug*/) const
+bool RawReaderSource::read_segment(const Raw& raw, mne::Matrix<double>& data, std::vector<double>& times, std::int32_t from, std::int32_t to, std::span<const int> sel) const
 {
-    if (from == -1) {
-        from = raw.first_samp;
-    }
-    if (to == -1) {
-        to = raw.last_samp;
-    }
-    from = std::max(from, raw.first_samp);
-    to = std::min(to, raw.last_samp);
+    from = from == -1 ? raw.first_samp : std::max(from, raw.first_samp);
+    to = to == -1 ? raw.last_samp : std::min(to, raw.last_samp);
     if (from > to) {
         mne::Log::warning("No data in this range");
         return false;
     }
     const Index nchan = raw.info.nchan;
-    for (Index i = 0; i < std::ssize(sel); ++i) {
-        if (sel[i] < 0 || sel[i] >= nchan) {
-            mne::Log::warning("Channel {} is not in the data", sel[i]);
+    for (const int channel : sel) {
+        if (channel < 0 || channel >= nchan) {
+            mne::Log::warning("Channel {} is not in the data", channel);
             return false;
         }
     }
-    const MatrixXd physical = m_reader->read_raw_segment_double(from - raw.first_samp, to - raw.first_samp + 1);
-    if (physical.rows() != nchan || physical.cols() != to - from + 1) {
+    const MatrixXd values = m_reader->read_raw_segment_double(from - raw.first_samp, to - raw.first_samp + 1);
+    if (values.rows() != nchan || values.cols() != static_cast<Index>(to) - from + 1) {
         mne::Log::warning("Cannot read samples {} to {} of {}", from, to, raw.info.filename);
         return false;
     }
+    const mne::Matrix<double> physical = mne::to_matrix(mne::MatrixView<const double>(values.data(), static_cast<std::size_t>(values.rows()), static_cast<std::size_t>(values.cols())));
 
-    const bool hasProj = raw.proj.size() != 0;
-    const bool hasComp = raw.comp.kind != -1;
-    MatrixXd mult;
-    if (hasProj && hasComp) {
-        mult = Eigen::Map<const Eigen::MatrixXd>(raw.proj.data_handle(), static_cast<Eigen::Index>(raw.proj.extent(0)), static_cast<Eigen::Index>(raw.proj.extent(1))) * Eigen::Map<const Eigen::MatrixXd>(raw.comp.data.data.data_handle(), static_cast<Eigen::Index>(raw.comp.data.data.extent(0)), static_cast<Eigen::Index>(raw.comp.data.data.extent(1)));
-    } else if (hasProj) {
-        mult = Eigen::Map<const Eigen::MatrixXd>(raw.proj.data_handle(), static_cast<Eigen::Index>(raw.proj.extent(0)), static_cast<Eigen::Index>(raw.proj.extent(1)));
-    } else if (hasComp) {
-        mult = Eigen::Map<const Eigen::MatrixXd>(raw.comp.data.data.data_handle(), static_cast<Eigen::Index>(raw.comp.data.data.extent(0)), static_cast<Eigen::Index>(raw.comp.data.data.extent(1)));
-    }
-    if (mult.size() != 0 && sel.size() != 0) {
-        MatrixXd picked(sel.size(), nchan);
-        for (Index i = 0; i < std::ssize(sel); ++i) {
-            picked.row(i) = mult.row(sel[i]);
-        }
-        mult = std::move(picked);
-    }
-
-    if (mult.size() != 0) {
-        data = mult * physical;
-        multSegment = mult.sparseView();
+    if (const mne::Matrix<double> op = raw.read_operator(sel); op.size() != 0) {
+        data = op * physical;
+    } else if (sel.empty()) {
+        data = physical;
     } else {
-        if (sel.size() == 0) {
-            data = physical;
-        } else {
-            data.resize(sel.size(), physical.cols());
-            for (Index i = 0; i < std::ssize(sel); ++i) {
-                data.row(i) = physical.row(sel[i]);
+        data = mne::Matrix<double>(sel.size(), physical.extent(1));
+        for (std::size_t sample = 0; sample < data.extent(1); ++sample) {
+            for (std::size_t row = 0; row < sel.size(); ++row) {
+                data[row, sample] = physical[static_cast<std::size_t>(sel[row]), sample];
             }
         }
-        multSegment.resize(data.rows(), data.rows());
-        multSegment.setIdentity();
     }
-
-    times = MatrixXd(1, to - from + 1);
-    for (Index i = 0; i < times.cols(); ++i) {
-        times(0, i) = static_cast<double>(from + i) / raw.info.sfreq;
-    }
+    times = raw.sample_times(from, data.extent(1));
     return true;
 }
 

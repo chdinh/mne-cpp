@@ -252,7 +252,7 @@ public:
         data(0, 8) = 2e-6;
         data(0, 128) = 100e-6;
         data(0, 247) = 4e-6;
-        MNE_VERIFY(save_raw(input, eegInfo(), 512, data).has_value());
+        MNE_VERIFY(save_raw(input, eegInfo(), 512, mne::MatrixView<const double>(data.data(), data.rows(), data.cols())).has_value());
         const auto raw = read_raw_fif(input);
         MNE_VERIFY(raw.has_value());
         MatrixXi events(4, 3);
@@ -290,7 +290,7 @@ public:
         MatrixXd data = MatrixXd::Zero(2, 128);
         data(1, 32) = 80e-6;
         data(1, 96) = 2e-6;
-        MNE_VERIFY(save_raw(path, info, 512, data).has_value());
+        MNE_VERIFY(save_raw(path, info, 512, mne::MatrixView<const double>(data.data(), data.rows(), data.cols())).has_value());
         const auto raw = read_raw_fif(path);
         MNE_VERIFY(raw.has_value());
         MatrixXi events(2, 3);
@@ -324,7 +324,7 @@ public:
             MatrixXd data = MatrixXd::Zero(1, count);
             data(0, count / 2) = -2e-6;
             data(0, count - 1) = 4e-6;
-            MNE_VERIFY(save_raw(input, info, first, data).has_value());
+            MNE_VERIFY(save_raw(input, info, first, mne::MatrixView<const double>(data.data(), data.rows(), data.cols())).has_value());
             auto source = read_raw_fif(input);
             MNE_VERIFY(source.has_value());
             auto raw = std::make_shared<Raw>(std::move(*source));
@@ -340,14 +340,15 @@ public:
             MNE_COMPARE(filtered->first_samp, first);
             MNE_COMPARE(filtered->last_samp, first + count - 1);
             MNE_COMPARE(filtered->info.sfreq, info.sfreq);
-            MatrixXd result, times;
+            mne::Matrix<double> result;
+            std::vector<double> times;
             MNE_VERIFY(filtered->read_raw_segment(result, times));
-            MNE_COMPARE(times(0, 0), 2.0);
-            MNE_COMPARE(times(0, count - 1), 2.0 + (count - 1) / 256.0);
+            MNE_COMPARE((times[0]), 2.0);
+            MNE_COMPARE((times[count - 1]), 2.0 + (count - 1) / 256.0);
             RowVectorXd expected = RowVectorXd::Zero(count);
             expected.segment(count / 2 - taps / 2, taps) = -2e-6 * kernel.coefficients();
             expected.tail(taps / 2 + 1) += 4e-6 * kernel.coefficients().head(taps / 2 + 1);
-            MNE_VERIFY((result.row(0) - expected).cwiseAbs().maxCoeff() < 2e-13); // FIFF single precision, volts
+            MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(result.data_handle(), static_cast<Eigen::Index>(result.extent(0)), static_cast<Eigen::Index>(result.extent(1))).row(0) - expected).cwiseAbs().maxCoeff() < 2e-13); // FIFF single precision, volts
             const MatrixXd offline = filter_data(data, kernel);
             MNE_VERIFY((offline.row(0) - expected).cwiseAbs().maxCoeff() < 1e-18);
         }
@@ -375,18 +376,19 @@ public:
         Raw filtered = read_raw_fif(outPath).value();
         MNE_COMPARE(filtered.first_samp, raw->first_samp);
         MNE_COMPARE(filtered.last_samp, raw->last_samp);
-        MatrixXd a, b, t;
+        mne::Matrix<double> a, b;
+        std::vector<double> t;
         MNE_VERIFY(raw->read_raw_segment(a, t, raw->first_samp, raw->last_samp));
         MNE_VERIFY(filtered.read_raw_segment(b, t, raw->first_samp, raw->last_samp));
         const int stim = static_cast<int>(mne::index_of(raw->info.ch_names, "STI 014"));
         MNE_VERIFY(stim >= 0);
-        MNE_COMPARE(b.row(stim), a.row(stim));
-        MNE_VERIFY((b.row(3) - a.row(3)).cwiseAbs().maxCoeff() <= 1e-6 * a.row(3).cwiseAbs().maxCoeff());
+        MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(b.data_handle(), static_cast<Eigen::Index>(b.extent(0)), static_cast<Eigen::Index>(b.extent(1))).row(stim), Eigen::Map<const Eigen::MatrixXd>(a.data_handle(), static_cast<Eigen::Index>(a.extent(0)), static_cast<Eigen::Index>(a.extent(1))).row(stim));
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(b.data_handle(), static_cast<Eigen::Index>(b.extent(0)), static_cast<Eigen::Index>(b.extent(1))).row(3) - Eigen::Map<const Eigen::MatrixXd>(a.data_handle(), static_cast<Eigen::Index>(a.extent(0)), static_cast<Eigen::Index>(a.extent(1))).row(3)).cwiseAbs().maxCoeff() <= 1e-6 * Eigen::Map<const Eigen::MatrixXd>(a.data_handle(), static_cast<Eigen::Index>(a.extent(0)), static_cast<Eigen::Index>(a.extent(1))).row(3).cwiseAbs().maxCoeff());
         // Block-wise overlap-add gives the picked channels the same values as filtering the whole recording at once
-        const MatrixXd whole = filter_data(a.topRows(3), fk, picks, false, false);
-        MNE_COMPARE(whole.cols(), a.cols());
-        MNE_VERIFY2((b.topRows(3) - whole).cwiseAbs().maxCoeff() <= 1e-4 * whole.cwiseAbs().maxCoeff(),
-                    std::format("{}", (b.topRows(3) - whole).cwiseAbs().maxCoeff() / whole.cwiseAbs().maxCoeff()));
+        const MatrixXd whole = filter_data(Eigen::Map<const Eigen::MatrixXd>(a.data_handle(), static_cast<Eigen::Index>(a.extent(0)), static_cast<Eigen::Index>(a.extent(1))).topRows(3), fk, picks, false, false);
+        MNE_COMPARE(whole.cols(), static_cast<Eigen::Index>(a.extent(1)));
+        MNE_VERIFY2((Eigen::Map<const Eigen::MatrixXd>(b.data_handle(), static_cast<Eigen::Index>(b.extent(0)), static_cast<Eigen::Index>(b.extent(1))).topRows(3) - whole).cwiseAbs().maxCoeff() <= 1e-4 * whole.cwiseAbs().maxCoeff(),
+                    std::format("{}", (Eigen::Map<const Eigen::MatrixXd>(b.data_handle(), static_cast<Eigen::Index>(b.extent(0)), static_cast<Eigen::Index>(b.extent(1))).topRows(3) - whole).cwiseAbs().maxCoeff() / whole.cwiseAbs().maxCoeff()));
 
         MNE_VERIFY(!filter_file(tmpDir.file_path("no/such/dir/out.fif"), raw, fk, picks));
     }

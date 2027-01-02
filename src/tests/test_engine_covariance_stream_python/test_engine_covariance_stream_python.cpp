@@ -108,11 +108,13 @@ std::optional<Segment> segment(const JSONObject& expected)
     }
     Segment result;
     result.info = std::make_shared<Info>(raw->info);
-    MatrixXd times;
+    mne::Matrix<double> recorded;
+    std::vector<double> times;
     const auto samples = static_cast<int>(expected["samples"].to_integer());
-    if (!raw->read_raw_segment(result.data, times, raw->first_samp, raw->first_samp + samples - 1)) {
+    if (!raw->read_raw_segment(recorded, times, raw->first_samp, raw->first_samp + samples - 1)) {
         return std::nullopt;
     }
+    result.data = Eigen::Map<const Eigen::MatrixXd>(recorded.data_handle(), static_cast<Eigen::Index>(recorded.extent(0)), static_cast<Eigen::Index>(recorded.extent(1)));
     return result;
 }
 

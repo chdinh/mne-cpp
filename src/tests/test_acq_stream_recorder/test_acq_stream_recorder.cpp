@@ -432,15 +432,16 @@ void TestStreamRecorder::recordsBrainVision()
     // 0.1 uV; int16 rounds to a step.
     const bool int16 = stored == static_cast<int>(RawSampleType::Int16);
     const Raw back = read_raw_brainvision(path).value();
-    Eigen::MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(back.read_raw_segment(data, times));
-    MNE_COMPARE(data.cols(), Eigen::Index(3000));
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), Eigen::Index(3000));
     const std::vector<double> tolerance = tolerances(r, 0x1p-23, int16 ? 0.5e-7 + 1e-12 : 1e-12);
-    for (Eigen::Index s = 0; s < data.cols(); ++s) {
+    for (Eigen::Index s = 0; s < static_cast<Eigen::Index>(data.extent(1)); ++s) {
         for (Eigen::Index c = 0; c < 4; ++c) {
             const double want = r.physical[static_cast<std::size_t>(s) * 4 + static_cast<std::size_t>(c)];
-            if (!(std::abs(data(c, s) - want) <= tolerance[static_cast<std::size_t>(c)] * 1.01)) {
-                MNE_FAIL(std::format("sample {} channel {}: {} != {}", s, c, data(c, s), want));
+            if (!(std::abs(data[c, s] - want) <= tolerance[static_cast<std::size_t>(c)] * 1.01)) {
+                MNE_FAIL(std::format("sample {} channel {}: {} != {}", s, c, (data[c, s]), want));
             }
         }
     }
@@ -482,7 +483,8 @@ void TestStreamRecorder::recordsEdf()
     MNE_COMPARE(r.stats.blocks, std::uint64_t(12));
     const Raw back = (bdf ? read_raw_bdf(path) : read_raw_edf(path)).value();
     MNE_COMPARE(back.last_samp + 1, 3000);
-    Eigen::MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(back.read_raw_segment(data, times));
     // The int16 stream over its full scale in 24 bits (steps of 65535 / 16777214 raw units), the float32 stream in
     // 0.1 uV steps over +-3.2767 mV (no range declared): half a step each.
@@ -491,12 +493,12 @@ void TestStreamRecorder::recordsEdf()
         const double cal = info.channels[c].scale * std::pow(10.0, info.channels[c].unitExponent);
         tolerance[c] = (bdf ? 0.5 * 65535.0 * cal / 16777214.0 : 0.5e-7) * 1.0001 + 1e-15;
     }
-    for (Eigen::Index s = 0; s < data.cols(); ++s) {
+    for (Eigen::Index s = 0; s < static_cast<Eigen::Index>(data.extent(1)); ++s) {
         for (Eigen::Index c = 0; c < 4; ++c) {
             const double want = r.physical[static_cast<std::size_t>(s) * 4 + static_cast<std::size_t>(c)];
             // and the single precision of MNE-CPP's reader
-            if (!(std::abs(data(c, s) - want) <= tolerance[static_cast<std::size_t>(c)] + std::abs(want) * 0x1p-22)) {
-                MNE_FAIL(std::format("sample {} channel {}: {} != {}", s, c, data(c, s), want));
+            if (!(std::abs(data[c, s] - want) <= tolerance[static_cast<std::size_t>(c)] + std::abs(want) * 0x1p-22)) {
+                MNE_FAIL(std::format("sample {} channel {}: {} != {}", s, c, (data[c, s]), want));
             }
         }
     }
@@ -584,12 +586,13 @@ void TestStreamRecorder::recordsSnirf()
     auto read = read_raw_snirf(path);
     MNE_VERIFY2(read.has_value(), read ? std::string() : std::string(read.error().what()));
     const Raw back = std::move(*read);
-    Eigen::MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(back.read_raw_segment(data, times));
-    MNE_COMPARE(data.cols(), Eigen::Index(95));
-    for (Eigen::Index s = 0; s < data.cols(); ++s) {
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), Eigen::Index(95));
+    for (Eigen::Index s = 0; s < static_cast<Eigen::Index>(data.extent(1)); ++s) {
         for (Eigen::Index c = 0; c < 4; ++c) {
-            MNE_COMPARE(data(c, s), physical[static_cast<std::size_t>(s) * 4 + static_cast<std::size_t>(c)]);
+            MNE_COMPARE((data[c, s]), physical[static_cast<std::size_t>(s) * 4 + static_cast<std::size_t>(c)]);
         }
     }
     MNE_COMPARE(back.annotations.size(), std::size_t(1));

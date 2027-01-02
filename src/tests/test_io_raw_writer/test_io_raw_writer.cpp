@@ -170,16 +170,17 @@ void TestIoRawWriter::writesFiff()
     MNE_VERIFY(back.info.ch_names == source.info.ch_names);
     MNE_COMPARE(back.info.meas_date[0], source.info.meas_date[0]);
     MNE_COMPARE(back.info.meas_date[1], source.info.meas_date[1]);
-    MatrixXd expected, data, times;
+    mne::Matrix<double> expected, data;
+    std::vector<double> times;
     MNE_VERIFY(source.read_raw_segment(expected, times));
     MNE_VERIFY(back.read_raw_segment(data, times));
     // As raw.save(fmt="single"): float32(value / cal) * cal.
-    for (Index c = 0; c < data.rows(); ++c) {
+    for (Index c = 0; c < static_cast<Eigen::Index>(data.extent(0)); ++c) {
         const double cal = static_cast<double>(source.info.chs[static_cast<std::size_t>(c)].cal);
-        for (Index s = 0; s < data.cols(); ++s) {
-            const double stored = static_cast<double>(static_cast<float>(expected(c, s) / cal)) * cal;
-            if (std::abs(data(c, s) - stored) > 1e-12 * std::abs(stored)) {
-                MNE_FAIL(std::format("channel {} sample {}: {} != {}", c, s, data(c, s), stored));
+        for (Index s = 0; s < static_cast<Eigen::Index>(data.extent(1)); ++s) {
+            const double stored = static_cast<double>(static_cast<float>(expected[c, s] / cal)) * cal;
+            if (std::abs(data[c, s] - stored) > 1e-12 * std::abs(stored)) {
+                MNE_FAIL(std::format("channel {} sample {}: {} != {}", c, s, (data[c, s]), stored));
             }
         }
     }
@@ -255,16 +256,17 @@ void TestIoRawWriter::appendsStoredValues()
     for (const std::filesystem::path& part : writer.files()) {
         const Raw back = read_raw_fif(part).value();
         MNE_COMPARE(back.first_samp, static_cast<std::int32_t>(7 + next));
-        MatrixXd data, times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         MNE_VERIFY(back.read_raw_segment(data, times));
-        for (Index c = 0; c < data.rows(); ++c) {
-            for (Index s = 0; s < data.cols(); ++s) {
-                if (data(c, s) != static_cast<double>(stored(c, next + s)) * static_cast<double>(1e-7f)) {
+        for (Index c = 0; c < static_cast<Eigen::Index>(data.extent(0)); ++c) {
+            for (Index s = 0; s < static_cast<Eigen::Index>(data.extent(1)); ++s) {
+                if (data[c, s] != static_cast<double>(stored(c, next + s)) * static_cast<double>(1e-7f)) {
                     MNE_FAIL(std::format("channel {} sample {}", c, next + s));
                 }
             }
         }
-        next += data.cols();
+        next += static_cast<Eigen::Index>(data.extent(1));
     }
     MNE_COMPARE(next, stored.cols());
 }
@@ -298,17 +300,18 @@ void TestIoRawWriter::writesBrainVision()
     // The file starts at the first sample, 0.5 s after meas_date.
     MNE_COMPARE(back.info.meas_date[0], source.info.meas_date[0]);
     MNE_COMPARE(back.info.meas_date[1], source.info.meas_date[1] + 500000);
-    MatrixXd expected, data, times;
+    mne::Matrix<double> expected, data;
+    std::vector<double> times;
     MNE_VERIFY(source.read_raw_segment(expected, times));
     MNE_VERIFY(back.read_raw_segment(data, times));
-    MNE_COMPARE(data.cols(), expected.cols());
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), static_cast<Eigen::Index>(expected.extent(1)));
     // Stored in steps of 0.1 uV: float32 keeps 24 bits of each value, int16 rounds to a step (the stim channel,
     // 1 V and 2 V, saturates at 32767 steps); the reader scales in single precision.
     for (Index c = 0; c < 5; ++c) {
-        for (Index s = 0; s < data.cols(); ++s) {
-            const double tolerance = (int16 ? 0.5e-7 : 0.0) + 2.0 * std::abs(expected(c, s)) * 0x1p-24 + 1e-12;
-            if (std::abs(data(c, s) - expected(c, s)) > tolerance) {
-                MNE_FAIL(std::format("channel {} sample {}: {} != {}", c, s, data(c, s), expected(c, s)));
+        for (Index s = 0; s < static_cast<Eigen::Index>(data.extent(1)); ++s) {
+            const double tolerance = (int16 ? 0.5e-7 : 0.0) + 2.0 * std::abs(expected[c, s]) * 0x1p-24 + 1e-12;
+            if (std::abs(data[c, s] - expected[c, s]) > tolerance) {
+                MNE_FAIL(std::format("channel {} sample {}: {} != {}", c, s, (data[c, s]), (expected[c, s])));
             }
         }
     }
@@ -365,20 +368,21 @@ void TestIoRawWriter::writesEdf()
     MNE_VERIFY(back.info.ch_names == source.info.ch_names);
     MNE_COMPARE(back.info.sfreq, 1000.0f);
     MNE_COMPARE(back.info.meas_date[0], source.info.meas_date[0]);
-    MatrixXd expected, data, times;
+    mne::Matrix<double> expected, data;
+    std::vector<double> times;
     MNE_VERIFY(source.read_raw_segment(expected, times));
     MNE_VERIFY(back.read_raw_segment(data, times));
     // Integers over each channel's range: an error of at most half a step (pmax - pmin) / (2 dmax).
     const double steps = bdf ? 2.0 * 8388607.0 : 2.0 * 32767.0;
-    for (Index c = 0; c < expected.rows(); ++c) {
-        const double range = expected.row(c).maxCoeff() - expected.row(c).minCoeff();
+    for (Index c = 0; c < static_cast<Eigen::Index>(expected.extent(0)); ++c) {
+        const double range = Eigen::Map<const Eigen::MatrixXd>(expected.data_handle(), static_cast<Eigen::Index>(expected.extent(0)), static_cast<Eigen::Index>(expected.extent(1))).row(c).maxCoeff() - Eigen::Map<const Eigen::MatrixXd>(expected.data_handle(), static_cast<Eigen::Index>(expected.extent(0)), static_cast<Eigen::Index>(expected.extent(1))).row(c).minCoeff();
         const double tolerance = 0.5 * range / steps * 1.001 + 1e-15 + 1e-6 * range / steps;
-        for (Index s = 0; s < expected.cols(); ++s) {
-            if (std::abs(data(c, s) - expected(c, s)) > tolerance) {
-                MNE_FAIL(std::format("channel {} sample {}: {} != {} (step {})", c, s, data(c, s), expected(c, s), range / steps));
+        for (Index s = 0; s < static_cast<Eigen::Index>(expected.extent(1)); ++s) {
+            if (std::abs(data[c, s] - expected[c, s]) > tolerance) {
+                MNE_FAIL(std::format("channel {} sample {}: {} != {} (step {})", c, s, (data[c, s]), (expected[c, s]), range / steps));
             }
         }
-        MNE_COMPARE(data(c, 3999), data(c, 3499));
+        MNE_COMPARE((data[c, 3999]), (data[c, 3499]));
     }
     // Annotations from the first sample: the recording's three and the padding.
     MNE_COMPARE(back.annotations.size(), std::size_t(4));
@@ -398,7 +402,8 @@ void TestIoRawWriter::writesEdfWhileRecording()
     // A recording in progress: -1 data records in the header, whole records on disk; annotations that do not fit
     // into one record's annotation signal go into the next ones, those left at the end into earlier records.
     const Raw source = test::make_recording(10000);
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(source.read_raw_segment(data, times));
     EDFWriter writer;
     RawWriterOptions options;
@@ -407,7 +412,7 @@ void TestIoRawWriter::writesEdfWhileRecording()
     options.physicalRange[5] = {0.0, 2.0};
     const std::filesystem::path path = m_dir.file_path("recording.edf");
     MNE_VERIFY(writer.begin(path, source.info, options).has_value());
-    MNE_VERIFY(writer.append(0, RawBlockView::of(data.leftCols(2500), RawBlockUnits::Physical)).has_value());
+    MNE_VERIFY(writer.append(0, RawBlockView::of(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(2500), RawBlockUnits::Physical)).has_value());
     std::vector<Annotation> many;
     for (int i = 0; i < 12; ++i) {
         Annotation a;
@@ -416,13 +421,13 @@ void TestIoRawWriter::writesEdfWhileRecording()
         many.push_back(a);
     }
     MNE_VERIFY(writer.annotate(many).has_value());
-    MNE_VERIFY(writer.append(0, RawBlockView::of(data.middleCols(2500, 2500), RawBlockUnits::Physical)).has_value());
+    MNE_VERIFY(writer.append(0, RawBlockView::of(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(2500, 2500), RawBlockUnits::Physical)).has_value());
     {
         // Before finish(): the header says -1 records, two whole records are on disk.
         const std::vector<std::byte> bytes = read_file_bytes(path).value();
         MNE_COMPARE(std::string(reinterpret_cast<const char*>(bytes.data()) + 236, 8), std::string("-1      "));
     }
-    MNE_VERIFY(writer.append(0, RawBlockView::of(data.middleCols(5000, 5000), RawBlockUnits::Physical)).has_value());
+    MNE_VERIFY(writer.append(0, RawBlockView::of(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(5000, 5000), RawBlockUnits::Physical)).has_value());
     MNE_VERIFY(writer.annotate(many).has_value()); // after the last record: into the free space of earlier ones
     MNE_VERIFY(writer.finish().has_value());
     const Raw back = read_raw_edf(path).value();
@@ -462,15 +467,16 @@ void TestIoRawWriter::writesXdf()
     for (std::size_t c = 0; c < 6; ++c) {
         MNE_COMPARE(back.info.chs[c].kind, source.info.chs[c].kind);
     }
-    MatrixXd expected, data, times;
+    mne::Matrix<double> expected, data;
+    std::vector<double> times;
     MNE_VERIFY(source.read_raw_segment(expected, times));
     MNE_VERIFY(back.read_raw_segment(data, times));
     // Voltages stored in microvolts: float32 keeps 24 bits; double64 every value but the rounding of the scaling.
-    for (Index c = 0; c < data.rows(); ++c) {
-        for (Index s = 0; s < data.cols(); ++s) {
-            const double tolerance = std::abs(expected(c, s)) * (doubles ? 4e-16 : 0x1p-24) * 1.01;
-            if (std::abs(data(c, s) - expected(c, s)) > tolerance) {
-                MNE_FAIL(std::format("channel {} sample {}: {} != {}", c, s, data(c, s), expected(c, s)));
+    for (Index c = 0; c < static_cast<Eigen::Index>(data.extent(0)); ++c) {
+        for (Index s = 0; s < static_cast<Eigen::Index>(data.extent(1)); ++s) {
+            const double tolerance = std::abs(expected[c, s]) * (doubles ? 4e-16 : 0x1p-24) * 1.01;
+            if (std::abs(data[c, s] - expected[c, s]) > tolerance) {
+                MNE_FAIL(std::format("channel {} sample {}: {} != {}", c, s, (data[c, s]), (expected[c, s])));
             }
         }
     }
@@ -489,7 +495,8 @@ void TestIoRawWriter::writesXdfStreams()
     // Two streams at their own rates, as LabRecorder records an EEG amplifier and an fNIRS device: time stamps
     // of their own clocks, clock offsets, markers; a copy cut off in the middle of a chunk reads up to the chunk before.
     const Raw eeg = test::make_recording(5000);
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(eeg.read_raw_segment(data, times));
     Info nirs;
     nirs.sfreq = 10.0f;
@@ -517,7 +524,7 @@ void TestIoRawWriter::writesXdfStreams()
     // The fNIRS device's clock runs 0.25 s behind the EEG's: its clock offsets say so.
     for (Index block = 0; block < 5; ++block) {
         const double t = 100.0 + static_cast<double>(block);
-        MNE_VERIFY(writer.append(0, RawBlockView::of(data.middleCols(block * 1000, 1000), RawBlockUnits::Physical).with_time(t)).has_value());
+        MNE_VERIFY(writer.append(0, RawBlockView::of(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(block * 1000, 1000), RawBlockUnits::Physical).with_time(t)).has_value());
         MNE_VERIFY(writer.append(1, RawBlockView::of(hb.middleCols(block * 10, 10), RawBlockUnits::Physical).with_time(t - 0.25)).has_value());
         MNE_VERIFY(writer.clock_offset(1, t, 0.25).has_value());
     }
@@ -552,7 +559,7 @@ void TestIoRawWriter::writesXdfStreams()
     MNE_VERIFY(std::abs(annotations[0].onset - 2.0) < 1e-9 && std::abs(annotations[0].duration - 0.1) < 1e-12);
     MNE_VERIFY(reader.select_stream(std::size_t(0)));
     // in microvolts and back: the rounding of the two scalings
-    MNE_VERIFY(reader.read_raw_segment_double(0, 5000).isApprox(data, 1e-15));
+    MNE_VERIFY(reader.read_raw_segment_double(0, 5000).isApprox(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), 1e-15));
     MNE_VERIFY(!reader.select_stream(std::size_t(2))); // markers are no raw data
 
     // Cut off in the middle of its last chunks: every complete chunk is read.
@@ -563,7 +570,7 @@ void TestIoRawWriter::writesXdfStreams()
     MNE_VERIFY(partial.open(cut));
     MNE_VERIFY(partial.sample_count() >= 2000 && partial.sample_count() < 5000);
     MNE_COMPARE(partial.sample_count() % 1000, 0L);
-    MNE_VERIFY(partial.read_raw_segment_double(0, partial.sample_count()).isApprox(data.leftCols(partial.sample_count()), 1e-15));
+    MNE_VERIFY(partial.read_raw_segment_double(0, partial.sample_count()).isApprox(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(partial.sample_count()), 1e-15));
 }
 
 //=============================================================================================================
@@ -573,7 +580,8 @@ void TestIoRawWriter::writesSnirf()
     // Recorded into a float64 FIFF spool, converted by write_raw_snirf() in finish(): exact data, the file starting
     // at the first sample.
     const Raw source = test::make_nirs_recording();
-    MatrixXd expected, data, times;
+    mne::Matrix<double> expected, data;
+    std::vector<double> times;
     MNE_VERIFY(source.read_raw_segment(expected, times));
     const std::filesystem::path path = m_dir.file_path("written.snirf");
     SNIRFWriter writer;
@@ -581,7 +589,7 @@ void TestIoRawWriter::writesSnirf()
     options.firstSample = source.first_samp;
     options.durable = true;
     MNE_VERIFY(writer.begin(path, source.info, options).has_value());
-    MNE_VERIFY(writer.append(0, RawBlockView::of(expected.leftCols(70), RawBlockUnits::Physical)).has_value());
+    MNE_VERIFY(writer.append(0, RawBlockView::of(Eigen::Map<const Eigen::MatrixXd>(expected.data_handle(), static_cast<Eigen::Index>(expected.extent(0)), static_cast<Eigen::Index>(expected.extent(1))).leftCols(70), RawBlockUnits::Physical)).has_value());
     const std::vector<Annotation> annotations(source.annotations.begin(), source.annotations.end());
     MNE_VERIFY(writer.annotate(annotations).has_value());
     // While recording: the spool, which a crash would leave, holds every block so far.
@@ -589,7 +597,7 @@ void TestIoRawWriter::writesSnirf()
     MNE_COMPARE(mne::utf8_from_path(spool.filename()), std::string("written_snirf-spool_raw.fif"));
     MNE_COMPARE(read_raw_fif(spool).value().last_samp, 69);
     MNE_VERIFY(!std::filesystem::exists(path));
-    MNE_VERIFY(writer.append(0, RawBlockView::of(expected.rightCols(50), RawBlockUnits::Physical)).has_value());
+    MNE_VERIFY(writer.append(0, RawBlockView::of(Eigen::Map<const Eigen::MatrixXd>(expected.data_handle(), static_cast<Eigen::Index>(expected.extent(0)), static_cast<Eigen::Index>(expected.extent(1))).rightCols(50), RawBlockUnits::Physical)).has_value());
     MNE_VERIFY(writer.finish().has_value());
     MNE_VERIFY(!std::filesystem::exists(spool));
 
@@ -646,9 +654,10 @@ void TestIoRawWriter::writesSnirf()
 
 void TestIoRawWriter::readsTimeWindows()
 {
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     const auto window = [&](const Raw& raw, double from, double to) {
-        return raw.read_raw_segment_times(data, times, from, to) ? std::pair(std::lround(times(0, 0) * raw.info.sfreq), std::lround(times(0, times.cols() - 1) * raw.info.sfreq)) : std::pair(-1L, -1L);
+        return raw.read_raw_segment_times(data, times, from, to) ? std::pair(std::lround(times[0] * raw.info.sfreq), std::lround(times[std::ssize(times) - 1] * raw.info.sfreq)) : std::pair(-1L, -1L);
     };
 
     // Sample numbers above 2^24 are not exact as float: the window began and ended one sample off
@@ -656,7 +665,7 @@ void TestIoRawWriter::readsTimeWindows()
     late.first_samp = 20'000'000;
     late.last_samp = late.first_samp + 999;
     MNE_VERIFY(window(late, 20000.001, 20000.011) == std::pair(20'000'001L, 20'000'011L));
-    MNE_COMPARE(data.cols(), Eigen::Index{11});
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), Eigen::Index{11});
     MNE_VERIFY(window(late, 20000.0014, 20000.0106) == std::pair(20'000'001L, 20'000'011L)); // every sample touched
 
     // Times computed in float, as info.sfreq is, still mean the sample they were computed from
@@ -693,11 +702,12 @@ void TestIoRawWriter::writesTheLastSample()
         MNE_VERIFY(copy);
         MNE_COMPARE(copy->first_samp, raw.first_samp);
         MNE_COMPARE(copy->last_samp, raw.last_samp);
-        MatrixXd written, read, times;
+        mne::Matrix<double> written, read;
+        std::vector<double> times;
         MNE_VERIFY(raw.read_raw_segment(written, times));
         MNE_VERIFY(copy->read_raw_segment(read, times));
-        MNE_COMPARE(read.cols(), samples);
-        MNE_VERIFY((read - written).cwiseAbs().maxCoeff() <= 1e-7 * written.cwiseAbs().maxCoeff()); // stored as float
+        MNE_COMPARE(static_cast<Eigen::Index>(read.extent(1)), samples);
+        MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>((read - written).data_handle(), static_cast<Eigen::Index>((read - written).extent(0)), static_cast<Eigen::Index>((read - written).extent(1))).cwiseAbs().maxCoeff() <= 1e-7 * Eigen::Map<const Eigen::MatrixXd>(written.data_handle(), static_cast<Eigen::Index>(written.extent(0)), static_cast<Eigen::Index>(written.extent(1))).cwiseAbs().maxCoeff()); // stored as float
     }
 }
 

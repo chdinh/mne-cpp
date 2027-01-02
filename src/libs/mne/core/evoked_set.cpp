@@ -287,8 +287,8 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
                 continue;
 
             // Read epoch
-            MatrixXd epochData;
-            MatrixXd epochTimes;
+            mne::Matrix<double> epochData;
+            std::vector<double> epochTimes;
             if (!raw.read_raw_segment(epochData, epochTimes, epochStart, epochEnd)) {
                 log += std::format("    Error reading epoch at sample {}\n", evSample);
                 continue;
@@ -296,7 +296,7 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
 
             // Artifact rejection
             std::string rejReason;
-            const MatrixView<const double> epoch(epochData.data(), epochData.rows(), epochData.cols());
+            const MatrixView<const double> epoch(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1)));
             if (!checkArtifacts(epoch, raw.info, raw.info.bads, desc.rej, rejReason)) {
                 log += std::format("    {:>7} {:<10.3f} {:>3} {:>3} [{}] {} [omit]\n", evSample, static_cast<float>(evSample) / sfreq, events[k, 1], events[k, 2], cat.comment, rejReason);
                 continue;
@@ -304,18 +304,19 @@ EvokedSet EvokedSet::computeAverages(const Raw& raw,
 
             // Baseline correction
             if (cat.doBaseline) {
-                subtractBaseline(MatrixView<double>(epochData.data(), static_cast<std::size_t>(epochData.rows()), static_cast<std::size_t>(epochData.cols())), bminSamp, bmaxSamp);
+                subtractBaseline(MatrixView<double>(epochData.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(epochData.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(epochData.extent(1)))), bminSamp, bmaxSamp);
             }
 
             // Absolute value
             if (cat.doAbs) {
-                epochData = epochData.cwiseAbs();
+                std::transform(epochData.data_handle(), epochData.data_handle() + epochData.size(), epochData.data_handle(), [](double value) { return std::abs(value); });
             }
 
             // Accumulate
-            sumData += epochData;
+            const auto values = Eigen::Map<const Eigen::MatrixXd>(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1)));
+            sumData += values;
             if (cat.doStdErr) {
-                sumSqData += epochData.cwiseProduct(epochData);
+                sumSqData += values.cwiseProduct(values);
             }
             nave++;
 

@@ -208,15 +208,15 @@ Expected<void> mne::write_raw(const std::filesystem::path& path, const Raw& raw,
     const std::int32_t last = raw.last_samp;
     options.firstSample = first;
     options.bufferSamples = static_cast<std::size_t>(std::min(kBlockSamples, last - first + 1));
-    const auto read = [&](std::int32_t from, MatrixXd& data) -> Expected<void> {
-        MatrixXd times;
+    const auto read = [&](std::int32_t from, mne::Matrix<double>& data) -> Expected<void> {
+        std::vector<double> times;
         if (!raw.read_raw_segment(data, times, from, std::min(from + kBlockSamples - 1, last))) {
             return fail(ErrorCode::Io, "cannot read samples {} to {} of {}", from, std::min(from + kBlockSamples - 1, last), raw.info.filename);
         }
         return {};
     };
 
-    MatrixXd data;
+    mne::Matrix<double> data;
     if (writer.capabilities().physicalRange && options.physicalRange.empty()) {
         // The range of each channel's data, as mne.export.export_raw gives EDF.
         const auto channels = static_cast<std::size_t>(raw.info.nchan);
@@ -226,7 +226,7 @@ Expected<void> mne::write_raw(const std::filesystem::path& path, const Raw& raw,
                 return e;
             }
             for (std::size_t c = 0; c < channels; ++c) {
-                const auto row = data.row(static_cast<Index>(c));
+                const auto row = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(static_cast<Index>(c));
                 options.physicalRange[c].first = std::min(options.physicalRange[c].first, row.minCoeff());
                 options.physicalRange[c].second = std::max(options.physicalRange[c].second, row.maxCoeff());
             }
@@ -239,7 +239,7 @@ Expected<void> mne::write_raw(const std::filesystem::path& path, const Raw& raw,
         if (auto e = read(from, data); !e) {
             return e;
         }
-        if (auto e = writer.append(0, RawBlockView::of(data, RawBlockUnits::Physical)); !e) {
+        if (auto e = writer.append(0, RawBlockView::of(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), RawBlockUnits::Physical)); !e) {
             return e;
         }
     }

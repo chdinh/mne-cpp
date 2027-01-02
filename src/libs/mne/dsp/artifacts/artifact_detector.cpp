@@ -332,7 +332,7 @@ std::vector<EpochData> mne::create_ecg_epochs(const MatrixXd& data, const Info& 
     ECGEventParams params;
     params.dFilterLow = l_freq;
     params.dFilterHigh = h_freq;
-    return Epochs::extractEpochs(data, ArtifactDetector::detectEcg(data, info, sfreq, params), sfreq, tmin, tmax, std::nullopt, 0.0);
+    return Epochs::extractEpochs(MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), ArtifactDetector::detectEcg(data, info, sfreq, params), sfreq, tmin, tmax, std::nullopt, 0.0);
 }
 
 //=============================================================================================================
@@ -342,5 +342,5 @@ std::vector<EpochData> mne::create_eog_epochs(const MatrixXd& data, const Info& 
     EOGEventParams params;
     params.dFilterLow = l_freq;
     params.dFilterHigh = h_freq;
-    return Epochs::extractEpochs(data, ArtifactDetector::detectEog(data, info, sfreq, params), sfreq, tmin, tmax, std::nullopt, 0.0);
+    return Epochs::extractEpochs(MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(data.cols())), ArtifactDetector::detectEog(data, info, sfreq, params), sfreq, tmin, tmax, std::nullopt, 0.0);
 }

@@ -720,10 +720,11 @@ MatrixXd readRawData(const std::string& path, Info& info)
 {
     Raw raw = read_raw_fif(path).value();
     info = raw.info;
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (!raw.read_raw_segment(data, times))
         return {};
-    return data;
+    return Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
 }
 
 /** @return Whether |a - b| <= atol + rtol * |b| element-wise. */

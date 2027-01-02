@@ -179,8 +179,8 @@ bool read_sample_raw(const std::filesystem::path& file, ScreenData& data)
     const double sfreq = raw->info.sfreq;
     const double start = 42.0;
     const double seconds = 10.0;
-    Eigen::MatrixXd values;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> values;
+    std::vector<double> times;
     const auto from = static_cast<std::int32_t>(raw->first_samp + std::lround(start * sfreq));
     const auto to = static_cast<std::int32_t>(from + std::lround(seconds * sfreq) - 1);
     if (!raw->read_raw_segment(values, times, from, to, sel)) {
@@ -194,7 +194,7 @@ bool read_sample_raw(const std::filesystem::path& file, ScreenData& data)
         channel.name = found[i].first;
         channel.type = found[i].second;
         channel.bad = channel.name == "EEG 053";
-        const Eigen::RowVectorXd row = values.row(static_cast<Eigen::Index>(i));
+        const Eigen::RowVectorXd row = Eigen::Map<const Eigen::MatrixXd>(values.data_handle(), static_cast<Eigen::Index>(values.extent(0)), static_cast<Eigen::Index>(values.extent(1))).row(static_cast<Eigen::Index>(i));
         const double mean = row.mean();
         double scale = 1.0;
         switch (channel.type) {

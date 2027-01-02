@@ -380,7 +380,7 @@ int main(int argc, char* argv[])
         info.dig = DigPointSet(std::move(points));
     }
 
-    Eigen::RowVectorXd writeCals;
+    std::vector<double> writeCals;
     auto stream = FIFFStream::start_writing_raw(mne::path_from_utf8(outFile), info, writeCals);
     if (!stream) {
         return parser.fail("io", std::format("Cannot create output FIFF file: {}", outFile));
@@ -396,7 +396,7 @@ int main(int argc, char* argv[])
         }
         if (raw.failed())
             return parser.fail("io", std::format("Incomplete Tufts data at sample {}.", start));
-        if (!stream->write_raw_buffer(data.leftCols(count)))
+        if (!stream->write_raw_buffer(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(count))))
             return parser.fail("io", std::format("Cannot write {} at sample {}.", outFile, start));
         start += count;
     }

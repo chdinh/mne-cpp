@@ -386,8 +386,8 @@ public:
         MNE_FETCH(double, norm);
 
         const Raw raw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").value();
-        MatrixXd data;
-        MatrixXd times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         MNE_VERIFY(raw.read_raw_segment(data, times));
         const double sf = raw.info.sfreq;
 
@@ -396,26 +396,26 @@ public:
             ECGEventParams params;
             params.dFilterLow = 8.0;
             params.dFilterHigh = 16.0;
-            found = ArtifactDetector::detectEcg(data, raw.info, sf, params);
+            found = ArtifactDetector::detectEcg(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), raw.info, sf, params);
         } else {
-            found = ArtifactDetector::detectEog(data, raw.info, sf);
+            found = ArtifactDetector::detectEog(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), raw.info, sf);
         }
         MNE_COMPARE(found, events);
 
-        const std::vector<mne::EpochData> epochs = ecg ? create_ecg_epochs(data, raw.info, sf) : create_eog_epochs(data, raw.info, sf);
+        const std::vector<mne::EpochData> epochs = ecg ? create_ecg_epochs(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), raw.info, sf) : create_eog_epochs(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), raw.info, sf);
         std::vector<int> locked;
         for (const mne::EpochData& epoch : epochs) {
             locked.push_back(epoch.eventSample);
         }
         MNE_COMPARE(locked, events);
         MNE_COMPARE(epochs.size(), events.size());
-        MNE_COMPARE(epochs.front().data.cols(), 301);
+        MNE_COMPARE(static_cast<Eigen::Index>(epochs.front().data.extent(1)), 301);
         double sumSq = 0.0;
         for (const mne::EpochData& e : epochs) {
-            sumSq += e.data.topRows(306).squaredNorm();
+            sumSq += Eigen::Map<const Eigen::MatrixXd>(e.data.data_handle(), static_cast<Eigen::Index>(e.data.extent(0)), static_cast<Eigen::Index>(e.data.extent(1))).topRows(306).squaredNorm();
         }
-        MNE_VERIFY(std::abs(epochs.front().data(0, 0) / first - 1.0) < 1e-5);
-        MNE_VERIFY(std::abs(epochs.back().data(315, 10) / last - 1.0) < 1e-5);
+        MNE_VERIFY(std::abs((epochs.front().data[0, 0]) / first - 1.0) < 1e-5);
+        MNE_VERIFY(std::abs((epochs.back().data[315, 10]) / last - 1.0) < 1e-5);
         MNE_VERIFY(std::abs(std::sqrt(sumSq) / norm - 1.0) < 1e-5);
     }
 
@@ -458,12 +458,12 @@ public:
         MNE_FETCH(std::vector<double>, firsts);
 
         const Raw raw = read_raw_fif(mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif").value();
-        MatrixXd data;
-        MatrixXd times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         MNE_VERIFY(raw.read_raw_segment(data, times));
 
-        const std::vector<Projection> projs = ecg ? ArtifactDetector::computeProjEcg(data, raw.info, raw.info.sfreq)
-                                                  : ArtifactDetector::computeProjEog(data, raw.info, raw.info.sfreq);
+        const std::vector<Projection> projs = ecg ? ArtifactDetector::computeProjEcg(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), raw.info, raw.info.sfreq)
+                                                  : ArtifactDetector::computeProjEog(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), raw.info, raw.info.sfreq);
         MNE_COMPARE(projs.size(), 10);
         for (int i = 0; i < 4; ++i) {
             MNE_COMPARE(projs[i].desc, raw.info.projs[i].desc);

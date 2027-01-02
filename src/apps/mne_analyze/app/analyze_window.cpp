@@ -1299,20 +1299,20 @@ void AnalyzeWindow::open_raw()
             return;
         }
         Expected<Raw> raw = read_raw(content->path);
-        Eigen::MatrixXd data;
-        Eigen::MatrixXd times;
-        if (!raw || !raw->read_raw_segment(data, times, first, end) || data.rows() != std::ssize(content->info->chs)) {
+        mne::Matrix<double> data;
+        std::vector<double> times;
+        if (!raw || !raw->read_raw_segment(data, times, first, end) || static_cast<Eigen::Index>(data.extent(0)) != std::ssize(content->info->chs)) {
             m_frame.notify("Cannot read raw data", utf8_from_path(content->path.filename()), StatusSeverity::Negative);
             return;
         }
         // Remove DC before converting to float, as raw.plot(remove_dc=True); keep stimulus codes intact.
-        for (Eigen::Index i = 0; i < data.rows(); ++i) {
+        for (Eigen::Index i = 0; i < static_cast<Eigen::Index>(data.extent(0)); ++i) {
             const ChannelInfo& channel = content->info->chs[static_cast<std::size_t>(i)];
             if (analyze_channel_type(channel.kind, channel.unit) != "stim") {
-                data.row(i).array() -= data.row(i).mean();
+                Eigen::Map<Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(i).array() -= Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(i).mean();
             }
         }
-        m_rawBuffer->set_data(data, first);
+        m_rawBuffer->set_data(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), first);
     });
     m_rawBrowser->set_source(m_rawBuffer.get());
     m_rawBrowser->set_sfreq(info.sfreq);

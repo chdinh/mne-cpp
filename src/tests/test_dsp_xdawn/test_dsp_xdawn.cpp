@@ -55,12 +55,12 @@ SyntheticXdawnData make_synthetic_epochs()
         ep.tmin = -0.1f;
         ep.tmax = 0.5f;
         ep.bReject = false;
-        ep.data.resize(nCh, nSamp);
+        ep.data = mne::Matrix<double>(nCh, nSamp);
 
         for (int ch = 0; ch < nCh; ++ch) {
             for (int t = 0; t < nSamp; ++t) {
                 const double x = (static_cast<double>(t) - 70.) / 10.;
-                ep.data(ch, t) = noiseDist(rng) + (ep.event == targetEvent ? spatialPattern[ch] * std::exp(-0.5 * x * x) : 0.0);
+                ep.data[ch, t] = noiseDist(rng) + (ep.event == targetEvent ? spatialPattern[ch] * std::exp(-0.5 * x * x) : 0.0);
             }
         }
 
@@ -72,7 +72,7 @@ SyntheticXdawnData make_synthetic_epochs()
 
 MatrixView<const double> samples_of(const EpochData& epoch)
 {
-    return MatrixView<const double>{epoch.data.data(), static_cast<std::size_t>(epoch.data.rows()), static_cast<std::size_t>(epoch.data.cols())};
+    return MatrixView<const double>{epoch.data.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(epoch.data.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(epoch.data.extent(1)))};
 }
 
 double rayleigh_quotient(const Xdawn& model, std::size_t component)
@@ -153,19 +153,19 @@ public:
         std::vector<EpochData> empty(1);
         MNE_VERIFY(!Xdawn::fit(empty, 0, 2).bValid);
         std::vector<EpochData> mismatched = synth.epochs;
-        mismatched.back().data.resize(5, 160);
+        mismatched.back().data = mne::Matrix<double>(5, 160);
         MNE_VERIFY(!Xdawn::fit(mismatched, 1, 2).bValid);
         mismatched = synth.epochs;
         mismatched.back().tmin += 0.01;
         MNE_VERIFY(!Xdawn::fit(mismatched, 1, 2).bValid);
         mismatched.back().bUserReject = true;
-        mismatched.back().data(0, 0) = std::numeric_limits<double>::quiet_NaN();
+        mismatched.back().data[0, 0] = std::numeric_limits<double>::quiet_NaN();
         const auto manuallyRejected = Xdawn::fit(mismatched, 1, 2);
         MNE_VERIFY(manuallyRejected.bValid);
         mismatched.pop_back();
         const auto reference = Xdawn::fit(mismatched, 1, 2);
         MNE_VERIFY((manuallyRejected.matNoiseCov - reference.matNoiseCov).norm() == 0.0);
-        mismatched.back().data(0, 0) = std::numeric_limits<double>::quiet_NaN();
+        mismatched.back().data[0, 0] = std::numeric_limits<double>::quiet_NaN();
         MNE_VERIFY(!Xdawn::fit(mismatched, 1, 2).bValid);
         MNE_VERIFY(!Xdawn::fit(synth.epochs, 1, 2, -1.0).bValid);
         MNE_VERIFY(!Xdawn::fit(synth.epochs, 1, 2, std::numeric_limits<double>::infinity()).bValid);
@@ -184,7 +184,7 @@ public:
         const auto clean = fitted.denoiseEpochs(synth.epochs, 1);
         MNE_COMPARE(clean.size(), synth.epochs.size());
         const auto expected = fitted.denoise(epoch, 1);
-        MNE_VERIFY(std::equal(expected.data_handle(), expected.data_handle() + expected.size(), clean.front().data.data()));
+        MNE_VERIFY(std::equal(expected.data_handle(), expected.data_handle() + expected.size(), clean.front().data.data_handle()));
         MNE_COMPARE(clean.front().tmin, synth.epochs.front().tmin);
         MNE_COMPARE(clean.front().event, synth.epochs.front().event);
     }

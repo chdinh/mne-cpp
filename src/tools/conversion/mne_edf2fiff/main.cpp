@@ -94,7 +94,7 @@ int main(int argc, char* argv[])
         !std::isfinite(sfreq) || sfreq <= 0 || sfreq * 10 > std::numeric_limits<int>::max())
         return parser.fail("format", "Invalid recording length or sampling frequency in EDF/BDF file.");
 
-    RowVectorXd cals;
+    std::vector<double> cals;
     auto outfid = FIFFStream::start_writing_raw(mne::path_from_utf8(sOutputFile), fiffRaw.info, cals);
     if (!outfid) {
         return parser.fail("io", std::format("Could not write {}", sOutputFile));
@@ -105,11 +105,12 @@ int main(int argc, char* argv[])
     // 10 s buffers
     const int iBufferSamples = static_cast<int>(std::ceil(10 * sfreq));
     const int iSampleCount = fiffRaw.last_samp + 1;
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     for (int firstSample = 0; firstSample < iSampleCount;) {
         const int count = std::min(iBufferSamples, iSampleCount - firstSample);
-        if (!fiffRaw.read_raw_segment(data, times, firstSample, firstSample + count - 1) || data.cols() != count ||
-            !data.allFinite() || data.cwiseAbs().maxCoeff() > std::numeric_limits<float>::max())
+        if (!fiffRaw.read_raw_segment(data, times, firstSample, firstSample + count - 1) || static_cast<Eigen::Index>(data.extent(1)) != count ||
+            !Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).allFinite() || Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).cwiseAbs().maxCoeff() > std::numeric_limits<float>::max())
             return parser.fail("format", std::format("Invalid samples at {} in {}.", firstSample, sInputFile));
         if (!outfid->write_raw_buffer(data, cals))
             return parser.fail("io", std::format("Cannot write {} at sample {}.", sOutputFile, firstSample));

@@ -504,15 +504,15 @@ int main(int argc, char** argv)
     if (!raw) {
         return 1;
     }
-    Eigen::MatrixXd all;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> all;
+    std::vector<double> times;
     if (!raw->read_raw_segment(all, times)) {
         std::fprintf(stderr, "Cannot read the sample recording for UBM parity\n");
         return 1;
     }
 
-    compare_device("eeg", UniversalBrainDevice::Eeg, oracle, reference, cache, dir, *raw, all);
-    compare_device("meg", UniversalBrainDevice::Meg, oracle, reference, cache, dir, *raw, all);
+    compare_device("eeg", UniversalBrainDevice::Eeg, oracle, reference, cache, dir, *raw, Eigen::Map<const Eigen::MatrixXd>(all.data_handle(), static_cast<Eigen::Index>(all.extent(0)), static_cast<Eigen::Index>(all.extent(1))));
+    compare_device("meg", UniversalBrainDevice::Meg, oracle, reference, cache, dir, *raw, Eigen::Map<const Eigen::MatrixXd>(all.data_handle(), static_cast<Eigen::Index>(all.extent(0)), static_cast<Eigen::Index>(all.extent(1))));
 
     if (g_failures > 0) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);

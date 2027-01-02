@@ -352,7 +352,8 @@ public:
         int nEpochs = 0;
 
         while (from + epochSamples <= raw.last_samp && nEpochs < 5) {
-            MatrixXd data, times;
+            mne::Matrix<double> data;
+            std::vector<double> times;
             if (raw.read_raw_segment(data, times, from, from + epochSamples - 1)) {
                 std::shared_ptr<EpochData> epoch = std::make_shared<EpochData>();
                 epoch->data = data;
@@ -386,7 +387,8 @@ public:
 
         Epochs epochList;
         for (int i = 0; i < 5 && from + epochSamples <= raw.last_samp; ++i) {
-            MatrixXd data, times;
+            mne::Matrix<double> data;
+            std::vector<double> times;
             if (raw.read_raw_segment(data, times, from, from + epochSamples - 1)) {
                 std::shared_ptr<EpochData> epoch = std::make_shared<EpochData>();
                 epoch->data = data;

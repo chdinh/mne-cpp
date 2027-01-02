@@ -77,16 +77,16 @@ MatrixXi deriveStimEvents(const Raw& raw)
     std::vector<int> picks(1);
     picks = {stimIdx};
 
-    MatrixXd stimData;
-    MatrixXd stimTimes;
-    if (!raw.read_raw_segment(stimData, stimTimes, raw.first_samp, raw.last_samp, picks) || stimData.rows() != 1) {
+    mne::Matrix<double> stimData;
+    std::vector<double> stimTimes;
+    if (!raw.read_raw_segment(stimData, stimTimes, raw.first_samp, raw.last_samp, picks) || static_cast<Eigen::Index>(stimData.extent(0)) != 1) {
         return MatrixXi();
     }
 
     std::vector<Vector3i> detectedEvents;
     int previousValue = 0;
-    for (int sampleOffset = 0; sampleOffset < stimData.cols(); ++sampleOffset) {
-        const int currentValue = static_cast<int>(std::lround(stimData(0, sampleOffset)));
+    for (int sampleOffset = 0; sampleOffset < static_cast<Eigen::Index>(stimData.extent(1)); ++sampleOffset) {
+        const int currentValue = static_cast<int>(std::lround(stimData[0, sampleOffset]));
         if (currentValue != previousValue && currentValue != 0) {
             detectedEvents.push_back(Vector3i(raw.first_samp + sampleOffset,
                                               previousValue,

@@ -391,10 +391,10 @@ int main(int argc, char* argv[])
         vDataIndices = VectorXi::LinSpaced(iNumberRows, 0, iNumberRows);
 
         for (int i = 0; i < std::ssize(data); ++i) {
-            matData.resize(iNumberRows, data.at(i)->data.cols());
+            matData.resize(iNumberRows, static_cast<Eigen::Index>(data.at(i)->data.extent(1)));
 
             for (int j = 0; j < iNumberRows; ++j) {
-                matData.row(j) = data.at(i)->data.row(picks[j]);
+                matData.row(j) = Eigen::Map<const Eigen::MatrixXd>(data.at(i)->data.data_handle(), static_cast<Eigen::Index>(data.at(i)->data.extent(0)), static_cast<Eigen::Index>(data.at(i)->data.extent(1))).row(picks[j]);
             }
             matDataList.push_back(matData);
         }
@@ -441,7 +441,7 @@ int main(int argc, char* argv[])
         picks = raw.info.pick_types("all", true, false, {}, exclude);
         data.pick_channels(picks);
         for (int i = 0; i < std::ssize(data); i++) {
-            sourceEstimate = minimumNorm.calculateInverse(data.at(i)->data,
+            sourceEstimate = minimumNorm.calculateInverse(Eigen::Map<const Eigen::MatrixXd>(data.at(i)->data.data_handle(), static_cast<Eigen::Index>(data.at(i)->data.extent(0)), static_cast<Eigen::Index>(data.at(i)->data.extent(1))),
                                                           evoked.times[0],
                                                           //0.0f,
                                                           1.0 / raw.info.sfreq,

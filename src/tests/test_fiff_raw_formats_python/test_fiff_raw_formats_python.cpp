@@ -130,28 +130,29 @@ void TestFiffRawFormatsPython::readsFormat()
     MNE_COMPARE(raw.last_samp, 14019);
     MNE_COMPARE(raw.info.nchan, 12);
 
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(data, times));
-    MNE_COMPARE(data.rows(), 12);
-    MNE_COMPARE(data.cols(), 120);
-    MNE_VERIFY2(closeTo(data.topRows(9).cwiseAbs().sum(), absSum, 1e-6), std::format("{:.12g}", data.topRows(9).cwiseAbs().sum()));
-    MNE_VERIFY(closeTo(data(6, 7), eeg7, 1e-6));
-    MNE_COMPARE(data.row(9).maxCoeff(), 2.0);
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(0)), 12);
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), 120);
+    MNE_VERIFY2(closeTo(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).topRows(9).cwiseAbs().sum(), absSum, 1e-6), std::format("{:.12g}", Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).topRows(9).cwiseAbs().sum()));
+    MNE_VERIFY(closeTo((data[6, 7]), eeg7, 1e-6));
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(9).maxCoeff(), 2.0);
     // MNE-Python 1.13.2: raw.first_time + raw.times[[0, -1]] in acquisition seconds.
-    MNE_COMPARE(times.rows(), 1);
-    MNE_COMPARE(times.cols(), 120);
-    MNE_COMPARE(times(0, 0), 46.28589104835986);
-    MNE_COMPARE(times(0, 119), 46.68215155445733);
+    MNE_COMPARE(std::ssize(times), 120);
+    MNE_COMPARE((times[0]), 46.28589104835986);
+    MNE_COMPARE((times[119]), 46.68215155445733);
 
     // Channel selection in a different order, part of the record only.
     RowVectorXi sel(3);
     sel << 10, 0, 6;
-    MatrixXd selData, selTimes;
+    mne::Matrix<double> selData;
+    std::vector<double> selTimes;
     MNE_VERIFY(raw.read_raw_segment(selData, selTimes, raw.first_samp + 20, raw.first_samp + 39, sel));
-    MNE_COMPARE(selData.rows(), 3);
-    MNE_COMPARE(selData.cols(), 20);
-    MNE_VERIFY2(closeTo(selData.cwiseAbs().sum(), selSum, 1e-6), std::format("{:.12g}", selData.cwiseAbs().sum()));
-    MNE_COMPARE(selData.row(1), data.block(0, 20, 1, 20));
+    MNE_COMPARE(static_cast<Eigen::Index>(selData.extent(0)), 3);
+    MNE_COMPARE(static_cast<Eigen::Index>(selData.extent(1)), 20);
+    MNE_VERIFY2(closeTo(Eigen::Map<const Eigen::MatrixXd>(selData.data_handle(), static_cast<Eigen::Index>(selData.extent(0)), static_cast<Eigen::Index>(selData.extent(1))).cwiseAbs().sum(), selSum, 1e-6), std::format("{:.12g}", Eigen::Map<const Eigen::MatrixXd>(selData.data_handle(), static_cast<Eigen::Index>(selData.extent(0)), static_cast<Eigen::Index>(selData.extent(1))).cwiseAbs().sum()));
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(selData.data_handle(), static_cast<Eigen::Index>(selData.extent(0)), static_cast<Eigen::Index>(selData.extent(1))).row(1), Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).block(0, 20, 1, 20));
 
     // A native read uses offsets relative to the first recorded sample, even with a nonzero first_samp.
     mne::Matrix<double> native(3, 20);
@@ -159,17 +160,18 @@ void TestFiffRawFormatsPython::readsFormat()
     MNE_VERIFY(raw.read_samples(native.view(), 20, picks).has_value());
     for (std::size_t sample = 0; sample < 20; ++sample) {
         for (std::size_t channel = 0; channel < 3; ++channel) {
-            MNE_COMPARE((native[channel, sample]), data(picks[channel], 20 + sample));
+            MNE_COMPARE((native[channel, sample]), (data[picks[channel], 20 + sample]));
         }
     }
     const int badPicks[] = {0, 6, 12};
     MNE_VERIFY(!raw.read_samples(native.view(), 20, badPicks));
     MNE_VERIFY(!raw.read_samples(native.view(), 20));
     MNE_VERIFY(!raw.read_samples(native.view(), 101, picks));
-    MNE_COMPARE((native[2, 19]), data(6, 39));
+    MNE_COMPARE((native[2, 19]), (data[6, 39]));
 
     // The time-based reader picks the same samples.
-    MatrixXd timeData, timeTimes;
+    mne::Matrix<double> timeData;
+    std::vector<double> timeTimes;
     MNE_VERIFY(raw.read_raw_segment_times(timeData, timeTimes, (raw.first_samp + 20) / raw.info.sfreq, (raw.first_samp + 39) / raw.info.sfreq, sel));
     MNE_COMPARE(timeData, selData);
 
@@ -194,13 +196,15 @@ void TestFiffRawFormatsPython::readsFormat()
     // SSP as mne-python's apply_proj() (PCA-v1..3 and the average EEG reference).
     raw.activate_projections();
     MNE_VERIFY(raw.proj.size() > 0);
-    MatrixXd proj, projTimes;
+    mne::Matrix<double> proj;
+    std::vector<double> projTimes;
     MNE_VERIFY(raw.read_raw_segment(proj, projTimes));
-    MNE_VERIFY2(closeTo(proj.topRows(9).cwiseAbs().sum(), projAbsSum, 1e-5), std::format("{:.12g}", proj.topRows(9).cwiseAbs().sum()));
-    MNE_VERIFY2(closeTo(proj(0, 5), projMeg5, 1e-4), std::format("{:.12g}", proj(0, 5)));
-    MatrixXd selProj, selProjTimes;
+    MNE_VERIFY2(closeTo(Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1))).topRows(9).cwiseAbs().sum(), projAbsSum, 1e-5), std::format("{:.12g}", Eigen::Map<const Eigen::MatrixXd>(proj.data_handle(), static_cast<Eigen::Index>(proj.extent(0)), static_cast<Eigen::Index>(proj.extent(1))).topRows(9).cwiseAbs().sum()));
+    MNE_VERIFY2(closeTo((proj[0, 5]), projMeg5, 1e-4), std::format("{:.12g}", (proj[0, 5])));
+    mne::Matrix<double> selProj;
+    std::vector<double> selProjTimes;
     MNE_VERIFY(raw.read_raw_segment(selProj, selProjTimes, raw.first_samp + 20, raw.first_samp + 39, sel));
-    MNE_VERIFY2(closeTo(selProj.cwiseAbs().sum(), selProjSum, 1e-5), std::format("{:.12g}", selProj.cwiseAbs().sum()));
+    MNE_VERIFY2(closeTo(Eigen::Map<const Eigen::MatrixXd>(selProj.data_handle(), static_cast<Eigen::Index>(selProj.extent(0)), static_cast<Eigen::Index>(selProj.extent(1))).cwiseAbs().sum(), selProjSum, 1e-5), std::format("{:.12g}", Eigen::Map<const Eigen::MatrixXd>(selProj.data_handle(), static_cast<Eigen::Index>(selProj.extent(0)), static_cast<Eigen::Index>(selProj.extent(1))).cwiseAbs().sum()));
 
     if (fmt == "int" || fmt == "double") {
         // SSP mixes channels. Integer input must now allow fractional results.
@@ -213,31 +217,26 @@ void TestFiffRawFormatsPython::readsFormat()
         MNE_COMPARE(source->rawdir.front().ent.type, FIFFT_DOUBLE);
         MNE_VERIFY(copy->read_raw_segment(timeData, timeTimes));
         for (int ch = 0; ch < 3; ++ch) {
-            MNE_VERIFY((timeData.row(ch) - selProj.row(ch)).cwiseAbs().maxCoeff() <= 1e-14 * selProj.row(ch).cwiseAbs().maxCoeff());
+            MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(timeData.data_handle(), static_cast<Eigen::Index>(timeData.extent(0)), static_cast<Eigen::Index>(timeData.extent(1))).row(ch) - Eigen::Map<const Eigen::MatrixXd>(selProj.data_handle(), static_cast<Eigen::Index>(selProj.extent(0)), static_cast<Eigen::Index>(selProj.extent(1))).row(ch)).cwiseAbs().maxCoeff() <= 1e-14 * Eigen::Map<const Eigen::MatrixXd>(selProj.data_handle(), static_cast<Eigen::Index>(selProj.extent(0)), static_cast<Eigen::Index>(selProj.extent(1))).row(ch).cwiseAbs().maxCoeff());
         }
     }
 
-    // The overload used by the browsers also returns the operator it applied to the stored samples:
-    // projector times calibration, so mult * (data / cal) reproduces the projected segment.
-    Eigen::SparseMatrix<double> mult;
-    MatrixXd multData, multTimes, none, noneTimes;
-    MNE_VERIFY(raw.read_raw_segment(multData, multTimes, mult, raw.first_samp + 20, raw.first_samp + 39, sel));
-    MNE_VERIFY((multData - selProj).cwiseAbs().maxCoeff() <= 1e-12 * selProj.cwiseAbs().maxCoeff());
-    MNE_COMPARE(static_cast<int>(mult.rows()), 3);
-    MNE_COMPARE(static_cast<int>(mult.cols()), 12);
-    const MatrixXd stored = raw.cals.asDiagonal().inverse() * data.middleCols(20, 20);
-    MNE_VERIFY((MatrixXd(mult) * stored - selProj).cwiseAbs().maxCoeff() <= 1e-9 * selProj.cwiseAbs().maxCoeff());
-    MNE_VERIFY(raw.read_raw_segment(multData, multTimes, mult));
-    MNE_VERIFY((multData - proj).cwiseAbs().maxCoeff() <= 1e-12 * proj.cwiseAbs().maxCoeff());
-    MNE_VERIFY(!raw.read_raw_segment(none, noneTimes, mult, raw.last_samp + 10, raw.last_samp + 20));
+    // The operator that reading applies, times the calibrated samples of all channels, is the projected segment
+    const mne::Matrix<double> op = raw.read_operator(sel);
+    MNE_COMPARE(op.extent(0), std::size_t{3});
+    MNE_COMPARE(op.extent(1), std::size_t{12});
+    MNE_VERIFY(mne::is_approx(op * mne::to_matrix(mne::columns(data, 20, 20)), selProj, 1e-12));
+    MNE_VERIFY(mne::is_approx(raw.read_operator() * data, proj, 1e-12));
 
-    // Without a projector the overload returns the calibration alone.
+    // Without a projector there is no operator, only the calibration.
     raw.proj = {};
-    MNE_VERIFY(raw.read_raw_segment(multData, multTimes, mult, raw.first_samp + 20, raw.first_samp + 39, sel));
-    MNE_COMPARE(multData, selData);
-    MNE_VERIFY((MatrixXd(mult).diagonal() - Vector3d(raw.cals(10), raw.cals(0), raw.cals(6))).cwiseAbs().maxCoeff() == 0.0);
-    MNE_VERIFY(raw.read_raw_segment(multData, multTimes, mult));
-    MNE_COMPARE(multData, data);
+    MNE_COMPARE(raw.read_operator(sel).size(), std::size_t{0});
+    mne::Matrix<double> again, none;
+    std::vector<double> againTimes, noneTimes;
+    MNE_VERIFY(raw.read_raw_segment(again, againTimes, raw.first_samp + 20, raw.first_samp + 39, sel));
+    MNE_COMPARE(again, selData);
+    MNE_VERIFY(raw.read_raw_segment(again, againTimes));
+    MNE_COMPARE(again, data);
 
     // Out-of-range requests fail cleanly.
     MNE_VERIFY(!raw.read_raw_segment(none, noneTimes, raw.last_samp + 10, raw.last_samp + 20));
@@ -253,26 +252,28 @@ void TestFiffRawFormatsPython::readsAcquisitionSkip()
     MNE_COMPARE(raw.first_samp, 50);
     MNE_COMPARE(raw.last_samp, 149);
 
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(data, times));
-    MNE_COMPARE(data.cols(), 100);
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), 100);
     for (int s = 0; s < 100; ++s) {
         const double expected = (s >= 70 && s < 90) ? 0.0 : s * 1e-6;
         // Stored as float32.
-        MNE_VERIFY2(std::abs(data(0, s) - expected) < 1e-12 + 1e-7 * std::abs(expected), std::format("sample {}: {}", s, data(0, s)));
+        MNE_VERIFY2(std::abs((data[0, s]) - expected) < 1e-12 + 1e-7 * std::abs(expected), std::format("sample {}: {}", s, (data[0, s])));
     }
-    MNE_VERIFY(std::abs(data(1, 95) + 95e-6) < 1e-11);
+    MNE_VERIFY(std::abs((data[1, 95]) + 95e-6) < 1e-11);
 
     // A selection spanning the skip, starting and ending inside data buffers.
     RowVectorXi sel(2);
     sel << 2, 1;
-    MatrixXd part, partTimes;
+    mne::Matrix<double> part;
+    std::vector<double> partTimes;
     MNE_VERIFY(raw.read_raw_segment(part, partTimes, raw.first_samp + 65, raw.first_samp + 94, sel));
-    MNE_COMPARE(part.rows(), 2);
-    MNE_COMPARE(part.cols(), 30);
-    MNE_COMPARE(part.row(1), data.block(1, 65, 1, 30));
-    MNE_VERIFY(std::abs(part(0, 0) - 7e-6) < 1e-12);
-    MNE_COMPARE(part(0, 10), 0.0);
+    MNE_COMPARE(static_cast<Eigen::Index>(part.extent(0)), 2);
+    MNE_COMPARE(static_cast<Eigen::Index>(part.extent(1)), 30);
+    MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(part.data_handle(), static_cast<Eigen::Index>(part.extent(0)), static_cast<Eigen::Index>(part.extent(1))).row(1), Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).block(1, 65, 1, 30));
+    MNE_VERIFY(std::abs((part[0, 0]) - 7e-6) < 1e-12);
+    MNE_COMPARE((part[0, 10]), 0.0);
 
     // The bad_acq_skip annotation as mne.annotations._read_annotations_fif returns it (no orig_time).
     FIFFStream stream(mne::path_from_utf8(fixture("skip")));
@@ -302,10 +303,11 @@ void TestFiffRawFormatsPython::readsLeadingSkip()
     Raw raw = read_raw_fif(fixture("skip_start")).value();
     MNE_COMPARE(raw.first_samp, 70);
     MNE_COMPARE(raw.last_samp, 149);
-    MatrixXd ref, times;
+    mne::Matrix<double> ref;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(ref, times));
-    MNE_COMPARE(ref.cols(), 80);
-    MNE_VERIFY(std::abs(ref(0, 0) - 20e-6) < 1e-11);
+    MNE_COMPARE(static_cast<Eigen::Index>(ref.extent(1)), 80);
+    MNE_VERIFY(std::abs((ref[0, 0]) - 20e-6) < 1e-11);
 
     // MNE-C either counts the skip into first_samp or, with omit_skip, starts at zero.
     for (bool omit : {false, true}) {
@@ -315,7 +317,7 @@ void TestFiffRawFormatsPython::readsLeadingSkip()
         MNE_COMPARE(mne->omit_samp, omit ? 70 : 0);
         Eigen::Matrix<float, Dynamic, Dynamic, RowMajor> values(mne->info.nchan, 80);
         MNE_COMPARE(mne->pick_data(nullptr, mne->first_samp, values), 0);
-        MNE_VERIFY((values.cast<double>() - ref).cwiseAbs().maxCoeff() <= 1e-6 * ref.cwiseAbs().maxCoeff());
+        MNE_VERIFY((values.cast<double>() - Eigen::Map<const Eigen::MatrixXd>(ref.data_handle(), static_cast<Eigen::Index>(ref.extent(0)), static_cast<Eigen::Index>(ref.extent(1)))).cwiseAbs().maxCoeff() <= 1e-6 * Eigen::Map<const Eigen::MatrixXd>(ref.data_handle(), static_cast<Eigen::Index>(ref.extent(0)), static_cast<Eigen::Index>(ref.extent(1))).cwiseAbs().maxCoeff());
     }
 }
 
@@ -390,19 +392,20 @@ void TestFiffRawFormatsPython::mneRawDataMatches()
     // MNE-C's buffered reader must return what Raw (checked against mne-python above) does.
     MNE_FETCH(std::string, fmt);
     Raw raw = read_raw_fif(fixture(fmt)).value();
-    MatrixXd ref, times;
+    mne::Matrix<double> ref;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(ref, times));
 
     std::unique_ptr<detail::FilteredRawReader> mne(detail::FilteredRawReader::open_file(mne::path_from_utf8(fixture(fmt)), false, false, DipoleFitFilterSettings()));
     MNE_VERIFY(mne);
     MNE_COMPARE(mne->first_samp, raw.first_samp);
     const int nchan = mne->info.nchan;
-    const int ns = static_cast<int>(ref.cols());
+    const int ns = static_cast<int>(static_cast<Eigen::Index>(ref.extent(1)));
     Eigen::Matrix<float, Dynamic, Dynamic, RowMajor> values(nchan, ns);
     MNE_COMPARE(mne->pick_data(nullptr, mne->first_samp, values), 0);
-    const double scale = ref.cwiseAbs().maxCoeff();
-    MNE_VERIFY2((values.cast<double>() - ref).cwiseAbs().maxCoeff() <= 1e-6 * scale,
-                std::format("{}", (values.cast<double>() - ref).cwiseAbs().maxCoeff() / scale));
+    const double scale = Eigen::Map<const Eigen::MatrixXd>(ref.data_handle(), static_cast<Eigen::Index>(ref.extent(0)), static_cast<Eigen::Index>(ref.extent(1))).cwiseAbs().maxCoeff();
+    MNE_VERIFY2((values.cast<double>() - Eigen::Map<const Eigen::MatrixXd>(ref.data_handle(), static_cast<Eigen::Index>(ref.extent(0)), static_cast<Eigen::Index>(ref.extent(1)))).cwiseAbs().maxCoeff() <= 1e-6 * scale,
+                std::format("{}", (values.cast<double>() - Eigen::Map<const Eigen::MatrixXd>(ref.data_handle(), static_cast<Eigen::Index>(ref.extent(0)), static_cast<Eigen::Index>(ref.extent(1)))).cwiseAbs().maxCoeff() / scale));
 }
 
 //=============================================================================================================
@@ -412,7 +415,8 @@ void TestFiffRawFormatsPython::mneRawDataNormalisesChannels()
     // data/raw_unit_mul_raw.fif (make_unit_mul_fixture.py): EEG 002 has unit_mul -6 and STI 014 range 2.
     // As in MNE-C's mne_open_raw_data, unit_mul is folded into cal and the trigger range reset to 1.
     Raw raw = read_raw_fif(fixture("unit_mul")).value();
-    MatrixXd ref, times;
+    mne::Matrix<double> ref;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(ref, times));
 
     std::unique_ptr<detail::FilteredRawReader> mne(detail::FilteredRawReader::open_file(mne::path_from_utf8(fixture("unit_mul")), false, false, DipoleFitFilterSettings()));
@@ -421,9 +425,9 @@ void TestFiffRawFormatsPython::mneRawDataNormalisesChannels()
     MNE_COMPARE(mne->info.chs[2].range, 1.0f);
     Eigen::Matrix<float, Dynamic, Dynamic, RowMajor> values(3, 20);
     MNE_COMPARE(mne->pick_data(nullptr, mne->first_samp, values), 0);
-    MNE_VERIFY((values.row(0).cast<double>() - ref.row(0)).cwiseAbs().maxCoeff() < 1e-12);
-    MNE_VERIFY((values.row(1).cast<double>() - 1e-6 * ref.row(1)).cwiseAbs().maxCoeff() < 1e-6 * 1e-6 * ref.row(1).cwiseAbs().maxCoeff());
-    MNE_VERIFY((values.row(2).cast<double>() - 0.5 * ref.row(2)).cwiseAbs().maxCoeff() < 1e-6);
+    MNE_VERIFY((values.row(0).cast<double>() - Eigen::Map<const Eigen::MatrixXd>(ref.data_handle(), static_cast<Eigen::Index>(ref.extent(0)), static_cast<Eigen::Index>(ref.extent(1))).row(0)).cwiseAbs().maxCoeff() < 1e-12);
+    MNE_VERIFY((values.row(1).cast<double>() - 1e-6 * Eigen::Map<const Eigen::MatrixXd>(ref.data_handle(), static_cast<Eigen::Index>(ref.extent(0)), static_cast<Eigen::Index>(ref.extent(1))).row(1)).cwiseAbs().maxCoeff() < 1e-6 * 1e-6 * Eigen::Map<const Eigen::MatrixXd>(ref.data_handle(), static_cast<Eigen::Index>(ref.extent(0)), static_cast<Eigen::Index>(ref.extent(1))).row(1).cwiseAbs().maxCoeff());
+    MNE_VERIFY((values.row(2).cast<double>() - 0.5 * Eigen::Map<const Eigen::MatrixXd>(ref.data_handle(), static_cast<Eigen::Index>(ref.extent(0)), static_cast<Eigen::Index>(ref.extent(1))).row(2)).cwiseAbs().maxCoeff() < 1e-6);
 }
 
 //=============================================================================================================

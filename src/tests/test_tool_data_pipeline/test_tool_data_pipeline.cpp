@@ -185,7 +185,7 @@ private:
         }
         info.nchan = static_cast<int>(names.size());
         info.sfreq = 1000.0f;
-        Eigen::RowVectorXd cals;
+        std::vector<double> cals;
         auto out = mne::FIFFStream::start_writing_raw(path, info, cals, {}, false, type);
         if (!out) {
             return false;
@@ -481,8 +481,8 @@ public:
 
         mne::Raw sourceRaw = mne::read_raw_fif(rawFile).value();
         MNE_VERIFY(!sourceRaw.info.empty());
-        Eigen::MatrixXd sourceData;
-        Eigen::MatrixXd sourceTimes;
+        mne::Matrix<double> sourceData;
+        std::vector<double> sourceTimes;
         MNE_VERIFY(sourceRaw.read_raw_segment(sourceData, sourceTimes,
                                               sourceRaw.first_samp,
                                               sourceRaw.last_samp));
@@ -495,7 +495,7 @@ public:
         MNE_VERIFY(!std::filesystem::exists(mne::path_from_utf8(outFile)));
 
         std::string refContents;
-        for (int i = 0; i < sourceData.cols(); ++i) {
+        for (int i = 0; i < static_cast<Eigen::Index>(sourceData.extent(1)); ++i) {
             refContents += std::format("{}.5 {}.5\n", 2 * i + 1, 2 * i + 2);
         }
         MNE_VERIFY(mne::test::write_file(refFile, refContents));
@@ -514,18 +514,18 @@ public:
         MNE_COMPARE(mergedRaw.info.chs[sourceRaw.info.nchan].ch_name, std::string("REF001"));
         MNE_COMPARE(mergedRaw.info.chs[sourceRaw.info.nchan + 1].ch_name, std::string("REF002"));
 
-        Eigen::MatrixXd mergedData;
-        Eigen::MatrixXd mergedTimes;
+        mne::Matrix<double> mergedData;
+        std::vector<double> mergedTimes;
         MNE_VERIFY(mergedRaw.read_raw_segment(mergedData, mergedTimes,
                                               mergedRaw.first_samp,
                                               mergedRaw.last_samp));
         const double maxSourceError =
-            (mergedData.topRows(sourceRaw.info.nchan) - sourceData).cwiseAbs().maxCoeff();
+            (Eigen::Map<const Eigen::MatrixXd>(mergedData.data_handle(), static_cast<Eigen::Index>(mergedData.extent(0)), static_cast<Eigen::Index>(mergedData.extent(1))).topRows(sourceRaw.info.nchan) - Eigen::Map<const Eigen::MatrixXd>(sourceData.data_handle(), static_cast<Eigen::Index>(sourceData.extent(0)), static_cast<Eigen::Index>(sourceData.extent(1)))).cwiseAbs().maxCoeff();
         MNE_VERIFY(maxSourceError < 1e-7);
-        MNE_VERIFY(mergedTimes.isApprox(sourceTimes, 1e-12));
-        for (int i = 0; i < mergedData.cols(); ++i) {
-            MNE_COMPARE(mergedData(sourceRaw.info.nchan, i), 2.0 * i + 1.5);
-            MNE_COMPARE(mergedData(sourceRaw.info.nchan + 1, i), 2.0 * i + 2.5);
+        MNE_VERIFY(Eigen::Map<const Eigen::VectorXd>(mergedTimes.data(), std::ssize(mergedTimes)).isApprox(Eigen::Map<const Eigen::VectorXd>(sourceTimes.data(), std::ssize(sourceTimes)), 1e-12));
+        for (int i = 0; i < static_cast<Eigen::Index>(mergedData.extent(1)); ++i) {
+            MNE_COMPARE((mergedData[sourceRaw.info.nchan, i]), 2.0 * i + 1.5);
+            MNE_COMPARE((mergedData[sourceRaw.info.nchan + 1, i]), 2.0 * i + 2.5);
         }
     }
 
@@ -575,9 +575,10 @@ public:
                 MNE_VERIFY(std::abs(static_cast<double>(channel.chpos.r0[axis]) - expected[k][axis]) < 1e-7);
             }
         }
-        Eigen::MatrixXd samples, times;
+        mne::Matrix<double> samples;
+        std::vector<double> times;
         MNE_VERIFY(merged.read_raw_segment(samples, times, merged.first_samp, merged.first_samp + 9));
-        MNE_VERIFY(std::abs(samples(raw.info.nchan, 0) - 1e-12) < 1e-19 && std::abs(samples(raw.info.nchan + 1, 9) + 2e-12) < 1e-19);
+        MNE_VERIFY(std::abs((samples[raw.info.nchan, 0]) - 1e-12) < 1e-19 && std::abs((samples[raw.info.nchan + 1, 9]) + 2e-12) < 1e-19);
 
         // A rigid fit cannot absorb a size that differs by 10 %. What remains is 10 % of the distance of each
         // landmark to their centroid: 0.1 * 50 * sqrt(2) mm for the corners of a square of 100 mm.
@@ -798,11 +799,11 @@ public:
         }
         MNE_VERIFY(stimIndex >= 0);
 
-        Eigen::MatrixXd data;
-        Eigen::MatrixXd times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         MNE_VERIFY(outputRaw.read_raw_segment(data, times, firstSample + 10, firstSample + 20));
-        MNE_COMPARE(std::lround(data(stimIndex, 0)), 42);
-        MNE_COMPARE(std::lround(data(stimIndex, 10)), 99);
+        MNE_COMPARE(std::lround((data[stimIndex, 0])), 42);
+        MNE_COMPARE(std::lround((data[stimIndex, 10])), 99);
     }
 
     //=========================================================================================================
@@ -826,10 +827,11 @@ public:
 
             mne::Raw raw = mne::read_raw_fif(path).value();
             MNE_COMPARE(raw.info.chs[1].range, 1.0f);
-            Eigen::MatrixXd fixed, times;
+            mne::Matrix<double> fixed;
+            std::vector<double> times;
             MNE_VERIFY(raw.read_raw_segment(fixed, times));
-            MNE_COMPARE(fixed.row(0), data.row(0));
-            MNE_COMPARE(fixed.row(1), Eigen::RowVector4d(0, 5, 5, 255));
+            MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(fixed.data_handle(), static_cast<Eigen::Index>(fixed.extent(0)), static_cast<Eigen::Index>(fixed.extent(1))).row(0), data.row(0));
+            MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(fixed.data_handle(), static_cast<Eigen::Index>(fixed.extent(0)), static_cast<Eigen::Index>(fixed.extent(1))).row(1), Eigen::RowVector4d(0, 5, 5, 255));
         }
 
         // Float buffers and files without STI 014 are refused and left as they are.
@@ -867,11 +869,12 @@ public:
             MNE_VERIFY2(m_lastProcessFinished && m_lastExitCode == 0, output);
 
             mne::Raw raw = mne::read_raw_fif(path).value();
-            Eigen::MatrixXd fixed, times;
+            mne::Matrix<double> fixed;
+            std::vector<double> times;
             MNE_VERIFY(raw.read_raw_segment(fixed, times));
-            MNE_COMPARE(fixed.row(0), data.row(0));
-            MNE_COMPARE(fixed.row(1), Eigen::RowVector4d(3, 1, 0x100, 65534));
-            MNE_COMPARE(fixed.row(2), Eigen::RowVector4d(3, 3, 1, 9));
+            MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(fixed.data_handle(), static_cast<Eigen::Index>(fixed.extent(0)), static_cast<Eigen::Index>(fixed.extent(1))).row(0), data.row(0));
+            MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(fixed.data_handle(), static_cast<Eigen::Index>(fixed.extent(0)), static_cast<Eigen::Index>(fixed.extent(1))).row(1), Eigen::RowVector4d(3, 1, 0x100, 65534));
+            MNE_COMPARE(Eigen::Map<const Eigen::MatrixXd>(fixed.data_handle(), static_cast<Eigen::Index>(fixed.extent(0)), static_cast<Eigen::Index>(fixed.extent(1))).row(2), Eigen::RowVector4d(3, 3, 1, 9));
         }
 
         const std::string noStim = mne::utf8_from_path(m_tempDir.file_path("stim32-nostim-raw.fif"));
@@ -1110,20 +1113,21 @@ public:
         MNE_COMPARE(raw.info.channel_type(4), std::string("eeg"));
         MNE_COMPARE(raw.info.chs[4].chpos.coil_type, FIFFV_COIL_EEG);
 
-        Eigen::MatrixXd data, times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         MNE_VERIFY(raw.read_raw_segment(data, times));
         const auto close = [](double value, double expected) {
             return std::abs(value - expected) <= 1e-6 * std::abs(expected);
         };
-        MNE_VERIFY(close(data(0, 0), 0.019836728465705347));
-        MNE_VERIFY(close(data(3, 0), -549.7062638284887));
-        MNE_VERIFY(close(data(4, 0), -77.6684214541848));
-        MNE_VERIFY(close(data(4, 99), -94.98741130693523));
-        MNE_VERIFY(close(data(63, 50), -98.03921568627452));
-        MNE_VERIFY(close(data.row(0).sum(), 1.6495002670328827));
-        MNE_VERIFY(close(data.row(3).sum(), -55627.14579995423));
-        MNE_VERIFY(close(data.row(4).sum(), -9377.584496833753));
-        MNE_VERIFY(close(data.row(63).sum(), -9339.589532310978));
+        MNE_VERIFY(close((data[0, 0]), 0.019836728465705347));
+        MNE_VERIFY(close((data[3, 0]), -549.7062638284887));
+        MNE_VERIFY(close((data[4, 0]), -77.6684214541848));
+        MNE_VERIFY(close((data[4, 99]), -94.98741130693523));
+        MNE_VERIFY(close((data[63, 50]), -98.03921568627452));
+        MNE_VERIFY(close(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(0).sum(), 1.6495002670328827));
+        MNE_VERIFY(close(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(3).sum(), -55627.14579995423));
+        MNE_VERIFY(close(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(4).sum(), -9377.584496833753));
+        MNE_VERIFY(close(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(63).sum(), -9339.589532310978));
 
         // A complete output block and a shorter final one, with the same calibrated samples across the boundary.
         const auto block = mne::test::read_file(TOOL_DATA_DIR "/eximia.nxe");
@@ -1141,8 +1145,8 @@ public:
         MNE_VERIFY(converted.has_value());
         MNE_COMPARE(converted->last_samp - converted->first_samp + 1, 10100);
         MNE_VERIFY(converted->read_raw_segment(data, times, 9999, 10000));
-        MNE_VERIFY(close(data(4, 0), -94.98741130693523));
-        MNE_VERIFY(close(data(4, 1), -77.6684214541848));
+        MNE_VERIFY(close((data[4, 0]), -94.98741130693523));
+        MNE_VERIFY(close((data[4, 1]), -77.6684214541848));
     }
 
     void testEximia2FiffDigitizer()
@@ -1546,13 +1550,14 @@ public:
         MNE_COMPARE(raw.annotations[0].description, std::string("Comment/A,B"));
         MNE_VERIFY(std::abs(raw.annotations[0].onset - 0.002) < 1e-9);
         MNE_VERIFY(std::abs(raw.annotations[0].duration - 0.002) < 1e-9);
-        Eigen::MatrixXd values, times;
+        mne::Matrix<double> values;
+        std::vector<double> times;
         MNE_VERIFY(raw.read_raw_segment(values, times));
-        MNE_VERIFY(std::abs(values(0, 0) - 2e-6) < 1e-12);
-        MNE_VERIFY(std::abs(values(0, 1) + 2e-6) < 1e-12);
-        MNE_VERIFY(std::abs(values(1, 0) - 0.002) < 1e-9);
-        MNE_COMPARE(values(2, 0), -4.0);
-        MNE_COMPARE(values(2, 1), 2.0);
+        MNE_VERIFY(std::abs((values[0, 0]) - 2e-6) < 1e-12);
+        MNE_VERIFY(std::abs((values[0, 1]) + 2e-6) < 1e-12);
+        MNE_VERIFY(std::abs((values[1, 0]) - 0.002) < 1e-9);
+        MNE_COMPARE((values[2, 0]), -4.0);
+        MNE_COMPARE((values[2, 1]), 2.0);
         std::ofstream(payload, std::ios::binary | std::ios::app).put('\0');
         runTool("mne_brain_vision2fiff", args);
         MNE_VERIFY(m_lastExitCode != 0);
@@ -3114,9 +3119,10 @@ public:
             MNE_VERIFY(raw && raw->info.chs.size() == 2);
             MNE_VERIFY(raw->info.chs[0].ch_name == "EOG 001" && raw->info.chs[0].kind == FIFFV_EOG_CH);
             MNE_VERIFY(raw->info.chs[1].ch_name == "STI 014" && raw->info.chs[1].kind == FIFFV_STIM_CH);
-            Eigen::MatrixXd samples, times;
+            mne::Matrix<double> samples;
+            std::vector<double> times;
             MNE_VERIFY(raw->read_raw_segment(samples, times));
-            MNE_COMPARE(samples, data);
+            MNE_COMPARE((Eigen::Map<const Eigen::MatrixXd>(samples.data_handle(), static_cast<Eigen::Index>(samples.extent(0)), static_cast<Eigen::Index>(samples.extent(1)))), data);
         }
         const auto updated = mne::test::read_file(file);
         const auto repeat = invokeTool("mne_rename_channels", args + mne::StringList{"--revert"});

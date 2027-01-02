@@ -216,9 +216,9 @@ int main(int argc, char* argv[])
             continue;
         }
 
-        MatrixXd data;
-        MatrixXd times;
-        if (!raw.read_raw_segment(data, times, static_cast<int>(fromSamp), static_cast<int>(toSamp)) || data.cols() != epochLen) {
+        mne::Matrix<double> data;
+        std::vector<double> times;
+        if (!raw.read_raw_segment(data, times, static_cast<int>(fromSamp), static_cast<int>(toSamp)) || static_cast<Eigen::Index>(data.extent(1)) != epochLen) {
             return parser.fail("io", std::format("Cannot read the complete epoch at sample {}.", eventSample));
         }
 
@@ -229,7 +229,7 @@ int main(int argc, char* argv[])
         if (std::filesystem::equivalent(path_from_utf8(matFile), path_from_utf8(rawFile), fileError) ||
             std::filesystem::equivalent(path_from_utf8(matFile), path_from_utf8(eventFile), fileError))
             return parser.fail("usage", "Choose an output directory where MAT files cannot overwrite the recording or event file.");
-        const MatrixView<const double> epoch(data.data(), data.rows(), data.cols());
+        const MatrixView<const double> epoch(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
         if (auto written = write_mat_file(mne::path_from_utf8(matFile), "mne_epochs2mat", {{"data", epoch}, {"sfreq", sfreqMat}, {"times", timesMat.view()}});
             !written) {
             return parser.fail(written.error());

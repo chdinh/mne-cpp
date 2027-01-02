@@ -16,7 +16,7 @@
  *
  * @ref Raw::read_raw_segment hands the requested sample window to the
  * source of the file format, which decodes it through the channel cals,
- * the compensator and the active projectors into a contiguous Eigen matrix.
+ * the compensator and the active projectors into a contiguous matrix.
  */
 
 //=============================================================================================================
@@ -40,6 +40,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 //=============================================================================================================
@@ -47,7 +48,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE MEMBER METHODS
@@ -64,7 +64,7 @@ void Raw::clear()
     info.clear();
     first_samp = -1;
     last_samp = -1;
-    cals = RowVectorXd();
+    cals.clear();
     source.reset();
     proj = {};
     comp.clear();
@@ -73,16 +73,52 @@ void Raw::clear()
 
 //=============================================================================================================
 
-std::pair<VectorXd, VectorXd> Raw::get_annotation_spans() const
+std::pair<std::vector<double>, std::vector<double>> Raw::get_annotation_spans() const
 {
     const double firstTime = static_cast<double>(first_samp) / static_cast<double>(info.sfreq);
-    VectorXd onsets(static_cast<Eigen::Index>(annotations.size()));
-    VectorXd ends(onsets.size());
-    for (std::size_t k = 0; k < annotations.size(); ++k) {
-        onsets(static_cast<Eigen::Index>(k)) = annotations[k].onset - firstTime;
-        ends(static_cast<Eigen::Index>(k)) = onsets(static_cast<Eigen::Index>(k)) + annotations[k].duration;
+    std::vector<double> onsets;
+    std::vector<double> ends;
+    for (const Annotation& annotation : annotations) {
+        onsets.push_back(annotation.onset - firstTime);
+        ends.push_back(onsets.back() + annotation.duration);
     }
-    return {onsets, ends};
+    return {std::move(onsets), std::move(ends)};
+}
+
+//=============================================================================================================
+
+Matrix<double> Raw::read_operator(std::span<const int> picks) const
+{
+    const bool projects = proj.size() != 0;
+    const bool compensates = comp.kind != -1;
+    if (!projects && !compensates) {
+        return {};
+    }
+    const Matrix<double>& last = projects ? proj : comp.data.data;
+    check_picks(picks, last.extent(0), "Raw::read_operator");
+    Matrix<double> picked;
+    if (picks.empty()) {
+        picked = last;
+    } else {
+        picked = Matrix<double>(picks.size(), last.extent(1));
+        for (std::size_t channel = 0; channel < last.extent(1); ++channel) {
+            for (std::size_t row = 0; row < picks.size(); ++row) {
+                picked[row, channel] = last[static_cast<std::size_t>(picks[row]), channel];
+            }
+        }
+    }
+    return projects && compensates ? picked * comp.data.data : picked;
+}
+
+//=============================================================================================================
+
+std::vector<double> Raw::sample_times(std::int32_t first, std::size_t count) const
+{
+    std::vector<double> times(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        times[i] = static_cast<double>(first + static_cast<std::int64_t>(i)) / info.sfreq;
+    }
+    return times;
 }
 
 //=============================================================================================================
@@ -102,26 +138,24 @@ Expected<void> Raw::read_samples(MatrixView<double> samples, std::size_t start, 
     if (samples.extent(0) != rows || rows > std::numeric_limits<int>::max() || samples.data_handle() == nullptr || std::ranges::any_of(picks, [this](int channel) { return channel < 0 || channel >= info.nchan; })) {
         return fail(ErrorCode::InvalidArgument, "The destination rows and selected recording channels must agree.");
     }
-    std::vector<int> selection(static_cast<Eigen::Index>(picks.size()));
-    std::copy(picks.begin(), picks.end(), selection.data());
     const auto first = static_cast<std::int32_t>(first_samp + static_cast<std::int64_t>(start));
     const auto last = static_cast<std::int32_t>(first + static_cast<std::int64_t>(count) - 1);
-    MatrixXd data, times;
-    if (!read_raw_segment(data, times, first, last, selection) || data.rows() != static_cast<Eigen::Index>(rows) || data.cols() != static_cast<Eigen::Index>(count)) {
+    Matrix<double> data;
+    std::vector<double> times;
+    if (!read_raw_segment(data, times, first, last, picks) || data.extent(0) != rows || data.extent(1) != count) {
         return fail(ErrorCode::Io, "Could not read the entire sample window.");
     }
-    std::copy_n(data.data(), data.size(), samples.data_handle());
+    std::copy_n(data.data_handle(), data.size(), samples.data_handle());
     return {};
 }
 
 //=============================================================================================================
 
-bool Raw::read_raw_segment(MatrixXd& data,
-                           MatrixXd& times,
+bool Raw::read_raw_segment(Matrix<double>& data,
+                           std::vector<double>& times,
                            std::int32_t from,
                            std::int32_t to,
-                           std::span<const int> sel,
-                           bool do_debug) const
+                           std::span<const int> sel) const
 {
     if (from == -1)
         from = this->first_samp;
@@ -135,31 +169,17 @@ bool Raw::read_raw_segment(MatrixXd& data,
         mne::Log::warning("No data in this range {} ... {}  =  {:9.3f} ... {:9.3f} secs...", from, to, (static_cast<float>(from)) / this->info.sfreq, (static_cast<float>(to)) / this->info.sfreq);
         return false;
     }
-    Eigen::SparseMatrix<double> multSegment;
-    return read_raw_segment(data, times, multSegment, from, to, sel, do_debug);
-}
-
-//=============================================================================================================
-
-bool Raw::read_raw_segment(MatrixXd& data,
-                           MatrixXd& times,
-                           Eigen::SparseMatrix<double>& multSegment,
-                           std::int32_t from,
-                           std::int32_t to,
-                           std::span<const int> sel,
-                           bool do_debug) const
-{
     if (!source) {
         mne::Log::warning("No data source to read from");
         return false;
     }
-    return source->read_segment(*this, data, times, multSegment, from, to, sel, do_debug);
+    return source->read_segment(*this, data, times, from, to, sel);
 }
 
 //=============================================================================================================
 
-bool Raw::read_raw_segment_times(MatrixXd& data,
-                                 MatrixXd& times,
+bool Raw::read_raw_segment_times(Matrix<double>& data,
+                                 std::vector<double>& times,
                                  double from,
                                  double to,
                                  std::span<const int> sel) const

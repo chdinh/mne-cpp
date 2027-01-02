@@ -76,7 +76,7 @@ private:
     // declare your thresholds, variables and error values here
     Raw m_raw;
     std::shared_ptr<Info> m_pInfo;
-    MatrixXd m_matData;
+    mne::Matrix<double> m_matData;
     MatrixXd m_matProjectors;
     std::vector<mne::ChannelInfo> m_lChannelsWithoutBads;
     std::vector<mne::ChannelInfo> m_lChannelsWithBads;
@@ -106,7 +106,7 @@ void TestHPIDataUpdater::initTestCase()
 
     // read data segment (200 samples)
     int iBuffer = 200;
-    MatrixXd matTimes;
+    std::vector<double> matTimes;
     if (!m_raw.read_raw_segment(m_matData, matTimes, m_raw.first_samp, m_raw.first_samp + iBuffer - 1)) {
         Log::critical("error during read_raw_segment");
     }
@@ -164,7 +164,7 @@ void TestHPIDataUpdater::testPrepareProj_size()
     MatrixXd matProj = MatrixXd::Identity(m_pInfo->chs.size(), m_pInfo->chs.size());
 
     // act
-    hpiData.prepareDataAndProjectors(m_matData, matProj);
+    hpiData.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(m_matData.data_handle(), static_cast<Eigen::Index>(m_matData.extent(0)), static_cast<Eigen::Index>(m_matData.extent(1))), matProj);
     MatrixXd matProjPrepared = hpiData.getProjectors();
     int iSizeActual = matProjPrepared.cols();
 
@@ -193,7 +193,7 @@ void TestHPIDataUpdater::testprepareDataAndProjectors()
     }
 
     // act
-    hpiData.prepareDataAndProjectors(m_matData, matProj);
+    hpiData.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(m_matData.data_handle(), static_cast<Eigen::Index>(m_matData.extent(0)), static_cast<Eigen::Index>(m_matData.extent(1))), matProj);
     MatrixXd matProjPrepared = hpiData.getProjectors();
 
     // assert
@@ -224,7 +224,7 @@ void TestHPIDataUpdater::testprepareDataAndProjectors_bads()
     }
 
     // act
-    hpiData.prepareDataAndProjectors(m_matData, matProj);
+    hpiData.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(m_matData.data_handle(), static_cast<Eigen::Index>(m_matData.extent(0)), static_cast<Eigen::Index>(m_matData.extent(1))), matProj);
     MatrixXd matProjPrepared = hpiData.getProjectors();
 
     // assert
@@ -237,16 +237,16 @@ void TestHPIDataUpdater::testPrepareData()
 {
     // prepare
     // extract data for channels to use
-    MatrixXd matDataExpected = MatrixXd(m_vecInnerindWithoutBads.size(), m_matData.cols());
+    MatrixXd matDataExpected = MatrixXd(m_vecInnerindWithoutBads.size(), static_cast<Eigen::Index>(m_matData.extent(1)));
 
     for (int j = 0; j < static_cast<int>(m_vecInnerindWithoutBads.size()); ++j) {
-        matDataExpected.row(j) << m_matData.row(m_vecInnerindWithoutBads[j]);
+        matDataExpected.row(j) << Eigen::Map<const Eigen::MatrixXd>(m_matData.data_handle(), static_cast<Eigen::Index>(m_matData.extent(0)), static_cast<Eigen::Index>(m_matData.extent(1))).row(m_vecInnerindWithoutBads[j]);
     }
 
     HPIDataUpdater hpiData = HPIDataUpdater(m_pInfo);
 
     // act
-    hpiData.prepareDataAndProjectors(m_matData, m_matProjectors);
+    hpiData.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(m_matData.data_handle(), static_cast<Eigen::Index>(m_matData.extent(0)), static_cast<Eigen::Index>(m_matData.extent(1))), m_matProjectors);
     MatrixXd matDataPrepared = hpiData.getData();
 
     // assert
@@ -260,16 +260,16 @@ void TestHPIDataUpdater::testPrepareData_bads()
     // extract data for channels to use
     m_pInfo->bads.push_back("MEG0113");
     m_pInfo->bads.push_back("MEG0112");
-    MatrixXd matDataExpected = MatrixXd(m_vecInnerindWithBads.size(), m_matData.cols());
+    MatrixXd matDataExpected = MatrixXd(m_vecInnerindWithBads.size(), static_cast<Eigen::Index>(m_matData.extent(1)));
 
     for (int j = 0; j < static_cast<int>(m_vecInnerindWithBads.size()); ++j) {
-        matDataExpected.row(j) << m_matData.row(m_vecInnerindWithBads[j]);
+        matDataExpected.row(j) << Eigen::Map<const Eigen::MatrixXd>(m_matData.data_handle(), static_cast<Eigen::Index>(m_matData.extent(0)), static_cast<Eigen::Index>(m_matData.extent(1))).row(m_vecInnerindWithBads[j]);
     }
 
     HPIDataUpdater hpiData = HPIDataUpdater(m_pInfo);
 
     /// act
-    hpiData.prepareDataAndProjectors(m_matData, m_matProjectors);
+    hpiData.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(m_matData.data_handle(), static_cast<Eigen::Index>(m_matData.extent(0)), static_cast<Eigen::Index>(m_matData.extent(1))), m_matProjectors);
     MatrixXd matDataPrepared = hpiData.getData();
 
     /// assert
@@ -339,15 +339,15 @@ void TestHPIDataUpdater::testCheckForUpdates_samples()
     HPIDataUpdater hpiData = HPIDataUpdater(m_pInfo);
     m_pInfo->bads.push_back("MEG0113");
     m_pInfo->bads.push_back("MEG0112");
-    MatrixXd matDataExpected = MatrixXd(m_vecInnerindWithBads.size(), m_matData.cols());
+    MatrixXd matDataExpected = MatrixXd(m_vecInnerindWithBads.size(), static_cast<Eigen::Index>(m_matData.extent(1)));
 
     for (int j = 0; j < static_cast<int>(m_vecInnerindWithBads.size()); ++j) {
-        matDataExpected.row(j) << m_matData.row(m_vecInnerindWithBads[j]);
+        matDataExpected.row(j) << Eigen::Map<const Eigen::MatrixXd>(m_matData.data_handle(), static_cast<Eigen::Index>(m_matData.extent(0)), static_cast<Eigen::Index>(m_matData.extent(1))).row(m_vecInnerindWithBads[j]);
     }
 
     /// act
     hpiData.checkForUpdate(m_pInfo);
-    hpiData.prepareDataAndProjectors(m_matData, m_matProjectors);
+    hpiData.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(m_matData.data_handle(), static_cast<Eigen::Index>(m_matData.extent(0)), static_cast<Eigen::Index>(m_matData.extent(1))), m_matProjectors);
     MatrixXd matDataPrepared = hpiData.getData();
 
     /// assert
@@ -377,7 +377,7 @@ void TestHPIDataUpdater::testCheckForUpdates_projectors()
 
     // act
     hpiData.checkForUpdate(m_pInfo);
-    hpiData.prepareDataAndProjectors(m_matData, matProj);
+    hpiData.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(m_matData.data_handle(), static_cast<Eigen::Index>(m_matData.extent(0)), static_cast<Eigen::Index>(m_matData.extent(1))), matProj);
     MatrixXd matProjPrepared = hpiData.getProjectors();
 
     // assert

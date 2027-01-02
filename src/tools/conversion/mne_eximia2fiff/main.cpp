@@ -232,7 +232,7 @@ int main(int argc, char* argv[])
     if (parser.is_set("dig") && !readDigitizer(parser.value("dig"), info.dig))
         return parser.fail("format", std::format("Cannot read digitizer data: {}", parser.value("dig")));
 
-    Eigen::RowVectorXd cals;
+    std::vector<double> cals;
     auto stream = FIFFStream::start_writing_raw(mne::path_from_utf8(outFile), info, cals);
     if (!stream) {
         return parser.fail("io", std::format("Cannot open output: {}", outFile));
@@ -251,7 +251,7 @@ int main(int argc, char* argv[])
                 data(c, s) = mne::from_little_endian(value) * double(info.chs[c].cal);
             }
         }
-        if (!stream->write_raw_buffer(data.leftCols(n), cals)) {
+        if (!stream->write_raw_buffer(mne::MatrixView<const double>(data.data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(n)), cals)) {
             return parser.fail("io", std::format("Writing {} failed", outFile));
         }
     }

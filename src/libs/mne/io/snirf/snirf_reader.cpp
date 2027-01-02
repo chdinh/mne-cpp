@@ -908,8 +908,8 @@ Expected<void> mne::write_raw_snirf(const std::filesystem::path& path, const Raw
     for (const ChannelInfo& ch : info.chs) {
         parsed.push_back(*source_detector(ch.ch_name));
     }
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (!raw.read_raw_segment(data, times)) {
         return std::unexpected(Error(ErrorCode::Io, "the raw data cannot be read"));
     }
@@ -963,9 +963,9 @@ Expected<void> mne::write_raw_snirf(const std::filesystem::path& path, const Raw
     }
 
     HDF5WriteGroup& block = nirs.createGroup("data1");
-    block.createDataset("dataTimeSeries", HDF5Value::fromMatrix(data.transpose()));
+    block.createDataset("dataTimeSeries", HDF5Value::fromMatrix(Eigen::Map<const Eigen::MatrixXd>(data.transpose().data_handle(), static_cast<Eigen::Index>(data.transpose().extent(0)), static_cast<Eigen::Index>(data.transpose().extent(1)))));
     // A single sample still needs a rate. Two entries encode onset and period.
-    Eigen::VectorXd t(std::max<Eigen::Index>(data.cols(), 2));
+    Eigen::VectorXd t(std::max<Eigen::Index>(static_cast<Eigen::Index>(data.extent(1)), 2));
     for (Eigen::Index i = 0; i < t.size(); ++i) {
         t[i] = static_cast<double>(i) / rate;
     }

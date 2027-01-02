@@ -32,6 +32,7 @@
 #include <mne/io/fiff/fiff_raw_io.h>
 #include <format>
 #include <string>
+#include <utility>
 #include <cmath>
 #include <filesystem>
 
@@ -668,5 +669,4 @@ public:
 
 MNE_TEST_MAIN(TestCoreInfo, MNE_TEST(channelNames_readAsStored), MNE_TEST(channelNames_matchAcrossConventions), MNE_TEST(infoBase_defaultCtor), MNE_TEST(infoBase_copyCtor), MNE_TEST(infoBase_clear), MNE_TEST(info_clearThroughBase), MNE_TEST(infoBase_channelType), MNE_TEST(infoBase_pickChannels), MNE_TEST(infoBase_pickChannelsExclude), MNE_TEST(infoBase_pickInfo), MNE_TEST(infoBase_getChannelTypes), MNE_TEST(infoBase_equality), MNE_TEST(info_defaultIsDeterministic), MNE_TEST(infoBase_pickTypes), MNE_TEST(info_picksMatchMnePython), MNE_TEST(proj_defaultCtor), MNE_TEST(proj_parameterizedCtor), MNE_TEST(proj_copyCtor), MNE_TEST(proj_activateProjs), MNE_TEST(proj_makeProjector), MNE_TEST(info_readFromRaw), MNE_TEST(info_channelTypes), MNE_TEST(data_pickTypes_allCombinations), MNE_TEST(data_pickInfo_fromRaw), MNE_TEST(data_proj_fromRealInfo), MNE_TEST(data_cov_readAndPick), MNE_TEST(data_evokedInfo), MNE_TEST(infoId_matchesMnePython), MNE_TEST(data_digPoints), MNE_TEST(data_compInfo), MNE_TEST(hpiCoilFreqs_readFromFile), MNE_TEST(hpiCoilFreqs_emptyWithoutHpiBlock))
 
-#include <utility>
 #include <vector>

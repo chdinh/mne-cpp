@@ -1857,7 +1857,7 @@ std::unique_ptr<FIFFStream> FIFFStream::open_update(const std::filesystem::path&
 
 std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(const std::filesystem::path& path,
                                                           const Info& info,
-                                                          RowVectorXd& cals,
+                                                          std::vector<double>& cals,
                                                           std::span<const int> sel,
                                                           bool bResetRange,
                                                           fiff_int_t dataType)
@@ -1869,7 +1869,7 @@ std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(const std::filesystem:
 
 std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(std::unique_ptr<mne::ByteStream> bytes,
                                                           const Info& info,
-                                                          RowVectorXd& cals,
+                                                          std::vector<double>& cals,
                                                           std::span<const int> sel,
                                                           bool bResetRange,
                                                           fiff_int_t dataType)
@@ -1883,7 +1883,7 @@ std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(std::unique_ptr<mne::B
 
 std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(std::unique_ptr<FIFFStream> t_pStream,
                                                           const Info& info,
-                                                          RowVectorXd& cals,
+                                                          std::vector<double>& cals,
                                                           std::span<const int> sel,
                                                           bool bResetRange,
                                                           fiff_int_t dataType)
@@ -2020,7 +2020,7 @@ std::unique_ptr<FIFFStream> FIFFStream::start_writing_raw(std::unique_ptr<FIFFSt
     //
     //    Channel info
     //
-    cals = RowVectorXd(nchan);
+    cals.assign(static_cast<std::size_t>(nchan), 0.0);
     for (std::int32_t k = 0; k < nchan; ++k) {
         //
         //    Scan numbers may have been messed up
@@ -2981,59 +2981,49 @@ namespace
 {
 
 /** A DATA_BUFFER must fit its signed 32-bit FIFF size and reach the byte stream in full. */
-bool write_raw_samples(FIFFStream& stream, const MatrixXf& samples)
+bool write_raw_samples(FIFFStream& stream, std::span<const float> samples)
 {
-    if (samples.size() > std::numeric_limits<fiff_int_t>::max() / 4)
+    if (samples.size() > static_cast<std::size_t>(std::numeric_limits<fiff_int_t>::max() / 4))
         return false;
-    const auto count = static_cast<fiff_int_t>(samples.size());
     const auto start = stream.byte_stream().pos();
-    stream.write_float(FIFF_DATA_BUFFER, samples.data(), count);
-    return stream.byte_stream().pos() - start == static_cast<std::uint64_t>(FIFFTag::storage_size()) + 4ULL * count;
+    stream.write_float(FIFF_DATA_BUFFER, samples.data(), static_cast<fiff_int_t>(samples.size()));
+    return stream.byte_stream().pos() - start == static_cast<std::uint64_t>(FIFFTag::storage_size()) + 4ULL * samples.size();
 }
 
 } // namespace
 
 //=============================================================================================================
 
-bool FIFFStream::write_raw_buffer(const MatrixXd& buf,
-                                  const RowVectorXd& cals)
+bool FIFFStream::write_raw_buffer(MatrixView<const double> buf, std::span<const double> cals)
 {
-    if (buf.rows() != cals.cols()) {
+    if (buf.extent(0) != cals.size()) {
         Log::warning("buffer and calibration sizes do not match\n");
         return false;
     }
-
-    if (!cals.allFinite() || (cals.array() == 0.0).any()) {
-        Log::warning("Invalid raw channel calibration");
-        return false;
+    std::vector<double> inverse;
+    for (const double cal : cals) {
+        if (!std::isfinite(cal) || cal == 0.0) {
+            Log::warning("Invalid raw channel calibration");
+            return false;
+        }
+        inverse.push_back(1.0 / cal);
     }
-    const RowVectorXd inverse = cals.cwiseInverse();
-    return write_raw_samples(*this, (inverse.transpose().asDiagonal() * buf).cast<float>());
+    std::vector<float> stored(buf.size());
+    for (std::size_t sample = 0, k = 0; sample < buf.extent(1); ++sample) {
+        for (std::size_t channel = 0; channel < buf.extent(0); ++channel, ++k) {
+            stored[k] = static_cast<float>(inverse[channel] * buf[channel, sample]);
+        }
+    }
+    return write_raw_samples(*this, stored);
 }
 
 //=============================================================================================================
 
-bool FIFFStream::write_raw_buffer(const MatrixXd& buf,
-                                  const Eigen::SparseMatrix<double>& mult)
+bool FIFFStream::write_raw_buffer(MatrixView<const double> buf)
 {
-    if (buf.rows() != mult.cols()) {
-        Log::warning("buffer and mult sizes do not match\n");
-        return false;
-    }
-
-    Eigen::SparseMatrix<double> inv_mult(mult.rows(), mult.cols());
-    for (int k = 0; k < inv_mult.outerSize(); ++k)
-        for (Eigen::SparseMatrix<double>::InnerIterator it(mult, k); it; ++it)
-            inv_mult.coeffRef(it.row(), it.col()) = 1 / it.value();
-
-    return write_raw_samples(*this, (inv_mult * buf).cast<float>());
-}
-
-//=============================================================================================================
-
-bool FIFFStream::write_raw_buffer(const MatrixXd& buf)
-{
-    return write_raw_samples(*this, buf.cast<float>());
+    std::vector<float> stored(buf.size());
+    std::ranges::transform(std::span(buf.data_handle(), buf.size()), stored.begin(), [](double value) { return static_cast<float>(value); });
+    return write_raw_samples(*this, stored);
 }
 
 //=============================================================================================================

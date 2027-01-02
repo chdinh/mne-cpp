@@ -965,7 +965,7 @@ void TestFiffStreamPython::readsSignedShortRaw()
     // FIFFT_SHORT, not FIFFT_DAU_PACK16. Each pair is one frame. Checked against MNE-Python 1.13.2
     // raw.get_data() and raw.first_time + raw.times, including the zero-filled three-frame gap.
     const auto path = m_dir.file_path("signed_short_raw.fif");
-    RowVectorXd cals;
+    std::vector<double> cals;
     auto out = FIFFStream::start_writing_raw(path, raw_info(), cals, {}, false, FIFFT_SHORT);
     MNE_VERIFY(out);
     constexpr int first = 1 << 24; // adjacent sample numbers are no longer distinguishable in float
@@ -988,29 +988,30 @@ void TestFiffStreamPython::readsSignedShortRaw()
     MNE_VERIFY(raw);
     MNE_COMPARE(raw->first_samp, first);
     MNE_COMPARE(raw->last_samp, first + 8);
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw->read_raw_segment(data, times));
-    MNE_COMPARE(data.rows(), 2);
-    MNE_COMPARE(data.cols(), 9);
-    MNE_COMPARE(times.rows(), 1);
-    MNE_COMPARE(times.cols(), 9);
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(0)), 2);
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), 9);
+    MNE_COMPARE(std::ssize(times), 9);
     const double scale0 = static_cast<double>(2.7f) * 1e-6f;
     const double scale1 = 0.5 * 4e-6f;
     for (int s = 0; s < 9; ++s) {
-        MNE_COMPARE(data(0, s), frames[2 * s] * scale0);
-        MNE_COMPARE(data(1, s), frames[2 * s + 1] * scale1);
-        MNE_COMPARE(times(0, s), (first + s) / 1024.0);
+        MNE_COMPARE((data[0, s]), frames[2 * s] * scale0);
+        MNE_COMPARE((data[1, s]), frames[2 * s + 1] * scale1);
+        MNE_COMPARE((times[s]), (first + s) / 1024.0);
     }
 
     std::vector<int> pick(1);
     pick[0] = 1;
-    MatrixXd selected, selectedTimes;
-    MNE_VERIFY(raw->read_raw_segment(selected, selectedTimes, first + 1, first + 6, pick, true));
-    MNE_COMPARE(selected, data.block(1, 1, 1, 6));
-    MNE_COMPARE(selectedTimes, times.middleCols(1, 6));
+    mne::Matrix<double> selected;
+    std::vector<double> selectedTimes;
+    MNE_VERIFY(raw->read_raw_segment(selected, selectedTimes, first + 1, first + 6, pick));
+    MNE_COMPARE(selected, mne::to_matrix(mne::block(data, 1, 1, 1, 6)));
+    MNE_COMPARE(selectedTimes, std::vector<double>(times.begin() + 1, times.begin() + 7));
     MNE_VERIFY(raw->read_raw_segment(selected, selectedTimes, first + 4, first + 4));
-    MNE_COMPARE(selected, data.middleCols(4, 1));
-    MNE_COMPARE(selectedTimes(0, 0), (first + 4) / 1024.0);
+    MNE_COMPARE(selected, mne::to_matrix(mne::columns(data, 4, 1)));
+    MNE_COMPARE((selectedTimes[0]), (first + 4) / 1024.0);
 
     // Compensate x by subtracting y/4, then remove the two-channel mean. The operators do not commute.
     raw->comp.kind = 1;
@@ -1018,23 +1019,20 @@ void TestFiffStreamPython::readsSignedShortRaw()
     raw->comp.data.data = {{1.0, -0.25}, {0.0, 1.0}};
     raw->proj = mne::Matrix<double>(2, 2);
     raw->proj = {{0.5, -0.5}, {-0.5, 0.5}};
-    MatrixXd projected;
+    mne::Matrix<double> projected;
     MNE_VERIFY(raw->read_raw_segment(projected, times));
-    MNE_COMPARE(projected.rows(), 2);
-    MNE_COMPARE(projected.cols(), 9);
+    MNE_COMPARE(static_cast<Eigen::Index>(projected.extent(0)), 2);
+    MNE_COMPARE(static_cast<Eigen::Index>(projected.extent(1)), 9);
     for (int s = 0; s < 9; ++s) {
-        const double expected = (data(0, s) - 1.25 * data(1, s)) / 2;
-        MNE_COMPARE(projected(0, s), expected);
-        MNE_COMPARE(projected(1, s), -expected);
+        const double expected = (data[0, s] - 1.25 * data[1, s]) / 2;
+        MNE_COMPARE((projected[0, s]), expected);
+        MNE_COMPARE((projected[1, s]), -expected);
     }
-    Eigen::SparseMatrix<double> mult;
-    MNE_VERIFY(raw->read_raw_segment(selected, selectedTimes, mult, first + 7, first + 7, pick, true));
-    MNE_COMPARE(selected, projected.block(1, 7, 1, 1));
-    MNE_COMPARE(selectedTimes(0, 0), (first + 7) / 1024.0);
-    MNE_COMPARE(mult.rows(), 1);
-    MNE_COMPARE(mult.cols(), 2);
-    MNE_COMPARE(mult.coeff(0, 0), -0.5 * scale0);
-    MNE_COMPARE(mult.coeff(0, 1), 0.625 * scale1);
+    MNE_VERIFY(raw->read_raw_segment(selected, selectedTimes, first + 7, first + 7, pick));
+    MNE_COMPARE((selected[0, 0]), (projected[1, 7]));
+    MNE_COMPARE(selected.size(), std::size_t{1});
+    MNE_COMPARE((selectedTimes[0]), (first + 7) / 1024.0);
+    MNE_COMPARE(raw->read_operator(pick), (mne::Matrix<double>{{-0.5, 0.625}}));
 }
 
 //=============================================================================================================
@@ -1050,8 +1048,9 @@ void TestFiffStreamPython::writesPhysicalRaw()
         }
     };
     FIFFStream shortOutput(std::make_unique<ShortStream>());
-    MNE_VERIFY(!shortOutput.write_raw_buffer(MatrixXd::Ones(2, 10), RowVectorXd::Ones(2)));
-    MNE_VERIFY(!shortOutput.write_raw_buffer(MatrixXd::Ones(2, 10)));
+    const mne::Matrix<double> ones = mne::filled_matrix<double>(2, 10, 1.0);
+    MNE_VERIFY(!shortOutput.write_raw_buffer(ones.view(), std::vector<double>{1.0, 1.0}));
+    MNE_VERIFY(!shortOutput.write_raw_buffer(ones.view()));
 
     // Calibrated volts, with channels written in reverse order. Preserving range must not scale the data twice.
     std::vector<int> picks(1, 2);
@@ -1060,12 +1059,12 @@ void TestFiffStreamPython::writesPhysicalRaw()
     volts << 2e-6, -4e-6, 8e-6, -2.7e-6, 5.4e-6, 0;
     for (bool reset : {false, true}) {
         const auto path = m_dir.file_path(reset ? "reset_raw.fif" : "preserved_raw.fif");
-        RowVectorXd cals;
+        std::vector<double> cals;
         auto out = FIFFStream::start_writing_raw(path, raw_info(), cals, picks, reset);
         MNE_VERIFY(out);
-        MNE_VERIFY(!out->write_raw_buffer(volts.topRows(1), cals));
-        MNE_VERIFY(!out->write_raw_buffer(volts, RowVectorXd::Zero(2)));
-        MNE_VERIFY(out->write_raw_buffer(volts, cals));
+        MNE_VERIFY(!out->write_raw_buffer(mne::MatrixView<const double>(volts.data(), 1, 3), cals));
+        MNE_VERIFY(!out->write_raw_buffer(mne::MatrixView<const double>(volts.data(), static_cast<std::size_t>(volts.rows()), static_cast<std::size_t>(volts.cols())), std::vector<double>{0.0, 0.0}));
+        MNE_VERIFY(out->write_raw_buffer(mne::MatrixView<const double>(volts.data(), static_cast<std::size_t>(volts.rows()), static_cast<std::size_t>(volts.cols())), cals));
         out->finish_writing_raw();
         const auto raw = read_raw_fif(path);
         MNE_VERIFY(raw);
@@ -1073,11 +1072,12 @@ void TestFiffStreamPython::writesPhysicalRaw()
         MNE_COMPARE(raw->info.chs[0].ch_name, std::string("EEG 002"));
         MNE_COMPARE(raw->info.chs[0].range, reset ? 1.0f : 0.5f);
         MNE_COMPARE(raw->info.chs[1].range, reset ? 1.0f : 2.7f);
-        MatrixXd data, times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         MNE_VERIFY(raw->read_raw_segment(data, times));
-        MNE_COMPARE(data.rows(), 2);
-        MNE_COMPARE(data.cols(), 3);
-        MNE_VERIFY((data - volts).cwiseAbs().maxCoeff() < 5e-13);
+        MNE_COMPARE(static_cast<Eigen::Index>(data.extent(0)), 2);
+        MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), 3);
+        MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))) - volts).cwiseAbs().maxCoeff() < 5e-13);
     }
 }
 
@@ -1087,7 +1087,7 @@ void TestFiffStreamPython::rejectsDamagedRaw()
 {
     const auto path = m_dir.file_path("damaged_raw.fif");
     const auto check = [&path](auto write) {
-        RowVectorXd cals;
+        std::vector<double> cals;
         auto out = FIFFStream::start_writing_raw(path, raw_info(), cals);
         MNE_VERIFY(out);
         write(*out);
@@ -1129,7 +1129,7 @@ void TestFiffStreamPython::rejectsDamagedRaw()
     });
 
     // The last sample may still be INT32_MAX. The stream can change between indexing and a lazy read.
-    RowVectorXd cals;
+    std::vector<double> cals;
     auto out = FIFFStream::start_writing_raw(path, raw_info(), cals);
     MNE_VERIFY(out);
     constexpr int first = std::numeric_limits<std::int32_t>::max() - 1;
@@ -1139,9 +1139,10 @@ void TestFiffStreamPython::rejectsDamagedRaw()
     const auto raw = read_raw_fif(path);
     MNE_VERIFY(raw);
     MNE_COMPARE(raw->last_samp, first + 1);
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw->read_raw_segment(data, times));
-    MNE_COMPARE(times(0, 1) - times(0, 0), 1.0 / 1024.0);
+    MNE_COMPARE((times[1]) - (times[0]), 1.0 / 1024.0);
     std::filesystem::resize_file(path, pos + 16 + sizeof(samples) - 1);
     MNE_VERIFY(!raw->read_raw_segment(data, times));
 }
@@ -1216,7 +1217,7 @@ void TestFiffStreamPython::refusesUnwritablePath()
     info.ch_names.push_back(ch.ch_name);
     info.nchan = 1;
     info.sfreq = 100.0f;
-    RowVectorXd cals;
+    std::vector<double> cals;
     MNE_VERIFY(!FIFFStream::start_writing_raw(path, info, cals));
     MNE_VERIFY(!write_trans(path, mne::Transform()));
     MNE_VERIFY(!write_dig(path, DigPointSet()));
@@ -1243,7 +1244,8 @@ void TestFiffStreamPython::refusesUnwritablePath()
     auto stream = FIFFStream::start_writing_raw(dir.file_path(std::string("one_channel_raw.fif")), info, cals);
     MNE_VERIFY(stream);
     MNE_COMPARE(cals.size(), Eigen::Index(1));
-    stream->write_raw_buffer(MatrixXd::Constant(1, 10, 2e-6), cals);
+    const mne::Matrix<double> constant = mne::filled_matrix<double>(1, 10, 2e-6);
+    stream->write_raw_buffer(constant.view(), cals);
     stream->finish_writing_raw();
     Raw raw1 = read_raw_fif(written).value();
     MNE_COMPARE(raw1.info.nchan, 1);
@@ -1260,7 +1262,8 @@ void TestFiffStreamPython::refusesUnwritablePath()
     const std::filesystem::path orphan = dir.file_path(std::string("orphan_raw.fif"));
     auto orphanStream = FIFFStream::start_writing_raw(dir.file_path(std::string("orphan_raw.fif")), info, cals);
     MNE_VERIFY(orphanStream);
-    orphanStream->write_raw_buffer(MatrixXd::Constant(1, 10, 2e-6), cals);
+    const mne::Matrix<double> orphaned = mne::filled_matrix<double>(1, 10, 2e-6);
+    orphanStream->write_raw_buffer(orphaned.view(), cals);
     orphanStream->finish_writing_raw();
     Raw raw2 = read_raw_fif(orphan).value();
     MNE_COMPARE(raw2.info.nchan, 1);
@@ -1301,10 +1304,11 @@ void TestFiffStreamPython::writesAnnotationsAndDevice()
     annotations.append(3.0, 0.25, "");
 
     const std::string path = mne::utf8_from_path(dir.file_path(std::string("annotated_raw.fif")));
-    RowVectorXd cals;
+    std::vector<double> cals;
     auto stream = FIFFStream::start_writing_raw(path, info, cals);
     MNE_VERIFY(stream);
-    stream->write_raw_buffer(MatrixXd::Constant(1, 400, 1e-6), cals);
+    const mne::Matrix<double> constant = mne::filled_matrix<double>(1, 400, 1e-6);
+    stream->write_raw_buffer(constant.view(), cals);
     stream->end_block(FIFFB_RAW_DATA);
     stream->write_annotations(annotations, info.meas_date);
     stream->end_block(FIFFB_MEAS);

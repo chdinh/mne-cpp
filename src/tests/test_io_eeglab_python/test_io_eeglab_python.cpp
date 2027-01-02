@@ -179,12 +179,12 @@ std::string check_file(const std::filesystem::path& path, const JSONObject& o)
         if (!info.empty()) {
             return info;
         }
-        Eigen::MatrixXd data;
-        Eigen::MatrixXd times;
-        if (!raw->read_raw_segment(data, times) || data.cols() != o["n_times"].to_integer()) {
+        mne::Matrix<double> data;
+        std::vector<double> times;
+        if (!raw->read_raw_segment(data, times) || static_cast<Eigen::Index>(data.extent(1)) != o["n_times"].to_integer()) {
             return "the data cannot be read";
         }
-        if (sha_of(data) != o["data"].to_object()["sha256"].to_string()) {
+        if (sha_of(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)))) != o["data"].to_object()["sha256"].to_string()) {
             return "the data differ";
         }
         const JSONObject& a = o["annotations"].to_object();
@@ -211,7 +211,7 @@ std::string check_file(const std::filesystem::path& path, const JSONObject& o)
     }
     Eigen::MatrixXd all(static_cast<Eigen::Index>(epochs->epochs.size()) * epochs->info.nchan, static_cast<Eigen::Index>(epochs->times.size()));
     for (std::size_t e = 0; e < epochs->epochs.size(); ++e) {
-        all.middleRows(static_cast<Eigen::Index>(e) * epochs->info.nchan, epochs->info.nchan) = epochs->epochs[e]->data;
+        all.middleRows(static_cast<Eigen::Index>(e) * epochs->info.nchan, epochs->info.nchan) = Eigen::Map<const Eigen::MatrixXd>(epochs->epochs[e]->data.data_handle(), static_cast<Eigen::Index>(epochs->epochs[e]->data.extent(0)), static_cast<Eigen::Index>(epochs->epochs[e]->data.extent(1)));
     }
     if (sha_of(all) != o["data"].to_object()["sha256"].to_string()) {
         return "the epochs differ";
@@ -967,7 +967,7 @@ void TestIoEeglabPython::readsEeglabFieldsAndDataFiles()
             MNE_COMPARE(epochs->epochs[trial]->eventSample, static_cast<int>(trial));
             MNE_COMPARE(epochs->epochs[trial]->event, 1);
         }
-        MNE_VERIFY(std::abs(epochs->epochs[1]->data(1, 3) - 8e-6) < 1e-15);
+        MNE_VERIFY(std::abs((epochs->epochs[1]->data[1, 3]) - 8e-6) < 1e-15);
     }
     const std::filesystem::path epochFdt = dir.file_path("epochs_fdt.set");
     write_mat(epochFdt, [&](HDF5WriteGroup& root) {

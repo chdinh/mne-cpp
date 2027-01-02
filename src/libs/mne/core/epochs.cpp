@@ -37,6 +37,7 @@
 // STL INCLUDES
 //=============================================================================================================
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -47,6 +48,8 @@
 #include <string>
 #include <numeric>
 #include <utility>
+#include <functional>
+#include <stdexcept>
 #include <vector>
 
 //=============================================================================================================
@@ -63,50 +66,49 @@ using namespace Eigen;
 namespace
 {
 
-/**
- * @brief Per-channel peak-to-peak check record used internally by Epochs::checkForArtifact.
- */
-struct ArtifactRejectionData
+/** Largest minus smallest value; 0 without values. */
+double peak_to_peak(RowView<const double> values)
 {
-    bool bRejected = false;  /**< Set when the channel's peak-to-peak range exceeds dThreshold. */
-    Eigen::RowVectorXd data; /**< One channel of the epoch. */
-    double dThreshold = 0.0; /**< Peak-to-peak limit for the channel type. */
-    std::string sChName;     /**< Channel name. */
-};
-
-/**
- * Per-channel worker of Epochs::checkForArtifact: flags the channel when its peak-to-peak range exceeds the threshold.
- *
- * @param[in, out] inputData     The channel data and threshold; bRejected is set on output.
- */
-void checkChThreshold(ArtifactRejectionData& inputData)
-{
-    RowVectorXd temp = inputData.data;
-
-    double min = temp.minCoeff();
-    double max = temp.maxCoeff();
-
-    // Peak to Peak
-    double pp = max - min;
-
-    if (std::fabs(pp) > inputData.dThreshold) {
-        inputData.bRejected = true;
-    } else {
-        inputData.bRejected = false;
+    if (values.extent(0) == 0) {
+        return 0.0;
     }
+    double least = values[0];
+    double greatest = values[0];
+    for (std::size_t i = 1; i < values.extent(0); ++i) {
+        least = std::min(least, values[i]);
+        greatest = std::max(greatest, values[i]);
+    }
+    return greatest - least;
 }
 
-
-// Subtracts the per-channel mean over the baseline columns [iBase0, iBase1] (inclusive); a window outside the epoch
-// is skipped.
-void applyEpochBaseline(MatrixXd& matEpoch, int iBase0, int iBase1)
+/** Adds @p term to @p sum, of the same shape. */
+void add_to(mne::Matrix<double>& sum, const mne::Matrix<double>& term)
 {
-    if (iBase0 > iBase1 || iBase0 < 0 || iBase1 >= matEpoch.cols())
+    std::transform(sum.data_handle(), sum.data_handle() + sum.size(), term.data_handle(), sum.data_handle(), std::plus{});
+}
+
+bool same_shape(const mne::Matrix<double>& a, const mne::Matrix<double>& b)
+{
+    return a.extent(0) == b.extent(0) && a.extent(1) == b.extent(1);
+}
+
+/** Subtracts from each channel its mean over the samples @p first to @p last. */
+void applyEpochBaseline(mne::Matrix<double>& epoch, int first, int last)
+{
+    if (first > last || first < 0 || std::cmp_greater_equal(last, epoch.extent(1)))
         return;
-    const int nBaseSamp = iBase1 - iBase0 + 1;
-    // Per-channel baseline mean
-    VectorXd baseline = matEpoch.block(0, iBase0, matEpoch.rows(), nBaseSamp).rowwise().mean();
-    matEpoch.colwise() -= baseline;
+    const auto samples = static_cast<double>(last - first + 1);
+    std::vector<double> baseline(epoch.extent(0));
+    for (int t = first; t <= last; ++t) {
+        for (std::size_t channel = 0; channel < baseline.size(); ++channel) {
+            baseline[channel] += epoch[channel, static_cast<std::size_t>(t)];
+        }
+    }
+    for (std::size_t t = 0; t < epoch.extent(1); ++t) {
+        for (std::size_t channel = 0; channel < baseline.size(); ++channel) {
+            epoch[channel, t] -= baseline[channel] / samples;
+        }
+    }
 }
 
 } // namespace
@@ -115,7 +117,7 @@ void applyEpochBaseline(MatrixXd& matEpoch, int iBase0, int iBase1)
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
-std::vector<EpochData> Epochs::makeFixedLengthEpochs(const MatrixXd& matData,
+std::vector<EpochData> Epochs::makeFixedLengthEpochs(MatrixView<const double> matData,
                                                      double dSFreq,
                                                      double dDuration,
                                                      double dOverlap,
@@ -133,8 +135,7 @@ std::vector<EpochData> Epochs::makeFixedLengthEpochs(const MatrixXd& matData,
         return epochs;
     }
 
-    const int nCh = static_cast<int>(matData.rows());
-    const int nTimes = static_cast<int>(matData.cols());
+    const int nTimes = static_cast<int>(matData.extent(1));
     const int epochSamples = static_cast<int>(std::round(dDuration * dSFreq));
     const int stepSamples = static_cast<int>(std::round((dDuration - dOverlap) * dSFreq));
 
@@ -144,7 +145,7 @@ std::vector<EpochData> Epochs::makeFixedLengthEpochs(const MatrixXd& matData,
     int start = 0;
     while (start + epochSamples <= nTimes) {
         EpochData epoch;
-        epoch.data = matData.block(0, start, nCh, epochSamples);
+        epoch.data = to_matrix(columns(matData, static_cast<std::size_t>(start), static_cast<std::size_t>(epochSamples)));
         epoch.tmin = static_cast<double>(start) / dSFreq;
         epoch.tmax = static_cast<double>(start + epochSamples - 1) / dSFreq;
         epochs.push_back(epoch);
@@ -155,7 +156,7 @@ std::vector<EpochData> Epochs::makeFixedLengthEpochs(const MatrixXd& matData,
     if (!bDropLast && start < nTimes) {
         int remaining = nTimes - start;
         EpochData epoch;
-        epoch.data = matData.block(0, start, nCh, remaining);
+        epoch.data = to_matrix(columns(matData, static_cast<std::size_t>(start), static_cast<std::size_t>(remaining)));
         epoch.tmin = static_cast<double>(start) / dSFreq;
         epoch.tmax = static_cast<double>(nTimes - 1) / dSFreq;
         epochs.push_back(epoch);
@@ -193,25 +194,22 @@ Evoked Epochs::averageEpochs(const std::vector<EpochData>& epochs,
         return evoked;
     }
 
-    const int nCh = static_cast<int>(epochs[0].data.rows());
-    const int nTimes = static_cast<int>(epochs[0].data.cols());
+    const int nTimes = static_cast<int>(epochs[0].data.extent(1));
     int nEpochs = 0;
 
-    MatrixXd avg = MatrixXd::Zero(nCh, nTimes);
-
+    mne::Matrix<double> avg(epochs[0].data.extent(0), epochs[0].data.extent(1));
     for (const auto& epoch : epochs) {
-        if (epoch.data.rows() != nCh || epoch.data.cols() != nTimes) {
+        if (!same_shape(epoch.data, avg)) {
             mne::Log::warning("[Epochs::averageEpochs] Inconsistent epoch dimensions; skipping.");
             continue;
         }
-        avg += epoch.data;
+        add_to(avg, epoch.data);
         ++nEpochs;
     }
-
-    avg /= static_cast<double>(nEpochs);
+    avg = std::move(avg) / static_cast<double>(nEpochs);
 
     // Populate the evoked
-    evoked.data = avg;
+    evoked.data = Map<const MatrixXd>(avg.data_handle(), static_cast<Index>(avg.extent(0)), static_cast<Index>(avg.extent(1)));
     evoked.nave = nEpochs;
     evoked.aspect_kind = FIFFV_ASPECT_AVERAGE;
     evoked.comment = comment;
@@ -231,9 +229,9 @@ Evoked Epochs::averageEpochs(const std::vector<EpochData>& epochs,
 
 //=============================================================================================================
 
-std::vector<MatrixXd> Epochs::toMatrixList(const std::vector<EpochData>& epochs)
+std::vector<mne::Matrix<double>> Epochs::toMatrixList(const std::vector<EpochData>& epochs)
 {
-    std::vector<MatrixXd> result;
+    std::vector<mne::Matrix<double>> result;
     result.reserve(epochs.size());
 
     for (const auto& epoch : epochs)
@@ -247,14 +245,13 @@ std::vector<MatrixXd> Epochs::toMatrixList(const std::vector<EpochData>& epochs)
 void EpochData::applyBaselineCorrection(const std::pair<float, float>& baseline)
 {
     // Times on whole sample offsets: an interpolated float grid puts the stimulus sample just after 0
-    const Eigen::Index n = this->data.cols();
+    const std::size_t n = this->data.extent(1);
     const double step = n > 1 ? (this->tmax - this->tmin) / static_cast<double>(n - 1) : 1.0;
     const double first = std::round(this->tmin / step);
-    RowVectorXf times(n);
-    for (Eigen::Index i = 0; i < n; ++i)
-        times(i) = static_cast<float>((first + static_cast<double>(i)) * step);
-    static_assert(!decltype(data)::IsRowMajor);
-    Numerics::rescale(MatrixView<double>(data.data(), data.rows(), data.cols()), {times.data(), static_cast<std::size_t>(times.size())}, baseline, "mean");
+    std::vector<float> times(n);
+    for (std::size_t i = 0; i < n; ++i)
+        times[i] = static_cast<float>((first + static_cast<double>(i)) * step);
+    Numerics::rescale(data.view(), times, baseline, "mean");
 }
 
 //=============================================================================================================
@@ -266,12 +263,14 @@ void EpochData::pick_channels(std::span<const int> sel)
         return;
     }
 
-    check_picks(sel, static_cast<std::size_t>(data.rows()), "EpochData::pick_channels");
-    MatrixXd selBlock(std::ssize(sel), data.cols());
-    for (Index l = 0; l < std::ssize(sel); ++l) {
-        selBlock.row(l) = data.row(sel[l]);
+    check_picks(sel, data.extent(0), "EpochData::pick_channels");
+    mne::Matrix<double> picked(sel.size(), data.extent(1));
+    for (std::size_t t = 0; t < picked.extent(1); ++t) {
+        for (std::size_t row = 0; row < sel.size(); ++row) {
+            picked[row, t] = data[static_cast<std::size_t>(sel[row]), t];
+        }
     }
-    data = selBlock;
+    data = std::move(picked);
 }
 
 //=============================================================================================================
@@ -317,7 +316,7 @@ Epochs Epochs::readEpochs(const Raw& raw,
     const Info pickedInfo = raw.info.pick_info(picksNew);
 
     std::int32_t dropCount = 0;
-    MatrixXd timesDummy;
+    std::vector<double> timesDummy;
 
     for (const std::int32_t p : selected) {
         std::vector<std::string>& log = data.drop_log[static_cast<std::size_t>(p)];
@@ -349,7 +348,7 @@ Epochs Epochs::readEpochs(const Raw& raw,
         epoch->eventSample = event_samp;
         epoch->tmin = tmin;
         epoch->tmax = tmax;
-        epoch->rejectReasons = artifactChannels(epoch->data, pickedInfo, mapReject, lExcludeChs);
+        epoch->rejectReasons = artifactChannels(epoch->data.view(), pickedInfo, mapReject, lExcludeChs);
         epoch->bReject = !epoch->rejectReasons.empty();
         if (epoch->bReject) {
             Log::info("[Epochs::readEpochs] Reject trial because of channel {}", epoch->rejectReasons.front());
@@ -369,36 +368,36 @@ Epochs Epochs::readEpochs(const Raw& raw,
 Evoked Epochs::average(const Info& info,
                        std::int32_t first,
                        std::int32_t last,
-                       VectorXi sel,
+                       std::span<const int> sel,
                        bool proj) const
 {
     Evoked p_evoked;
 
     Log::info("[Epochs::average] Calculate evoked. ");
 
-    MatrixXd matAverage;
-
-    if (this->size() > 0) {
-        matAverage = MatrixXd::Zero(this->at(0)->data.rows(), this->at(0)->data.cols());
-    } else {
+    if (this->empty()) {
         p_evoked.aspect_kind = FIFFV_ASPECT_STD_ERR;
         return p_evoked;
     }
-
-    if (sel.size() > 0) {
-        p_evoked.nave = sel.size();
-
-        for (Eigen::Index i = 0; i < sel.size(); ++i) {
-            matAverage.array() += this->at(static_cast<std::size_t>(sel(i)))->data.array();
+    mne::Matrix<double> average(this->front()->data.extent(0), this->front()->data.extent(1));
+    const auto add = [&average](const EpochData& epoch) {
+        if (!same_shape(epoch.data, average)) {
+            throw std::invalid_argument("Epochs::average: the epochs have different sizes");
+        }
+        add_to(average, epoch.data);
+    };
+    if (!sel.empty()) {
+        p_evoked.nave = static_cast<int>(sel.size());
+        for (const int k : sel) {
+            add(*this->at(static_cast<std::size_t>(k)));
         }
     } else {
         p_evoked.nave = static_cast<int>(this->size());
-
         for (const std::shared_ptr<EpochData>& epoch : *this) {
-            matAverage.array() += epoch->data.array();
+            add(*epoch);
         }
     }
-    matAverage.array() /= p_evoked.nave;
+    average = std::move(average) / static_cast<double>(p_evoked.nave);
 
     Log::info("[Epochs::average] {} averages used [done]", p_evoked.nave);
 
@@ -411,7 +410,7 @@ Evoked Epochs::average(const Info& info,
 
     // Sample times relative to the event, as in readEpochs (and mne.Epochs.times)
     const long firstSample = std::lround(static_cast<float>(this->front()->tmin) * info.sfreq);
-    p_evoked.times.resize(this->front()->data.cols());
+    p_evoked.times.resize(static_cast<Eigen::Index>(this->front()->data.extent(1)));
     for (Eigen::Index i = 0; i < p_evoked.times.size(); ++i) {
         p_evoked.times[i] = static_cast<float>((firstSample + i) / info.sfreq);
     }
@@ -419,11 +418,11 @@ Evoked Epochs::average(const Info& info,
     p_evoked.comment = std::to_string(this->front()->event);
 
     if (p_evoked.proj.extent(0) > 0) {
-        matAverage = Map<const MatrixXd>(p_evoked.proj.data_handle(), static_cast<Index>(p_evoked.proj.extent(0)), static_cast<Index>(p_evoked.proj.extent(1))) * matAverage;
+        average = p_evoked.proj * average;
         Log::info("[Epochs::average] SSP projectors applied to the evoked data");
     }
 
-    p_evoked.data = matAverage;
+    p_evoked.data = Map<const MatrixXd>(average.data_handle(), static_cast<Index>(average.extent(0)), static_cast<Index>(average.extent(1)));
 
     return p_evoked;
 }
@@ -482,7 +481,7 @@ void Epochs::pick_channels(std::span<const int> sel)
 
 //=============================================================================================================
 
-bool Epochs::checkForArtifact(const MatrixXd& data,
+bool Epochs::checkForArtifact(MatrixView<const double> data,
                               const Info& pInfo,
                               const std::map<std::string, double>& mapReject,
                               const StringList& lExcludeChs)
@@ -492,7 +491,7 @@ bool Epochs::checkForArtifact(const MatrixXd& data,
 
 //=============================================================================================================
 
-StringList Epochs::artifactChannels(const MatrixXd& data,
+StringList Epochs::artifactChannels(MatrixView<const double> data,
                                     const Info& pInfo,
                                     const std::map<std::string, double>& mapReject,
                                     const StringList& lExcludeChs)
@@ -519,19 +518,14 @@ StringList Epochs::artifactChannels(const MatrixXd& data,
     // As mne.Epochs(reject=...) reports them: by channel type in the order of the limits, then in channel order
     int checked = 0;
     for (const auto& [type, limit] : mapReject) {
-        for (int i = 0; i < std::ssize(pInfo.chs) && i < data.rows(); ++i) {
+        for (int i = 0; i < std::ssize(pInfo.chs) && std::cmp_less(i, data.extent(0)); ++i) {
             const ChannelInfo& ch = pInfo.chs.at(static_cast<std::size_t>(i));
             const char* key = type_of(ch);
             if (key == nullptr || type != key || mne::has_channel(lExcludeChs, ch.ch_name) || mne::has_channel(pInfo.bads, ch.ch_name) || ch.chpos.coil_type == FIFFV_COIL_BABY_REF_MAG || ch.chpos.coil_type == FIFFV_COIL_BABY_REF_MAG2) {
                 continue;
             }
             ++checked;
-            ArtifactRejectionData channel;
-            channel.data = data.row(i);
-            channel.dThreshold = limit;
-            channel.sChName = ch.ch_name;
-            checkChThreshold(channel);
-            if (channel.bRejected) {
+            if (peak_to_peak(row(data, static_cast<std::size_t>(i))) > limit) {
                 offending.push_back(ch.ch_name);
             }
         }
@@ -598,7 +592,7 @@ EvokedSet Epochs::averageCategories(const Raw& raw,
         Evoked evoked = epochList.average(raw.info,
                                           minSamp,
                                           maxSamp,
-                                          VectorXi(),
+                                          {},
                                           proj);
 
         evoked.comment = comment;
@@ -647,7 +641,7 @@ Evoked Epochs::computeAverage(const Raw& raw,
     const std::int32_t first = static_cast<std::int32_t>(std::lround(fTMinS * raw.info.sfreq));
     Evoked evoked = lstEpochDataList.average(raw.info.pick_info(picks),
                                              first,
-                                             first + static_cast<std::int32_t>(lstEpochDataList.front()->data.cols()) - 1);
+                                             first + static_cast<std::int32_t>(lstEpochDataList.front()->data.extent(1)) - 1);
     evoked.baseline = bApplyBaseline ? std::pair<float, float>(fTBaselineFromS, fTBaselineToS)
                                      : std::pair<float, float>(0.0f, 0.0f);
     return evoked;
@@ -655,7 +649,7 @@ Evoked Epochs::computeAverage(const Raw& raw,
 
 //=============================================================================================================
 
-std::vector<EpochData> Epochs::extractEpochs(const MatrixXd& matData,
+std::vector<EpochData> Epochs::extractEpochs(MatrixView<const double> matData,
                                              const std::vector<int>& eventSamples,
                                              double dSFreq,
                                              double dTmin,
@@ -673,8 +667,8 @@ std::vector<EpochData> Epochs::extractEpochs(const MatrixXd& matData,
         return epochs;
     }
 
-    const int nSamp = static_cast<int>(matData.cols());
-    const int nCh = static_cast<int>(matData.rows());
+    const int nSamp = static_cast<int>(matData.extent(1));
+    const int nCh = static_cast<int>(matData.extent(0));
 
     // Convert time to sample offsets
     const int iOffset0 = static_cast<int>(std::round(dTmin * dSFreq));
@@ -702,7 +696,7 @@ std::vector<EpochData> Epochs::extractEpochs(const MatrixXd& matData,
             continue;
 
         EpochData epoch;
-        epoch.data = matData.block(0, s0, nCh, epochLen);
+        epoch.data = to_matrix(columns(matData, static_cast<std::size_t>(s0), static_cast<std::size_t>(epochLen)));
         epoch.tmin = static_cast<float>(dTmin);
         epoch.tmax = static_cast<float>(dTmax);
         epoch.event = bHaveCodes ? eventCodes[ev] : 1;
@@ -717,9 +711,7 @@ std::vector<EpochData> Epochs::extractEpochs(const MatrixXd& matData,
         // Amplitude rejection: peak-to-peak per channel
         if (dReject > 0.0) {
             for (int ch = 0; ch < nCh; ++ch) {
-                const RowVectorXd row = epoch.data.row(ch);
-                double ptp = row.maxCoeff() - row.minCoeff();
-                if (ptp > dReject) {
+                if (peak_to_peak(row(epoch.data, static_cast<std::size_t>(ch))) > dReject) {
                     epoch.bReject = true;
                     break;
                 }
@@ -734,9 +726,9 @@ std::vector<EpochData> Epochs::extractEpochs(const MatrixXd& matData,
 
 //=============================================================================================================
 
-MatrixXd Epochs::averageData(const std::vector<EpochData>& epochs)
+mne::Matrix<double> Epochs::averageData(const std::vector<EpochData>& epochs)
 {
-    MatrixXd result;
+    mne::Matrix<double> result;
     int nGood = 0;
 
     for (const EpochData& ep : epochs) {
@@ -745,17 +737,17 @@ MatrixXd Epochs::averageData(const std::vector<EpochData>& epochs)
         if (result.size() == 0) {
             result = ep.data;
         } else {
-            if (ep.data.rows() != result.rows() || ep.data.cols() != result.cols()) {
+            if (!same_shape(ep.data, result)) {
                 Log::warning("Epochs::averageData: epoch dimension mismatch, skipping.");
                 continue;
             }
-            result += ep.data;
+            add_to(result, ep.data);
         }
         ++nGood;
     }
 
     if (nGood > 1)
-        result /= static_cast<double>(nGood);
+        result = std::move(result) / static_cast<double>(nGood);
     return result;
 }
 

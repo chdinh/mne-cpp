@@ -560,15 +560,15 @@ void TestEngineApi::connectivityNode()
 void TestEngineApi::headPositionNode()
 {
     Raw raw = read_raw_fif((m_data + "/MEG/sample/test_hpiFit_raw.fif")).value();
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 1999));
     auto info = std::make_shared<Info>(raw.info);
     // Fitting on the engine's thread, as update() does, so the graph's result equals update()'s exactly
     const HeadPositionStream::Settings settings{.coil_frequencies = {166, 154, 161, 158}, .window = 400, .hop = 200, .asynchronous = false};
     HeadPositionStream reference(info, settings);
-    for (Index start = 0; start < data.cols(); start += 100) {
-        static_cast<void>(reference.update(data.middleCols(start, 100)));
+    for (Index start = 0; start < static_cast<Eigen::Index>(data.extent(1)); start += 100) {
+        static_cast<void>(reference.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(start, 100)));
     }
     // The replay passes through the acquisition metadata bridge, without reopening the file. MNE-Python 1.13.2
     // reports hpi_meas = 154/158/161/166 Hz and hpi_results order = 2/4/3/1 (one-based digitization indices).
@@ -577,14 +577,14 @@ void TestEngineApi::headPositionNode()
     HeadPositionStream::Settings automatic = settings;
     automatic.coil_frequencies.clear();
     HeadPositionStream measured(std::make_shared<Info>(*replay), automatic);
-    for (Index start = 0; start < data.cols(); start += 100) {
-        static_cast<void>(measured.update(data.middleCols(start, 100)));
+    for (Index start = 0; start < static_cast<Eigen::Index>(data.extent(1)); start += 100) {
+        static_cast<void>(measured.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(start, 100)));
     }
     MNE_VERIFY(measured.coil_frequencies() == settings.coil_frequencies);
     MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(measured.head_transform().trans.data()).isApprox(Eigen::Map<const Eigen::Matrix4f>(reference.head_transform().trans.data()), 1e-6F));
     auto node = std::make_shared<HeadPositionStream>(info, settings);
     NodeGraph graph;
-    graph.add("s", std::make_shared<RecordingSource>(data, info)).add("hpi", node).connect("s", "hpi");
+    graph.add("s", std::make_shared<RecordingSource>(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), info)).add("hpi", node).connect("s", "hpi");
     MNE_VERIFY(BlockExecutor(*CompiledGraph::compile(graph, {.block_size = 100})).run());
     MNE_VERIFY(node->head_transform().trans == reference.head_transform().trans);
     MNE_COMPARE(node->spec().type, std::string("head_position_stream"));
@@ -603,16 +603,16 @@ void TestEngineApi::headPositionNode()
 void TestEngineApi::headPositionNodeFitsAsynchronously()
 {
     Raw raw = read_raw_fif((m_data + "/MEG/sample/test_hpiFit_raw.fif")).value();
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 1999));
     auto info = std::make_shared<Info>(raw.info);
     const HeadPositionStream::Settings settings{.coil_frequencies = {166, 154, 161, 158}, .window = 400, .hop = 200};
     constexpr Index kBlock = 100;
     HeadPositionStream reference(info, settings);
     std::vector<HPIFit> expected;
-    for (Index start = 0; start < data.cols(); start += kBlock) {
-        if (std::optional<HPIFit> fit = reference.update(data.middleCols(start, kBlock))) {
+    for (Index start = 0; start < static_cast<Eigen::Index>(data.extent(1)); start += kBlock) {
+        if (std::optional<HPIFit> fit = reference.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(start, kBlock))) {
             expected.push_back(*fit);
         }
     }
@@ -620,14 +620,14 @@ void TestEngineApi::headPositionNodeFitsAsynchronously()
     // Waiting for the fit thread after every block: the same fits as update(), and process() allocates nothing
     auto node = std::make_shared<HeadPositionStream>(info, settings);
     MNE_VERIFY(node->spec().allocation_free);
-    const std::array<SignalInfo, 1> in{{{data.rows(), info->sfreq, info}}};
-    MatrixXd block(data.rows(), kBlock);
-    const BlockView view(block.data(), data.rows(), kBlock, 0, info->sfreq);
+    const std::array<SignalInfo, 1> in{{{static_cast<Eigen::Index>(data.extent(0)), info->sfreq, info}}};
+    MatrixXd block(static_cast<Eigen::Index>(data.extent(0)), kBlock);
+    const BlockView view(block.data(), static_cast<Eigen::Index>(data.extent(0)), kBlock, 0, info->sfreq);
     MNE_COMPARE(node->process(std::span(&view, 1), {}).error(), EngineErrorCode::NotPrepared);
     MNE_VERIFY(node->prepare(in, kBlock));
     std::uint64_t allocations = 0;
-    for (Index start = 0; start < data.cols(); start += kBlock) {
-        block = data.middleCols(start, kBlock);
+    for (Index start = 0; start < static_cast<Eigen::Index>(data.extent(1)); start += kBlock) {
+        block = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(start, kBlock);
         mne_test::AllocationScope scope;
         const bool processed = node->process(std::span(&view, 1), {}).has_value();
         allocations += scope.stop();
@@ -666,8 +666,8 @@ void TestEngineApi::headPositionNodeFitsAsynchronously()
     // With no wait, account for every scheduled window, not just the first missed hop in a busy period.
     node->reset();
     const auto start = std::chrono::steady_clock::now();
-    for (Index first = 0; first < data.cols(); first += kBlock) {
-        block = data.middleCols(first, kBlock);
+    for (Index first = 0; first < static_cast<Eigen::Index>(data.extent(1)); first += kBlock) {
+        block = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(first, kBlock);
         MNE_VERIFY(node->process(std::span(&view, 1), {}));
     }
     const double processMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -690,7 +690,7 @@ void TestEngineApi::headPositionNodeFitsAsynchronously()
     HeadPositionStream synchronous(info, exact);
     MNE_VERIFY(synchronous.prepare(in, kBlock));
     for (Index first = 0; first < 800; first += kBlock) {
-        block = data.middleCols(first, kBlock);
+        block = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(first, kBlock);
         MNE_VERIFY(synchronous.process(std::span(&view, 1), {}));
     }
     const auto scheduled = synchronous.take_fits();
@@ -705,25 +705,25 @@ void TestEngineApi::headPositionNodeFitsAsynchronously()
 void TestEngineApi::sourceEstimateNode()
 {
     Raw raw = read_raw_fif(m_raw).value();
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 1199));
     const Forward fwd = Forward((m_data + "/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif")).pick_types(true, false);
     auto info = std::make_shared<Info>(raw.info);
     CovarianceStream noise(*info);
-    noise.update(data);
+    noise.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))));
     // Negating the entire gain leaves G R Gᵀ and dSPM noise norms unchanged. Every signed
     // cortical normal estimate must reverse, even with identical channel names and dimensions.
     {
         SourceEstimateStream inverse(*info, fwd);
         MNE_VERIFY(inverse.update(*noise.covariance()));
-        const auto original = inverse.apply(data.leftCols(2));
+        const auto original = inverse.apply(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(2));
         MNE_VERIFY(original.rows() == fwd.nsource && original.norm() > 0.0);
         auto reversed = std::make_shared<Forward>(fwd);
         reversed->sol.data *= -1.0;
         inverse.set_forward(reversed);
         MNE_VERIFY(inverse.update(*noise.covariance()));
-        const auto replacement = inverse.apply(data.leftCols(2));
+        const auto replacement = inverse.apply(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(2));
         MNE_VERIFY(replacement.isApprox(-original, 1e-10));
     }
 
@@ -734,12 +734,12 @@ void TestEngineApi::sourceEstimateNode()
     {
         SourceEstimateStream fitted(*info, fwd);
         MNE_VERIFY(fitted.update(*noise.covariance()));
-        const MatrixXd probe = data.leftCols(2);
+        const MatrixXd probe = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(2);
         const MatrixXd original = fitted.apply(probe);
         MNE_VERIFY(original.norm() > 0.0);
         const auto publisher = std::make_shared<CovarianceStream>(*info);
-        MNE_VERIFY(publisher->prepare(in, data.cols()));
-        const MatrixXd doubled = 2.0 * data;
+        MNE_VERIFY(publisher->prepare(in, static_cast<Eigen::Index>(data.extent(1))));
+        const MatrixXd doubled = 2.0 * Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
         const std::array<BlockView, 1> calibration{BlockView(doubled.data(), doubled.rows(), doubled.cols(), 0, info->sfreq)};
         MNE_VERIFY(publisher->process(calibration, {}));
         Covariance published;
@@ -764,11 +764,11 @@ void TestEngineApi::sourceEstimateNode()
         fromInput.set_forward(std::make_shared<Forward>(fwd));
         fromInput.set_covariance(*noise.covariance());
         MNE_VERIFY(fromInput.prepare(in, 600));
-        const auto original = fromInput.apply(data.leftCols(2));
+        const auto original = fromInput.apply(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(2));
         MNE_VERIFY(original.rows() == fwd.nsource && original.norm() > 0.0);
-        MatrixXd moved(data.rows(), 2);
-        moved.topRows(1) = data.bottomLeftCorner(1, 2);
-        moved.bottomRows(data.rows() - 1) = data.topLeftCorner(data.rows() - 1, 2);
+        MatrixXd moved(static_cast<Eigen::Index>(data.extent(0)), 2);
+        moved.topRows(1) = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).bottomLeftCorner(1, 2);
+        moved.bottomRows(static_cast<Eigen::Index>(data.extent(0)) - 1) = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).topLeftCorner(static_cast<Eigen::Index>(data.extent(0)) - 1, 2);
         MNE_VERIFY(fromInput.prepare(reordered, 600));
         MNE_VERIFY(fromInput.apply(moved).isApprox(original, 1e-10));
     }
@@ -778,14 +778,14 @@ void TestEngineApi::sourceEstimateNode()
     MNE_VERIFY(node->update(*noise.covariance()));
     auto last = std::make_shared<LastBlock>();
     NodeGraph graph;
-    graph.add("s", std::make_shared<RecordingSource>(data, info)).add("inverse", node).add("last", last);
+    graph.add("s", std::make_shared<RecordingSource>(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), info)).add("inverse", node).add("last", last);
     graph.connect("s", "inverse").connect("inverse", "last");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 600});
     MNE_VERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
     MNE_COMPARE((*compiled)->signal("inverse").channels, static_cast<Index>(fwd.nsource));
     MNE_VERIFY(BlockExecutor(*compiled).run());
     MNE_COMPARE(last->samples, Index{600});
-    MNE_VERIFY(last->last == node->apply(data.rightCols(600)));
+    MNE_VERIFY(last->last == node->apply(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).rightCols(600)));
     node->reset();
     MNE_COMPARE(node->process({}, {}).error(), EngineErrorCode::ShapeMismatch);
     const std::array<SignalInfo, 1> wrong{{{3, 1.0, nullptr}}};

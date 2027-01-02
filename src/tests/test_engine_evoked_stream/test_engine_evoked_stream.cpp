@@ -89,18 +89,18 @@ static MatrixXi deriveStimEvents(const Raw& raw)
     std::vector<int> picks(1);
     picks = {stimIdx};
 
-    MatrixXd stimData;
-    MatrixXd stimTimes;
-    if (!raw.read_raw_segment(stimData, stimTimes, raw.first_samp, raw.last_samp, picks) || stimData.rows() != 1) {
+    mne::Matrix<double> stimData;
+    std::vector<double> stimTimes;
+    if (!raw.read_raw_segment(stimData, stimTimes, raw.first_samp, raw.last_samp, picks) || static_cast<Eigen::Index>(stimData.extent(0)) != 1) {
         return MatrixXi();
     }
 
     std::vector<Vector3i> detectedEvents;
-    detectedEvents.reserve(static_cast<int>(stimData.cols() / 32));
+    detectedEvents.reserve(static_cast<int>(static_cast<Eigen::Index>(stimData.extent(1)) / 32));
 
     int previousValue = 0;
-    for (int sampleOffset = 0; sampleOffset < stimData.cols(); ++sampleOffset) {
-        const int currentValue = std::lround(stimData(0, sampleOffset));
+    for (int sampleOffset = 0; sampleOffset < static_cast<Eigen::Index>(stimData.extent(1)); ++sampleOffset) {
+        const int currentValue = std::lround(stimData[0, sampleOffset]);
         if (currentValue != previousValue && currentValue != 0) {
             detectedEvents.push_back(Vector3i(raw.first_samp + sampleOffset,
                                               previousValue,
@@ -342,7 +342,8 @@ public:
         std::shared_ptr<Info> info = std::make_shared<Info>(raw.info);
         const int stiIdx = mne::index_of(info->ch_names, "STI 014");
         MNE_VERIFY(stiIdx >= 0);
-        MatrixXd data, times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         MNE_VERIFY(raw.read_raw_segment(data, times));
 
         const int pre = 50;
@@ -350,12 +351,12 @@ public:
         const int block = 173;
         const MatrixXi events = deriveStimEvents(raw);
         const int code = events(0, 2);
-        MatrixXd expected = MatrixXd::Zero(data.rows(), pre + post);
+        MatrixXd expected = MatrixXd::Zero(static_cast<Eigen::Index>(data.extent(0)), pre + post);
         int nave = 0;
         for (int row = 0; row < events.rows(); ++row) {
             const int onset = events(row, 0) - raw.first_samp;
-            if (events(row, 2) == code && events(row, 1) == 0 && onset >= pre && onset + post <= data.cols()) {
-                expected += data.middleCols(onset - pre, pre + post);
+            if (events(row, 2) == code && events(row, 1) == 0 && onset >= pre && onset + post <= static_cast<Eigen::Index>(data.extent(1))) {
+                expected += Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(onset - pre, pre + post);
                 ++nave;
             }
         }
@@ -363,8 +364,8 @@ public:
         expected /= nave;
 
         EvokedStream averaging(info, {.pre_stim = pre, .post_stim = post, .trigger_channel = stiIdx, .averages = 1000});
-        for (int start = 0; start < data.cols(); start += block)
-            (void)averaging.update(data.middleCols(start, std::min<Index>(block, data.cols() - start)));
+        for (int start = 0; start < static_cast<Eigen::Index>(data.extent(1)); start += block)
+            (void)averaging.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(start, std::min<Index>(block, static_cast<Eigen::Index>(data.extent(1)) - start)));
 
         Evoked evoked;
         for (const Evoked& candidate : averaging.evoked().evoked) {
@@ -373,7 +374,7 @@ public:
         }
         MNE_COMPARE(evoked.nave, nave);
         const MatrixXd diff = evoked.data - expected;
-        for (int ch = 0; ch < data.rows(); ++ch) {
+        for (int ch = 0; ch < static_cast<Eigen::Index>(data.extent(0)); ++ch) {
             const double scale = expected.row(ch).cwiseAbs().maxCoeff();
             MNE_VERIFY2(diff.row(ch).cwiseAbs().maxCoeff() <= 1e-9 * scale + 1e-30, info->ch_names.at(ch).c_str());
         }
@@ -393,15 +394,16 @@ public:
         Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
 
         // Read a small segment
-        MatrixXd data, times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         fiff_int_t from = raw.first_samp;
         fiff_int_t to = std::min(raw.first_samp + 1000, raw.last_samp);
         if (!raw.read_raw_segment(data, times, from, to))
             MNE_SKIP("Segment read failed");
 
         // Apply bandpass filter to a subset of channels
-        int nCh = std::min(10, (int)data.rows());
-        MatrixXd subset = data.topRows(nCh);
+        int nCh = std::min(10, (int)static_cast<Eigen::Index>(data.extent(0)));
+        MatrixXd subset = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).topRows(nCh);
 
         FilterKernel kernel = FilterKernel("data_bp", 2, // BPF=2
                                            256, 10.0 / raw.info.sfreq, 30.0 / raw.info.sfreq, 1.0 / raw.info.sfreq,
@@ -466,11 +468,12 @@ public:
         std::iota(picks.begin(), picks.end(), 0);
         const FilterKernel kernel("data_bp", 2, 256, 10.0 / raw.info.sfreq, 30.0 / raw.info.sfreq, 1.0 / raw.info.sfreq, raw.info.sfreq, 0);
         const Evoked filtered = mne::compute_filtered_average(raw, mne::MatrixView<const int>(events.data(), events.rows(), events.cols()), -0.1f, 0.3f, codes.front(), true, -0.1f, 0.0f, {}, kernel);
-        MatrixXd all, allTimes;
+        mne::Matrix<double> all;
+        std::vector<double> allTimes;
         MNE_VERIFY(raw.read_raw_segment(all, allTimes, raw.first_samp, raw.last_samp, picks));
-        const MatrixXd allFiltered = mne::filter_data(all, kernel);
+        const MatrixXd allFiltered = mne::filter_data(Eigen::Map<const Eigen::MatrixXd>(all.data_handle(), static_cast<Eigen::Index>(all.extent(0)), static_cast<Eigen::Index>(all.extent(1))), kernel);
         const int delay = kernel.filter_order() / 2;
-        MatrixXd sum = MatrixXd::Zero(all.rows(), to - from + 1);
+        MatrixXd sum = MatrixXd::Zero(static_cast<Eigen::Index>(all.extent(0)), to - from + 1);
         int nave = 0;
         for (int e = 0; e < events.rows(); ++e) {
             const int start = events(e, 0) + from - raw.first_samp;
@@ -580,7 +583,8 @@ public:
             MNE_SKIP("Raw file not found");
 
         Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/sample_audvis_trunc_raw.fif")).value();
-        MatrixXd data, times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         MNE_VERIFY(raw.read_raw_segment(data, times));
         const int stiIdx = mne::index_of(raw.info.ch_names, "STI 014");
         MNE_VERIFY(stiIdx >= 0);
@@ -594,7 +598,7 @@ public:
         }
         MNE_VERIFY(expected.size() > 10);
 
-        MNE_VERIFY(mne::detect_trigger_flanks_max(data, stiIdx, 0, 0.5, false, 20) == expected);
+        MNE_VERIFY(mne::detect_trigger_flanks_max(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), stiIdx, 0, 0.5, false, 20) == expected);
     }
 
     //=========================================================================

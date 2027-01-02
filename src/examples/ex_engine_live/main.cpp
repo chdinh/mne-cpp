@@ -151,14 +151,14 @@ int main(int argc, char* argv[])
         std::println(stderr, "Cannot read {}: {}", path, raw.error().what());
         return EXIT_FAILURE;
     }
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     ok &= raw->read_raw_segment(data, times);
     const auto trigger = static_cast<int>(std::distance(raw->info.ch_names.begin(), std::ranges::find(raw->info.ch_names, "STI 014")));
     const auto eeg = static_cast<int>(std::distance(raw->info.chs.begin(), std::ranges::find(raw->info.chs, FIFFV_EEG_CH, &ChannelInfo::kind)));
-    const std::vector<int> codes = event_codes(data, trigger);
+    const std::vector<int> codes = event_codes(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), trigger);
     const double sfreq = raw->info.sfreq;
-    std::println("{}: {} channels, {} samples at {:.1f} Hz, {} event codes", path, raw->info.chs.size(), data.cols(), sfreq, codes.size());
+    std::println("{}: {} channels, {} samples at {:.1f} Hz, {} event codes", path, raw->info.chs.size(), static_cast<Eigen::Index>(data.extent(1)), sfreq, codes.size());
 
     //! [engine_live_display]
     // The view's tap: every 4th sample of the EEG channel and the stimulus channel, 10 s in a lock-free ring
@@ -344,9 +344,9 @@ int main(int argc, char* argv[])
     // by its name and reads it, without the samples passing the control channel
     auto sharedMemory = std::make_shared<SharedDisplayMemoryProvider>();
     DisplayOutput sharedView(DisplayOutput::Settings{.decimation = 1, .picks = {eeg}, .seconds = 1.0, .name = "service/eeg", .memory = sharedMemory});
-    const std::vector<SignalInfo> sharedInput{{.channels = data.rows(), .sfreq = sfreq, .info = nullptr, .geometry = {}}};
+    const std::vector<SignalInfo> sharedInput{{.channels = static_cast<Eigen::Index>(data.extent(0)), .sfreq = sfreq, .info = nullptr, .geometry = {}}};
     const bool sharedPrepared = sharedView.prepare(sharedInput, 64).has_value();
-    const std::vector<BlockView> sharedBlock{BlockView(data.data(), data.rows(), 64, 0, sfreq)};
+    const std::vector<BlockView> sharedBlock{BlockView(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), 64, 0, sfreq)};
     const bool sharedWritten = sharedPrepared && sharedView.process(sharedBlock, {}).has_value();
     const std::string segmentName = sharedPrepared ? std::string(sharedView.ring()->memory()->name()) : std::string();
     Eigen::MatrixXd windowFrames;
@@ -358,7 +358,7 @@ int main(int argc, char* argv[])
         }
     }
     //! [engine_live_shared_display]
-    ok &= expect(sharedWritten && windowRead == 64 && windowFrames(0, 63) == data(eeg, 63),
+    ok &= expect(sharedWritten && windowRead == 64 && windowFrames(0, 63) == data[eeg, 63],
                  std::format("A reader attached to the shared ring '{}' by its name and read {} frames", segmentName, windowRead));
 
     //! [engine_live_control_channel]
@@ -427,10 +427,10 @@ int main(int argc, char* argv[])
     // go into the file as annotations at their samples
     const std::filesystem::path recordingDir = std::filesystem::temp_directory_path() / std::format("ex_engine_live_{}", current_process_id());
     RecordingOutput recorder(RecordingOutput::Settings{.file = (recordingDir / "live_raw.fif").string(), .split_size = 2048.0, .recording = true, .ring_seconds = 10.0});
-    const std::vector<SignalInfo> recorderInput{{.channels = data.rows(), .sfreq = sfreq, .info = std::make_shared<Info>(raw->info), .geometry = {}}};
+    const std::vector<SignalInfo> recorderInput{{.channels = static_cast<Eigen::Index>(data.extent(0)), .sfreq = sfreq, .info = std::make_shared<Info>(raw->info), .geometry = {}}};
     const bool recorderPrepared = recorder.prepare(recorderInput, 100).has_value(); // starts recording: Settings::recording
     for (Eigen::Index first = 0; recorderPrepared && first + 100 <= 1000; first += 100) {
-        const std::vector<BlockView> block{BlockView(data.col(first).data(), data.rows(), 100, static_cast<std::uint64_t>(first), sfreq)};
+        const std::vector<BlockView> block{BlockView(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).col(first).data(), static_cast<Eigen::Index>(data.extent(0)), 100, static_cast<std::uint64_t>(first), sfreq)};
         std::ignore = recorder.process(block, {});
     }
     std::ignore = recorder.annotate("operator: eyes closed", 500);

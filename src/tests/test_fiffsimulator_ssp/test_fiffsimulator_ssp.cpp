@@ -103,7 +103,7 @@ void TestFiffSimulatorSsp::sspAndBadsRoundTripThroughFiffWrite()
     MNE_VERIFY(tmp.is_valid());
     const std::string outPath = mne::utf8_from_path(tmp.file_path("ssp_roundtrip_raw.fif"));
 
-    Eigen::RowVectorXd cals;
+    std::vector<double> cals;
     {
         auto pOut = FIFFStream::start_writing_raw(outPath, infoForWrite, cals);
         MNE_VERIFY2(pOut, "start_writing_raw returned null");
@@ -112,8 +112,8 @@ void TestFiffSimulatorSsp::sspAndBadsRoundTripThroughFiffWrite()
         const fiff_int_t lastSamp = std::min<fiff_int_t>(
             srcRaw.last_samp, firstSamp + static_cast<fiff_int_t>(srcInfo.sfreq) - 1);
 
-        Eigen::MatrixXd block;
-        Eigen::MatrixXd times;
+        mne::Matrix<double> block;
+        std::vector<double> times;
         MNE_VERIFY(srcRaw.read_raw_segment(block, times, firstSamp, lastSamp));
         MNE_VERIFY(pOut->write_raw_buffer(block, cals));
         pOut->finish_writing_raw();

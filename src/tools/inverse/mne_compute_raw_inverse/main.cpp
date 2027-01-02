@@ -835,8 +835,8 @@ int main(int argc, char* argv[])
         }
 
         // Read the full raw segment
-        MatrixXd inputData;
-        MatrixXd times;
+        mne::Matrix<double> inputData;
+        std::vector<double> times;
         if (!raw.read_raw_segment(inputData, times, raw.first_samp, raw.last_samp, picks)) {
             return parser.fail("io", "Error: Failed to read raw data segment.");
         }
@@ -844,9 +844,9 @@ int main(int argc, char* argv[])
         float tstep = 1.0f / raw.info.sfreq;
         float tmin = static_cast<float>(raw.first_samp) * tstep;
 
-        Log::info("  Read {} samples ({} channels)", static_cast<int>(inputData.cols()), static_cast<int>(inputData.rows()));
+        Log::info("  Read {} samples ({} channels)", static_cast<int>(static_cast<Eigen::Index>(inputData.extent(1))), static_cast<int>(static_cast<Eigen::Index>(inputData.extent(0))));
 
-        int result = processInverseResults(inputData, tmin, tstep, nave, outName);
+        int result = processInverseResults(Eigen::Map<const Eigen::MatrixXd>(inputData.data_handle(), static_cast<Eigen::Index>(inputData.extent(0)), static_cast<Eigen::Index>(inputData.extent(1))), tmin, tstep, nave, outName);
         if (result != 0)
             return result;
 

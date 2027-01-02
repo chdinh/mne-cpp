@@ -492,8 +492,8 @@ void TestMneInvCoverage::testEpochDataListFromRaw()
     MNE_VERIFY(epochList.size() > 0);
     // Each epoch should have reasonable number of samples (non-empty)
     if (!epochList.empty()) {
-        MNE_VERIFY(epochList[0]->data.cols() > 0);
-        MNE_VERIFY(epochList[0]->data.rows() > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(epochList[0]->data.extent(1)) > 0);
+        MNE_VERIFY(static_cast<Eigen::Index>(epochList[0]->data.extent(0)) > 0);
     }
 }
 

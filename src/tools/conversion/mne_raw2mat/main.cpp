@@ -115,26 +115,26 @@ int main(int argc, char* argv[])
     Log::info("Raw: {} channels, {:.1f} Hz, samples {}..{}", nChan, sfreq, first, last);
 
     // Read data
-    MatrixXd data;
-    MatrixXd times;
-    if (!raw.read_raw_segment(data, times, first, last) || data.cols() != static_cast<long long>(last) - first + 1) {
+    mne::Matrix<double> data;
+    std::vector<double> times;
+    if (!raw.read_raw_segment(data, times, first, last) || static_cast<Eigen::Index>(data.extent(1)) != static_cast<long long>(last) - first + 1) {
         return parser.fail("format", "Cannot read data segment.");
     }
 
-    const auto rowCount = static_cast<long long>(data.rows());
-    const auto sampleCount = static_cast<long long>(data.cols());
+    const auto rowCount = static_cast<long long>(static_cast<Eigen::Index>(data.extent(0)));
+    const auto sampleCount = static_cast<long long>(static_cast<Eigen::Index>(data.extent(1)));
     Log::info("Read {} channels x {} samples", rowCount, sampleCount);
 
     // Build channel names
-    const MatrixView<const double> samples(data.data(), data.rows(), data.cols());
+    const MatrixView<const double> samples(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
     const MatrixView<const double> sfreqMat(&sfreq, 1, 1);
-    const MatrixView<const double> timePoints(times.data(), times.rows(), times.cols());
+    const MatrixView<const double> timePoints(times.data(), 1, times.size());
     if (auto written = write_mat_file(mne::path_from_utf8(outFile), "mne_raw2mat", {{"data", samples}, {"sfreq", sfreqMat}, {"times", timePoints}});
         !written) {
         return parser.fail(written.error());
     }
     Log::info("Written MAT file: {}", outFile);
-    Log::info("Variables: data ({} x {}), sfreq (1x1), times (1 x {})", nChan, sampleCount, static_cast<long long>(times.cols()));
+    Log::info("Variables: data ({} x {}), sfreq (1x1), times (1 x {})", nChan, sampleCount, static_cast<long long>(std::ssize(times)));
 
     parser.print_result(JSONObject{{"file", outFile},
                                    {"channels", nChan},

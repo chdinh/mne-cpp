@@ -35,13 +35,17 @@
 //=============================================================================================================
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
 #include <cmath>
 #include <cstdlib>
 #include <format>
+#include <functional>
 #include <limits>
+#include <numeric>
+#include <utility>
 #include <memory>
 #include <optional>
 
@@ -50,7 +54,6 @@
 //=============================================================================================================
 
 using namespace mne;
-using namespace Eigen;
 
 //=============================================================================================================
 // DEFINE LOCAL METHODS
@@ -255,265 +258,179 @@ mne::Expected<Raw> readRawFif(std::unique_ptr<FIFFStream> stream, bool allow_max
 // DEFINE MEMBER METHODS
 //=============================================================================================================
 
-bool FIFFRawSource::read_segment(const Raw& raw,
-                                 MatrixXd& data,
-                                 MatrixXd& times,
-                                 Eigen::SparseMatrix<double>& multSegment,
-                                 fiff_int_t from,
-                                 fiff_int_t to,
-                                 std::span<const int> sel,
-                                 bool do_debug) const
+namespace
 {
-    bool projAvailable = true;
 
-    if (raw.proj.size() == 0) {
-        projAvailable = false;
+/** The gains from the stored values of all channels to the rows wanted, by channel and without the zeros. */
+struct StoredGains
+{
+    struct Gain
+    {
+        std::size_t row;
+        double value;
+    };
+
+    StoredGains(const Matrix<double>& op, std::span<const double> cals)
+    {
+        for (std::size_t channel = 0; channel < op.extent(1); ++channel) {
+            for (std::size_t row = 0; row < op.extent(0); ++row) {
+                if (const double gain = op[row, channel] * cals[channel]; gain != 0.0) {
+                    gains.push_back({row, gain});
+                }
+            }
+            ends.push_back(gains.size());
+        }
     }
 
-    if (from == -1)
-        from = raw.first_samp;
-    if (to == -1)
-        to = raw.last_samp;
-    //
-    //  Initial checks
-    //
-    if (from < raw.first_samp)
-        from = raw.first_samp;
-    if (to > raw.last_samp)
-        to = raw.last_samp;
-    //
+    std::vector<Gain> gains;
+    std::vector<std::size_t> ends; /**< Where the gains of each channel end. */
+};
+
+/** Calibrated samples of the channels @p picks. */
+template<typename T>
+void read_picks(const T* stored, std::size_t channels, std::span<const int> picks, std::span<const double> cals, MatrixView<double> out)
+{
+    for (std::size_t sample = 0; sample < out.extent(1); ++sample, stored += channels) {
+        double* const target = &out[0, sample];
+        for (std::size_t row = 0; row < picks.size(); ++row) {
+            const auto channel = static_cast<std::size_t>(picks[row]);
+            target[row] = cals[channel] * static_cast<double>(stored[channel]);
+        }
+    }
+}
+
+/** Samples of all channels combined by the gains. */
+template<typename T>
+void read_combined(const T* stored, std::size_t channels, const StoredGains& gains, MatrixView<double> out)
+{
+    for (std::size_t sample = 0; sample < out.extent(1); ++sample, stored += channels) {
+        const auto target = column(out, sample);
+        std::ranges::fill(target, 0.0);
+        std::size_t k = 0;
+        for (std::size_t channel = 0; channel < channels; ++channel) {
+            const auto value = static_cast<double>(stored[channel]);
+            for (; k < gains.ends[channel]; ++k) {
+                target[gains.gains[k].row] += gains.gains[k].value * value;
+            }
+        }
+    }
+}
+
+/** Opens a file for one read if it is closed, and leaves it as it was. */
+class OpenForRead
+{
+public:
+    explicit OpenForRead(FIFFStream& stream)
+    : m_stream(stream)
+    , m_closes(!stream.is_open())
+    , m_ok(!m_closes || stream.reopen())
+    {
+    }
+    OpenForRead(const OpenForRead&) = delete;
+    OpenForRead& operator=(const OpenForRead&) = delete;
+    ~OpenForRead()
+    {
+        if (m_closes && m_ok) {
+            m_stream.close();
+        }
+    }
+    explicit operator bool() const
+    {
+        return m_ok;
+    }
+
+private:
+    FIFFStream& m_stream;
+    bool m_closes;
+    bool m_ok;
+};
+
+} // namespace
+
+//=============================================================================================================
+
+bool FIFFRawSource::read_segment(const Raw& raw, Matrix<double>& data, std::vector<double>& times, std::int32_t from, std::int32_t to, std::span<const int> sel) const
+{
+    from = from == -1 ? raw.first_samp : std::max(from, raw.first_samp);
+    to = to == -1 ? raw.last_samp : std::min(to, raw.last_samp);
     if (from > to) {
         mne::Log::warning("No data in this range");
         return false;
     }
-    //
-    //  Initialize the data and calibration vector
-    //
-    std::int32_t nchan = raw.info.nchan;
-    std::int32_t dest = 0; //1;
-    std::int32_t i = 0, k = 0, r = 0;
-
-    using T = Eigen::Triplet<double>;
-    std::vector<T> tripletList;
-    tripletList.reserve(nchan);
-    for (i = 0; i < nchan; ++i)
-        tripletList.push_back(T(i, i, raw.cals[i]));
-
-    Eigen::SparseMatrix<double> cal(nchan, nchan);
-    cal.setFromTriplets(tripletList.begin(), tripletList.end());
-    //    cal.makeCompressed();
-
-    MatrixXd mult_full;
-    //
-    if (sel.size() == 0) {
-        data = MatrixXd(nchan, to - from + 1);
-        //            data->setZero();
-        if (projAvailable || raw.comp.kind != -1) {
-            if (!projAvailable)
-                mult_full = Eigen::Map<const Eigen::MatrixXd>(raw.comp.data.data.data_handle(), static_cast<Eigen::Index>(raw.comp.data.data.extent(0)), static_cast<Eigen::Index>(raw.comp.data.data.extent(1))) * cal;
-            else if (raw.comp.kind == -1)
-                mult_full = Eigen::Map<const Eigen::MatrixXd>(raw.proj.data_handle(), static_cast<Eigen::Index>(raw.proj.extent(0)), static_cast<Eigen::Index>(raw.proj.extent(1))) * cal;
-            else
-                mult_full = Eigen::Map<const Eigen::MatrixXd>(raw.proj.data_handle(), static_cast<Eigen::Index>(raw.proj.extent(0)), static_cast<Eigen::Index>(raw.proj.extent(1))) * Eigen::Map<const Eigen::MatrixXd>(raw.comp.data.data.data_handle(), static_cast<Eigen::Index>(raw.comp.data.data.extent(0)), static_cast<Eigen::Index>(raw.comp.data.data.extent(1))) * cal;
-        }
-    } else {
-        data = MatrixXd(sel.size(), to - from + 1);
-        //            data->setZero();
-
-        MatrixXd selVect(sel.size(), nchan);
-
-        selVect.setZero();
-
-        if (!projAvailable && raw.comp.kind == -1) {
-            tripletList.clear();
-            tripletList.reserve(sel.size());
-            for (i = 0; i < std::ssize(sel); ++i)
-                tripletList.push_back(T(i, i, raw.cals[sel[i]]));
-            cal = Eigen::SparseMatrix<double>(sel.size(), sel.size());
-            cal.setFromTriplets(tripletList.begin(), tripletList.end());
-        } else {
-            if (!projAvailable) {
-                for (i = 0; i < std::ssize(sel); ++i)
-                    selVect.row(i) = Eigen::Map<const Eigen::MatrixXd>(raw.comp.data.data.data_handle(), static_cast<Eigen::Index>(raw.comp.data.data.extent(0)), static_cast<Eigen::Index>(raw.comp.data.data.extent(1))).block(sel[i], 0, 1, nchan);
-                mult_full = selVect * cal;
-            } else if (raw.comp.kind == -1) {
-                for (i = 0; i < std::ssize(sel); ++i)
-                    selVect.row(i) = Eigen::Map<const Eigen::MatrixXd>(raw.proj.data_handle(), static_cast<Eigen::Index>(raw.proj.extent(0)), static_cast<Eigen::Index>(raw.proj.extent(1))).block(sel[i], 0, 1, nchan);
-
-                mult_full = selVect * cal;
-            } else {
-                for (i = 0; i < std::ssize(sel); ++i)
-                    selVect.row(i) = Eigen::Map<const Eigen::MatrixXd>(raw.proj.data_handle(), static_cast<Eigen::Index>(raw.proj.extent(0)), static_cast<Eigen::Index>(raw.proj.extent(1))).block(sel[i], 0, 1, nchan);
-
-                mult_full = selVect * Eigen::Map<const Eigen::MatrixXd>(raw.comp.data.data.data_handle(), static_cast<Eigen::Index>(raw.comp.data.data.extent(0)), static_cast<Eigen::Index>(raw.comp.data.data.extent(1))) * cal;
-            }
-        }
-    }
-
-    //
-    // Make mult sparse
-    //
-    tripletList.clear();
-    tripletList.reserve(mult_full.rows() * mult_full.cols());
-    for (i = 0; i < mult_full.rows(); ++i)
-        for (k = 0; k < mult_full.cols(); ++k)
-            if (mult_full(i, k) != 0)
-                tripletList.push_back(T(i, k, mult_full(i, k)));
-
-    Eigen::SparseMatrix<double> mult(mult_full.rows(), mult_full.cols());
-    if (tripletList.size() > 0)
-        mult.setFromTriplets(tripletList.begin(), tripletList.end());
-    //    mult.makeCompressed();
-
-    //
-
-    FIFFStream& fid = *this->file;
-    const bool open_here = !fid.is_open();
-    if (open_here && !fid.reopen()) {
-        mne::Log::warning("Cannot open file {}", raw.info.filename);
+    const auto channels = static_cast<std::size_t>(raw.info.nchan);
+    if (raw.cals.size() != channels || std::ranges::any_of(sel, [&](int channel) { return channel < 0 || std::cmp_greater_equal(channel, channels); })) {
+        mne::Log::warning("The calibrations or the selected channels do not fit the {} channels of {}", channels, raw.info.filename);
         return false;
     }
 
-    MatrixXd one;
+    std::vector<int> picks(sel.begin(), sel.end());
+    if (picks.empty()) {
+        picks.resize(channels);
+        std::ranges::iota(picks, 0);
+    }
+    const Matrix<double> op = raw.read_operator(sel);
+    const StoredGains gains(op, raw.cals);
+
+    const OpenForRead open(*this->file);
+    if (!open) {
+        mne::Log::warning("Cannot open file {}", raw.info.filename);
+        return false;
+    }
+    const auto samples = static_cast<std::size_t>(static_cast<std::int64_t>(to) - from + 1);
+    data = Matrix<double>(picks.size(), samples);
+    std::size_t done = 0;
     // A window near the end of a long recording should not traverse all preceding buffers.
-    const auto firstBuffer = std::ranges::lower_bound(rawdir, from, {}, &FIFFRawDir::last);
-    for (auto buffer = firstBuffer; buffer != rawdir.end(); ++buffer) {
-        const auto& thisRawDir = *buffer;
-        //
-        //  Do we need this buffer
-        //
-        if (thisRawDir.last >= from) {
-            // Intersect the inclusive sample ranges before subtracting the buffer origin.
-            const fiff_int_t first_pick = std::max(from, thisRawDir.first) - thisRawDir.first;
-            const fiff_int_t last_pick = std::min(to, thisRawDir.last) - thisRawDir.first;
-            const fiff_int_t picksamp = last_pick - first_pick + 1;
-            if (thisRawDir.ent.kind == -1) {
-                if (do_debug)
-                    mne::Log::debug("S");
-                // A skip can span many buffers; zero only the requested samples.
-                data.middleCols(dest, picksamp).setZero();
+    for (auto buffer = std::ranges::lower_bound(rawdir, from, {}, &FIFFRawDir::last); buffer != rawdir.end() && buffer->first <= to; ++buffer) {
+        // Intersect the inclusive sample ranges before subtracting the buffer origin.
+        const auto first = static_cast<std::size_t>(std::max(from, buffer->first) - buffer->first);
+        const auto count = static_cast<std::size_t>(std::min(to, buffer->last) - buffer->first) - first + 1;
+        const MatrixView<double> out = columns(data, done, count);
+        done += count;
+        if (buffer->ent.kind == -1) {
+            // A skip can span many buffers; zero only the requested samples.
+            std::fill_n(out.data_handle(), out.size(), 0.0);
+            continue;
+        }
+        const auto tag = this->file->read_tag(buffer->ent.pos);
+        if (!tag || tag->kind != FIFF_DATA_BUFFER || tag->type != buffer->ent.type || tag->size() != static_cast<std::size_t>(buffer->ent.size)) {
+            mne::Log::warning("[FIFFRawSource::read_segment] Missing or changed data buffer at {} in {}", buffer->ent.pos, raw.info.filename);
+            return false;
+        }
+        const auto read = [&](const auto* stored) {
+            stored += first * channels;
+            if (op.size() == 0) {
+                read_picks(stored, channels, picks, raw.cals, out);
             } else {
-                const auto t_pTag = fid.read_tag(thisRawDir.ent.pos);
-                if (!t_pTag || t_pTag->kind != FIFF_DATA_BUFFER || t_pTag->type != thisRawDir.ent.type || t_pTag->size() != static_cast<std::size_t>(thisRawDir.ent.size)) {
-                    mne::Log::warning("[FIFFRawSource::read_segment] Missing or changed data buffer at {} in {}", thisRawDir.ent.pos, raw.info.filename);
-                    if (open_here)
-                        fid.close();
-                    return false;
-                }
-                //
-                //   Depending on the state of the projection and selection
-                //   we proceed a little bit differently
-                //
-                if (mult.cols() == 0) {
-                    if (std::ssize(sel) == 0) {
-                        if (t_pTag->type == FIFFT_DAU_PACK16)
-                            one = cal * (Map<const MatrixDau16>(t_pTag->to_dau_pack16(), nchan, thisRawDir.nsamp)).cast<double>();
-                        else if (t_pTag->type == FIFFT_INT)
-                            one = cal * (Map<const MatrixXi>(t_pTag->to_int(), nchan, thisRawDir.nsamp)).cast<double>();
-                        else if (t_pTag->type == FIFFT_FLOAT)
-                            one = cal * (Map<const MatrixXf>(t_pTag->to_float(), nchan, thisRawDir.nsamp)).cast<double>();
-                        else if (t_pTag->type == FIFFT_SHORT)
-                            one = cal * (Map<const MatrixShort>(t_pTag->to_short(), nchan, thisRawDir.nsamp)).cast<double>();
-                        else if (t_pTag->type == FIFFT_DOUBLE)
-                            one = cal * Map<const MatrixXd>(t_pTag->to_double(), nchan, thisRawDir.nsamp);
-                        else {
-                            mne::Log::warning("Data Storage Format not known yet [1]!! Type: {}\n", t_pTag->type);
-                            if (open_here)
-                                this->file->close();
-                            return false;
-                        }
-                    } else {
-                        //ToDo find a faster solution for this!! --> make cal and mul sparse like in MATLAB
-                        MatrixXd newData(std::ssize(sel), thisRawDir.nsamp); //ToDo this can be done much faster, without newData
-
-                        if (t_pTag->type == FIFFT_DAU_PACK16) {
-                            MatrixXd tmp_data = (Map<const MatrixDau16>(t_pTag->to_dau_pack16(), nchan, thisRawDir.nsamp)).cast<double>();
-
-                            for (r = 0; r < std::ssize(sel); ++r)
-                                newData.block(r, 0, 1, thisRawDir.nsamp) = tmp_data.block(sel[r], 0, 1, thisRawDir.nsamp);
-                        } else if (t_pTag->type == FIFFT_INT) {
-                            MatrixXd tmp_data = (Map<const MatrixXi>(t_pTag->to_int(), nchan, thisRawDir.nsamp)).cast<double>();
-
-                            for (r = 0; r < std::ssize(sel); ++r)
-                                newData.block(r, 0, 1, thisRawDir.nsamp) = tmp_data.block(sel[r], 0, 1, thisRawDir.nsamp);
-                        } else if (t_pTag->type == FIFFT_FLOAT) {
-                            MatrixXd tmp_data = (Map<const MatrixXf>(t_pTag->to_float(), nchan, thisRawDir.nsamp)).cast<double>();
-
-                            for (r = 0; r < std::ssize(sel); ++r)
-                                newData.block(r, 0, 1, thisRawDir.nsamp) = tmp_data.block(sel[r], 0, 1, thisRawDir.nsamp);
-                        } else if (t_pTag->type == FIFFT_SHORT) {
-                            MatrixXd tmp_data = (Map<const MatrixShort>(t_pTag->to_short(), nchan, thisRawDir.nsamp)).cast<double>();
-
-                            for (r = 0; r < std::ssize(sel); ++r)
-                                newData.block(r, 0, 1, thisRawDir.nsamp) = tmp_data.block(sel[r], 0, 1, thisRawDir.nsamp);
-                        } else if (t_pTag->type == FIFFT_DOUBLE) {
-                            MatrixXd tmp_data = Map<const MatrixXd>(t_pTag->to_double(), nchan, thisRawDir.nsamp);
-
-                            for (r = 0; r < std::ssize(sel); ++r)
-                                newData.block(r, 0, 1, thisRawDir.nsamp) = tmp_data.block(sel[r], 0, 1, thisRawDir.nsamp);
-                        } else {
-                            mne::Log::warning("Data Storage Format not known yet [2]!! Type: {}\n", t_pTag->type);
-                            if (open_here)
-                                this->file->close();
-                            return false;
-                        }
-
-                        one = cal * newData;
-                    }
-                } else {
-                    if (t_pTag->type == FIFFT_DAU_PACK16)
-                        one = mult * (Map<const MatrixDau16>(t_pTag->to_dau_pack16(), nchan, thisRawDir.nsamp)).cast<double>();
-                    else if (t_pTag->type == FIFFT_INT)
-                        one = mult * (Map<const MatrixXi>(t_pTag->to_int(), nchan, thisRawDir.nsamp)).cast<double>();
-                    else if (t_pTag->type == FIFFT_FLOAT)
-                        one = mult * (Map<const MatrixXf>(t_pTag->to_float(), nchan, thisRawDir.nsamp)).cast<double>();
-                    else if (t_pTag->type == FIFFT_SHORT)
-                        one = mult * (Map<const MatrixShort>(t_pTag->to_short(), nchan, thisRawDir.nsamp)).cast<double>();
-                    else if (t_pTag->type == FIFFT_DOUBLE)
-                        one = mult * Map<const MatrixXd>(t_pTag->to_double(), nchan, thisRawDir.nsamp);
-                    else {
-                        mne::Log::warning("Data Storage Format not known yet [3]!! Type: {}\n", t_pTag->type);
-                        if (open_here)
-                            this->file->close();
-                        return false;
-                    }
-                }
-                data.middleCols(dest, picksamp) = one.middleCols(first_pick, picksamp);
+                read_combined(stored, channels, gains, out);
             }
-            dest += picksamp;
-
-            if (do_debug) {
-                if (from > thisRawDir.first)
-                    mne::Log::debug("{}", to < thisRawDir.last ? "M" : "E");
-                else
-                    mne::Log::debug("{}", to < thisRawDir.last ? "B" : "W");
-                mne::Log::debug("first_pick: {}", first_pick);
-                mne::Log::debug("last_pick: {}", last_pick);
-                mne::Log::debug("picksamp: {}", picksamp);
-            }
-        }
-        //
-        //  Done?
-        //
-        if (thisRawDir.last >= to) {
-            break;
+        };
+        switch (tag->type) {
+            case FIFFT_DAU_PACK16:
+                read(tag->to_dau_pack16());
+                break;
+            case FIFFT_SHORT:
+                read(tag->to_short());
+                break;
+            case FIFFT_INT:
+                read(tag->to_int());
+                break;
+            case FIFFT_FLOAT:
+                read(tag->to_float());
+                break;
+            case FIFFT_DOUBLE:
+                read(tag->to_double());
+                break;
+            default:
+                mne::Log::warning("Data buffers of type {} cannot be read", tag->type);
+                return false;
         }
     }
-
-    if (mult.cols() == 0)
-        multSegment = cal;
-    else
-        multSegment = mult;
-
-    if (open_here) {
-        this->file->close();
+    if (done != samples) {
+        mne::Log::warning("{} holds only {} of the {} samples from {} on", raw.info.filename, done, samples, from);
+        return false;
     }
 
-    times = MatrixXd(1, to - from + 1);
-
-    for (i = 0; i < times.cols(); ++i)
-        times(0, i) = static_cast<double>(from + i) / raw.info.sfreq;
-
+    times = raw.sample_times(from, samples);
     return true;
 }
 
@@ -586,11 +503,17 @@ fiff_int_t output_sample_type(const FIFFRawSource* source, int first, int last, 
     return unmodified && !single ? FIFFT_INT : FIFFT_DOUBLE;
 }
 
+/** Whether stored values can be divided by it. */
+bool usable_calibration(double cal)
+{
+    return std::isfinite(cal) && cal != 0.0;
+}
+
 /** Write raw channel counts without narrowing 32-bit trigger labels or double measurements to float. */
-bool write_wide_buffer(FIFFStream& stream, const MatrixXd& data, fiff_int_t type, std::vector<fiff_int_t>& integers)
+bool write_wide_buffer(FIFFStream& stream, const Matrix<double>& data, fiff_int_t type, std::vector<fiff_int_t>& integers)
 {
     const int width = type == FIFFT_INT ? 4 : 8;
-    if (data.size() > std::numeric_limits<fiff_int_t>::max() / width) {
+    if (std::cmp_greater(data.size(), std::numeric_limits<fiff_int_t>::max() / width)) {
         return false;
     }
     const auto count = static_cast<fiff_int_t>(data.size());
@@ -598,7 +521,7 @@ bool write_wide_buffer(FIFFStream& stream, const MatrixXd& data, fiff_int_t type
     if (type == FIFFT_INT) {
         integers.resize(static_cast<std::size_t>(count));
         for (fiff_int_t i = 0; i < count; ++i) {
-            const double value = data.data()[i];
+            const double value = data.data_handle()[i];
             if (!std::isfinite(value) || value < std::numeric_limits<fiff_int_t>::min() || value > std::numeric_limits<fiff_int_t>::max() || value != std::trunc(value)) {
                 return false;
             }
@@ -606,7 +529,7 @@ bool write_wide_buffer(FIFFStream& stream, const MatrixXd& data, fiff_int_t type
         }
         stream.write_int(FIFF_DATA_BUFFER, integers.data(), count);
     } else {
-        stream.write_double(FIFF_DATA_BUFFER, data.data(), count);
+        stream.write_double(FIFF_DATA_BUFFER, data.data_handle(), count);
     }
     return stream.byte_stream().pos() - start == static_cast<std::uint64_t>(FIFFTag::storage_size()) + static_cast<std::uint64_t>(width * count);
 }
@@ -637,7 +560,7 @@ bool mne::write_raw_fif(const std::filesystem::path& path,
 
     const auto* source = fiff_raw_source(raw);
     if (!raw.source || raw.info.nchan <= 0 || raw.info.chs.size() != static_cast<std::size_t>(raw.info.nchan) ||
-        (source && (!source->file || raw.cals.size() != raw.info.nchan))) {
+        (source && (!source->file || raw.cals.size() != raw.info.chs.size()))) {
         mne::Log::warning("[write_raw_fif] Missing source, channels or calibrations.");
         return false;
     }
@@ -665,7 +588,7 @@ bool mne::write_raw_fif(const std::filesystem::path& path,
     if (stored) {
         storage.first_samp = raw.first_samp;
         storage.last_samp = raw.last_samp;
-        storage.cals.setOnes(raw.info.nchan);
+        storage.cals.assign(raw.info.chs.size(), 1.0);
     }
 
     // Adjust sampling frequency for decimation
@@ -674,9 +597,9 @@ bool mne::write_raw_fif(const std::filesystem::path& path,
     }
 
     // Use the standard start_writing_raw pipeline
-    RowVectorXd calsOut;
+    std::vector<double> calsOut;
     auto pStream = FIFFStream::start_writing_raw(path, outInfo, calsOut, picks, type == FIFFT_FLOAT, type);
-    if (!pStream || !calsOut.allFinite() || (calsOut.array() == 0.0).any()) {
+    if (!pStream || !std::ranges::all_of(calsOut, usable_calibration)) {
         mne::Log::warning("[write_raw_fif] Cannot start writing raw file.");
         return false;
     }
@@ -689,27 +612,31 @@ bool mne::write_raw_fif(const std::filesystem::path& path,
     // 64 bits, including the final sample of a recording near the signed FIFF index limit.
     const std::int64_t total = 1 + (static_cast<std::int64_t>(lastSamp) - firstSamp) / decim;
     const std::int64_t blockSize = std::max(1, 2000 / decim);
-    MatrixXd segData, segTimes;
-    Eigen::SparseMatrix<double> mult;
+    Matrix<double> segData;
+    std::vector<double> segTimes;
     std::vector<fiff_int_t> integers;
     for (std::int64_t first = 0; first < total; first += blockSize) {
         const auto count = static_cast<int>(std::min(blockSize, total - first));
         const int samp = static_cast<int>(firstSamp + first * decim);
         const int last = samp + (count - 1) * decim;
-        const bool read = stored ? source->read_segment(storage, segData, segTimes, mult, samp, last, picks, false) : raw.read_raw_segment(segData, segTimes, samp, last, picks);
+        const bool read = stored ? source->read_segment(storage, segData, segTimes, samp, last, picks) : raw.read_raw_segment(segData, segTimes, samp, last, picks);
         if (!read) {
             mne::Log::warning("[write_raw_fif] Error reading data at sample {}", samp);
             return false;
         }
         if (decim > 1) {
-            for (int i = 1; i < count; ++i)
-                segData.col(i) = segData.col(i * decim);
-            segData.conservativeResize(NoChange, count);
+            Matrix<double> kept(segData.extent(0), static_cast<std::size_t>(count));
+            for (std::size_t i = 0; i < kept.extent(1); ++i) {
+                std::ranges::copy(column(segData, i * static_cast<std::size_t>(decim)), column(kept, i).begin());
+            }
+            segData = std::move(kept);
         }
         if (type == FIFFT_DOUBLE && !stored) {
-            segData.array().colwise() /= calsOut.transpose().array();
+            for (std::size_t i = 0; i < segData.extent(1); ++i) {
+                std::ranges::transform(column(segData, i), calsOut, column(segData, i).begin(), std::divides{});
+            }
         }
-        const bool written = type == FIFFT_FLOAT ? pStream->write_raw_buffer(segData, calsOut) : write_wide_buffer(*pStream, segData, type, integers);
+        const bool written = type == FIFFT_FLOAT ? pStream->write_raw_buffer(segData.view(), calsOut) : write_wide_buffer(*pStream, segData, type, integers);
         if (!written) {
             mne::Log::warning("[write_raw_fif] Error writing data at sample {}", samp);
             return false;
@@ -730,29 +657,22 @@ bool mne::write_raw_fif(const std::filesystem::path& path,
 
 //=============================================================================================================
 
-Expected<void> mne::save_raw(const std::filesystem::path& path, const Info& info, int first_samp, const MatrixXd& data, const Annotations& annotations)
+Expected<void> mne::save_raw(const std::filesystem::path& path, const Info& info, int first_samp, MatrixView<const double> data, const Annotations& annotations)
 {
-    if (data.rows() != info.nchan) {
-        return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("save_raw: {} rows of data for {} channels", data.rows(), info.nchan)));
+    if (std::cmp_not_equal(data.extent(0), info.nchan)) {
+        return std::unexpected(Error(ErrorCode::InvalidArgument, std::format("save_raw: {} rows of data for {} channels", data.extent(0), info.nchan)));
     }
-    RowVectorXd cals;
+    std::vector<double> cals;
     std::unique_ptr<FIFFStream> stream = FIFFStream::start_writing_raw(path, info, cals);
     if (!stream) {
         return std::unexpected(Error(ErrorCode::Io, std::format("save_raw: cannot write {}", utf8_from_path(path))));
     }
     stream->write_int(FIFF_FIRST_SAMPLE, &first_samp);
-    if (!cals.allFinite() || (cals.array() == 0.0).any())
+    if (!std::ranges::all_of(cals, usable_calibration))
         return fail(ErrorCode::InvalidArgument, "save_raw: invalid channel calibration");
-    const RowVectorXd inverse = cals.cwiseInverse();
-    constexpr Index block = 2000;
-    for (Index from = 0; from < data.cols(); from += block) {
-        const Index count = std::min(block, data.cols() - from);
-        const MatrixXf buffer = (inverse.transpose().asDiagonal() * data.middleCols(from, count)).cast<float>();
-        if (buffer.size() > std::numeric_limits<fiff_int_t>::max() / 4)
-            return fail(ErrorCode::InvalidArgument, "save_raw: data buffer too large for a FIFF tag");
-        const auto start = stream->byte_stream().pos();
-        stream->write_float(FIFF_DATA_BUFFER, buffer.data(), static_cast<fiff_int_t>(buffer.size()));
-        if (stream->byte_stream().pos() - start != static_cast<std::uint64_t>(FIFFTag::storage_size()) + 4ULL * buffer.size())
+    constexpr std::size_t block = 2000;
+    for (std::size_t from = 0; from < data.extent(1); from += block) {
+        if (!stream->write_raw_buffer(columns(data, from, std::min(block, data.extent(1) - from)), cals))
             return fail(ErrorCode::Io, "save_raw: cannot write samples to {}", utf8_from_path(path));
     }
     stream->finish_writing_raw(&annotations, info.meas_date);

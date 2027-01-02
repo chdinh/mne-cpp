@@ -554,7 +554,7 @@ int main(int argc, char* argv[])
     }
 
     // Write FIFF
-    Eigen::RowVectorXd cals;
+    std::vector<double> cals;
     auto stream = FIFFStream::start_writing_raw(mne::path_from_utf8(outFile), fiffInfo, cals);
     if (!stream) {
         return parser.fail("io", std::format("Cannot open output: {}", outFile));
@@ -563,7 +563,7 @@ int main(int argc, char* argv[])
     const int nSamples = static_cast<int>(data.cols());
     for (int start = 0; start < nSamples;) {
         const int count = std::min(10000, nSamples - start);
-        if (!stream->write_raw_buffer(data.middleCols(start, count)))
+        if (!stream->write_raw_buffer(mne::MatrixView<const double>(data.col(start).data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(count))))
             return parser.fail("io", std::format("Cannot write {} at sample {}.", outFile, start));
         start += count;
     }

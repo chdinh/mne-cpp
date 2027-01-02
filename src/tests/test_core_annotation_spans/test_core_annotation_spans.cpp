@@ -129,9 +129,9 @@ void TestCoreAnnotationSpans::testFiles()
         const JSONArray& wantMin = expected["spans"]["tmin"].to_array();
         const JSONArray& wantMax = expected["spans"]["tmax"].to_array();
         MNE_COMPARE(static_cast<std::size_t>(tmin.size()), wantMin.size());
-        for (std::size_t k = 0; k < wantMin.size() && static_cast<Eigen::Index>(k) < tmin.size(); ++k) {
+        for (std::size_t k = 0; k < wantMin.size() && static_cast<Eigen::Index>(k) < std::ssize(tmin); ++k) {
             const Eigen::Index i = static_cast<Eigen::Index>(k);
-            largest = std::max({largest, std::abs(tmin(i) - wantMin.at(k).to_double()), std::abs(tmax(i) - wantMax.at(k).to_double())});
+            largest = std::max({largest, std::abs(tmin[i] - wantMin.at(k).to_double()), std::abs(tmax[i] - wantMax.at(k).to_double())});
         }
         std::printf("%s: %zu annotations, onsets, durations and spans within %.2e s of MNE-Python\n", name, raw->annotations.size(), largest);
         MNE_VERIFY(largest < TOLERANCE);
@@ -139,9 +139,9 @@ void TestCoreAnnotationSpans::testFiles()
         // before the data clipped to its start, the one after the data to its end at 1202 samples)
         const double end = 1202.0 / static_cast<double>(raw->info.sfreq);
         const std::vector<std::pair<double, double>> placed{{0.0, 0.25}, {0.25, 0.35}, {0.6, 0.6}, {1.0, 1.3}, {1.8, end}};
-        for (std::size_t k = 0; k < placed.size() && static_cast<Eigen::Index>(k) < tmin.size(); ++k) {
-            MNE_VERIFY(std::abs(tmin(static_cast<Eigen::Index>(k)) - placed[k].first) < PLACEMENT_TOLERANCE);
-            MNE_VERIFY(std::abs(tmax(static_cast<Eigen::Index>(k)) - placed[k].second) < PLACEMENT_TOLERANCE);
+        for (std::size_t k = 0; k < placed.size() && static_cast<Eigen::Index>(k) < std::ssize(tmin); ++k) {
+            MNE_VERIFY(std::abs(tmin[k] - placed[k].first) < PLACEMENT_TOLERANCE);
+            MNE_VERIFY(std::abs(tmax[k] - placed[k].second) < PLACEMENT_TOLERANCE);
         }
         ++compared;
     }
@@ -159,7 +159,7 @@ void TestCoreAnnotationSpans::testWithoutAnnotations()
     MNE_COMPARE(raw.get_annotation_spans().first.size(), Eigen::Index{0});
     raw.annotations.append(3.5, 0.25, "BAD");
     const auto [tmin, tmax] = raw.get_annotation_spans();
-    MNE_VERIFY(std::abs(tmin(0) - 0.5) < 1e-12 && std::abs(tmax(0) - 0.75) < 1e-12);
+    MNE_VERIFY(std::abs(tmin[0] - 0.5) < 1e-12 && std::abs(tmax[0] - 0.75) < 1e-12);
 }
 
 //=============================================================================================================

@@ -228,7 +228,8 @@ int main(int argc, char* argv[])
     // Set up the reading parameters
     std::vector<int> vecPicks = pInfo->pick_types(true, false, false);
 
-    MatrixXd matData, matTimes;
+    mne::Matrix<double> matData;
+    std::vector<double> matTimes;
 
     fiff_int_t from, to;
     fiff_int_t first = raw.first_samp;
@@ -291,7 +292,7 @@ int main(int argc, char* argv[])
 
     // order frequencies
     timer = Clock::now();
-    hpiDataUpdater.prepareDataAndProjectors(matData, projectors);
+    hpiDataUpdater.prepareDataAndProjectors(Eigen::Map<const MatrixXd>(matData.data_handle(), static_cast<Index>(matData.extent(0)), static_cast<Index>(matData.extent(1))), projectors);
     const auto& matProjectedData = hpiDataUpdater.getProjectedData();
     const auto& matPreparedProjectors = hpiDataUpdater.getProjectors();
     const auto& matCoilsHead = hpiDataUpdater.getHpiDigitizer();
@@ -323,7 +324,7 @@ int main(int argc, char* argv[])
         }
 
         timer = Clock::now();
-        hpiDataUpdater.prepareDataAndProjectors(matData, projectors);
+        hpiDataUpdater.prepareDataAndProjectors(Eigen::Map<const MatrixXd>(matData.data_handle(), static_cast<Index>(matData.extent(0)), static_cast<Index>(matData.extent(1))), projectors);
         const auto& matProjectedDataLoop = hpiDataUpdater.getProjectedData();
         const auto& matPreparedProjectorsLoop = hpiDataUpdater.getProjectors();
         HPI.fit(matProjectedDataLoop,

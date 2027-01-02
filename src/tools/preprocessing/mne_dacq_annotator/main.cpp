@@ -270,8 +270,8 @@ int main(int argc, char* argv[])
         }
 
         // Read all data for stimulus channel
-        MatrixXd data;
-        MatrixXd times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         std::vector<int> sel(1);
         sel[0] = stimIdx;
 
@@ -281,12 +281,12 @@ int main(int argc, char* argv[])
 
         // Find threshold crossings (rising edges)
         std::vector<EventEntry> events;
-        if (!data.allFinite()) {
+        if (!Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).allFinite()) {
             return parser.fail("format", "Non-finite data on the stimulus channel.");
         }
-        for (int i = 1; i < data.cols(); ++i) {
-            double prev = data(0, i - 1);
-            double curr = data(0, i);
+        for (int i = 1; i < static_cast<Eigen::Index>(data.extent(1)); ++i) {
+            double prev = data[0, i - 1];
+            double curr = data[0, i];
             if (prev < thresh && curr >= thresh) {
                 if (std::round(curr) > std::numeric_limits<int>::max()) {
                     return parser.fail("format", "Stimulus channel value exceeds the event code range.");

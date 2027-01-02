@@ -234,12 +234,12 @@ std::string check_raw(const Raw& raw, const JSONObject& o)
     if (!info.empty()) {
         return info;
     }
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
-    if (!raw.read_raw_segment(data, times) || data.cols() != o["n_times"].to_integer()) {
+    mne::Matrix<double> data;
+    std::vector<double> times;
+    if (!raw.read_raw_segment(data, times) || static_cast<Eigen::Index>(data.extent(1)) != o["n_times"].to_integer()) {
         return "the data cannot be read";
     }
-    if (sha_of(data) != o["data"].to_object()["sha256"].to_string()) {
+    if (sha_of(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)))) != o["data"].to_object()["sha256"].to_string()) {
         return "the data differ";
     }
     SHA256 annotations;

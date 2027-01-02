@@ -129,7 +129,8 @@ void TestHPIFitIntegration::initTestCase()
     fiff_int_t to;
     fiff_int_t first = raw.first_samp;
     fiff_int_t last = raw.last_samp;
-    MatrixXd mData, mTimes;
+    mne::Matrix<double> mData;
+    std::vector<double> mTimes;
 
     float quantum_sec = 0.2f; //read and write in 200 ms junks
     fiff_int_t quantum = ceil(quantum_sec * pInfo->sfreq);
@@ -170,7 +171,7 @@ void TestHPIFitIntegration::initTestCase()
     }
 
     Log::info("Order Frequecies: ...");
-    hpiDataUpdater.prepareDataAndProjectors(mData, mProjectors);
+    hpiDataUpdater.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(mData.data_handle(), static_cast<Eigen::Index>(mData.extent(0)), static_cast<Eigen::Index>(mData.extent(1))), mProjectors);
     const auto& matProjectedData = hpiDataUpdater.getProjectedData();
     const auto& matPreparedProjectors = hpiDataUpdater.getProjectors();
     const auto& matCoilsHead = hpiDataUpdater.getHpiDigitizer();
@@ -195,7 +196,7 @@ void TestHPIFitIntegration::initTestCase()
             Log::warning("error during read_raw_segment\n");
         }
 
-        hpiDataUpdater.prepareDataAndProjectors(mData, mProjectors);
+        hpiDataUpdater.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(mData.data_handle(), static_cast<Eigen::Index>(mData.extent(0)), static_cast<Eigen::Index>(mData.extent(1))), mProjectors);
         const auto& matProjectedDataLoop = hpiDataUpdater.getProjectedData();
         const auto& matPreparedProjectorsLoop = hpiDataUpdater.getProjectors();
         HPI.fit(matProjectedDataLoop,

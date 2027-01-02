@@ -187,10 +187,11 @@ public:
     {
         struct Recording final : RawSource
         {
-            bool read_segment(const Raw&, Eigen::MatrixXd& data, Eigen::MatrixXd&, Eigen::SparseMatrix<double>&,
-                              std::int32_t, std::int32_t, std::span<const int> sel, bool) const override
+            bool read_segment(const Raw&, mne::Matrix<double>& data, std::vector<double>&,
+                              std::int32_t, std::int32_t, std::span<const int> sel) const override
             {
-                data = permuted_evoked().data(sel, Eigen::placeholders::all);
+                const Eigen::MatrixXd values = permuted_evoked().data(sel, Eigen::placeholders::all);
+                data = mne::to_matrix(mne::MatrixView<const double>(values.data(), static_cast<std::size_t>(values.rows()), static_cast<std::size_t>(values.cols())));
                 return true;
             }
         };

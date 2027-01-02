@@ -171,18 +171,18 @@ void TestEngineSetup::initTestCase()
     m_path = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
     auto raw = read_raw_fif(m_path);
     MNE_VERIFY2(raw, "the sample data is missing");
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw->read_raw_segment(data, times));
     m_trigger = static_cast<int>(std::distance(raw->info.ch_names.begin(), std::ranges::find(raw->info.ch_names, "STI 014")));
     std::set<int> codes;
-    for (Index t = 1; t < data.cols(); ++t) {
-        if (data(m_trigger, t - 1) < 0.5 && data(m_trigger, t) >= 0.5) {
-            codes.insert(static_cast<int>(std::lround(data(m_trigger, t))));
+    for (Index t = 1; t < static_cast<Eigen::Index>(data.extent(1)); ++t) {
+        if (data[m_trigger, t - 1] < 0.5 && data[m_trigger, t] >= 0.5) {
+            codes.insert(static_cast<int>(std::lround(data[m_trigger, t])));
         }
     }
     m_codes.assign(codes.begin(), codes.end());
-    m_samples = static_cast<std::uint64_t>(data.cols());
+    m_samples = static_cast<std::uint64_t>(static_cast<Eigen::Index>(data.extent(1)));
     MNE_VERIFY(m_codes.size() >= 2);
 }
 

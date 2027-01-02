@@ -144,13 +144,13 @@ bool writeSyntheticRaw(const std::string& sourceFile, const std::string& outFile
     Info info = source.info.pick_info(sel);
     info.bads.clear();
 
-    RowVectorXd cals;
+    std::vector<double> cals;
     auto stream = FIFFStream::start_writing_raw(outFile, info, cals);
     if (!stream)
         return false;
     constexpr int kBuffer = 100;
     for (int first = 0; first < data.cols(); first += kBuffer)
-        stream->write_raw_buffer(data.middleCols(first, std::min<int>(kBuffer, static_cast<int>(data.cols()) - first)), cals);
+        stream->write_raw_buffer(mne::MatrixView<const double>(data.col(first).data(), static_cast<std::size_t>(data.rows()), static_cast<std::size_t>(std::min<int>(kBuffer, static_cast<int>(data.cols()) - first))), cals);
     stream->finish_writing_raw();
     return true;
 }

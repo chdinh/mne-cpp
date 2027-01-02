@@ -96,10 +96,11 @@ MatrixXd readFiff(int fileGrade, int destGrade = -1)
         raw.activate_projections();
         raw.apply_gradient_compensation(destGrade).value();
     }
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (!raw.read_raw_segment(data, times))
         return MatrixXd();
-    return data;
+    return Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
 }
 
 //=============================================================================================================
@@ -210,17 +211,13 @@ void TestMneCtfCompPython::fiffRawDataChangesGrade()
 void TestMneCtfCompPython::fiffRawDataPicksCompensated_data()
 {
     mne::test::add_column<bool>("withProj");
-    mne::test::add_column<bool>("returnMult");
-    mne::test::new_row("compensation") << false << false;
-    mne::test::new_row("compensation and projection") << true << false;
-    mne::test::new_row("compensation, multiplier returned") << false << true;
-    mne::test::new_row("compensation and projection, multiplier returned") << true << true;
+    mne::test::new_row("compensation") << false;
+    mne::test::new_row("compensation and projection") << true;
 }
 
 void TestMneCtfCompPython::fiffRawDataPicksCompensated()
 {
     MNE_FETCH(bool, withProj);
-    MNE_FETCH(bool, returnMult);
 
     Raw raw = read_raw_fif(fixture(3)).value();
     raw.activate_projections();
@@ -240,21 +237,21 @@ void TestMneCtfCompPython::fiffRawDataPicksCompensated()
 
     std::vector<int> sel(5);
     sel = {0, 3, 6, 10, 20};
-    MatrixXd data, times;
-    Eigen::SparseMatrix<double> mult;
-    if (returnMult)
-        MNE_VERIFY(raw.read_raw_segment(data, times, mult, -1, -1, sel));
-    else
-        MNE_VERIFY(raw.read_raw_segment(data, times, -1, -1, sel));
-    MNE_COMPARE(data.rows(), sel.size());
-    MNE_COMPARE(data.cols(), kNSamp);
+    mne::Matrix<double> data;
+    std::vector<double> times;
+    MNE_VERIFY(raw.read_raw_segment(data, times, -1, -1, sel));
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(0)), sel.size());
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), kNSamp);
     MatrixXd picked(sel.size(), kNSamp);
     for (int i = 0; i < std::ssize(sel); ++i)
         picked.row(i) = expected.row(sel[i]);
-    const double err = relError(data, picked, picked);
+    const double err = relError(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), picked, picked);
     MNE_VERIFY2(err < 1e-6, std::format("{}", err));
-    if (returnMult)
-        MNE_COMPARE(mult.rows(), sel.size());
+    // The operator is what reading applied to the samples in the grade they are stored in
+    mne::Matrix<double> stored;
+    Raw asStored = read_raw_fif(fixture(3)).value();
+    MNE_VERIFY(asStored.read_raw_segment(stored, times));
+    MNE_VERIFY(mne::is_approx(raw.read_operator(sel) * stored, data, 1e-12));
 }
 
 //=============================================================================================================

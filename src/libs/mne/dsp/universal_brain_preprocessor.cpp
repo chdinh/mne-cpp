@@ -422,15 +422,16 @@ Expected<UniversalBrainRecording> UniversalBrainPreprocessor::prepareSegment(con
     if (!features) {
         return std::unexpected(features.error());
     }
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     const std::span<const int> selection(selected);
     if (!raw.read_raw_segment(data, times, static_cast<int>(begin), static_cast<int>(end - 1), selection) ||
-        data.rows() != std::ssize(selected) || data.cols() != end - begin || !data.allFinite()) {
+        static_cast<Eigen::Index>(data.extent(0)) != std::ssize(selected) || static_cast<Eigen::Index>(data.extent(1)) != end - begin || !Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).allFinite()) {
         return fail(ErrorCode::Io, "Cannot read a complete, finite UBM interval [{}, {})", begin, end);
     }
     std::vector<Index> rows(selected.size());
     std::iota(rows.begin(), rows.end(), Index{0});
-    auto recording = process_rows(m_settings, m_device, data, rows, rate, calibration);
+    auto recording = process_rows(m_settings, m_device, Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), rows, rate, calibration);
     if (!recording) {
         return recording;
     }

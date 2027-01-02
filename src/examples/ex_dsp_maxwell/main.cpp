@@ -255,15 +255,15 @@ int main(int argc, char* argv[])
                  std::format("reconstruct_proj through the internal moments up to order 3 as forward solution: {} MEG channels, error {:.3g}", rebuiltByForward ? rebuiltByForward->size() : 0, forwardError));
 
     // The recording itself: the noisy channel of the sample data
-    MatrixXd recording;
-    MatrixXd times;
+    mne::Matrix<double> recording;
+    std::vector<double> times;
     ok &= expect(raw.read_raw_segment(recording, times), "read the recording");
     //! [bad_channels_maxwell_usage]
     Info unmarked = info;
     unmarked.bads.clear();              // search all MEG channels, as the MNE-Python tutorial
     BadChannelsMaxwellParams badParams; // 40 Hz low-pass, 5 s chunks, z-score limit 7
     badParams.min_count = 1;            // the recording is shorter than five chunks
-    const Expected<BadChannelsMaxwell> bads = BadChannelsMaxwell::find(recording, unmarked, badParams);
+    const Expected<BadChannelsMaxwell> bads = BadChannelsMaxwell::find(Eigen::Map<const Eigen::MatrixXd>(recording.data_handle(), static_cast<Eigen::Index>(recording.extent(0)), static_cast<Eigen::Index>(recording.extent(1))), unmarked, badParams);
     //! [bad_channels_maxwell_usage]
     ok &= expect(bads && std::ranges::contains(bads->noisy, std::string("MEG 2443")),
                  bads ? std::format("find_bad_channels_maxwell: noisy {}, flat {}", mne::join(bads->noisy, ", "), mne::join(bads->flat, ", ")) : std::string(bads.error().what()));
@@ -297,8 +297,8 @@ int main(int argc, char* argv[])
     moving[2].rotation = moving[0].rotation * Eigen::Quaterniond(Eigen::AngleAxisd(10.0 * EIGEN_PI / 180.0, Eigen::Vector3d::UnitZ()));
     AnnotateMovementParams limits;
     limits.rotation_velocity_limit = 5.0; // degrees per s
-    const Expected<Annotations> movement = annotate_movement(moving, info.sfreq, raw.first_samp, recording.cols(), devHead, Eigen::MatrixX3d(), limits);
-    const Expected<Eigen::Matrix4d> average = compute_average_dev_head_t(moving, info.sfreq, raw.first_samp, recording.cols());
+    const Expected<Annotations> movement = annotate_movement(moving, info.sfreq, raw.first_samp, static_cast<Eigen::Index>(recording.extent(1)), devHead, Eigen::MatrixX3d(), limits);
+    const Expected<Eigen::Matrix4d> average = compute_average_dev_head_t(moving, info.sfreq, raw.first_samp, static_cast<Eigen::Index>(recording.extent(1)));
     const HeadPositionTransforms transforms = head_pos_to_trans_rot_t(moving);
     //! [annotate_movement_usage]
     const bool turned = transforms.rotation.size() == 3 && transforms.rotation[2].isApprox(moving[2].rotation.toRotationMatrix(), 1e-12);
@@ -347,19 +347,19 @@ int main(int argc, char* argv[])
     if (!std::ranges::contains(marked.bads, std::string("MEG 2443"))) {
         marked.bads.push_back("MEG 2443");
     }
-    const Expected<MatrixXd> sss = maxwell_filter(marked, recording, MaxwellFilterParams());
+    const Expected<MatrixXd> sss = maxwell_filter(marked, Eigen::Map<const Eigen::MatrixXd>(recording.data_handle(), static_cast<Eigen::Index>(recording.extent(0)), static_cast<Eigen::Index>(recording.extent(1))), MaxwellFilterParams());
     ok &= expect(sss.has_value(), "maxwell_filter of the recording");
     if (!sss) {
         return EXIT_FAILURE;
     }
-    const Index samples = std::min<Index>(recording.cols(), static_cast<Index>(2.0 * info.sfreq));
+    const Index samples = std::min<Index>(static_cast<Eigen::Index>(recording.extent(1)), static_cast<Index>(2.0 * info.sfreq));
     const std::vector<std::string> shown{"MEG 0113", "MEG 0112", "MEG 0111", "MEG 1331", "MEG 2442", "MEG 2443", "MEG 2441", "MEG 1711"};
     MatrixXd shownRecording(static_cast<Index>(shown.size()), samples);
     MatrixXd shownSss(static_cast<Index>(shown.size()), samples);
     std::vector<viz::TraceBuffer::ChannelSpec> channels;
     for (std::size_t row = 0; row < shown.size(); ++row) {
         const int channel = info.channelIndex(shown[row]);
-        shownRecording.row(static_cast<Index>(row)) = recording.row(channel).head(samples);
+        shownRecording.row(static_cast<Index>(row)) = Eigen::Map<const Eigen::MatrixXd>(recording.data_handle(), static_cast<Eigen::Index>(recording.extent(0)), static_cast<Eigen::Index>(recording.extent(1))).row(channel).head(samples);
         shownSss.row(static_cast<Index>(row)) = sss->row(channel).head(samples);
         const RowVectorXd centred = shownSss.row(static_cast<Index>(row)).array() - shownSss.row(static_cast<Index>(row)).mean();
         viz::TraceBuffer::ChannelSpec spec;

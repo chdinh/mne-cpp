@@ -183,13 +183,13 @@ int main(int argc, char* argv[])
 
     //! [read_raw_usage]
     const mne::Expected<mne::Raw> edfRaw = mne::read_raw(BIDSPath(root, "02", "01", "rest", "eeg", "eeg", ".edf").file_path()); // reader chosen from the extension
-    MatrixXd edfSamples;
-    MatrixXd edfSampleTimes;
+    mne::Matrix<double> edfSamples;
+    std::vector<double> edfSampleTimes;
     const bool edfRead = edfRaw && edfRaw->read_raw_segment(edfSamples, edfSampleTimes, 0, 200); // samples 0..200, in volts
     //! [read_raw_usage]
     // mne.io.read_raw(...).get_data(stop=201): the same samples as the reader, data[3, 200] = 0.1757724
-    ok &= expect(edfRead && edfRaw->info.nchan == 25 && edfSamples.cols() == 201 && near(edfSamples(3, 200), 0.17577240650034331, 1e-5) && edfSampleTimes(0, 200) == 200.0 / 128.0,
-                 std::format("read_raw: {} channels, (3,200) = {:.8g} V match mne", edfRaw ? edfRaw->info.nchan : 0, edfRead ? edfSamples(3, 200) : 0.0));
+    ok &= expect(edfRead && edfRaw->info.nchan == 25 && static_cast<Eigen::Index>(edfSamples.extent(1)) == 201 && near(edfSamples[3, 200], 0.17577240650034331, 1e-5) && edfSampleTimes[200] == 200.0 / 128.0,
+                 std::format("read_raw: {} channels, (3,200) = {:.8g} V match mne", edfRaw ? edfRaw->info.nchan : 0, edfRead ? edfSamples[3, 200] : 0.0));
 
     //! [bids_raw_data_read]
     BIDSRawData data = BIDSRawData::read(ieeg); // raw data plus channels, events, electrodes and sidecar metadata

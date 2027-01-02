@@ -48,7 +48,7 @@ namespace
 
 MatrixView<const double> epoch_samples(const EpochData& epoch)
 {
-    return MatrixView<const double>{epoch.data.data(), static_cast<std::size_t>(epoch.data.rows()), static_cast<std::size_t>(epoch.data.cols())};
+    return MatrixView<const double>{epoch.data.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(epoch.data.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(epoch.data.extent(1)))};
 }
 
 bool finite_samples(MatrixView<const double> samples)
@@ -259,7 +259,7 @@ std::vector<EpochData> Xdawn::denoiseEpochs(std::vector<EpochData> epochs, int n
             Log::warning("Xdawn::denoiseEpochs: incompatible channel count or nonfinite samples.");
             return {};
         }
-        std::copy_n(clean.data_handle(), clean.size(), epoch.data.data());
+        std::copy_n(clean.data_handle(), clean.size(), epoch.data.data_handle());
     }
     return epochs;
 }

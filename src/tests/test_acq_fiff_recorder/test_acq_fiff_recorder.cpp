@@ -809,15 +809,16 @@ void TestFIFFRecorder::recordsNativeFormats()
     const std::chrono::sys_time<std::chrono::microseconds> zero{std::chrono::seconds(raw.info.meas_date[0]) + std::chrono::microseconds(raw.info.meas_date[1])};
     const auto start = zero + std::chrono::microseconds(std::llround(static_cast<double>(first) * 1e6 / kSfreq));
     MNE_VERIFY(before <= start && start <= after);
-    Eigen::MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(data, times));
     const std::size_t out = static_cast<std::size_t>(raw.info.nchan);
     MNE_COMPARE(out, static_cast<std::size_t>(r.chNames.size()));
     for (std::size_t s = 0; s < samples; ++s) {
         for (std::size_t c = 0; c < out; ++c) {
-            const double expected = r.stored[s * out + c] * raw.cals(static_cast<Eigen::Index>(c));
-            if (data(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)) != expected) {
-                MNE_FAIL(std::format("sample {} channel {}: {} != {}", s, c, data(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)), expected));
+            const double expected = r.stored[s * out + c] * raw.cals[static_cast<Eigen::Index>(c)];
+            if (data[static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)] != expected) {
+                MNE_FAIL(std::format("sample {} channel {}: {} != {}", s, c, (data[static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)]), expected));
             }
         }
     }
@@ -865,9 +866,10 @@ void TestFIFFRecorder::recordsLostSamplesAsSkips()
 
     // Every sample is either the produced value or a zero inside a BAD_ACQ_SKIP annotation.
     Raw raw = read_raw_fif(path).value();
-    Eigen::MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(data, times));
-    MNE_COMPARE(data.cols(), static_cast<Eigen::Index>(samples));
+    MNE_COMPARE(static_cast<Eigen::Index>(data.extent(1)), static_cast<Eigen::Index>(samples));
     FIFFStream stream(path);
     MNE_VERIFY(stream.open());
     Annotations annotations;
@@ -892,8 +894,8 @@ void TestFIFFRecorder::recordsLostSamplesAsSkips()
         for (std::size_t c = 0; c < 8; ++c) {
             const double value = skipped[s] ? 0.0 : sampleValue(info.format, s, c);
             stored[s * 9 + c] = value;
-            if (data(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)) !=
-                value * raw.cals(static_cast<Eigen::Index>(c))) {
+            if (data[static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)] !=
+                value * raw.cals[static_cast<Eigen::Index>(c)]) {
                 MNE_FAIL(std::format("sample {} channel {}", s, c));
             }
         }
@@ -1068,7 +1070,8 @@ void TestFIFFRecorder::survivesSigkill()
     const auto samples = static_cast<std::uint64_t>(raw.last_samp) + 1;
     MNE_VERIFY2(samples >= flushed, std::format("{} < {}", samples, flushed));
     MNE_COMPARE(samples % 100, std::uint64_t(0));
-    Eigen::MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(data, times));
     Recorded r;
     r.format = SampleFormat::Int16;
@@ -1083,13 +1086,13 @@ void TestFIFFRecorder::survivesSigkill()
     for (std::size_t s = 0; s < n; ++s) {
         for (std::size_t c = 0; c < 4; ++c) {
             r.stored[s * 5 + c] = sampleValue(SampleFormat::Int16, s, c);
-            if (data(static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)) !=
-                r.stored[s * 5 + c] * raw.cals(static_cast<Eigen::Index>(c))) {
+            if (data[static_cast<Eigen::Index>(c), static_cast<Eigen::Index>(s)] !=
+                r.stored[s * 5 + c] * raw.cals[static_cast<Eigen::Index>(c)]) {
                 MNE_FAIL(std::format("sample {} channel {}", s, c));
             }
         }
         r.stored[s * 5 + 4] = stim[s];
-        MNE_COMPARE(data(4, static_cast<Eigen::Index>(s)), stim[s]);
+        MNE_COMPARE((data[4, static_cast<Eigen::Index>(s)]), stim[s]);
     }
     for (int c = 0; c < 4; ++c) {
         r.chNames.push_back(std::format("EEG {}", c + 1));

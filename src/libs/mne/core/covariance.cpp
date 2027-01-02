@@ -472,12 +472,12 @@ std::vector<std::vector<MatrixXd>> accepted_epochs(const Raw& raw, MatrixView<co
         if (epochStart < raw.first_samp || epochEnd > raw.last_samp)
             continue;
 
-        MatrixXd epochData;
-        MatrixXd epochTimes;
+        mne::Matrix<double> epochData;
+        std::vector<double> epochTimes;
         if (!raw.read_raw_segment(epochData, epochTimes, epochStart, epochEnd))
             continue;
         std::string reason;
-        const MatrixView<const double> epoch(epochData.data(), epochData.rows(), epochData.cols());
+        const MatrixView<const double> epoch(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1)));
         if (rej && !EvokedSet::checkArtifacts(epoch, raw.info, raw.info.bads, *rej, reason)) {
             Log::info("[Covariance::compute_from_epochs] Rejected epoch at {} {}", evSample, reason);
             continue;
@@ -486,17 +486,17 @@ std::vector<std::vector<MatrixXd>> accepted_epochs(const Raw& raw, MatrixView<co
         // Baseline subtraction
         if (def.doBaseline) {
             int bminIdx = std::max(0, static_cast<int>(std::round(def.bmin * sfreq)) - minSamp);
-            int bmaxIdx = std::min(static_cast<int>(epochData.cols()) - 1, static_cast<int>(std::round(def.bmax * sfreq)) - minSamp);
+            int bmaxIdx = std::min(static_cast<int>(static_cast<Eigen::Index>(epochData.extent(1))) - 1, static_cast<int>(std::round(def.bmax * sfreq)) - minSamp);
             if (bmaxIdx >= bminIdx) {
                 int nBase = bmaxIdx - bminIdx + 1;
                 for (int c = 0; c < raw.info.nchan; ++c) {
-                    double baseVal = epochData.row(c).segment(bminIdx, nBase).mean();
-                    epochData.row(c).array() -= baseVal;
+                    double baseVal = Eigen::Map<const Eigen::MatrixXd>(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1))).row(c).segment(bminIdx, nBase).mean();
+                    Eigen::Map<Eigen::MatrixXd>(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1))).row(c).array() -= baseVal;
                 }
             }
         }
 
-        epochs[iCode].push_back(epochData);
+        epochs[iCode].emplace_back(Eigen::Map<const Eigen::MatrixXd>(epochData.data_handle(), static_cast<Eigen::Index>(epochData.extent(0)), static_cast<Eigen::Index>(epochData.extent(1))));
     }
     return epochs;
 }

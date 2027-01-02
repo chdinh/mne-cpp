@@ -175,13 +175,13 @@ std::string check_session(const std::filesystem::path& path, const JSONObject& o
     if (reader.subject().id != subject["his_id"].to_string() || reader.subject().firstName != subject["first_name"].to_string() || reader.subject().lastName != subject["last_name"].to_string()) {
         return "the subject differs";
     }
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
-    if (!raw->read_raw_segment(data, times) || data.cols() != o["n_times"].to_integer()) {
+    mne::Matrix<double> data;
+    std::vector<double> times;
+    if (!raw->read_raw_segment(data, times) || static_cast<Eigen::Index>(data.extent(1)) != o["n_times"].to_integer()) {
         return "the data cannot be read";
     }
     for (std::size_t c = 0; c < names.size(); ++c) {
-        const std::vector<double> native = reader.readNativeSamples(static_cast<int>(c), 0, static_cast<long>(data.cols()));
+        const std::vector<double> native = reader.readNativeSamples(static_cast<int>(c), 0, static_cast<long>(static_cast<Eigen::Index>(data.extent(1))));
         if (nativeValues) {
             const JSONArray& expected = o["native"][c].to_array();
             for (std::size_t s = 0; s < expected.size(); ++s) {
@@ -194,9 +194,9 @@ std::string check_session(const std::filesystem::path& path, const JSONObject& o
         }
         // the values in V: the native samples times cal, MNE-Python's bit for bit where its cal is the same
         const double cal = o["cal"][c].to_double();
-        std::vector<double> row(static_cast<std::size_t>(data.cols()));
-        for (Eigen::Index s = 0; s < data.cols(); ++s) {
-            row[static_cast<std::size_t>(s)] = data(static_cast<Eigen::Index>(c), s);
+        std::vector<double> row(static_cast<std::size_t>(static_cast<Eigen::Index>(data.extent(1))));
+        for (Eigen::Index s = 0; s < static_cast<Eigen::Index>(data.extent(1)); ++s) {
+            row[static_cast<std::size_t>(s)] = data[static_cast<Eigen::Index>(c), s];
             if (!(row[static_cast<std::size_t>(s)] == native[static_cast<std::size_t>(s)] * cal || (std::isnan(row[static_cast<std::size_t>(s)]) && std::isnan(native[static_cast<std::size_t>(s)])))) {
                 return std::format("sample {} of {} is not its native value times cal", s, names[c].to_string());
             }

@@ -511,8 +511,8 @@ Expected<EpochsFile> read_continuous(const BIDSPath& bidsPath, const JSONObject&
     out.tmax = out.times.view().back();
     for (std::size_t e = 0; e < onsets.size(); ++e) {
         const auto first = static_cast<std::int32_t>(raw->first_samp + onsets[e]);
-        Eigen::MatrixXd data;
-        Eigen::MatrixXd times;
+        mne::Matrix<double> data;
+        std::vector<double> times;
         if (!raw->read_raw_segment(data, times, first, first + static_cast<std::int32_t>(perTrial) - 1)) {
             return std::unexpected(Error(ErrorCode::Io, std::format("cannot read trial {} of {}", e, utf8_from_path(bidsPath.file_path().filename()))));
         }

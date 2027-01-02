@@ -93,8 +93,8 @@ public:
         std::ranges::sort(m_gaps);
     }
 
-    bool read_segment(const Raw& raw, MatrixXd& data, MatrixXd& times, Eigen::SparseMatrix<double>& multSegment,
-                      std::int32_t from, std::int32_t to, std::span<const int> sel, bool do_debug) const override
+    bool read_segment(const Raw& raw, mne::Matrix<double>& data, std::vector<double>& times,
+                      std::int32_t from, std::int32_t to, std::span<const int> sel) const override
     {
         from = from == -1 ? raw.first_samp : std::max(from, raw.first_samp);
         to = to == -1 ? raw.last_samp : std::min(to, raw.last_samp);
@@ -103,12 +103,13 @@ public:
         const std::int64_t margin = m_filter.fir.size() / 2;
         const auto lo = static_cast<std::int32_t>(std::max<std::int64_t>(raw.first_samp, from - margin));
         const auto hi = static_cast<std::int32_t>(std::min<std::int64_t>(raw.last_samp, to + margin));
-        MatrixXd padded, time;
-        if (!m_source->read_segment(raw, padded, time, multSegment, lo, hi, sel, do_debug))
+        mne::Matrix<double> padded;
+        std::vector<double> time;
+        if (!m_source->read_segment(raw, padded, time, lo, hi, sel))
             return false;
 
         std::vector<Index> rows;
-        for (Index row = 0; row < padded.rows(); ++row) {
+        for (Index row = 0; std::cmp_less(row, padded.extent(0)); ++row) {
             const int kind = raw.info.chs[sel.size() ? sel[row] : row].kind;
             if (kind == FIFFV_MEG_CH || kind == FIFFV_EEG_CH)
                 rows.push_back(row);
@@ -124,11 +125,11 @@ public:
                 mne::Matrix<double> selected(count, width);
                 for (Index t = 0; t < width; ++t)
                     for (Index i = 0; i < count; ++i)
-                        selected[i, t] = padded(rows[first + i], start + t);
+                        selected[i, t] = padded[rows[first + i], start + t];
                 const auto filtered = apply_filter(m_filter, selected);
                 for (Index t = 0; t < width; ++t)
                     for (Index i = 0; i < count; ++i)
-                        padded(rows[first + i], start + t) = filtered[i, t];
+                        padded[rows[first + i], start + t] = filtered[i, t];
             }
         };
         Index start = 0;
@@ -138,9 +139,9 @@ public:
             filterSpan(start, static_cast<Index>(onset - lo));
             start = std::max<Index>(start, static_cast<Index>(end - lo));
         }
-        filterSpan(start, padded.cols());
-        data = padded.middleCols(from - lo, to - from + 1);
-        times = time.middleCols(from - lo, to - from + 1);
+        filterSpan(start, static_cast<Index>(padded.extent(1)));
+        data = mne::to_matrix(mne::columns(padded, static_cast<std::size_t>(from - lo), static_cast<std::size_t>(to - from + 1)));
+        times = raw.sample_times(from, data.extent(1));
         return true;
     }
 
@@ -165,14 +166,15 @@ Expected<std::vector<std::filesystem::path>> write_raw_parts(const std::filesyst
     options.bufferSamples = static_cast<std::size_t>(block);
     if (auto begun = writer.begin(path, info, options); !begun)
         return std::unexpected(begun.error());
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     for (std::int64_t offset = 0; offset < total; offset += block) {
         const auto count = std::min(total - offset, block);
         const auto from = static_cast<std::int32_t>(raw.first_samp + offset * decim);
         const auto to = static_cast<std::int32_t>(from + (count - 1) * decim);
         if (!raw.read_raw_segment(data, times, from, to))
             return fail(ErrorCode::Io, "cannot read input samples {} to {}", from, to);
-        const RawBlockView samples(data.data(), data.rows(), static_cast<Index>(count), 1, data.rows() * decim, RawBlockUnits::Physical);
+        const RawBlockView samples(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Index>(count), 1, static_cast<Eigen::Index>(data.extent(0)) * decim, RawBlockUnits::Physical);
         if (auto written = writer.append(0, samples); !written)
             return std::unexpected(written.error());
     }

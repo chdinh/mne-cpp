@@ -201,14 +201,14 @@ int main()
 
     //! [extract_epochs_usage]
     constexpr double kTmin = -0.1;
-    const std::vector<EpochData> epochs = Epochs::extractEpochs(raw, events, kSFreq, kTmin, 0.4, std::pair(kTmin, 0.0), 0.0, codes);
+    const std::vector<EpochData> epochs = Epochs::extractEpochs(mne::MatrixView<const double>(raw.data(), static_cast<std::size_t>(raw.rows()), static_cast<std::size_t>(raw.cols())), events, kSFreq, kTmin, 0.4, std::pair(kTmin, 0.0), 0.0, codes);
     std::vector<EpochData> targets;
     for (const EpochData& epoch : epochs) {
         if (epoch.event == 1) {
             targets.push_back(epoch);
         }
     }
-    const MatrixXd evoked = Epochs::averageData(Epochs::rejectMarked(targets));
+    const MatrixXd evoked = Eigen::Map<const Eigen::MatrixXd>(Epochs::averageData(Epochs::rejectMarked(targets)).data_handle(), static_cast<Eigen::Index>(Epochs::averageData(Epochs::rejectMarked(targets)).extent(0)), static_cast<Eigen::Index>(Epochs::averageData(Epochs::rejectMarked(targets)).extent(1)));
     //! [extract_epochs_usage]
     // Samples 25 + 25 after the event, i.e. 50 samples after the epoch start at -0.1 s (25 samples)
     ok &= expect(epochs.size() == 40 && evoked.cols() == 126 && std::fabs(evoked(0, 25 + 50) - 2.0) < 0.15 && std::fabs(evoked(3, 25 + 50)) < 0.15,
@@ -221,7 +221,7 @@ int main()
         return EXIT_FAILURE;
     }
     const auto& samples = epochs.front().data;
-    const MatrixView<const double> trial(samples.data(), static_cast<std::size_t>(samples.rows()), static_cast<std::size_t>(samples.cols()));
+    const MatrixView<const double> trial(samples.data_handle(), static_cast<std::size_t>(static_cast<Eigen::Index>(samples.extent(0))), static_cast<std::size_t>(static_cast<Eigen::Index>(samples.extent(1))));
     const auto component = xdawn.apply(trial);
     //! [xdawn_fit]
     std::vector<double> pattern(xdawn.matPatterns.extent(0));

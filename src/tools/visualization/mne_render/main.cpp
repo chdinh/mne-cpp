@@ -184,9 +184,9 @@ int render_raw(const CommandLineParser& parser, const std::string& outFile, int 
         return parser.fail("usage", "Choose a shorter --duration.");
     const int last = first + (static_cast<int>(count) - 1);
 
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
-    if (!raw.read_raw_segment(data, times, first, last) || !data.allFinite()) {
+    mne::Matrix<double> data;
+    std::vector<double> times;
+    if (!raw.read_raw_segment(data, times, first, last) || !Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).allFinite()) {
         return parser.fail("format", std::format("Cannot read samples {} to {} of {}", first, last, rawFile));
     }
 
@@ -197,11 +197,11 @@ int render_raw(const CommandLineParser& parser, const std::string& outFile, int 
         specs.push_back(channel_spec(raw.info.chs[static_cast<std::size_t>(ch)], name, std::ranges::contains(raw.info.bads, name)));
     }
     if (parser.is_set("autoscale")) {
-        autoscale(specs, data);
+        autoscale(specs, Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))));
     }
     buffer.set_channels(std::move(specs));
     buffer.set_sample_rate(static_cast<float>(sfreq));
-    buffer.set_data(data, first);
+    buffer.set_data(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), first);
 
     TraceView view;
     view.set_source(&buffer);

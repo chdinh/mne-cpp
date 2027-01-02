@@ -120,12 +120,12 @@ void TestEpochs::testFixedLengthMatchesMnePython()
     MatrixXd x(2, n);
     x.row(0) = RowVectorXd::LinSpaced(n, 0.0, n - 1.0);
     x.row(1) = -x.row(0);
-    const std::vector<EpochData> epochs = Epochs::makeFixedLengthEpochs(x, sfreq, duration, overlap);
+    const std::vector<EpochData> epochs = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(x.data(), static_cast<std::size_t>(x.rows()), static_cast<std::size_t>(x.cols())), sfreq, duration, overlap);
     MNE_COMPARE(epochs.size(), starts.size());
     for (int e = 0; e < std::ssize(epochs); ++e) {
-        MNE_COMPARE(epochs[e].data.cols(), Eigen::Index(samples));
-        MNE_COMPARE(epochs[e].data(0, 0), double(starts[e]));
-        MNE_COMPARE(epochs[e].data(1, samples - 1), -double(starts[e] + samples - 1));
+        MNE_COMPARE(static_cast<Eigen::Index>(epochs[e].data.extent(1)), Eigen::Index(samples));
+        MNE_COMPARE((epochs[e].data[0, 0]), double(starts[e]));
+        MNE_COMPARE((epochs[e].data[1, samples - 1]), -double(starts[e] + samples - 1));
     }
     const std::vector<EpochData> both = Epochs::concatenateEpochs({epochs, epochs});
     MNE_COMPARE(both.size(), 2 * starts.size());
@@ -136,15 +136,15 @@ void TestEpochs::testFixedLengthMatchesMnePython()
 
 void TestEpochs::testFixedLengthBasic()
 {
-    auto epochs = Epochs::makeFixedLengthEpochs(m_data, m_sFreq, 2.0);
+    auto epochs = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), m_sFreq, 2.0);
 
     // 10 seconds / 2 second epochs = 5 epochs
     MNE_COMPARE(epochs.size(), 5);
 
     // Each epoch should have 200 samples
     for (const auto& ep : epochs) {
-        MNE_COMPARE(static_cast<int>(ep.data.rows()), m_nCh);
-        MNE_COMPARE(static_cast<int>(ep.data.cols()), 200);
+        MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(ep.data.extent(0))), m_nCh);
+        MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(ep.data.extent(1))), 200);
     }
 }
 
@@ -153,7 +153,7 @@ void TestEpochs::testFixedLengthBasic()
 void TestEpochs::testFixedLengthCount()
 {
     // 10 seconds, 3 second epochs → 3 full epochs, remainder dropped
-    auto epochs = Epochs::makeFixedLengthEpochs(m_data, m_sFreq, 3.0);
+    auto epochs = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), m_sFreq, 3.0);
     MNE_COMPARE(epochs.size(), 3);
 }
 
@@ -163,7 +163,7 @@ void TestEpochs::testFixedLengthOverlap()
 {
     // 10 seconds, 2 second epochs, 1 second overlap → step = 1 second
     // Epochs: 0-2, 1-3, 2-4, 3-5, 4-6, 5-7, 6-8, 7-9, 8-10 = 9 epochs
-    auto epochs = Epochs::makeFixedLengthEpochs(m_data, m_sFreq, 2.0, 1.0);
+    auto epochs = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), m_sFreq, 2.0, 1.0);
     MNE_COMPARE(epochs.size(), 9);
 }
 
@@ -172,7 +172,7 @@ void TestEpochs::testFixedLengthOverlap()
 void TestEpochs::testFixedLengthDropLast()
 {
     // 10 seconds, 3 second epochs, drop last (default)
-    auto epochsDrop = Epochs::makeFixedLengthEpochs(m_data, m_sFreq, 3.0, 0.0, true);
+    auto epochsDrop = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), m_sFreq, 3.0, 0.0, true);
     MNE_COMPARE(epochsDrop.size(), 3);
 }
 
@@ -181,19 +181,19 @@ void TestEpochs::testFixedLengthDropLast()
 void TestEpochs::testFixedLengthKeepLast()
 {
     // 10 seconds, 3 second epochs, keep last
-    auto epochsKeep = Epochs::makeFixedLengthEpochs(m_data, m_sFreq, 3.0, 0.0, false);
+    auto epochsKeep = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), m_sFreq, 3.0, 0.0, false);
     MNE_COMPARE(epochsKeep.size(), 4); // 3 full + 1 partial
 
     // Last epoch should be shorter (100 samples = 1 second)
-    MNE_COMPARE(static_cast<int>(epochsKeep.back().data.cols()), 100);
+    MNE_COMPARE(static_cast<int>(static_cast<Eigen::Index>(epochsKeep.back().data.extent(1))), 100);
 }
 
 //=============================================================================================================
 
 void TestEpochs::testConcatenate()
 {
-    auto set1 = Epochs::makeFixedLengthEpochs(m_data, m_sFreq, 2.0);
-    auto set2 = Epochs::makeFixedLengthEpochs(m_data, m_sFreq, 5.0);
+    auto set1 = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), m_sFreq, 2.0);
+    auto set2 = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), m_sFreq, 5.0);
 
     std::vector<std::vector<EpochData>> sets;
     sets.push_back(set1);
@@ -208,7 +208,7 @@ void TestEpochs::testConcatenate()
 void TestEpochs::testAverage()
 {
     // Create epochs with known values
-    auto epochs = Epochs::makeFixedLengthEpochs(m_data, m_sFreq, 2.0);
+    auto epochs = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), m_sFreq, 2.0);
 
     Evoked evoked = Epochs::averageEpochs(epochs, m_sFreq);
     MNE_COMPARE(static_cast<int>(evoked.data.rows()), m_nCh);
@@ -229,13 +229,13 @@ void TestEpochs::testAverage()
 
 void TestEpochs::testToMatrixList()
 {
-    auto epochs = Epochs::makeFixedLengthEpochs(m_data, m_sFreq, 2.0);
+    auto epochs = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), m_sFreq, 2.0);
     auto matrices = Epochs::toMatrixList(epochs);
 
     MNE_COMPARE(matrices.size(), epochs.size());
     for (int i = 0; i < std::ssize(matrices); ++i) {
-        MNE_COMPARE(matrices[i].rows(), epochs[i].data.rows());
-        MNE_COMPARE(matrices[i].cols(), epochs[i].data.cols());
+        MNE_COMPARE(matrices[i].extent(0), epochs[i].data.extent(0));
+        MNE_COMPARE(matrices[i].extent(1), epochs[i].data.extent(1));
     }
 }
 
@@ -243,7 +243,7 @@ void TestEpochs::testToMatrixList()
 
 void TestEpochs::testTimestamps()
 {
-    auto epochs = Epochs::makeFixedLengthEpochs(m_data, m_sFreq, 2.0);
+    auto epochs = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), m_sFreq, 2.0);
 
     // First epoch: 0.0 to ~1.99
     MNE_VERIFY(std::abs(epochs[0].tmin - 0.0) < 1e-10);
@@ -260,7 +260,7 @@ void TestEpochs::testTimestamps()
 void TestEpochs::testEmptyInput()
 {
     MatrixXd empty;
-    auto epochs = Epochs::makeFixedLengthEpochs(empty, m_sFreq, 2.0);
+    auto epochs = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(empty.data(), static_cast<std::size_t>(empty.rows()), static_cast<std::size_t>(empty.cols())), m_sFreq, 2.0);
     MNE_VERIFY(epochs.empty());
 }
 
@@ -269,15 +269,15 @@ void TestEpochs::testEmptyInput()
 void TestEpochs::testInvalidParams()
 {
     // Zero duration
-    auto e1 = Epochs::makeFixedLengthEpochs(m_data, m_sFreq, 0.0);
+    auto e1 = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), m_sFreq, 0.0);
     MNE_VERIFY(e1.empty());
 
     // Negative sFreq
-    auto e2 = Epochs::makeFixedLengthEpochs(m_data, -1.0, 2.0);
+    auto e2 = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), -1.0, 2.0);
     MNE_VERIFY(e2.empty());
 
     // Overlap >= duration
-    auto e3 = Epochs::makeFixedLengthEpochs(m_data, m_sFreq, 2.0, 3.0);
+    auto e3 = Epochs::makeFixedLengthEpochs(mne::MatrixView<const double>(m_data.data(), static_cast<std::size_t>(m_data.rows()), static_cast<std::size_t>(m_data.cols())), m_sFreq, 2.0, 3.0);
     MNE_VERIFY(e3.empty());
 }
 
@@ -316,9 +316,9 @@ void TestEpochs::testPickedChannels()
 void TestEpochs::testAverageSkipsOtherSizes()
 {
     std::vector<EpochData> epochs(3);
-    epochs[0].data = MatrixXd::Constant(2, 4, 1.0);
-    epochs[1].data = MatrixXd::Constant(2, 3, 50.0); // cannot be averaged with the others
-    epochs[2].data = MatrixXd::Constant(2, 4, 3.0);
+    epochs[0].data = mne::filled_matrix<double>(2, 4, 1.0);
+    epochs[1].data = mne::filled_matrix<double>(2, 3, 50.0); // cannot be averaged with the others
+    epochs[2].data = mne::filled_matrix<double>(2, 4, 3.0);
     const Evoked evoked = Epochs::averageEpochs(epochs, 100.0);
     MNE_COMPARE(evoked.nave, 2);
     MNE_COMPARE(evoked.data, (MatrixXd(MatrixXd::Constant(2, 4, 2.0))));

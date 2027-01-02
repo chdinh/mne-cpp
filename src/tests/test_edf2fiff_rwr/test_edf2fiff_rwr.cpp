@@ -127,7 +127,8 @@ void TestEDF2FIFFRWR::convertMatchesPython()
     MNE_COMPARE(raw.last_samp, 3071);
     MNE_COMPARE(raw.info.nchan, 139);                    // as mne.io.read_raw_edf: the 13 channels sampled lower upsampled to 512 Hz
     MNE_COMPARE(raw.annotations.size(), std::size_t{5}); // the EDF+ annotations: start, type A (3), type B
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(data, times, raw.first_samp, raw.last_samp));
 
     // mne.io.read_raw_edf(test_reduced.edf).get_data(): samples 0, 1000, 3071 and sum |x|
@@ -142,16 +143,16 @@ void TestEDF2FIFFRWR::convertMatchesPython()
         MNE_VERIFY2(k >= 0, name);
         MNE_COMPARE(raw.info.chs[k].kind, kind);
         const double tol = 1e-6 * std::abs(values[3]);
-        MNE_VERIFY2(std::abs(data(k, 0) - values[0]) < tol, name);
-        MNE_VERIFY2(std::abs(data(k, 1000) - values[1]) < tol, name);
-        MNE_VERIFY2(std::abs(data(k, 3071) - values[2]) < tol, name);
-        MNE_VERIFY2(std::abs(data.row(k).cwiseAbs().sum() - values[3]) < 1e-5 * values[3], name);
+        MNE_VERIFY2(std::abs((data[k, 0]) - values[0]) < tol, name);
+        MNE_VERIFY2(std::abs((data[k, 1000]) - values[1]) < tol, name);
+        MNE_VERIFY2(std::abs((data[k, 3071]) - values[2]) < tol, name);
+        MNE_VERIFY2(std::abs(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).row(k).cwiseAbs().sum() - values[3]) < 1e-5 * values[3], name);
     }
 
     // Every channel equals what EDFReader reads (float samples, float FIFF buffers)
     EDFReader reader;
     MNE_VERIFY(reader.open(mne::path_from_utf8(m_sEdf)));
-    MNE_VERIFY(data.isApprox(reader.read_raw_segment(0, 3072).cast<double>()));
+    MNE_VERIFY(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).isApprox(reader.read_raw_segment(0, 3072).cast<double>()));
 
     // Without --fileOut the output goes next to the input
     const std::string copy = mne::utf8_from_path(m_tempDir.file_path("copy.EDF"));

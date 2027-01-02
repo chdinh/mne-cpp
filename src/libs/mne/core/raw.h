@@ -37,18 +37,13 @@
 #include <mne/base/string_utils.h>
 #include <mne/base/error.h>
 #include <mne/math/math_global.h>
-
-//=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-#include <Eigen/SparseCore>
+#include <mne/math/matrix.h>
 
 //=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -86,24 +81,20 @@ public:
      *                         compensator.
      * @param[out] data        The data matrix (channels x samples).
      * @param[out] times       The time values corresponding to the samples.
-     * @param[out] multSegment The multiplication matrix used (compensator, projection, calibration).
      * @param[in] from         First sample to include; -1 for the first sample of the data.
      * @param[in] to           Last sample to include; -1 for the last sample of the data.
      * @param[in] sel          Channel selection; empty for all channels.
-     * @param[in] do_debug     Print diagnostic output while reading.
      *
      * @return Whether the segment could be read.
      *
      * @since 3.0.0
      */
     virtual bool read_segment(const Raw& raw,
-                              Eigen::MatrixXd& data,
-                              Eigen::MatrixXd& times,
-                              Eigen::SparseMatrix<double>& multSegment,
+                              Matrix<double>& data,
+                              std::vector<double>& times,
                               std::int32_t from,
                               std::int32_t to,
-                              std::span<const int> sel,
-                              bool do_debug) const = 0;
+                              std::span<const int> sel) const = 0;
 };
 
 //=============================================================================================================
@@ -112,7 +103,7 @@ public:
  *
  * The source of the file format jumps straight to the samples covering the
  * requested window, decodes them through the channel cals, the compensator
- * and the active projectors and returns a contiguous channel × sample Eigen
+ * and the active projectors and returns a contiguous channel × sample
  * matrix without rescanning the file.
  *
  * Open a recording and pick the MEG channels plus the trigger channel:
@@ -171,38 +162,14 @@ public:
      * @param[in] from       first sample to include. If omitted, defaults to the first sample in data (optional).
      * @param[in] to         last sample to include. If omitted, defaults to the last sample in data (optional).
      * @param[in] sel        channel selection vector (optional).
-     * @param[in] do_debug Print diagnostic output while reading.
      *
      * @return true if succeeded, false otherwise.
      */
-    bool read_raw_segment(Eigen::MatrixXd& data,
-                          Eigen::MatrixXd& times,
+    bool read_raw_segment(Matrix<double>& data,
+                          std::vector<double>& times,
                           std::int32_t from = -1,
                           std::int32_t to = -1,
-                          std::span<const int> sel = {},
-                          bool do_debug = false) const;
-
-    //=========================================================================================================
-    /**
-     * Read a specific raw data segment
-     *
-     * @param[out] data      returns the data matrix (channels x samples).
-     * @param[out] times     returns the time values corresponding to the samples.
-     * @param[out] multSegment used multiplication matrix (compensator,projection,calibration).
-     * @param[in] from       first sample to include. If omitted, defaults to the first sample in data (optional).
-     * @param[in] to         last sample to include. If omitted, defaults to the last sample in data (optional).
-     * @param[in] sel        channel selection vector (optional).
-     * @param[in] do_debug Print diagnostic output while reading.
-     *
-     * @return true if succeeded, false otherwise.
-     */
-    bool read_raw_segment(Eigen::MatrixXd& data,
-                          Eigen::MatrixXd& times,
-                          Eigen::SparseMatrix<double>& multSegment,
-                          std::int32_t from = -1,
-                          std::int32_t to = -1,
-                          std::span<const int> sel = {},
-                          bool do_debug = false) const;
+                          std::span<const int> sel = {}) const;
 
     //=========================================================================================================
     /**
@@ -219,8 +186,8 @@ public:
      *
      * @return true if succeeded, false otherwise.
      */
-    bool read_raw_segment_times(Eigen::MatrixXd& data,
-                                Eigen::MatrixXd& times,
+    bool read_raw_segment_times(Matrix<double>& data,
+                                std::vector<double>& times,
                                 double from,
                                 double to,
                                 std::span<const int> sel = {}) const;
@@ -255,13 +222,37 @@ public:
      *
      * @since 3.0.0
      */
-    std::pair<Eigen::VectorXd, Eigen::VectorXd> get_annotation_spans() const;
+    std::pair<std::vector<double>, std::vector<double>> get_annotation_spans() const;
+
+    //=========================================================================================================
+    /**
+     * The matrix that reading applies to the calibrated samples of all channels: the projector @ref proj times the
+     * compensator @ref comp.
+     *
+     * @param[in] picks   The channels wanted, one row each; empty for all channels.
+     *
+     * @return The operator (picks x channels), or an empty matrix if neither a projector nor a compensator is set.
+     *
+     * @since 3.0.0
+     */
+    Matrix<double> read_operator(std::span<const int> picks = {}) const;
+
+    //=========================================================================================================
+    /**
+     * @param[in] first   A sample number, counted as first_samp is.
+     * @param[in] count   How many samples.
+     *
+     * @return The acquisition times of these samples in seconds, sample number / sfreq.
+     *
+     * @since 3.0.0
+     */
+    std::vector<double> sample_times(std::int32_t first, std::size_t count) const;
 
 public:
     Info info;                         /**< Measurement information. */
     std::int32_t first_samp = -1;      /**< First sample number. */
     std::int32_t last_samp = -1;       /**< Last sample number. */
-    Eigen::RowVectorXd cals;           /**< Calibration values. */
+    std::vector<double> cals;          /**< Stored-to-SI factor of each channel. */
     Matrix<double> proj;               /**< SSP operator to apply to the data. */
     Compensation comp;                 /**< Compensator. */
     std::unique_ptr<RawSource> source; /**< Where read_raw_segment() reads the data from; set by the reader of the file. */

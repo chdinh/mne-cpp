@@ -126,7 +126,7 @@ bool writeFixture(const std::string& path, fiff_int_t type, fiff_int_t lastType 
     info->chs[1].cal = 1e-6F;
     info->meas_date[0] = 1038900000;
     info->meas_date[1] = 654321;
-    Eigen::RowVectorXd cals;
+    std::vector<double> cals;
     auto out = FIFFStream::start_writing_raw(path, *info, cals, {}, false, type);
     if (!out) {
         return false;
@@ -256,11 +256,12 @@ Replayed replay(const std::string& uri, std::uint64_t limit = 0)
 std::vector<double> reference(const std::string& path)
 {
     Raw raw = read_raw_fif(path).value();
-    Eigen::MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (!raw.read_raw_segment(data, times)) {
         return {};
     }
-    return {data.data(), data.data() + data.size()};
+    return {data.data_handle(), data.data_handle() + data.size()};
 }
 
 bool bitEqual(const std::vector<double>& a, const std::vector<double>& b)

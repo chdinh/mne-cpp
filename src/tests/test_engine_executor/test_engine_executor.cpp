@@ -593,17 +593,17 @@ void TestEngineExecutor::initTestCase()
     m_path = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
     auto raw = read_raw_fif(m_path);
     MNE_VERIFY2(raw, "the sample data is missing");
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw->read_raw_segment(data, times));
     m_info = std::make_shared<const Info>(raw->info);
     m_trigger = trigger_row(*m_info);
     MNE_VERIFY(m_trigger >= 0);
-    for (const auto& [code, count] : event_counts(data, m_trigger)) {
+    for (const auto& [code, count] : event_counts(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), m_trigger)) {
         m_codes.push_back(code);
         m_averages = std::max(m_averages, count);
     }
-    m_samples = static_cast<std::uint64_t>(data.cols());
+    m_samples = static_cast<std::uint64_t>(static_cast<Eigen::Index>(data.extent(1)));
     MNE_VERIFY(m_codes.size() >= 2);
 }
 
@@ -1242,18 +1242,18 @@ void TestEngineExecutor::sourceEstimateNodeAllocatesNothing()
 {
     auto raw = read_raw_fif(m_path);
     MNE_VERIFY(raw);
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw->read_raw_segment(data, times, raw->first_samp, raw->first_samp + 1199));
     const std::filesystem::path forward = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
     const Forward fwd = Forward(forward).pick_types(true, false);
     CovarianceStream noise(*m_info);
-    noise.update(data);
+    noise.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))));
     auto node = std::make_shared<SourceEstimateStream>(*m_info, fwd);
     MNE_VERIFY(node->update(*noise.covariance()));
     MNE_VERIFY(node->spec().allocation_free);
     NodeGraph graph;
-    graph.add("s", std::make_shared<RecordingSource>(data, m_info)).add("inverse", node).connect("s", "inverse");
+    graph.add("s", std::make_shared<RecordingSource>(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), m_info)).add("inverse", node).connect("s", "inverse");
     auto compiled = CompiledGraph::compile(graph, {.block_size = 100});
     MNE_VERIFY2(compiled, compiled ? "" : compiled.error().message.c_str());
     MNE_VERIFY((*compiled)->allocation_free());
@@ -1276,13 +1276,13 @@ void TestEngineExecutor::sourceEstimateNodeEstimatesOnlyWhatIsRead()
 {
     auto raw = read_raw_fif(m_path);
     MNE_VERIFY(raw);
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw->read_raw_segment(data, times, raw->first_samp, raw->first_samp + 1199));
     const std::filesystem::path forward = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/Result/ref-sample_audvis-meg-eeg-oct-6-fwd.fif";
     const Forward fwd = Forward(forward).pick_types(true, false);
     CovarianceStream noise(*m_info);
-    noise.update(data);
+    noise.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))));
     struct Run
     {
         bool compiled = false;
@@ -1298,7 +1298,7 @@ void TestEngineExecutor::sourceEstimateNodeEstimatesOnlyWhatIsRead()
             return result;
         }
         NodeGraph graph;
-        graph.add("s", std::make_shared<RecordingSource>(data, m_info)).add("inverse", node).connect("s", "inverse");
+        graph.add("s", std::make_shared<RecordingSource>(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), m_info)).add("inverse", node).connect("s", "inverse");
         CompileOptions options;
         options.block_size = 100;
         options.read_outputs = std::move(read);

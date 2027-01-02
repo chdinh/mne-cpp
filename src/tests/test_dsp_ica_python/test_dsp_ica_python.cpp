@@ -181,16 +181,16 @@ public:
         const JSONValue& crop = m_oracle["raw"];
         const int first = static_cast<int>(crop["first_samp"].to_integer());
         const int nTimes = static_cast<int>(crop["n_times"].to_integer());
-        MatrixXd all;
-        MatrixXd times;
+        mne::Matrix<double> all;
+        std::vector<double> times;
         MNE_VERIFY(raw->read_raw_segment(all, times, first, first + nTimes - 1));
         const std::vector<std::string> names = strings_of(crop["ch_names"]);
         std::vector<int> sel(static_cast<Index>(names.size()));
-        m_data.resize(sel.size(), all.cols());
+        m_data.resize(sel.size(), static_cast<Eigen::Index>(all.extent(1)));
         for (Index k = 0; k < std::ssize(sel); ++k) {
             sel[k] = raw->info.channelIndex(names[static_cast<std::size_t>(k)]);
             MNE_VERIFY(sel[k] >= 0);
-            m_data.row(k) = all.row(sel[k]);
+            m_data.row(k) = Eigen::Map<const Eigen::MatrixXd>(all.data_handle(), static_cast<Eigen::Index>(all.extent(0)), static_cast<Eigen::Index>(all.extent(1))).row(sel[k]);
         }
         m_info = raw->info.pick_info(sel);
         MNE_COMPARE(m_info.bads, strings_of(crop["bads"]));

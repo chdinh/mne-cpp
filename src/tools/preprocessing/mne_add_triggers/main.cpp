@@ -176,8 +176,8 @@ int main(int argc, char* argv[])
     Log::info("Using stimulus channel: {} (index {})", raw.info.chs[stiIdx].ch_name, stiIdx);
 
     // Read all data
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (!raw.read_raw_segment(data, times)) {
         return parser.fail("format", "Cannot read raw data segment.");
     }
@@ -186,16 +186,16 @@ int main(int argc, char* argv[])
     int nAdded = 0;
     for (const TriggerEvent& evt : triggers) {
         const auto col = static_cast<std::int64_t>(evt.sample) - raw.first_samp;
-        if (col < 0 || col >= data.cols()) {
+        if (col < 0 || col >= static_cast<Eigen::Index>(data.extent(1))) {
             return parser.fail("usage", std::format("Trigger sample {} is outside the recording [{}, {}].", evt.sample, raw.first_samp, raw.last_samp));
         }
-        data(stiIdx, col) = static_cast<double>(evt.value);
+        data[stiIdx, col] = static_cast<double>(evt.value);
         ++nAdded;
     }
     Log::info("Added {} trigger events.", nAdded);
 
     // Write output
-    RowVectorXd cals;
+    std::vector<double> cals;
     auto outStream = FIFFStream::start_writing_raw(path_from_utf8(outFile), raw.info, cals);
     if (!outStream) {
         return parser.fail("io", std::format("Cannot open output file: {}", outFile));
@@ -205,10 +205,10 @@ int main(int argc, char* argv[])
     outStream->write_int(FIFF_FIRST_SAMPLE, &firstSample);
 
     int chunkSize = 10000;
-    for (int start = 0; start < data.cols(); start += chunkSize) {
-        int end = std::min(start + chunkSize, static_cast<int>(data.cols()));
-        MatrixXd chunk = data.block(0, start, data.rows(), end - start);
-        if (!outStream->write_raw_buffer(chunk, cals)) {
+    for (int start = 0; start < static_cast<Eigen::Index>(data.extent(1)); start += chunkSize) {
+        int end = std::min(start + chunkSize, static_cast<int>(static_cast<Eigen::Index>(data.extent(1))));
+        MatrixXd chunk = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).block(0, start, static_cast<Eigen::Index>(data.extent(0)), end - start);
+        if (!outStream->write_raw_buffer(mne::MatrixView<const double>(chunk.data(), static_cast<std::size_t>(chunk.rows()), static_cast<std::size_t>(chunk.cols())), cals)) {
             return parser.fail("io", std::format("Cannot write the raw buffer at sample {} to {}.", raw.first_samp + start, outFile));
         }
     }

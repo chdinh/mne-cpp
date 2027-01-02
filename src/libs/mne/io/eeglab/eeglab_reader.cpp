@@ -700,10 +700,10 @@ Expected<EEGLABEpochs> mne::read_epochs_eeglab(const std::filesystem::path& path
     }
     for (Eigen::Index t = 0; t < trials; ++t) {
         auto epoch = std::make_shared<EpochData>();
-        epoch->data.resize(nbchan, pnts);
+        epoch->data = mne::Matrix<double>(nbchan, pnts);
         for (Eigen::Index s = 0; s < pnts; ++s) {
             for (Eigen::Index c = 0; c < nbchan; ++c) {
-                epoch->data(c, s) = values[static_cast<std::size_t>(c + nbchan * (s + pnts * t))] * kCal;
+                epoch->data[c, s] = values[static_cast<std::size_t>(c + nbchan * (s + pnts * t))] * kCal;
             }
         }
         const auto row = static_cast<std::size_t>(t);

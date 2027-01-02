@@ -60,6 +60,7 @@
 #include <set>
 #include <sstream>
 #include <system_error>
+#include <utility>
 #include <vector>
 #include <string>
 #include <string_view>
@@ -995,6 +996,99 @@ void TestToolExitCodes::rejectedFileOperations_data()
     refuse("mne_simu", simulate + mne::StringList{"--snr", "1e9"}, "representable amplitude ratio in dB");
     refuse("mne_add_patch_info", {"--src", input, "--out", input}, "preserve the original source space", space);
     refuse("mne_annot2labels", {"--subject", "s", "--subjects_dir", out, "--annot", "aparc", "--outdir", out, "--hemi", "left"}, "Use --hemi lh or --hemi rh");
+
+    // Options that contradict each other or make no sense, one message each
+    const std::string scratch = mne::utf8_from_path(m_tempDir.path());
+    const std::string response = inverse + "point-ave.fif";
+    const mne::StringList solve{"--inv", inv, "--meas", response, "--out", out};
+    refuse("mne_compute_mne", solve + mne::StringList{"--fwd", fwd}, "Choose either --meas or --fwd");
+    refuse("mne_compute_mne", solve + mne::StringList{"--spm", "--sLORETA"}, "Choose only one inverse method");
+    refuse("mne_compute_mne", solve + mne::StringList{"--abs", "--signed"}, "Choose --abs or --signed");
+    refuse("mne_compute_mne", solve + mne::StringList{"--diptime", "100"}, "Use --diptime with --dip");
+    refuse("mne_compute_mne", solve + mne::StringList{"--bmin", "0"}, "both --bmin and --bmax in increasing order");
+    refuse("mne_compute_mne", solve + mne::StringList{"--snr", "0"}, "finite positive --snr");
+    refuse("mne_compute_mne", solve + mne::StringList{"--collapse", "--collapse1"}, "Choose one collapse operation");
+    refuse("mne_compute_mne", solve + mne::StringList{"--scaleto", "0"}, "positive --scaleto value");
+    refuse("mne_compute_mne", solve + mne::StringList{"--label", input}, "--label and --labeltag together");
+    refuse("mne_compute_mne", solve + mne::StringList{"--tmin", "10", "--tmax", "5"}, "--tmin no later than --tmax");
+    refuse("mne_compute_cmne", {"--mode", "train", "--fwd", fwd, "--cov", cov, "--epochs", raw, "--onnx-out", out, "--hidden", "0"}, "positive integer --hidden");
+    refuse("mne_map_data", {"--from", evoked, "--to", evoked, "--fwd", fwd, "--out", out, "--snr", "1e-30"}, "less extreme --snr");
+    refuse("mne_raw_to_bids", bids + mne::StringList{"--line-freq", "0"}, "positive power line frequency in Hz");
+    refuse("mne_convert_ncov", {"--ncov", input, "--meas", meas, "--cov", input}, "distinct from the covariance and measurement inputs");
+    refuse("mne_label_ssp", {"--fwd", fwd, "--label", input, "--out", input}, "preserve the labels", forward + "lh.input.label");
+    refuse("mne_label_ssp", {"--fwd", fwd, "--label", input, "--out", out}, "Name the hemisphere of", forward + "lh.input.label");
+    refuse("mne_dacq_annotator", {"--meas", raw, "--events", input, "--out", out, "--stim-ch", "STI 014", "--add", "100:0:1"}, "Extract events first");
+    const mne::StringList sources{"--subject", "s", "--subjects_dir", scratch};
+    refuse("mne_make_source_space", {"--subject", "s", "--surf", "white", "--ico", "4"}, "SUBJECTS_DIR not set");
+    refuse("mne_make_source_space", sources + mne::StringList{"--ico", "4"}, "--surf option is required");
+    refuse("mne_make_source_space", sources + mne::StringList{"--surf", "white", "--spacing", "1e-45"}, "too small to represent in meters");
+    refuse("mne_make_source_space", sources + mne::StringList{"--surf", "white", "--ico", "9"}, "grade should be between 1 and 7");
+    refuse("mne_make_source_space", sources + mne::StringList{"--surf", "white", "--spacing", "7"}, "Could not read finite surface coordinates");
+    refuse("mne_brainflow2fiff", {"--board", "ganglion", "--fileIn", input, "--fileOut", scratch + "/session.txt"}, "Choose a .fif output file");
+    refuse("mne_convert_surface", {"--smf", input, "--out", scratch + "/surface.xyz"}, "Cannot determine output format");
+    const mne::StringList scalp{"--bem", forward + "sphere_fit-bem.fif", "--out", out};
+    refuse("mne_make_scalp_surfaces", scalp + mne::StringList{"--grades", "2"}, "distinct vertex counts of at least four");
+    refuse("mne_make_scalp_surfaces", scalp + mne::StringList{"--grades", ","}, "No valid vertex counts");
+    refuse("mne_epochs2mat", {"--raw", raw, "--event", input, "--tmin", "now", "--tmax", "0.2", "--event-id", "1", "--out", out}, "finite times in seconds and an integer event id");
+    reject("mne_brain_vision2fiff", "own output", {"--vhdr", input, "--out", input}, "[Common Infos]\nDataFile=missing.eeg\nDataFormat=BINARY\nNumberOfChannels=1\n", "distinct from the BrainVision header");
+    refuse("mne_list_source_space", {"--src", space, "--pnt", out, "--dip", out}, "must have distinct paths");
+    refuse("mne_mna_bids_converter", {"convert", input, input}, "distinct from the original project");
+    refuse("mne_make_uniform_stc", {"--src", input, "--out", input}, "preserve the source space", space);
+    refuse("mne_evoked_data_summary", {"--json"}, "--meas is required");
+    refuse("mne_acq_bench", {"--report", ""}, "--report needs an output filename");
+    refuse("mne_acq_bench", {"--backend", "all"}, "--backend needs synthetic, fiff, brainflow or lsl");
+    refuse("mne_acq_bench", {"--backend", "synthetic", "--soak-min-rate", "1"}, "verifies the nominal rate without injected gaps");
+    refuse("mne_screenshot_regression", {"--subjects-dir", scratch, "--out", ""}, "nonempty paths for --out and --ref");
+
+    const std::string picture = scratch + "/picture.png";
+    refuse("mne_render", {"--raw", raw, "--out", out}, "Use a PNG output or SVG for raw traces");
+    refuse("mne_render", {"--raw", raw, "--out", picture, "--time", "0.1"}, "--surf and --stc together");
+    refuse("mne_render", {"--raw", raw, "--out", picture, "--width", "8"}, "dimensions of 16 to 16384 pixels");
+    refuse("mne_render", {"--raw", raw, "--out", picture, "--start", "1e6"}, "--start within the recording");
+    refuse("mne_render", {"--surf", forward + "sphere_fit.surf", "--out", scratch + "/brain.svg"}, "renders PNG files only");
+    refuse("mne_render", {"--surf", input, "--out", picture}, "Cannot read the surface");
+
+    // Files that are not what the option asks for are named
+    refuse("mne_compute_cmne", {"--fwd", fwd, "--cov", input, "--evoked", evoked, "--out", out}, "input.txt");
+    refuse("mne_compute_cmne", {"--fwd", fwd, "--cov", cov, "--evoked", input, "--out", out}, "input.txt");
+    refuse("mne_compute_raw_inverse", {"--in", input, "--inv", inv, "--out", out}, "input.txt");
+    refuse("mne_make_movie", {"--inv", input, "--meas", evoked, "--png", out}, "input.txt");
+    refuse("mne_make_movie", {"--inv", inv, "--meas", input, "--png", out}, "input.txt");
+    refuse("mne_simu", {"--fwd", fwd, "--raw", input, "--source", "0", "--out", out}, "input.txt");
+    refuse("mne_simu", {"--fwd", fwd, "--raw", raw, "--source", "0", "--out", out, "--cov", input}, "input.txt");
+    refuse("mne_volume_data2mri", {"--src", input, "--stc", input, "--out", out}, "Failed to read source space from");
+    refuse("mne_add_triggers", {"--raw", input, "--trg", input, "--out", out}, "input.txt");
+    reject("mne_add_triggers", "no triggers", {"--raw", raw, "--trg", input, "--out", out}, "\n", "No triggers read from");
+    reject("mne_add_triggers", "incomplete line", {"--raw", raw, "--trg", input, "--out", out}, "300 1\n400\n", "at line 2");
+    refuse("mne_epochs2mat", {"--raw", input, "--event", input, "--tmin", "0", "--tmax", "0.2", "--event-id", "1", "--out", out}, "Cannot read raw data");
+    refuse("mne_rename_channels", {"--fif", input, "--alias", input}, "input.txt");
+    reject("mne_convert_ncov", "negative count", {"--ncov", input, "--meas", meas, "--cov", out}, "#!ascii\n-1 6 10\n", "three nonnegative integers");
+    reject("mne_convert_ncov", "other MEG count", {"--ncov", input, "--meas", meas, "--cov", out}, "#!ascii\n9999 0 10\n", "MEG channel count mismatch");
+
+    // Results that cannot be written are reported, never taken for written
+    const std::string label = forward + "lh.input.label";
+    const std::vector<std::pair<std::string, mne::StringList>> writers = {
+        {"mne_add_patch_info", {"--src", space, "--out"}},
+        {"mne_average_forward_solutions", {"--fwd", fwd, "--fwd", fwd, "--out"}},
+        {"mne_change_baselines", {"--meas", evoked, "--bmin", "-0.1", "--bmax", "0", "--out"}},
+        {"mne_change_nave", {"--meas", evoked, "--nave", "1", "--out"}},
+        {"mne_collect_transforms", {"--meas", meas, "--out"}},
+        {"mne_compensate_data", {"--in", raw, "--grade", "0", "--out"}},
+        {"mne_fit_sphere_to_surf", {"--surf", forward + "sphere_fit.surf", "--out"}},
+        {"mne_label_ssp", {"--fwd", fwd, "--label", label, "--out"}},
+        {"mne_list_bem", {"--bem", forward + "sphere_fit-bem.fif", "--out"}},
+        {"mne_make_sphere_bem", {"--out"}},
+        {"mne_make_uniform_stc", {"--src", space, "--out"}},
+        {"mne_map_data", {"--from", evoked, "--to", evoked, "--fwd", fwd, "--out"}},
+        {"mne_prepare_bem_model", {"--bem", forward + "sphere_fit-bem.fif", "--sol"}},
+        {"mne_raw2mat", {"--raw", raw, "--out"}},
+        {"mne_sensitivity_map", {"--fwd", fwd, "--out"}},
+        {"mne_sensor_locations", {"--meas", raw, "--out"}},
+        {"mne_simu", {"--fwd", fwd, "--raw", raw, "--source", "0", "--out"}},
+    };
+    for (const auto& [tool, arguments] : writers) {
+        reject(tool, "unwritable output", arguments + mne::StringList{blocked}, "", "blocked-output");
+    }
 }
 
 //=============================================================================================================

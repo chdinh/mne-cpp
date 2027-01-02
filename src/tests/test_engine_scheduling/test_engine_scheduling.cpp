@@ -575,14 +575,14 @@ void TestEngineScheduling::initTestCase()
     m_path = mne::utf8_from_path(mne::executable_dir()) + "/../resources/data/mne-cpp-test-data/MEG/sample/sample_audvis_trunc_raw.fif";
     auto raw = read_raw_fif(m_path);
     MNE_VERIFY2(raw, "the sample data is missing");
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw->read_raw_segment(data, times));
     m_trigger = trigger_row(raw->info);
     MNE_VERIFY(m_trigger >= 0);
-    m_codes = event_codes(data, m_trigger);
+    m_codes = event_codes(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), m_trigger);
     MNE_VERIFY(m_codes.size() >= 2);
-    m_data = std::move(data);
+    m_data = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1)));
     m_info = std::make_shared<const Info>(raw->info);
 }
 

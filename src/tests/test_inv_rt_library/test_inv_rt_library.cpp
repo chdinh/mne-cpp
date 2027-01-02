@@ -390,8 +390,8 @@ void TestInvRtLibrary::rtHpi_fitsTheNewestWindowFromTheLastPose()
     if (!hasData())
         MNE_SKIP("Sample test data not found");
     Raw raw = read_raw_fif((m_sDataPath + "/MEG/sample/test_hpiFit_raw.fif")).value();
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 1999));
     auto info = std::make_shared<Info>(raw.info);
     const std::vector<int> freqs = {166, 154, 161, 158};
@@ -400,7 +400,7 @@ void TestInvRtLibrary::rtHpi_fitsTheNewestWindowFromTheLastPose()
     // The batch fit of each window, started from the last accepted fit
     const auto reference = [&](Index end, HPIFit start) {
         HPIDataUpdater updater(info);
-        updater.prepareDataAndProjectors(data.middleCols(end - 400, 400), MatrixXd::Identity(info->nchan, info->nchan));
+        updater.prepareDataAndProjectors(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(end - 400, 400), MatrixXd::Identity(info->nchan, info->nchan));
         start.checkForUpdate(updater.getSensors());
         start.fit(updater.getProjectedData(), updater.getProjectors(), model, updater.getHpiDigitizer(), false);
         return start;
@@ -416,8 +416,8 @@ void TestInvRtLibrary::rtHpi_fitsTheNewestWindowFromTheLastPose()
         HeadPositionStream rtHpi(info, {.coil_frequencies = freqs, .window = 400, .hop = 200, .max_error = maxError});
         HPIFit last = initial;
         int fits = 0;
-        for (Index start = 0; start < data.cols(); start += 100) {
-            const std::optional<HPIFit> fit = rtHpi.update(data.middleCols(start, 100));
+        for (Index start = 0; start < static_cast<Eigen::Index>(data.extent(1)); start += 100) {
+            const std::optional<HPIFit> fit = rtHpi.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).middleCols(start, 100));
             const Index end = start + 100;
             MNE_COMPARE(fit.has_value(), end >= 400 && end % 200 == 0);
             if (!fit) {
@@ -440,24 +440,24 @@ void TestInvRtLibrary::rtHpi_fitsTheNewestWindowFromTheLastPose()
 
     // A block longer than the window fits its newest samples; fewer than three coils fit nothing
     HeadPositionStream longBlock(info, {.coil_frequencies = freqs, .window = 400, .hop = 200});
-    const std::optional<HPIFit> fit = longBlock.update(data.leftCols(1000));
+    const std::optional<HPIFit> fit = longBlock.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(1000));
     MNE_VERIFY(fit && Eigen::Map<const Eigen::Matrix4f>(fit->devHeadTrans.trans.data()).isApprox(Eigen::Map<const Eigen::Matrix4f>(reference(1000, initial).devHeadTrans.trans.data()), 1e-5f));
     HeadPositionStream twoCoils(info, {.coil_frequencies = {166, 154}, .window = 400, .hop = 200});
-    MNE_VERIFY(!twoCoils.update(data.leftCols(400)));
-    MNE_VERIFY(!twoCoils.update(data.topRows(3)));
+    MNE_VERIFY(!twoCoils.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(400)));
+    MNE_VERIFY(!twoCoils.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).topRows(3)));
 
     // On request the coil frequencies are assigned to the digitized coils (the permutation whose coils lie closest to
     // the digitized ones, within 10 mm): the order of the recording's coils, the one the fits above use, is kept
     HeadPositionStream confirmed(info, {.coil_frequencies = freqs, .window = 400, .hop = 200});
     confirmed.order_coil_frequencies();
-    MNE_VERIFY(confirmed.update(data.leftCols(400)).has_value());
+    MNE_VERIFY(confirmed.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(400)).has_value());
     MNE_VERIFY(confirmed.coil_frequencies() == freqs);
     // Changes while it runs: the same measurement info and the identity projector fit as before; no fit is accepted
     // above an error of 0; frequencies set again are used as given
     HeadPositionStream live(info, {.coil_frequencies = freqs, .window = 400, .hop = 200, .max_error = 0.01});
     live.set_info(info);
     live.set_projectors(MatrixXd::Identity(info->nchan, info->nchan));
-    const std::optional<HPIFit> before = live.update(data.leftCols(400));
+    const std::optional<HPIFit> before = live.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(400));
     MNE_VERIFY(before && live.accepted(*before));
     MNE_VERIFY(Eigen::Map<const Eigen::Matrix4f>(before->devHeadTrans.trans.data()).isApprox(Eigen::Map<const Eigen::Matrix4f>(reference(400, initial).devHeadTrans.trans.data()), 1e-5f));
     live.set_max_error(0.0);
@@ -476,8 +476,8 @@ void TestInvRtLibrary::rtInvOp_matchesTheBatchInverse()
         MNE_SKIP("Sample test data not found");
 
     Raw raw = read_raw_fif(rawPath()).value();
-    MatrixXd data;
-    MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 2999));
     const Forward fwd = Forward(fwdPath()).pick_types(true, false);
     const float lambda2 = 1.0f / 9.0f;
@@ -502,9 +502,9 @@ void TestInvRtLibrary::rtInvOp_matchesTheBatchInverse()
 
     // The stored covariance, then one estimated from the data: the operator follows each
     CovarianceStream estimate(raw.info);
-    estimate.update(data);
+    estimate.update(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))));
     // The covariance needs all samples; the comparison holds on any block
-    const MatrixXd block = data.leftCols(300);
+    const MatrixXd block = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).leftCols(300);
     const Covariance covariances[] = {read_cov((m_sDataPath + "/MEG/sample/sample_audvis-cov.fif")).value(), estimate.covariance().value()};
     for (const Covariance& cov : covariances) {
         const InverseOperator inverse(raw.info, fwd, cov, 0.2f, 0.8f);
@@ -879,10 +879,11 @@ void TestInvRtLibrary::filter_applyToRawData()
     if (!hasData())
         MNE_SKIP("No test data");
     Raw raw = read_raw_fif(rawPath()).value();
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 4000);
     FilterKernel kernel("test_lp", 0, 256, 40.0, 0.0, 0.0, raw.info.sfreq, 0);
-    MatrixXd subData = data.block(0, 0, std::min(5, static_cast<int>(data.rows())), data.cols());
+    MatrixXd subData = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).block(0, 0, std::min(5, static_cast<int>(static_cast<Eigen::Index>(data.extent(0)))), static_cast<Eigen::Index>(data.extent(1)));
     MatrixXd filtered = mne::filter_data(subData, kernel);
     MNE_VERIFY(filtered.rows() > 0);
     MNE_VERIFY(filtered.cols() > 0);
@@ -893,10 +894,11 @@ void TestInvRtLibrary::filter_applyWithChannelSelection()
     if (!hasData())
         MNE_SKIP("No test data");
     Raw raw = read_raw_fif(rawPath()).value();
-    MatrixXd data, times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     raw.read_raw_segment(data, times, raw.first_samp, raw.first_samp + 2000);
     FilterKernel kernel("test_hp", 1, 128, 0.0, 1.0, 0.0, raw.info.sfreq, 0);
-    MatrixXd subData = data.block(0, 0, std::min(3, static_cast<int>(data.rows())), data.cols());
+    MatrixXd subData = Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))).block(0, 0, std::min(3, static_cast<int>(static_cast<Eigen::Index>(data.extent(0)))), static_cast<Eigen::Index>(data.extent(1)));
     MatrixXd filtered = mne::filter_data(subData, kernel);
     MNE_VERIFY(filtered.rows() > 0);
 }

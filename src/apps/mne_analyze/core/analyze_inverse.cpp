@@ -280,7 +280,7 @@ JSONArray estimators_json(const std::vector<CovarianceEstimate>& estimates)
  * MEG or EEG (EOG for the rejection), as mne.Epochs(picks=("meg", "eog")) does; the projectors that apply to no channel
  * left go, as MNE-Python drops them.
  */
-void pick_channel_types(Info& info, Eigen::MatrixXd& data, const std::string& channels)
+void pick_channel_types(Info& info, mne::Matrix<double>& data, const std::string& channels)
 {
     if (channels != "meg" && channels != "eeg") {
         return;
@@ -292,13 +292,13 @@ void pick_channel_types(Info& info, Eigen::MatrixXd& data, const std::string& ch
             keep.push_back(k);
         }
     }
-    std::vector<int> sel(static_cast<Eigen::Index>(keep.size()));
-    Eigen::MatrixXd picked(sel.size(), data.cols());
-    for (Eigen::Index i = 0; i < std::ssize(sel); ++i) {
-        sel[i] = keep[static_cast<std::size_t>(i)];
-        picked.row(i) = data.row(sel[i]);
+    mne::Matrix<double> picked(keep.size(), data.extent(1));
+    for (std::size_t t = 0; t < picked.extent(1); ++t) {
+        for (std::size_t row = 0; row < keep.size(); ++row) {
+            picked[row, t] = data[static_cast<std::size_t>(keep[row]), t];
+        }
     }
-    info = info.pick_info(sel);
+    info = info.pick_info(keep);
     data = std::move(picked);
     std::erase_if(info.projs, [&info](const Projection& proj) {
         return std::ranges::none_of(proj.data.col_names, [&info](const std::string& name) { return has_channel(info.ch_names, name); });
@@ -312,7 +312,7 @@ std::vector<BadSpan> bad_segments(const Raw& raw)
     for (std::size_t i = 0; i < raw.annotations.size(); ++i) {
         const auto& description = raw.annotations[i].description;
         if (to_lower(description).starts_with("bad")) {
-            spans.push_back({onsets(i), ends(i), description});
+            spans.push_back({onsets[i], ends[i], description});
         }
     }
     return spans;
@@ -785,8 +785,8 @@ void AnalyzeCommands::register_inverse_commands()
             if (!read) {
                 return std::unexpected(analyze_error_of(read.error()));
             }
-            Eigen::MatrixXd data;
-            Eigen::MatrixXd times;
+            mne::Matrix<double> data;
+            std::vector<double> times;
             if (read->last_samp < read->first_samp || !read->read_raw_segment(data, times, read->first_samp, read->last_samp)) {
                 return std::unexpected(CommandError{"failed", std::format("the data of {} cannot be read", utf8_from_path(in.filename())), {}});
             }
@@ -823,7 +823,7 @@ void AnalyzeCommands::register_inverse_commands()
                 }
                 int used = 0;
                 job.progress(0.6, "Estimating the covariance");
-                Expected<Covariance> computed = epochs_covariance(data, info, read->first_samp, found->events, use, parameters, ssp_projector(info), bad_segments(*read), std::nullopt, covTmax,
+                Expected<Covariance> computed = epochs_covariance(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), info, read->first_samp, found->events, use, parameters, ssp_projector(info), bad_segments(*read), std::nullopt, covTmax,
                                                                   &estimation, &used, &estimates);
                 if (computed) {
                     cov = std::move(*computed);
@@ -839,7 +839,7 @@ void AnalyzeCommands::register_inverse_commands()
             } else {
                 job.progress(0.5, "Computing the covariance of the segments");
                 int segments = 0;
-                Expected<Covariance> computed = raw_covariance(data, info, read->first_samp, 0.0, std::nullopt, tstep, rawReject, {}, bad_segments(*read), &estimation, &segments, &estimates);
+                Expected<Covariance> computed = raw_covariance(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), info, read->first_samp, 0.0, std::nullopt, tstep, rawReject, {}, bad_segments(*read), &estimation, &segments, &estimates);
                 if (computed) {
                     cov = std::move(*computed);
                 } else {
@@ -944,8 +944,8 @@ void AnalyzeCommands::register_inverse_commands()
             if (!read) {
                 return std::unexpected(analyze_error_of(read.error()));
             }
-            Eigen::MatrixXd data;
-            Eigen::MatrixXd times;
+            mne::Matrix<double> data;
+            std::vector<double> times;
             if (read->last_samp < read->first_samp || !read->read_raw_segment(data, times, read->first_samp, read->last_samp)) {
                 return std::unexpected(CommandError{"failed", std::format("the data of {} cannot be read", utf8_from_path(in.filename())), {}});
             }
@@ -980,7 +980,7 @@ void AnalyzeCommands::register_inverse_commands()
             EpochGroup epochs;
             std::string name;
             for (const int id : use) {
-                EpochGroup one = cut_epochs(data, info, read->first_samp, found->events, id, parameters, projector, bad);
+                EpochGroup one = cut_epochs(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), info, read->first_samp, found->events, id, parameters, projector, bad);
                 if (epochs.sum.size() == 0) {
                     epochs = std::move(one);
                 } else {

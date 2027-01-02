@@ -144,7 +144,7 @@ void compare_placed(const Raw& raw, const JSONObject& reported)
     const JSONArray wanted = reported.value("onset").to_array();
     MNE_COMPARE(raw.annotations.size(), static_cast<std::size_t>(wanted.size()));
     for (std::size_t i = 0; i < raw.annotations.size() && i < static_cast<std::size_t>(wanted.size()); ++i) {
-        MNE_VERIFY2(std::abs(onsets(static_cast<Eigen::Index>(i)) - wanted.at(i).to_double()) < 1e-6, std::format("onset {}: {} vs {}", i, onsets(static_cast<Eigen::Index>(i)), wanted.at(i).to_double()));
+        MNE_VERIFY2(std::abs(onsets[i] - wanted.at(i).to_double()) < 1e-6, std::format("onset {}: {} vs {}", i, onsets[i], wanted.at(i).to_double()));
         MNE_VERIFY2(std::abs(raw.annotations[i].duration - reported.value("duration").to_array().at(i).to_double()) < 1e-6, std::format("duration {}", i));
         MNE_COMPARE(raw.annotations[i].description, reported.value("description").to_array().at(i).to_std_string());
     }
@@ -361,8 +361,8 @@ void TestIoAnnotationsPython::rawFilesKeepTheirAnnotations()
     // read_raw_fif as mne.io.read_raw_fif
     const Raw raw = read_raw_fif(data_file(file)).value();
     compare_placed(raw, wanted.value("read").to_object());
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     MNE_VERIFY(raw.read_raw_segment(data, times, raw.first_samp, raw.last_samp));
 
     // write_raw_fif and save_raw write the annotation block of raw.save byte for byte, so MNE-Python reads it as its

@@ -29,13 +29,6 @@
 #include <mne/core/raw.h>
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-#include <Eigen/SparseCore>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -70,23 +63,19 @@ public:
      *
      * @param[in] raw          The raw data.
      * @param[out] data        The data matrix (channels x samples).
-     * @param[out] times       Acquisition time in seconds (1 x samples), absolute sample number divided by sfreq.
-     * @param[out] multSegment The multiplication matrix used (compensator, projection, calibration).
+     * @param[out] times       Acquisition time in seconds, absolute sample number divided by sfreq.
      * @param[in] from         First sample to include; -1 for the first sample of the data.
      * @param[in] to           Last sample to include; -1 for the last sample of the data.
      * @param[in] sel          Channel selection; empty for all channels.
-     * @param[in] do_debug     Print diagnostic output while reading.
      *
      * @return Whether the segment could be read.
      */
     bool read_segment(const Raw& raw,
-                      Eigen::MatrixXd& data,
-                      Eigen::MatrixXd& times,
-                      Eigen::SparseMatrix<double>& multSegment,
-                      fiff_int_t from,
-                      fiff_int_t to,
-                      std::span<const int> sel,
-                      bool do_debug) const override;
+                      Matrix<double>& data,
+                      std::vector<double>& times,
+                      std::int32_t from,
+                      std::int32_t to,
+                      std::span<const int> sel) const override;
 
     std::unique_ptr<FIFFStream> file; /**< The FIFF file, closed between reads. */
     std::vector<FIFFRawDir> rawdir;   /**< The data buffers and skips, in sample order. */
@@ -183,7 +172,7 @@ IOSHARED_EXPORT bool write_raw_fif(const std::filesystem::path& path,
  *
  * @since 3.0.0
  */
-IOSHARED_EXPORT Expected<void> save_raw(const std::filesystem::path& path, const Info& info, int first_samp, const Eigen::MatrixXd& data, const Annotations& annotations = {});
+IOSHARED_EXPORT Expected<void> save_raw(const std::filesystem::path& path, const Info& info, int first_samp, MatrixView<const double> data, const Annotations& annotations = {});
 
 } // namespace mne
 

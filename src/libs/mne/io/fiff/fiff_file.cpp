@@ -182,7 +182,7 @@ bool FIFFFile::write_raw(const std::filesystem::path& path, fiff_int_t idx) cons
         return false;
     }
     const Raw& data = *raw[idx];
-    RowVectorXd cals;
+    std::vector<double> cals;
     auto outfid = FIFFStream::start_writing_raw(path, data.info, cals);
     if (!outfid) {
         return false;
@@ -190,13 +190,11 @@ bool FIFFFile::write_raw(const std::filesystem::path& path, fiff_int_t idx) cons
 
     // Read and write in 30 s chunks
     const fiff_int_t quantum = static_cast<fiff_int_t>(std::ceil(30.0 * data.info.sfreq));
-    Eigen::SparseMatrix<double> mult;
-    std::vector<int> sel;
-    MatrixXd buffer;
-    MatrixXd times;
+    Matrix<double> buffer;
+    std::vector<double> times;
     for (fiff_int_t first = data.first_samp; first <= data.last_samp; first += quantum) {
         const fiff_int_t last = std::min(first + quantum - 1, data.last_samp);
-        if (!data.read_raw_segment(buffer, times, mult, first, last, sel)) {
+        if (!data.read_raw_segment(buffer, times, first, last)) {
             mne::Log::warning("error during read_raw_segment\n");
             return false;
         }
@@ -204,7 +202,9 @@ bool FIFFFile::write_raw(const std::filesystem::path& path, fiff_int_t idx) cons
             fiff_int_t firstSample = first;
             outfid->write_int(FIFF_FIRST_SAMPLE, &firstSample);
         }
-        outfid->write_raw_buffer(buffer, cals);
+        if (!outfid->write_raw_buffer(buffer.view(), cals)) {
+            return false;
+        }
     }
     outfid->finish_writing_raw(&data.annotations, data.info.meas_date);
     return true;

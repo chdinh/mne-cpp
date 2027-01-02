@@ -92,14 +92,14 @@ void TestCoreEpochExtraction::extract_basicDimensions()
 
     std::vector<int> events = {500, 1000, 1500, 2000}; // 4 events
 
-    auto epochs = Epochs::extractEpochs(raw, events, sFreq, -0.2, 0.5, std::nullopt, 0.0);
+    auto epochs = Epochs::extractEpochs(mne::MatrixView<const double>(raw.data(), static_cast<std::size_t>(raw.rows()), static_cast<std::size_t>(raw.cols())), events, sFreq, -0.2, 0.5, std::nullopt, 0.0);
     MNE_COMPARE(epochs.size(), 4);
 
     // Each epoch should be nCh × epochLen
     int expectedLen = static_cast<int>(std::round((0.5 + 0.2) * sFreq)) + 1;
     for (const auto& ep : epochs) {
-        MNE_COMPARE(ep.data.rows(), nCh);
-        MNE_COMPARE(ep.data.cols(), expectedLen);
+        MNE_COMPARE(static_cast<Eigen::Index>(ep.data.extent(0)), nCh);
+        MNE_COMPARE(static_cast<Eigen::Index>(ep.data.extent(1)), expectedLen);
     }
 }
 
@@ -114,13 +114,13 @@ void TestCoreEpochExtraction::extract_dataValues_matchRaw()
 
     // Single event at sample 500, epoch [0, 0.1] s (no pre-stimulus)
     std::vector<int> events = {500};
-    auto epochs = Epochs::extractEpochs(raw, events, sFreq, 0.0, 0.1, std::nullopt, 0.0);
+    auto epochs = Epochs::extractEpochs(mne::MatrixView<const double>(raw.data(), static_cast<std::size_t>(raw.rows()), static_cast<std::size_t>(raw.cols())), events, sFreq, 0.0, 0.1, std::nullopt, 0.0);
     MNE_COMPARE(epochs.size(), 1);
 
     // Expected: columns 500..550 from raw
     int epochLen = static_cast<int>(std::round(0.1 * sFreq)) + 1;
     MatrixXd expected = raw.block(0, 500, nCh, epochLen);
-    MNE_VERIFY((epochs[0].data - expected).norm() < 1e-10);
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(epochs[0].data.data_handle(), static_cast<Eigen::Index>(epochs[0].data.extent(0)), static_cast<Eigen::Index>(epochs[0].data.extent(1))) - expected).norm() < 1e-10);
 }
 
 //=============================================================================================================
@@ -135,7 +135,7 @@ void TestCoreEpochExtraction::extract_outOfBounds_skipped()
     // event at 1000: s0=500, s1=1500 → valid
     // event at 1900: s1 = 1900+500 = 2400 >= 2000 → out of bounds (skipped)
     std::vector<int> events = {100, 1000, 1900};
-    auto epochs = Epochs::extractEpochs(raw, events, sFreq, -0.5, 0.5, std::nullopt, 0.0);
+    auto epochs = Epochs::extractEpochs(mne::MatrixView<const double>(raw.data(), static_cast<std::size_t>(raw.rows()), static_cast<std::size_t>(raw.cols())), events, sFreq, -0.5, 0.5, std::nullopt, 0.0);
     MNE_COMPARE(epochs.size(), 1);
 }
 
@@ -153,12 +153,12 @@ void TestCoreEpochExtraction::extract_baselineCorrection_zerosMean()
         raw.row(ch) = MatrixXd::Constant(1, nSamp, static_cast<double>(ch + 1));
 
     std::vector<int> events = {2000};
-    auto epochs = Epochs::extractEpochs(raw, events, sFreq, -0.5, 0.5, std::pair(-0.5, 0.0), 0.0);
+    auto epochs = Epochs::extractEpochs(mne::MatrixView<const double>(raw.data(), static_cast<std::size_t>(raw.rows()), static_cast<std::size_t>(raw.cols())), events, sFreq, -0.5, 0.5, std::pair(-0.5, 0.0), 0.0);
     MNE_COMPARE(epochs.size(), 1);
 
     // After baseline correction the per-channel mean should be ~0
     for (int ch = 0; ch < nCh; ++ch) {
-        double m = std::abs(epochs[0].data.row(ch).mean());
+        double m = std::abs(Eigen::Map<const Eigen::MatrixXd>(epochs[0].data.data_handle(), static_cast<Eigen::Index>(epochs[0].data.extent(0)), static_cast<Eigen::Index>(epochs[0].data.extent(1))).row(ch).mean());
         MNE_VERIFY2(m < 1e-10, std::format("Channel {} mean not zeroed: {}", ch, m));
     }
 }
@@ -176,7 +176,7 @@ void TestCoreEpochExtraction::extract_rejection_marksHighAmplitude()
     raw(0, 2100) = 1.0; // 1 V spike
 
     std::vector<int> events = {2000};
-    auto epochs = Epochs::extractEpochs(raw, events, sFreq, -0.5, 0.5, std::nullopt, 0.5);
+    auto epochs = Epochs::extractEpochs(mne::MatrixView<const double>(raw.data(), static_cast<std::size_t>(raw.rows()), static_cast<std::size_t>(raw.cols())), events, sFreq, -0.5, 0.5, std::nullopt, 0.5);
     MNE_COMPARE(epochs.size(), 1);
     MNE_VERIFY(epochs[0].bReject);
 }
@@ -193,7 +193,7 @@ void TestCoreEpochExtraction::extract_rejection_keepsgoodEpochs()
     MatrixXd raw = MatrixXd::Constant(nCh, nSamp, 1e-7);
 
     std::vector<int> events = {2000};
-    auto epochs = Epochs::extractEpochs(raw, events, sFreq, -0.5, 0.5, std::nullopt, 150e-6);
+    auto epochs = Epochs::extractEpochs(mne::MatrixView<const double>(raw.data(), static_cast<std::size_t>(raw.rows()), static_cast<std::size_t>(raw.cols())), events, sFreq, -0.5, 0.5, std::nullopt, 150e-6);
     MNE_COMPARE(epochs.size(), 1);
     MNE_VERIFY(!epochs[0].bReject);
 }
@@ -208,7 +208,7 @@ void TestCoreEpochExtraction::extract_eventCodes_stored()
     std::vector<int> events = {1000, 2000, 3000};
     std::vector<int> codes = {1, 2, 3};
 
-    auto epochs = Epochs::extractEpochs(raw, events, sFreq, -0.1, 0.1, std::nullopt, 0.0, codes);
+    auto epochs = Epochs::extractEpochs(mne::MatrixView<const double>(raw.data(), static_cast<std::size_t>(raw.rows()), static_cast<std::size_t>(raw.cols())), events, sFreq, -0.1, 0.1, std::nullopt, 0.0, codes);
     MNE_COMPARE(epochs.size(), 3);
     MNE_COMPARE(epochs[0].event, 1);
     MNE_COMPARE(epochs[1].event, 2);
@@ -240,16 +240,16 @@ void TestCoreEpochExtraction::average_correctGrandAverage()
 
     // Two epochs: one all-ones, one all-twos → mean = 1.5
     EpochData ep1, ep2;
-    ep1.data = MatrixXd::Ones(nCh, nSamp);
+    ep1.data = mne::filled_matrix<double>(static_cast<std::size_t>(nCh), static_cast<std::size_t>(nSamp), 1.0);
     ep1.bReject = false;
-    ep2.data = MatrixXd::Constant(nCh, nSamp, 2.0);
+    ep2.data = mne::filled_matrix<double>(static_cast<std::size_t>(nCh), static_cast<std::size_t>(nSamp), 2.0);
     ep2.bReject = false;
 
     auto avg = Epochs::averageData({ep1, ep2});
 
-    MNE_COMPARE(avg.rows(), nCh);
-    MNE_COMPARE(avg.cols(), nSamp);
-    MNE_VERIFY((avg.array() - 1.5).abs().maxCoeff() < 1e-10);
+    MNE_COMPARE(static_cast<Eigen::Index>(avg.extent(0)), nCh);
+    MNE_COMPARE(static_cast<Eigen::Index>(avg.extent(1)), nSamp);
+    MNE_VERIFY((Eigen::Map<const Eigen::MatrixXd>(avg.data_handle(), static_cast<Eigen::Index>(avg.extent(0)), static_cast<Eigen::Index>(avg.extent(1))).array() - 1.5).abs().maxCoeff() < 1e-10);
 }
 
 //=============================================================================================================
@@ -258,7 +258,7 @@ void TestCoreEpochExtraction::average_allRejected_returnsEmpty()
 {
     EpochData ep;
     ep.bReject = true;
-    ep.data = MatrixXd::Ones(3, 100);
+    ep.data = mne::filled_matrix<double>(3, 100, 1.0);
 
     auto avg = Epochs::averageData({ep});
     MNE_VERIFY(avg.size() == 0);
@@ -270,7 +270,7 @@ void TestCoreEpochExtraction::extract_emptyInput_returnsEmpty()
 {
     MatrixXd raw;
     std::vector<int> events = {100};
-    auto epochs = Epochs::extractEpochs(raw, events, 1000.0);
+    auto epochs = Epochs::extractEpochs(mne::MatrixView<const double>(raw.data(), static_cast<std::size_t>(raw.rows()), static_cast<std::size_t>(raw.cols())), events, 1000.0);
     MNE_VERIFY(epochs.empty());
 }
 

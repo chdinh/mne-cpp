@@ -45,6 +45,7 @@
 #include "fiff_dir_entry.h"
 #include <mne/base/byte_stream.h>
 #include <mne/base/error.h>
+#include <mne/math/math_global.h>
 
 //=============================================================================================================
 // EIGEN INCLUDES
@@ -592,7 +593,7 @@ public:
      */
     static std::unique_ptr<FIFFStream> start_writing_raw(const std::filesystem::path& path,
                                                          const Info& info,
-                                                         Eigen::RowVectorXd& cals,
+                                                         std::vector<double>& cals,
                                                          std::span<const int> sel = {},
                                                          bool bResetRange = true,
                                                          fiff_int_t dataType = FIFFT_FLOAT);
@@ -612,7 +613,7 @@ public:
      */
     static std::unique_ptr<FIFFStream> start_writing_raw(std::unique_ptr<mne::ByteStream> bytes,
                                                          const Info& info,
-                                                         Eigen::RowVectorXd& cals,
+                                                         std::vector<double>& cals,
                                                          std::span<const int> sel = {},
                                                          bool bResetRange = true,
                                                          fiff_int_t dataType = FIFFT_FLOAT);
@@ -892,20 +893,7 @@ public:
      *
      * @return true if succeeded, false otherwise.
      */
-    bool write_raw_buffer(const Eigen::MatrixXd& buf, const Eigen::RowVectorXd& cals);
-
-    //=========================================================================================================
-    /**
-     * fiff_write_raw_buffer
-     *
-     * Writes a raw buffer.
-     *
-     * @param[in] buf        the buffer to write.
-     * @param[in] mult       the used multiplication matrix consisting out of projection,calibration and compensation.
-     *
-     * @return true if succeeded, false otherwise.
-     */
-    bool write_raw_buffer(const Eigen::MatrixXd& buf, const Eigen::SparseMatrix<double>& mult);
+    bool write_raw_buffer(MatrixView<const double> buf, std::span<const double> cals);
 
     //=========================================================================================================
     /**
@@ -918,7 +906,7 @@ public:
      *
      * @return true if succeeded, false otherwise.
      */
-    bool write_raw_buffer(const Eigen::MatrixXd& buf);
+    bool write_raw_buffer(MatrixView<const double> buf);
 
     //=========================================================================================================
     /**
@@ -964,7 +952,7 @@ private:
     /** Writes the measurement info and starts the raw data block of a started file. */
     static std::unique_ptr<FIFFStream> start_writing_raw(std::unique_ptr<FIFFStream> stream,
                                                          const Info& info,
-                                                         Eigen::RowVectorXd& cals,
+                                                         std::vector<double>& cals,
                                                          std::span<const int> sel,
                                                          bool bResetRange,
                                                          fiff_int_t dataType);

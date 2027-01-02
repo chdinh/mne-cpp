@@ -262,7 +262,7 @@ int main(int argc, char* argv[])
     for (const auto& input : {rawFile, fwdFile, covFile})
         if (!input.empty() && std::filesystem::equivalent(output, path_from_utf8(input), fileError))
             return parser.fail("usage", "Choose a separate output file to preserve the inputs.");
-    Eigen::RowVectorXd cals;
+    std::vector<double> cals;
     auto stream = FIFFStream::start_writing_raw(output, info, cals);
     if (!stream)
         return parser.fail("io", std::format("Cannot open output file: {}", outFile));
@@ -272,7 +272,7 @@ int main(int argc, char* argv[])
         for (int t = 0; t < count; ++t)
             for (int row = 0; row < nChan; ++row)
                 buffer(row, t) = noise[row, first + t];
-        if (!stream->write_raw_buffer(buffer, cals))
+        if (!stream->write_raw_buffer(mne::MatrixView<const double>(buffer.data(), static_cast<std::size_t>(buffer.rows()), static_cast<std::size_t>(buffer.cols())), cals))
             return parser.fail("io", std::format("Cannot write {} at sample {}.", outFile, first));
         first += count;
     }

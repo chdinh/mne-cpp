@@ -1154,7 +1154,8 @@ void TestMneLibrary::epochData_baselineCorrectionAndDrop()
     Epochs list;
     for (int i = 0; i < 5; i++) {
         std::shared_ptr<EpochData> epoch = std::make_shared<EpochData>();
-        epoch->data = MatrixXd::Random(3, 100) + MatrixXd::Constant(3, 100, 10.0);
+        const MatrixXd random = MatrixXd::Random(3, 100) + MatrixXd::Constant(3, 100, 10.0);
+        epoch->data = mne::to_matrix(mne::MatrixView<const double>(random.data(), 3, 100));
         epoch->tmin = -0.1f;
         epoch->tmax = 0.3f;
         epoch->bReject = (i == 2);
@@ -1172,14 +1173,15 @@ void TestMneLibrary::epochData_pickChannels()
     Epochs list;
     for (int i = 0; i < 3; i++) {
         std::shared_ptr<EpochData> epoch = std::make_shared<EpochData>();
-        epoch->data = MatrixXd::Random(5, 50);
+        const MatrixXd random = MatrixXd::Random(5, 50);
+        epoch->data = mne::to_matrix(mne::MatrixView<const double>(random.data(), 5, 50));
         list.push_back(epoch);
     }
 
     std::vector<int> sel(3);
     sel = {0, 2, 4};
     list.pick_channels(sel);
-    MNE_COMPARE(list[0]->data.rows(), 3);
+    MNE_COMPARE(static_cast<Eigen::Index>(list[0]->data.extent(0)), 3);
 }
 
 void TestMneLibrary::epochData_average()
@@ -1198,7 +1200,7 @@ void TestMneLibrary::epochData_average()
     Epochs list;
     for (int i = 0; i < 10; i++) {
         std::shared_ptr<EpochData> epoch = std::make_shared<EpochData>();
-        epoch->data = MatrixXd::Ones(3, 100) * (i + 1);
+        epoch->data = mne::filled_matrix<double>(3, 100, (i + 1));
         epoch->tmin = 0.0f;
         epoch->tmax = 0.099f;
         list.push_back(epoch);
@@ -1228,9 +1230,9 @@ void TestMneLibrary::epochData_readEpochs()
     // rounded; epochs.get_data(picks=np.arange(376))[0, 0, 0] and [4, 0, 120], and
     // np.linalg.norm(epochs.average(picks=np.arange(306)).data) (mne 1.11)
     MNE_COMPARE(epochList.size(), 5);
-    MNE_COMPARE(epochList[0]->data.cols(), 121);
-    MNE_VERIFY(std::abs(epochList[0]->data(0, 0) - -1.0928389706055265e-11) < 1e-6 * 1.0928389706055265e-11);
-    MNE_VERIFY(std::abs(epochList[4]->data(0, 120) - -1.5557345308696523e-11) < 1e-6 * 1.5557345308696523e-11);
+    MNE_COMPARE(static_cast<Eigen::Index>(epochList[0]->data.extent(1)), 121);
+    MNE_VERIFY(std::abs((epochList[0]->data[0, 0]) - -1.0928389706055265e-11) < 1e-6 * 1.0928389706055265e-11);
+    MNE_VERIFY(std::abs((epochList[4]->data[0, 120]) - -1.5557345308696523e-11) < 1e-6 * 1.5557345308696523e-11);
     const Evoked evoked = epochList.average(raw.info, 0, 120);
     MNE_VERIFY(std::abs(evoked.data.topRows(306).norm() - 2.025643261639736e-09) < 1e-6 * 2.025643261639736e-09);
     MNE_COMPARE(evoked.times.size(), 121);
@@ -1356,7 +1358,8 @@ void TestMneLibrary::misc_epochDataList()
     MNE_VERIFY(list.empty());
 
     std::shared_ptr<EpochData> epoch = std::make_shared<EpochData>();
-    epoch->data = MatrixXd::Random(5, 100);
+    const MatrixXd random = MatrixXd::Random(5, 100);
+    epoch->data = mne::to_matrix(mne::MatrixView<const double>(random.data(), 5, 100));
     epoch->tmin = 0.0f;
     epoch->tmax = 0.1f;
     list.push_back(epoch);

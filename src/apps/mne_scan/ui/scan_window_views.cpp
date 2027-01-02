@@ -1110,8 +1110,8 @@ void ScanWindow::open_review()
     const auto channels = static_cast<std::int64_t>(raw->info.nchan);
     const std::int64_t available = raw->last_samp - raw->first_samp + 1;
     const std::int64_t samples = std::min<std::int64_t>(available, std::max<std::int64_t>(1000, 12'000'000 / std::max<std::int64_t>(1, channels)));
-    Eigen::MatrixXd data;
-    Eigen::MatrixXd times;
+    mne::Matrix<double> data;
+    std::vector<double> times;
     if (samples <= 0 || !raw->read_raw_segment(data, times, static_cast<std::int32_t>(raw->first_samp), static_cast<std::int32_t>(raw->first_samp + samples - 1))) {
         m_workspace.set_empty_text("The recording has no samples", std::filesystem::path(m_reviewFile).filename().string());
         return;
@@ -1152,7 +1152,7 @@ void ScanWindow::open_review()
     });
     m_reviewBuffer->reload_channels(true);
     m_reviewBuffer->set_sample_rate(static_cast<float>(raw->info.sfreq));
-    m_reviewBuffer->set_data(data, static_cast<int>(raw->first_samp));
+    m_reviewBuffer->set_data(Eigen::Map<const Eigen::MatrixXd>(data.data_handle(), static_cast<Eigen::Index>(data.extent(0)), static_cast<Eigen::Index>(data.extent(1))), static_cast<int>(raw->first_samp));
     m_reviewBrowser = std::make_unique<TraceBrowserClient>();
     m_reviewBrowser->set_source(m_reviewBuffer.get());
     m_reviewBrowser->set_sfreq(raw->info.sfreq);

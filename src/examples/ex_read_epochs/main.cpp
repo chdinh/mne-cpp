@@ -163,7 +163,7 @@ int main(int argc, char* argv[])
     if (kept.empty()) {
         return 0;
     }
-    const Index nSamples = kept.front()->data.cols();
+    const Index nSamples = static_cast<Eigen::Index>(kept.front()->data.extent(1));
     const double sfreq = raw.info.sfreq;
     int channel = -1;
     double strongest = -1.0;
@@ -173,7 +173,7 @@ int main(int argc, char* argv[])
         }
         RowVectorXd mean = RowVectorXd::Zero(nSamples);
         for (const std::shared_ptr<EpochData>& epoch : kept) {
-            mean += epoch->data.row(c) / kept.size();
+            mean += Eigen::Map<const Eigen::MatrixXd>(epoch->data.data_handle(), static_cast<Eigen::Index>(epoch->data.extent(0)), static_cast<Eigen::Index>(epoch->data.extent(1))).row(c) / kept.size();
         }
         if (mean.cwiseAbs().maxCoeff() > strongest) {
             strongest = mean.cwiseAbs().maxCoeff();
@@ -183,7 +183,7 @@ int main(int argc, char* argv[])
     const int baselineEnd = static_cast<int>(-fTMin * sfreq);
     MatrixXd image(kept.size(), nSamples);
     for (int e = 0; e < std::ssize(kept); ++e) {
-        const RowVectorXd row = 1e13 * kept[e]->data.row(channel);
+        const RowVectorXd row = 1e13 * Eigen::Map<const Eigen::MatrixXd>(kept[e]->data.data_handle(), static_cast<Eigen::Index>(kept[e]->data.extent(0)), static_cast<Eigen::Index>(kept[e]->data.extent(1))).row(channel);
         image.row(e) = row.array() - row.head(baselineEnd).mean();
     }
     const double limit = image.cwiseAbs().maxCoeff() * 0.6;

@@ -153,7 +153,7 @@ private:
     mutable StringList m_lastNames; /**< The channels of the covariance epochs_estimates() computed last. */
     JSONDocument m_oracle;
     Info m_info;
-    MatrixXd m_data;
+    mne::Matrix<double> m_data;
     int m_firstSamp = 0;
     mne::Matrix<int> m_events;
 };
@@ -171,7 +171,7 @@ void TestStatsCovarianceEstimation::initTestCase()
     }
     Expected<Raw> raw = read_raw(file);
     MNE_VERIFY(raw.has_value());
-    MatrixXd times;
+    std::vector<double> times;
     MNE_VERIFY(raw->read_raw_segment(m_data, times, raw->first_samp, raw->last_samp));
     m_info = raw->info;
     m_info.bads = {"MEG 2443", "EEG 053"};
@@ -195,10 +195,10 @@ Recording TestStatsCovarianceEstimation::recording(const std::set<std::string>& 
     }
     std::vector<int> sel(static_cast<Index>(keep.size()));
     Recording rec;
-    rec.data.resize(sel.size(), m_data.cols());
+    rec.data.resize(sel.size(), static_cast<Eigen::Index>(m_data.extent(1)));
     for (Index i = 0; i < std::ssize(sel); ++i) {
         sel[i] = keep[static_cast<std::size_t>(i)];
-        rec.data.row(i) = m_data.row(sel[i]);
+        rec.data.row(i) = Eigen::Map<const Eigen::MatrixXd>(m_data.data_handle(), static_cast<Eigen::Index>(m_data.extent(0)), static_cast<Eigen::Index>(m_data.extent(1))).row(sel[i]);
     }
     rec.info = m_info.pick_info(sel);
     std::erase_if(rec.info.projs, [&rec](const Projection& proj) {
@@ -453,14 +453,14 @@ void TestStatsCovarianceEstimation::testRaw()
     estimation.methods = {CovarianceMethod::Shrunk, CovarianceMethod::Empirical};
     std::vector<CovarianceEstimate> estimates;
     int segments = 0;
-    Expected<Covariance> cov = raw_covariance(m_data, m_info, m_firstSamp, 0.0, 30.0, 0.2, {}, {}, {}, &estimation, &segments, &estimates);
+    Expected<Covariance> cov = raw_covariance(Eigen::Map<const Eigen::MatrixXd>(m_data.data_handle(), static_cast<Eigen::Index>(m_data.extent(0)), static_cast<Eigen::Index>(m_data.extent(1))), m_info, m_firstSamp, 0.0, 30.0, 0.2, {}, {}, {}, &estimation, &segments, &estimates);
     MNE_VERIFY(cov.has_value());
     MNE_VERIFY(segments > 0);
     compare("raw", estimates, 0.05, 1e-7);
     // The empirical one alone is MNE-Python's sum of outer products, which keeps the subspace of the projectors that
     // compute_covariance removes from the empirical estimate of a list: as large on the diagonal, larger in total
     std::vector<CovarianceEstimate> alone{CovarianceEstimate{}};
-    Expected<Covariance> empirical = raw_covariance(m_data, m_info, m_firstSamp, 0.0, 30.0, 0.2, {}, {}, {}, nullptr, nullptr, &alone);
+    Expected<Covariance> empirical = raw_covariance(Eigen::Map<const Eigen::MatrixXd>(m_data.data_handle(), static_cast<Eigen::Index>(m_data.extent(0)), static_cast<Eigen::Index>(m_data.extent(1))), m_info, m_firstSamp, 0.0, 30.0, 0.2, {}, {}, {}, nullptr, nullptr, &alone);
     MNE_VERIFY(empirical.has_value());
     MNE_VERIFY(alone.empty());
     MNE_COMPARE(empirical->method, std::string("empirical"));

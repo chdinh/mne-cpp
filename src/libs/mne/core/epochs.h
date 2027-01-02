@@ -40,12 +40,6 @@
 #include "raw.h"
 
 //=============================================================================================================
-// EIGEN INCLUDES
-//=============================================================================================================
-
-#include <Eigen/Core>
-
-//=============================================================================================================
 // STL INCLUDES
 //=============================================================================================================
 
@@ -128,7 +122,7 @@ struct CORESHARED_EXPORT EpochData
         return bUserReject || (respectAutoReject && bReject);
     }
 
-    Eigen::MatrixXd data;                   /**< Epoch data (n_channels × n_times_per_epoch). */
+    Matrix<double> data;                    /**< Epoch data (n_channels × n_times_per_epoch). */
     std::int32_t event = -1;                /**< The event code; -1 if the epoch is not locked to an event. */
     std::int32_t eventSample = -1;          /**< The sample index of the triggering event; -1 if there is none. */
     double tmin = -1.0;                     /**< Time of the first sample relative to the event, in seconds. */
@@ -196,7 +190,7 @@ public:
     Evoked average(const Info& p_info,
                    std::int32_t first,
                    std::int32_t last,
-                   Eigen::VectorXi sel = Eigen::VectorXi(),
+                   std::span<const int> sel = {},
                    bool proj = false) const;
 
     //=========================================================================================================
@@ -242,7 +236,7 @@ public:
      *
      * @return   Whether a threshold artifact was detected.
      */
-    static bool checkForArtifact(const Eigen::MatrixXd& data,
+    static bool checkForArtifact(MatrixView<const double> data,
                                  const Info& pInfo,
                                  const std::map<std::string, double>& mapReject,
                                  const StringList& lExcludeChs = {});
@@ -262,7 +256,7 @@ public:
      *
      * @since 3.0.0
      */
-    static StringList artifactChannels(const Eigen::MatrixXd& data,
+    static StringList artifactChannels(MatrixView<const double> data,
                                        const Info& pInfo,
                                        const std::map<std::string, double>& mapReject,
                                        const StringList& lExcludeChs = {});
@@ -343,7 +337,7 @@ public:
      *
      * @return List of epoch data structures.
      */
-    static std::vector<EpochData> makeFixedLengthEpochs(const Eigen::MatrixXd& matData,
+    static std::vector<EpochData> makeFixedLengthEpochs(MatrixView<const double> matData,
                                                         double dSFreq,
                                                         double dDuration,
                                                         double dOverlap = 0.0,
@@ -387,7 +381,7 @@ public:
      *
      * @since 3.0.0
      */
-    static std::vector<EpochData> extractEpochs(const Eigen::MatrixXd& matData,
+    static std::vector<EpochData> extractEpochs(MatrixView<const double> matData,
                                                 const std::vector<int>& eventSamples,
                                                 double dSFreq,
                                                 double dTmin = -0.2,
@@ -406,7 +400,7 @@ public:
      *
      * @since 3.0.0
      */
-    static Eigen::MatrixXd averageData(const std::vector<EpochData>& epochs);
+    static Matrix<double> averageData(const std::vector<EpochData>& epochs);
 
     //=========================================================================================================
     /**
@@ -448,7 +442,7 @@ public:
      *
      * @return List of data matrices (n_channels × n_times).
      */
-    static std::vector<Eigen::MatrixXd> toMatrixList(const std::vector<EpochData>& epochs);
+    static std::vector<Matrix<double>> toMatrixList(const std::vector<EpochData>& epochs);
 
     std::vector<int> selection;                     /**< As mne.Epochs.selection: the row of each epoch in the events it was cut from. @since 3.0.0 */
     std::vector<std::vector<std::string>> drop_log; /**< As mne.Epochs.drop_log: per event, why it gave no epoch (empty for an epoch; IGNORED, NO_DATA, TOO_SHORT, USER or channels). @since 3.0.0 */
